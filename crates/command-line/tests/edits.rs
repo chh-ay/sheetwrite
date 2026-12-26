@@ -390,6 +390,7 @@ fn a_protected_sheet_is_changed_only_when_asked() {
             &format!("<sheetData>{ROWS}</sheetData><sheetProtection sheet=\"1\"/>"),
         )],
         table: None,
+        pivot: None,
     });
     let edits = write_edits(
         "protected.json",
@@ -420,6 +421,7 @@ fn the_column_names_of_a_table_stay() {
             "ref=\"B1:B2\"><tableColumns count=\"1\"><tableColumn id=\"1\" name=\"Price\"/>\
              </tableColumns>",
         ),
+        pivot: None,
     });
 
     for (target, exit_code) in [
@@ -920,4 +922,36 @@ fn a_formula_fits_the_random_number_that_is_saved_beside_it() {
         .collect();
     assert_eq!(results.len(), 2, "{xml}");
     assert_eq!(results[0], results[1], "{xml}");
+}
+
+/// Excel doesn't let anybody write into a pivot table.
+#[test]
+fn a_write_into_a_pivot_table_is_refused() {
+    let book = write_workbook(&Written {
+        file_name: "pivot.xlsx",
+        after_sheets: "",
+        sheets: &[("Data", &format!("<sheetData>{ROWS}</sheetData>"))],
+        table: None,
+        pivot: Some("ref=\"D3:E6\" rowPageCount=\"1\" colPageCount=\"1\""),
+    });
+
+    for (target, exit_code) in [
+        ("Data!E5", 4),
+        ("Data!A6:D6", 4),
+        // A report filter above the pivot.
+        ("Data!E1", 4),
+        ("Data!D2", 0),
+        ("Data!F5", 0),
+    ] {
+        let edits = write_edits(
+            "pivot.json",
+            &json!([{"action": "writeCells", "target": target, "values": 5}]),
+        );
+        let (exit, report) = run_for_json(&["edit", book.to_str().unwrap(), "--edits", &edits]);
+
+        assert_eq!(exit, exit_code, "{target}: {report}");
+        if exit_code != 0 {
+            assert_eq!(report["problems"][0]["code"], "pivot-output", "{target}");
+        }
+    }
 }

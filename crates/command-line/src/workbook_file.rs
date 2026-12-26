@@ -52,6 +52,8 @@ pub(crate) struct FileSheet {
     pub(crate) counts: CellCounts,
     /// The rows with the column names of its tables.
     pub(crate) table_headers: Vec<Area>,
+    /// The cells of its pivot tables.
+    pub(crate) pivot_areas: Vec<Area>,
     /// The areas that a formula of the sheet fills, by the file.
     pub(crate) filled_areas: Vec<FilledArea>,
     /// The blocks that start in the same column, from the top down. No two hold the same cell.
@@ -214,6 +216,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             used_area_in_file: None,
             counts: CellCounts::default(),
             table_headers: table_headers_on(&workbook, index),
+            pivot_areas: workbook.pivot_areas(index)?,
             filled_areas: Vec::new(),
             block_columns: Vec::new(),
             changed: BTreeMap::new(),

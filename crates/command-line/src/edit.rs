@@ -3,7 +3,7 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 
 use serde::Serialize;
-use sheetwrite_base::CellPos;
+use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     change_problem, edits_from_json, A1Reference, BlockCell, ClearedPart, CopiedParts, Edit,
     EditOptions, EditStatus, Problem, ProblemCode, ProblemSeverity, SheetArea,
@@ -67,9 +67,9 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         return Err(Failure::new(ExitStatus::Refused, list));
     }
 
-    let split = split_arrays(&workbook, &changed.areas);
-    if !split.is_empty() {
-        return Err(refused(split));
+    let fixed = fixed_cells(&workbook, &changed.areas);
+    if !fixed.is_empty() {
+        return Err(refused(fixed));
     }
     if changed.has_more {
         return Err(refused(vec![more_than_content()]));
@@ -182,25 +182,35 @@ fn takes_formats(parts: Option<&CopiedParts>) -> bool {
 
 /// Such as a typed 5%, which gives its cell a format.
 fn more_than_content() -> Problem {
-    let message = "An edit gives cells a format, which can't be saved to a file yet.";
+    let message =
+        "An edit changes more than the content of cells, which can't be saved to a file yet.";
     Problem::new(ProblemCode::EditNotSupported, message)
         .with_hint("Write the plain value with writeCells.")
 }
 
-/// The engine doesn't know which arrays were entered with Ctrl+Shift+Enter. Excel changes all
-/// cells of one, or none.
-fn split_arrays(workbook: &WorkbookFile, changed: &[SheetArea]) -> Vec<Problem> {
+/// What the engine would refuse if the file's reader told it: a write into a pivot table, and into
+/// a part of an array entered with Ctrl+Shift+Enter. Excel changes all of such an array, or none.
+fn fixed_cells(workbook: &WorkbookFile, changed: &[SheetArea]) -> Vec<Problem> {
     let sheets = workbook.sheets.iter().enumerate();
-    let split = sheets.filter_map(|(index, sheet)| {
+    let fixed = sheets.filter_map(|(index, sheet)| {
         let id = id_of_sheet(index);
         let on_sheet = changed.iter().filter(|cells| cells.sheet_id.as_str() == id);
         let areas: Vec<_> = on_sheet.map(|cells| cells.area).collect();
+
+        let mut pivots = sheet.pivot_areas.iter();
+        let is_hit = |pivot: &&Area| areas.iter().any(|area| area.intersects(**pivot));
+        if let Some(&pivot) = pivots.find(is_hit) {
+            let cells = A1Reference::new(Some(&sheet.name), pivot);
+            let message = format!("{cells} shows a pivot table.");
+            return Some(Problem::new(ProblemCode::PivotOutput, message).at(cells));
+        }
+
         let array = A1Reference::new(Some(&sheet.name), sheet.split_array(&areas)?);
         let message = format!("One formula fills all of {array}.");
         let problem = Problem::new(ProblemCode::SplitsSpill, message).at(array);
         Some(problem.with_hint("Clear the cell that holds the formula."))
     });
-    split.collect()
+    fixed.collect()
 }
 
 /// When there are too many to read, errors stay before the others.

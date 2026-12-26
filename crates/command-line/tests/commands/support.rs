@@ -15,6 +15,8 @@ pub(crate) struct Written<'a> {
     pub(crate) sheets: &'a [(&'a str, &'a str)],
     /// The rest of the `<table>` tag, after its name, and what is inside. It is on the first sheet.
     pub(crate) table: Option<&'a str>,
+    /// The `<location>` of a pivot on the first sheet, as its attributes.
+    pub(crate) pivot: Option<&'a str>,
 }
 
 /// Writes a workbook of its own for each test, because they run at once.
@@ -57,7 +59,24 @@ pub(crate) fn write_workbook(workbook: &Written<'_>) -> PathBuf {
                 .relate(&format!("{OFFICE}/table"), table_part)
                 .unwrap();
         }
+        if workbook.pivot.is_some_and(|_| index == 0) {
+            let pivot_part = Target::Part("xl/pivotTables/pivotTable1.xml".to_owned());
+            sheet
+                .relate(&format!("{OFFICE}/pivotTable"), pivot_part)
+                .unwrap();
+        }
         package = sheet.finish().unwrap();
+    }
+
+    if let Some(location) = workbook.pivot {
+        let mut pivot = package
+            .start_part("xl/pivotTables/pivotTable1.xml", "")
+            .unwrap();
+        let xml = format!(
+            "<pivotTableDefinition xmlns=\"{MAIN}\"><location {location}/></pivotTableDefinition>"
+        );
+        pivot.write(xml.as_bytes()).unwrap();
+        package = pivot.finish().unwrap();
     }
 
     if let Some(content) = workbook.table {
@@ -81,6 +100,7 @@ pub(crate) fn one_sheet(file_name: &str, rows: &str) -> String {
         after_sheets: "",
         sheets: &[("Data", &content)],
         table: None,
+        pivot: None,
     });
     path.to_str().unwrap().to_owned()
 }

@@ -22,6 +22,7 @@ mod names_and_tables_tests;
 mod number;
 mod package;
 mod part_name;
+mod pivot_areas;
 mod problem;
 mod rich_errors;
 mod rows;
