@@ -884,9 +884,11 @@ fn a_formula_that_reads_the_clock_is_renewed_whatever_it_gives() {
 #[test]
 fn a_right_result_is_not_replaced_by_one_that_reads_a_doubtful_cell() {
     let kept = "<c r=\"B1\"><f>1+1</f><v>99</v></c><c r=\"C1\"><f>B1+TODAY()</f><v>46122</v></c>\
-                <c r=\"D1\"><f>B1+RAND()</f><v>99.5</v></c><c r=\"E1\"><f>C1*2</f><v>92244</v></c>";
-    let of_edit = "<c r=\"F1\"><f>B1+A1+TODAY()</f><v>46124</v></c>";
-    let rows = format!("<row r=\"1\"><c r=\"A1\"><v>2</v></c>{kept}{of_edit}</row>");
+                <c r=\"D1\"><f>B1+RAND()</f><v>99.5</v></c><c r=\"E1\"><f>C1*2</f><v>92244</v></c>\
+                <c r=\"G1\"><f>D1*2</f><v>199</v></c>";
+    let of_edit = "<c r=\"F2\"><f>B1+A1+TODAY()</f><v>46124</v></c>";
+    let rows =
+        format!("<row r=\"1\"><c r=\"A1\"><v>2</v></c>{kept}</row><row r=\"2\">{of_edit}</row>");
     let book = one_sheet("held-back.xlsx", &rows);
     let edits = write_edits(
         "held-back.json",
@@ -905,7 +907,7 @@ fn a_right_result_is_not_replaced_by_one_that_reads_a_doubtful_cell() {
         &output,
     ]);
 
-    let changed = json!([{"cell": "Data!F1", "formula": "=B1+A1+TODAY()", "saved": 46_124, "calculated": 46_028}]);
+    let changed = json!([{"cell": "Data!F2", "formula": "=B1+A1+TODAY()", "saved": 46_124, "calculated": 46_028}]);
     assert_eq!(report["results"]["changes"], changed, "{report}");
     assert!(sheet_xml(&output).contains(kept), "{report}");
     // One warning for the cells that stay, and one for the new result.
@@ -914,8 +916,55 @@ fn a_right_result_is_not_replaced_by_one_that_reads_a_doubtful_cell() {
         .map(|problem| json!([problem["code"], problem["location"], problem["count"]]))
         .collect();
     let code = "saved-result-differs";
-    let expected = json!([[code, "Data!F1", 1], [code, "Data!B1", 4]]);
+    let expected = json!([[code, "Data!F2", 1], [code, "Data!B1", 5]]);
     assert_eq!(json!(warned), expected, "{report}");
+}
+
+#[test]
+fn random_numbers_are_renewed_without_a_warning() {
+    for formula in ["RAND()", "RANDBETWEEN(1,1000000)", "_xlfn.RANDARRAY(1,1)"] {
+        let rows = format!("<row r=\"1\"><c r=\"A1\"><f>{formula}</f><v>0.5</v></c></row>");
+        let book = one_sheet("random.xlsx", &rows);
+        let edit = json!([{"action": "writeCells", "target": "Data!B1", "values": 5}]);
+        let edits = write_edits("random.json", &edit);
+
+        let (_, report) = run_for_json(&["edit", &book, "--edits", &edits]);
+
+        assert_eq!(report["problems"], json!([]), "{report}");
+        assert_eq!(
+            report["results"]["changes"][0]["cell"], "Data!A1",
+            "{report}"
+        );
+    }
+}
+
+/// What a circle shows depends on what was done before, so nobody can calculate it again.
+#[test]
+fn a_result_that_reads_a_circle_stays_also_when_it_follows_the_clock() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>B1+TODAY()</f><v>7</v></c><c r=\"B1\"><f>A1-TODAY()</f><v>7</v></c>\
+                <c r=\"C1\"><f>A1+TODAY()</f><v>46029</v></c><c r=\"D1\"><f>RAND()</f><v>0.5</v></c></row>";
+    let book = one_sheet("circle.xlsx", rows);
+
+    for (value, renewed) in [(5, vec!["Data!D1"]), (0, vec![])] {
+        // Clearing a blank cell changes nothing.
+        let edit = if value == 0 {
+            json!({"action": "clearCells", "target": "Data!H1"})
+        } else {
+            json!({"action": "writeCells", "target": "Data!H1", "values": value})
+        };
+        let edits = write_edits("circle.json", &json!([edit]));
+        let command = ["edit", &book, "--edits", &edits, "--now", "2026-01-01"];
+
+        let (_, report) = run_for_json(&command);
+
+        let results = &report["results"];
+        let changes = results["changes"].as_array().unwrap().iter();
+        let cells: Vec<_> = changes
+            .map(|change| change["cell"].as_str().unwrap())
+            .collect();
+        assert_eq!(cells, renewed, "{report}");
+        assert_eq!(results["circularCount"], 2, "{report}");
+    }
 }
 
 /// `NOW()` differs from the file at any time, which says nothing about the engine.
