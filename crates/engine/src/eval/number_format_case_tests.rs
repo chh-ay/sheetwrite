@@ -89,7 +89,14 @@ fn a_format_makes_a_number_a_date_a_time_or_a_percentage() {
         "d/m/yyyy;0",
     ];
     let times = ["h:mm", "mm:ss.0", "[h]:mm", "[mm]", "[Red]s"];
-    let percentages = ["0%", "0.0%_)", "0%;-0", "[Red]0%\" of all\""];
+    let percentages = [
+        "0%",
+        "0.0%_)",
+        "0%;-0",
+        "0%;;",
+        "0;-0%",
+        "[Red]0%\" of all\"",
+    ];
     let decimals = [
         "General",
         "0.00",
