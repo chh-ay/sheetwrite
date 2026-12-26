@@ -271,6 +271,7 @@ type EngineInstance
     getModule(): WebAssembly.Module;
     getMemory(): WebAssembly.Memory;
     retire(): void;
+    onFailedCall(listener: (error: unknown) => void): void;
   };
 
 interface EngineModules
