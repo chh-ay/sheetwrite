@@ -1,11 +1,13 @@
 //! What no edit may do to locked cells, on a real store.
 
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, EditStatus, ProblemCode, SettingsChange, SheetId,
+    apply_edits, edits_from_json, from_json, Change, DocumentChanges, EditOptions, EditStatus,
+    OnRefusedCell, ProblemCode, SettingsChange, SheetId,
 };
 
-use super::{apply, codes, put, store, write};
+use super::{apply, codes, open, put, store, write};
 use crate::store::CellStore;
+use crate::types::KIND_EMPTY;
 
 pub(super) fn protect(store: &mut CellStore, allowed: &str) {
     let settings = SettingsChange::Protection(Some(Box::new(from_json(allowed).unwrap())));
@@ -42,6 +44,29 @@ fn no_format_takes_the_lock_off_a_cell_of_a_protected_sheet() {
         apply(&mut store, &format!("[{unlock}]"));
         let after = apply(&mut store, written).0;
         assert_eq!(after.status, EditStatus::Refused, "later: {unlock}");
+    }
+}
+
+/// A1 is locked, so the formula would only come into A2.
+#[test]
+fn a_broken_formula_is_refused_also_beside_a_skipped_cell() {
+    for edit in [
+        r#"{"action":"writeCells","target":"Data!A1:A2","values":{"formula":"=1+"}}"#,
+        r#"{"action":"enterText","target":"Data!A1:A2","text":"=1+"}"#,
+    ] {
+        let mut store = store();
+        put(
+            &mut store,
+            &[("protectedRange", r#"{"id":"r1","areas":["A1"]}"#)],
+        );
+        let list = edits_from_json(&format!("[{edit}]")).unwrap();
+        let options = EditOptions {
+            on_refused_cell: OnRefusedCell::Skip,
+            ..EditOptions::default()
+        };
+        let (result, _) = open(&mut store, |workbook| apply_edits(list, workbook, &options));
+        assert_eq!(codes(&result)[0].0, ProblemCode::FormulaSyntax, "{edit}");
+        assert_eq!(store.get_cell(0, 1, 0).kind(), KIND_EMPTY, "{edit}");
     }
 }
 

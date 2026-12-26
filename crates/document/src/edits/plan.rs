@@ -335,6 +335,10 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let typed = self.typed_cells(target, target.area, text)?;
+        let written_first = written_at.unwrap_or_else(|| target.area.first());
+        for cells in &typed {
+            self.check_formula(target, &cells.input, written_first)?;
+        }
         let value_at = |at: CellPos| {
             // They go down each column, one after the other.
             let is_before = |cells: &TypedCells| {
@@ -345,7 +349,6 @@ impl Planner<'_> {
             Some(cells.input.borrowed())
         };
         let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
-        let written_first = written_at.unwrap_or_else(|| target.area.first());
         let mut is_all_there = is_whole(&pieces, target.area);
         for writable in self.writable(target, pieces)? {
             for cells in self.typed_cells(target, writable.open().area(), text)? {
@@ -493,6 +496,7 @@ impl Planner<'_> {
         value: &CellInput<'static>,
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
+        self.check_formula(target, value, target.area.first())?;
         let value_at = |_| Some(value.borrowed());
         let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
         let mut is_all_there = is_whole(&pieces, target.area);
@@ -521,7 +525,8 @@ impl Planner<'_> {
         for at in cells_of(piece) {
             let own_text = match value {
                 CellInput::Formula(text) => {
-                    let moved = self.formula(target, text, written_at, at)?;
+                    let sheet_id = &target.sheet.sheet_id;
+                    let moved = self.workbook.formula_at(sheet_id, text, written_at, at);
                     (moved != *text).then(|| moved.into_owned())
                 }
                 CellInput::Blank
@@ -554,12 +559,13 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let value_at = |at| cell_of(&block, target.area, at).and_then(CellInput::from_block);
+        for at in cells_of(target.area) {
+            if let Some(value) = value_at(at) {
+                self.check_formula(target, &value, at)?;
+            }
+        }
         let open = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
         let mut pieces = self.writable(target, open)?;
-
-        for piece in &pieces {
-            self.check_formulas(target, piece.open().area(), &block)?;
-        }
         if let Some(whole) = pieces.pop_if(|piece| piece.open().area() == target.area) {
             return self.keep_cells(target, whole, block, styles);
         }
@@ -603,39 +609,21 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn formula<'t>(
+    /// Asked before the locks: a broken formula is refused also where only a part of the
+    /// cells takes it.
+    fn check_formula(
         &self,
         target: &Target<'_>,
-        text: &'t str,
-        written_at: CellPos,
+        value: &CellInput<'_>,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, Refusal> {
-        let sheet_id = &target.sheet.sheet_id;
-        self.workbook
-            .formula_at(sheet_id, text, written_at, at)
-            .map_err(|message| {
-                Box::new(
-                    Problem::new(ProblemCode::FormulaSyntax, message)
-                        .with_hint("Correct the formula, or write it as {\"text\": …}.")
-                        .at(target.reference(Area::new(at, at))),
-                )
-            })
-    }
-
-    /// Those of the block in one piece of the target.
-    fn check_formulas(
-        &self,
-        target: &Target<'_>,
-        piece: Area,
-        block: &CellBlock,
     ) -> Result<(), Refusal> {
-        for at in cells_of(piece) {
-            if let Some(BlockCell::Formula(formula)) = cell_of(block, target.area, at) {
-                self.formula(target, formula.text(), at, at)?;
-            }
+        let CellInput::Formula(text) = value else {
+            return Ok(());
+        };
+        match self.workbook.formula_fault(text) {
+            None => Ok(()),
+            Some(message) => Err(broken_formula(message, target, at)),
         }
-
-        Ok(())
     }
 
     /// The parts of the area that take the new content. Reports the others, which
@@ -755,6 +743,13 @@ fn allowed<T>(part: Option<T>, reference: &A1Reference) -> Result<T, Refusal> {
 
 fn areas_of(pieces: &[OpenCells]) -> Vec<Area> {
     pieces.iter().map(OpenCells::area).collect()
+}
+
+fn broken_formula(message: String, target: &Target<'_>, at: CellPos) -> Refusal {
+    let problem = Problem::new(ProblemCode::FormulaSyntax, message)
+        .with_hint("Correct the formula, or write it as {\"text\": …}.")
+        .at(target.reference(Area::new(at, at)));
+    Box::new(problem)
 }
 
 fn is_whole(pieces: &[OpenCells], area: Area) -> bool {

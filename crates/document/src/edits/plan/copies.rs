@@ -504,7 +504,9 @@ impl Planner<'_> {
                 found.ok_or_else(|| Box::new(not_loaded_problem(target.reference(area))))?;
 
             if let CellInput::Formula(text) = &input {
-                let moved = self.formula(target, text, from, at)?.into_owned();
+                let sheet_id = &target.sheet.sheet_id;
+                let formula = self.workbook.formula_at(sheet_id, text, from, at);
+                let moved = formula.into_owned();
                 self.count_formula_bytes(target, moved.len())?;
                 input = CellInput::Formula(moved.into());
             }

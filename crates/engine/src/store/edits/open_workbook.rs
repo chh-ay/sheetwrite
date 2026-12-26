@@ -378,26 +378,28 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.styles_after_paste(sheet_id, pasted, parts, keeps_locks))
     }
 
+    fn formula_fault(&self, text: &str) -> Option<String> {
+        let reason = parse(text).err()?;
+        Some(format!("The formula {text} can't be read: {reason}."))
+    }
+
     fn formula_at<'t>(
         &self,
         _sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, String> {
+    ) -> Cow<'t, str> {
         if written_at == at {
-            return match parse(text) {
-                Ok(_) => Ok(Cow::Borrowed(text)),
-                Err(reason) => Err(format!("The formula {text} can't be read: {reason}.")),
-            };
+            return Cow::Borrowed(text);
         }
 
         let distance = |from: u32, to: u32| to.wrapping_sub(from).cast_signed();
-        Ok(Cow::Owned(translate_formula(
+        Cow::Owned(translate_formula(
             text,
             distance(written_at.row.index(), at.row.index()),
             distance(written_at.col.index(), at.col.index()),
-        )))
+        ))
     }
 
     fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {

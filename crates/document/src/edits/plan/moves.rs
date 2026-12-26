@@ -114,6 +114,14 @@ impl Planner<'_> {
         sheet: &EditedSheet,
         rows: Lines,
     ) -> Result<(), Refusal> {
+        // All or nothing: a row that has to stay is found before another one is cleared.
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let shift = Shift::Lines(LineShift::Remove(rows));
+        if let Err(problems) = AllowedChange::shift(sheet, shift, self.workbook, asked) {
+            self.refuse(problems);
+            return Ok(());
+        }
+
         let plan = self.workbook.rows_to_remove(&sheet.sheet_id, rows);
         let mut was_blank = true;
         for &area in &plan.cleared {
