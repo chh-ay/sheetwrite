@@ -245,13 +245,10 @@ export async function startGrid(
       stopped.resolve();
     });
     try {
-      // Asked for now, because the page's own files are there; it is compiled beside the picture.
-      const rest = complete_engine();
-      rest.catch(() => {});
       const made = make();
       input?.attach(made);
       const picture = shown(made, hooks.paintedEarly);
-      await unless_given_up(Promise.race([picture.then(() => rest), stopped.promise]));
+      await unless_given_up(Promise.race([picture.then(complete_engine), stopped.promise]));
     } catch (error) {
       if (signal?.aborted || !endIncompleteEngine(generation)) throw error;
     } finally {

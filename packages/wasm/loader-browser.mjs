@@ -22,6 +22,9 @@ const WASM_MIME = "application/wasm";
  */
 let handed_over;
 
+/** The answer for the engine's second file, asked for early and read once. @type {Promise<Response | undefined> | undefined} */
+let rest_answer;
+
 /**
  * Fetches and compiles one family. It compiles while the bytes arrive when the server sends
  * them as `application/wasm`, which streaming compilation requires, and after they arrive
@@ -47,7 +50,9 @@ function file_error(url, cause) {
 
 /** @param {string} name @param {URL | string} url */
 async function fetch_family(name, url) {
-  const response = await fetch(url);
+  const early = name === "rest" ? rest_answer : undefined;
+  if (early !== undefined) rest_answer = undefined;
+  const response = (await early) ?? (await fetch(url));
   const type = response.headers.get("Content-Type");
   // Many servers answer a missing file with the app's own page and status 200.
   if (!response.ok || type?.startsWith("text/html")) {
@@ -136,7 +141,11 @@ export function createEngineFromModule(source) {
 /** An engine as soon as its first file is there, and what loads the rest of its code. */
 export async function startEngine(source) {
   const engine = createInstance();
-  await initialize_from(engine.init, source);
+  const started = initialize_from(engine.init, source);
+  if (!families.isResident("rest") && handed_over?.rest === undefined) {
+    rest_answer ??= fetch(FAMILY_URLS.rest()).catch(() => undefined);
+  }
+  await started;
   return {
     engine,
     async complete() {
