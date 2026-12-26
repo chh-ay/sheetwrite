@@ -7,7 +7,9 @@
 //! Offsets cross the boundary as UTF-16 code units, the offsets of a
 //! JavaScript string and of the caret in a text field.
 
-use crate::calc::{first_parse_error, lex_token, names_used_only_locally, parse, Tok};
+use crate::calc::{
+    first_parse_error, formula_start, lex_tolerant, names_used_only_locally, parse, Spanned, Tok,
+};
 
 /// The `u32` fields per token; [`formula_tokens`] lists them.
 const TOKEN_FIELDS: usize = 4;
@@ -42,64 +44,6 @@ pub(crate) enum TokenKind {
     RBrace,
     /// Text the lexer cannot read; see [`formula_tokens`].
     Bad,
-}
-
-/// One token of [`lex_tolerant`] and its byte span in the source.
-pub(crate) struct Spanned<'a> {
-    /// The token, or the lexer's message for text it cannot read.
-    pub(crate) tok: Result<Tok<'a>, String>,
-    /// Inclusive byte offset into the original formula text.
-    pub(crate) start: usize,
-    /// Exclusive byte offset into the original formula text.
-    pub(crate) end: usize,
-}
-
-/// Where the formula starts in editor text: after leading whitespace and one
-/// `=`, as `calc::parse` reads it.
-fn formula_start(source: &str) -> usize {
-    let trimmed = source.trim_start();
-    let start = source.len() - trimmed.len();
-
-    if trimmed.starts_with('=') {
-        start + 1
-    } else {
-        start
-    }
-}
-
-/// The tokens of `source` with their spans. Unlike the parser's cursor, which
-/// stops at the first lex error, it never stops: text that the lexer cannot
-/// read becomes one bad token and lexing goes on after it, because the text
-/// is often incomplete while the user types. Intersection operators are
-/// tokens here, as for the parser.
-pub(crate) fn lex_tolerant(source: &str) -> Vec<Spanned<'_>> {
-    // Room for 95% of the formulas in two large real workbooks, so that the
-    // list seldom grows. Their tokens are 7 bytes long on average.
-    let mut tokens: Vec<Spanned<'_>> = Vec::with_capacity(source.len().div_ceil(3));
-    let mut index = formula_start(source);
-
-    while index < source.len() {
-        let start = index;
-        let previous = tokens.last().and_then(|token| token.tok.as_ref().ok());
-        let tok = match lex_token(source, &mut index, previous) {
-            Ok(None) => continue,
-            Ok(Some(tok)) => Ok(tok),
-            Err(message) => {
-                // An unknown character is not consumed: skip that one character.
-                if index == start {
-                    index += source[start..].chars().next().map_or(1, char::len_utf8);
-                }
-                Err(message)
-            }
-        };
-        tokens.push(Spanned {
-            tok,
-            start,
-            end: index,
-        });
-    }
-
-    tokens
 }
 
 fn token_kind(tok: &Result<Tok<'_>, String>, next: Option<&Spanned<'_>>) -> TokenKind {

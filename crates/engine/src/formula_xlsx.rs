@@ -7,24 +7,19 @@
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
-use crate::calc::{parse, parse_a1, Tok};
+use crate::calc::{lex_tolerant, parse, parse_a1, Spanned, Tok};
 use crate::eval::{gives_several, Shapes};
-use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
 
 /// The error of a batch with more sources than a `u32` index counts.
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
-mod linked_workbooks;
 mod name_uses;
 mod old_style_reading;
 mod prefixes;
 mod table_references;
 mod trim_refs;
-
-pub(crate) use linked_workbooks::renamed_shown_workbooks;
-pub(crate) use linked_workbooks::renamed_workbooks;
 
 use name_uses::{NameUses, OtherNames};
 use old_style_reading::LegacyReading;

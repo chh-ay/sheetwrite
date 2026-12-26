@@ -1,10 +1,10 @@
 //! Formulas of a file or a cell that nobody can read must not stop the conversion of the others.
 
 use super::support::xorshift;
-use crate::calc::parse;
+use crate::calc::{parse, renamed_workbooks};
 use crate::formula_xlsx::{
     convert_xlsx_formulas, export_xlsx_formulas, formula_from_file, old_formula_from_file,
-    renamed_workbooks, xlsx_array_formulas,
+    xlsx_array_formulas,
 };
 
 /// What formulas are made of, many of them parts that need another one beside them.

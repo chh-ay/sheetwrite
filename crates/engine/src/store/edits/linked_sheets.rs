@@ -4,14 +4,15 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{sheet_name_key, CellPos};
 use sheetwrite_document::{
-    book_key, BlockParts, Change, ChangeRefusal, Document, DocumentChanges, LinkedWorkbook, MadeBy,
-    NoRoom, ObjectScope, ObjectType, SheetId,
+    book_key, BlockParts, Change, ChangeRefusal, Document, DocumentChanges, DocumentObject,
+    LinkedWorkbook, MadeBy, NoRoom, ObjectScope, ObjectType, SheetId,
 };
 
 use super::undo_record::cell_at;
-use crate::calc::{is_external_sheet, parse, serialize, workbook_name_key, Ast};
+use crate::calc::{
+    is_external_sheet, parse, renamed_shown_workbooks, serialize, workbook_name_key, Ast,
+};
 use crate::convert::usize_from_u32;
-use crate::formula_xlsx::renamed_shown_workbooks;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{NameInput, NameTarget};
@@ -57,7 +58,7 @@ pub(super) fn linked_workbooks(document: &Document) -> impl Iterator<Item = &Lin
     document
         .objects()
         .iter(&ObjectScope::Workbook, ObjectType::LinkedWorkbook)
-        .filter_map(LinkedWorkbook::of)
+        .filter_map(DocumentObject::linked_workbook)
 }
 
 /// Those with known cells, under the names that formulas use.
@@ -90,8 +91,11 @@ fn changed_workbooks<'d>(
         .chain(patched)
         .filter(|(key, _)| key.object_type == ObjectType::LinkedWorkbook)
         .map(|(key, before)| ChangedWorkbook {
-            before: before.and_then(LinkedWorkbook::of),
-            now: document.objects().object(&key).and_then(LinkedWorkbook::of),
+            before: before.and_then(DocumentObject::linked_workbook),
+            now: document
+                .objects()
+                .object(&key)
+                .and_then(DocumentObject::linked_workbook),
         })
         .collect()
 }

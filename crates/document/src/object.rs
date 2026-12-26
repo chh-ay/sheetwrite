@@ -9,6 +9,7 @@ use crate::defined_name::NameTarget;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
+use crate::linked_workbook::LinkedWorkbook;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::object_type::{object_kinds, ObjectType};
 use crate::on_demand_object::{read_family, BoxedOnDemandObject, OnDemandObject};
@@ -236,6 +237,15 @@ impl DocumentObject {
     pub fn on_demand(&self) -> Option<&OnDemandObject> {
         if let Self::OnDemand(object) = self {
             Some(object.object())
+        } else {
+            None
+        }
+    }
+
+    #[must_use]
+    pub fn linked_workbook(&self) -> Option<&LinkedWorkbook> {
+        if let Some(OnDemandObject::LinkedWorkbook(workbook)) = self.on_demand() {
+            Some(workbook)
         } else {
             None
         }

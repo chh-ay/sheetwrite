@@ -9,10 +9,9 @@ use rustc_hash::FxHashSet;
 use super::trim_refs::Respelled;
 use super::{bindings, identifier, is_local, is_qualified, replaced};
 use crate::calc::{
-    read_brackets, same_name, workbook_name_key, write_table_ref, TableBrackets, TableColumns,
-    TableRows, TableSpelling, Tok,
+    read_brackets, same_name, workbook_name_key, write_table_ref, Spanned, TableBrackets,
+    TableColumns, TableRows, TableSpelling, Tok,
 };
-use crate::formula_tokens::Spanned;
 
 /// The workbook's tables, as a conversion needs them.
 #[derive(Clone, Default)]

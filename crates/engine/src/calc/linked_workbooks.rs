@@ -3,9 +3,7 @@
 
 use sheetwrite_base::a1_notation::excel_quotes_sheet_name;
 
-use super::{replaced, Edit};
-use crate::calc::Tok;
-use crate::formula_tokens::{lex_tolerant, Spanned};
+use super::{lex_tolerant, Spanned, Tok};
 
 /// `source` with the workbook of each reference as `renamed` gives it, or `None` when nothing
 /// changes.
@@ -36,19 +34,20 @@ fn respelled(
     mut renamed: impl FnMut(&str) -> Option<String>,
 ) -> Option<String> {
     let tokens = lex_tolerant(source);
-    let changes: Vec<_> = (0..tokens.len())
-        .filter_map(|index| {
-            let linked = find(&tokens, index)?;
-            let workbook = renamed(linked.workbook)?;
-            Some((linked.start, linked.end, spell(&workbook, linked.sheet)))
-        })
-        .collect();
+    let mut text = String::new();
+    let mut copied = 0;
+    for index in 0..tokens.len() {
+        let linked = find(&tokens, index);
+        let new = linked.and_then(|linked| Some((renamed(linked.workbook)?, linked)));
+        if let Some((workbook, linked)) = new {
+            text.push_str(source.get(copied..linked.start)?);
+            text.push_str(&spell(&workbook, linked.sheet));
+            copied = linked.end;
+        }
+    }
 
-    let edits: Vec<Edit<'_>> = changes
-        .iter()
-        .map(|(start, end, text)| (*start, *end, text.as_str()))
-        .collect();
-    replaced(source, &edits)
+    text.push_str(source.get(copied..)?);
+    (copied > 0).then_some(text)
 }
 
 fn spell(workbook: &str, sheet: &str) -> String {
