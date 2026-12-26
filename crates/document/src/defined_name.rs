@@ -41,6 +41,8 @@ impl NameTarget {
 }
 
 impl FollowsCells for DefinedName {
+    const PLACE_FIELDS: &'static [&'static str] = &[];
+
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         let NameTarget::Cells(cells) = &self.target else {
             return WithoutMissingSheets::Same;

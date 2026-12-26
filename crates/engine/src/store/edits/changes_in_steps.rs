@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::iter::from_fn;
 
 use sheetwrite_document::{
-    AllowedChange, Change, ChangeRefusal, MadeBy, ObjectKey, ObjectPatch, SheetId, Undo,
+    AllowedChange, Change, ChangeRefusal, MadeBy, NewIds, ObjectKey, ObjectPatch, SheetId, Undo,
 };
 
 use super::carried_along::CarriedAlong;
@@ -20,11 +20,11 @@ use crate::types::AbsCellKey;
 
 /// Whether the whole is a new edit of this person, whoever made its single changes: an
 /// arrival puts this person's waiting edits on again, and they have their marks already.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WholeEdit {
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WholeEdit<'s> {
     /// When two spills want one cell, the one that held it before keeps it, and the edit
-    /// gets the mark that tells the others.
-    New,
+    /// gets the mark that tells the others, with a new id.
+    New(&'s NewIds),
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
@@ -38,7 +38,7 @@ pub(crate) enum WholeEdit {
 #[must_use = "dropping it takes the changes back"]
 pub(crate) struct ChangesInSteps<'s> {
     store: &'s mut CellStore,
-    whole: WholeEdit,
+    whole: WholeEdit<'s>,
     revision: u64,
     /// The first step first.
     undo_of_steps: Vec<UndoOfStep>,
@@ -69,7 +69,7 @@ struct BeforeSteps {
 
 impl CellStore {
     /// Begins an edit whose parts are made with [`ChangesInSteps::make`].
-    pub(crate) fn changes_in_steps(&mut self, whole: WholeEdit) -> ChangesInSteps<'_> {
+    pub(crate) fn changes_in_steps<'s>(&'s mut self, whole: WholeEdit<'s>) -> ChangesInSteps<'s> {
         let before = BeforeSteps::of(self);
         self.keep_unsaved_cells();
         for sheet in &mut self.sheets {
@@ -248,7 +248,7 @@ impl ChangesInSteps<'_> {
     /// in a cell and put the old one back.
     pub(crate) fn calculated_store(&mut self) -> &mut CellStore {
         match self.whole {
-            WholeEdit::New => self
+            WholeEdit::New(_) => self
                 .store
                 .keeping_spill_holders(CellStore::recompute_changed),
             WholeEdit::MadeBefore => self.store.recompute_changed(),
@@ -258,7 +258,7 @@ impl ChangesInSteps<'_> {
 
     /// The objects that the steps changed. Those that only followed moved cells aren't all
     /// among them.
-    pub(crate) fn changed_objects(&self) -> BTreeSet<ObjectKey> {
+    fn changed_objects(&self) -> BTreeSet<ObjectKey> {
         let changes = self.undo_of_steps.iter().flat_map(|step| &step.changes);
         let mut keys = BTreeSet::new();
         for change in changes {
@@ -271,11 +271,14 @@ impl ChangesInSteps<'_> {
     }
 
     fn add_marks(&mut self) -> Result<Option<Change>, ChangeRefusal> {
-        if self.whole != WholeEdit::New || !self.store.knows_all_spills() {
+        let WholeEdit::New(new_ids) = self.whole else {
+            return Ok(None);
+        };
+        if !self.store.knows_all_spills() {
             return Ok(None);
         }
 
-        let marks = self.calculated_store().marks_of_own_edit()?;
+        let marks = self.calculated_store().marks_of_own_edit(new_ids)?;
         let added = marks.map(|changes| Change::Document(changes.into()));
         self.all_or_none(|steps| steps.make_parts(added.as_slice(), MadeBy::ThisPerson))?;
         Ok(added)
@@ -306,6 +309,8 @@ impl ChangesInSteps<'_> {
         self.store.tabs.forget_kept_sheets();
         self.store.commit_sources();
 
+        let objects = self.store.document().objects();
+        let changed_objects = objects.as_changes(self.changed_objects());
         let steps = std::mem::take(&mut self.undo_of_steps);
         Ok(MadeChanges {
             undo: Undo::new(
@@ -316,6 +321,7 @@ impl ChangesInSteps<'_> {
                     .collect(),
             ),
             added,
+            changed_objects,
             revision: self.revision,
         })
     }

@@ -13,6 +13,7 @@ use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetProtection;
@@ -23,7 +24,6 @@ use crate::style::{Font, Style};
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::tabs::Tabs;
-use crate::validation_rule::ValidationRule;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditedSheet {
@@ -208,7 +208,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn new_object_id(&self) -> ObjectId;
 
     /// Those with a cell in one of the areas.
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule>;
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject>;
 
     /// Those with a cell in one of the areas.
     fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table>;
@@ -259,11 +264,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// nothing we know, so the answer is `false`.
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool;
 
-    /// As [`Self::holds`], for blank cells.
-    fn is_blank(&self, area: &SheetArea) -> bool;
+    /// The first cell, row by row, that holds something itself. What a spill shows isn't
+    /// in the cell. Cells that aren't loaded count as blank.
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos>;
 
-    /// As [`Self::is_blank`], and without a note, a link or a merge that has all its
-    /// cells there.
+    /// Neither content of a cell, nor a note, a link or a merge that has all its cells
+    /// there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
     /// The rows in the order of the keys, without a header.

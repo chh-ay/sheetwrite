@@ -46,6 +46,8 @@ choice! {
         ProtectedSheet = "protected-sheet",
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
+        SplitsMerge = "splits-merge",
+        SplitsTable = "splits-table",
         NotLoaded = "not-loaded",
         NoRoom = "no-room",
         NoChange = "no-change",
@@ -62,9 +64,7 @@ choice! {
         CellHasNote = "cell-has-note",
         CellHasSparkline = "cell-has-sparkline",
         OverlapsMerge = "overlaps-merge",
-        TearsMerge = "tears-merge",
         OverlapsTable = "overlaps-table",
-        TearsTable = "tears-table",
         RemovesTableHeader = "removes-table-header",
         RemovesTableRows = "removes-table-rows",
         TableDoesntFitItsArea = "table-doesnt-fit-its-area",
@@ -164,8 +164,8 @@ pub enum AffectedFormulas {
 }
 
 impl ProblemCode {
+    #[expect(clippy::too_many_lines, reason = "one table of all codes")]
     #[must_use]
-    #[expect(clippy::too_many_lines, reason = "a table with a line for each code")]
     pub const fn severity(self) -> ProblemSeverity {
         match self {
             Self::FileAccess
@@ -192,6 +192,8 @@ impl ProblemCode {
             | Self::ProtectedSheet
             | Self::PivotOutput
             | Self::SplitsSpill
+            | Self::SplitsMerge
+            | Self::SplitsTable
             | Self::NotLoaded
             | Self::NoRoom
             | Self::FileExists
@@ -202,9 +204,7 @@ impl ProblemCode {
             | Self::CellHasNote
             | Self::CellHasSparkline
             | Self::OverlapsMerge
-            | Self::TearsMerge
             | Self::OverlapsTable
-            | Self::TearsTable
             | Self::RemovesTableHeader
             | Self::RemovesTableRows
             | Self::TableDoesntFitItsArea
@@ -298,8 +298,8 @@ impl ProblemCode {
         })
     }
 
+    #[expect(clippy::too_many_lines, reason = "one table of all codes")]
     #[must_use]
-    #[expect(clippy::too_many_lines, reason = "a table with a line for each code")]
     pub const fn hint(self) -> &'static str {
         match self {
             Self::FileAccess => "Check that the file exists and that you may open it.",
@@ -338,6 +338,8 @@ impl ProblemCode {
             Self::ProtectedSheet => "Take the protection off the sheet first.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
+            Self::SplitsMerge => "Take all merged cells, or unmerge them first.",
+            Self::SplitsTable => "Take the whole table, or whole rows of it below its header.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
             Self::NoChange | Self::Apostrophe => "Nothing needs to be done.",
@@ -351,9 +353,7 @@ impl ProblemCode {
             Self::CellHasNote => "Change the note that is there, or remove it first.",
             Self::CellHasSparkline => "Choose a cell without a sparkline.",
             Self::OverlapsMerge => "Unmerge those cells first.",
-            Self::TearsMerge => "Move all merged cells, or unmerge them first.",
             Self::OverlapsTable => "Choose cells outside the table.",
-            Self::TearsTable => "Move whole rows of the table, or the whole table.",
             Self::RemovesTableHeader => "Remove the whole table, or keep its header.",
             Self::RemovesTableRows => "Keep one row, or remove the whole table.",
             Self::TableDoesntFitItsArea => "Give the table one column for each column of its area, and a row for data.",

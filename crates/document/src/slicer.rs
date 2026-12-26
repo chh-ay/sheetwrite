@@ -98,6 +98,8 @@ record! {
 }
 
 impl FollowsCells for Slicer {
+    const PLACE_FIELDS: &'static [&'static str] = &["anchor"];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }
@@ -111,6 +113,8 @@ impl FollowsCells for Slicer {
 }
 
 impl FollowsCells for Timeline {
+    const PLACE_FIELDS: &'static [&'static str] = &["anchor"];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

@@ -99,7 +99,6 @@ class CellStore
     moveLosses: (sheet: number, columns: boolean, from: number, count: number, to: number) => MoveLosses;
     moveRows: (sheet: number, from: number, count: number, to: number, made_by_peer: boolean) => number;
     namedFormulaSource: (name: string, scope: number) => string | undefined;
-    openMerges: (sheet: number, start: number, areas: Uint32Array | number[]) => boolean;
     pagedStats: (sheet: number) => Float64Array;
     paintedStylesAsJson: (numbers: Uint32Array | number[], theme: Uint32Array | number[]) => string;
     permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[], takes_spills_apart: boolean) => number;
@@ -485,7 +484,6 @@ interface InitOutput
     readonly cellstore_new: () => [number,
       number,
       number];
-    readonly cellstore_openMerges: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
       number];
     readonly cellstore_paintedStylesAsJson: (a: number, b: number, c: number, d: number, e: number) => [number,
@@ -717,8 +715,6 @@ interface InitOutput
     readonly lostformulas_cells: (a: number) => [number,
       number];
     readonly lostformulas_sources: (a: number) => [number,
-      number];
-    readonly mergesOnTables: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly movelosses_cells: (a: number) => [number,
       number];
@@ -1226,10 +1222,6 @@ function isLoaded
 
 function load
   (source?: EngineSource): Promise<void>
-
-function mergesOnTables
-  (tables: Uint32Array | number[], merges: Uint32Array | number[]): Uint32Array
-    | undefined
 
 function objectChangesAfterEdit
   (changes: string, sheet_id: string, edit: Uint32Array | number[]): string

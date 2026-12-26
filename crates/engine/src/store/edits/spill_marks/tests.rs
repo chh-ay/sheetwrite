@@ -1,9 +1,9 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{from_json, Change, ObjectChanges, PassedEdit, SheetId, Undo};
+use sheetwrite_document::{from_json, Change, NewIds, ObjectChanges, PassedEdit, SheetId, Undo};
 
 use crate::eval::RandomSource;
 use crate::store::edits::made_changes::tests::{block, cells, Content};
-use crate::store::edits::tests::apply;
+use crate::store::edits::tests::apply_with_ids;
 use crate::store::object_formulas::ObjectFormulas;
 use crate::store::CellStore;
 
@@ -45,7 +45,8 @@ fn own_edit(store: &mut CellStore, entry: Entry) -> (Vec<Change>, Undo) {
     let edit = format!(
         r#"[{{"action":"writeCells","target":"{target}","values":[[{{"formula":"{formula}"}}]]}}]"#
     );
-    let made = apply(store, &edit).1.unwrap().changes;
+    let new_ids = NewIds::new(store.random.next_unit().to_bits());
+    let made = apply_with_ids(store, &edit, &new_ids).1.unwrap().changes;
 
     let content = block(1, 1, &[Content::Formula(formula)], None);
     let sent = std::iter::once(cells((row, column), content));

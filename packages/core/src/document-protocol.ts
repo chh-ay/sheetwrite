@@ -49,7 +49,7 @@ import {
 } from "./hyperlink.js";
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
 import { unknownLimit } from "./limit-names.js";
-import { mergesThatStay } from "./merge-repair.js";
+import { mergesThatStay } from "./merge-repair.slop.js";
 import { formulaNameKey } from "./name-key.js";
 import { patchSheetId } from "./operation-facts.js";
 import {

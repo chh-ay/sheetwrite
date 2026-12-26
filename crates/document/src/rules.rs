@@ -3,6 +3,7 @@
 
 mod dashboard_items;
 mod data_model;
+mod giving_way;
 mod named_views;
 mod names;
 mod overlap;
@@ -22,9 +23,9 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
+pub(crate) use giving_way::giving_way;
 use overlap::object_in_the_way;
 pub(crate) use sheet_kinds::can_have;
-pub(crate) use tables::merges_on;
 pub(crate) use tables::merges_on_tables;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

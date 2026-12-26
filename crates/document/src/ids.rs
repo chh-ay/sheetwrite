@@ -76,14 +76,15 @@ impl ObjectId {
 
 /// Ids for objects and sheets that a person makes. Nobody else who edits the same workbook gets one of
 /// them, and later ones come after earlier ones.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct NewIds {
     start: String,
     given_count: Cell<u32>,
 }
 
 impl NewIds {
-    /// `random` is another number each time that a workbook is opened.
+    /// `random` is another number each time that a workbook is opened, also when it is opened
+    /// from the same bytes again. So it can't come from them.
     #[must_use]
     pub fn new(random: u64) -> Self {
         Self {

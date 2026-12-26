@@ -23,6 +23,9 @@ use crate::tabs::Tabs;
 
 /// What moving cells makes of an object.
 pub(crate) trait FollowsCells: Clone {
+    /// The fields that say on which cells it is, or none for an object that isn't on any.
+    const PLACE_FIELDS: &'static [&'static str];
+
     /// Not asked for an object with formulas, see [`OwnFormulas`].
     fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self>;
 
@@ -53,6 +56,12 @@ pub(crate) trait OwnFormulas: FollowsCells + ChangedByField {
         }
     }
 
+    /// Whether one of these fields says on which cells the object is.
+    fn have_its_place(&self, fields: FieldSet) -> bool {
+        let place = FieldSet::named(Self::FIELDS, |name| Self::PLACE_FIELDS.contains(&name));
+        fields.meets(place)
+    }
+
     /// The cells of a rule, which is cut up when only some of them move. The formulas of
     /// a rule are written for the first cell of its first area, and a name's for A1.
     fn rule_areas(&self) -> Option<&Areas>;
@@ -76,6 +85,8 @@ impl<T: OwnFormulas> OwnFormulas for Box<T> {
 }
 
 impl<T: FollowsCells> FollowsCells for Box<T> {
+    const PLACE_FIELDS: &'static [&'static str] = T::PLACE_FIELDS;
+
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         T::without_missing_sheets(self, tabs).map(Self::new)
     }

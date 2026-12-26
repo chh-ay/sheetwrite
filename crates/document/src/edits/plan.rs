@@ -10,11 +10,13 @@ use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellS
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::change::NoRoom;
 use crate::edits::allowed_change::{
-    AllowedChange, ClearableCells, JudgedCells, OpenCells, RestylableCells, WritableCells,
+    AllowedChange, AskedCells, ClearableCells, JudgedCells, OpenCells, RestylableCells,
+    WritableCells,
 };
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
+use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
     change_problem, fixed_problem, no_room_problem, no_typing_problem, not_loaded_problem,
@@ -26,6 +28,9 @@ use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
 use crate::edits::workbook::{area_of_block, EditableWorkbook, EditedSheet, TypedCells};
 use crate::ids::SheetId;
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::style::Style;
@@ -47,8 +52,8 @@ pub(super) struct PlannedList {
     pub(super) moved_cells: Vec<NewPlace>,
     pub(super) problems: Vec<Problem>,
     pub(super) is_refused: bool,
-    /// Whether [`Self::take_changes`] has given out any.
-    has_taken_changes: bool,
+    /// Once they are taken.
+    has_changes: bool,
     edit_index: u32,
     written_cell_count: u64,
     formula_byte_count: usize,
@@ -57,7 +62,7 @@ pub(super) struct PlannedList {
 impl PlannedList {
     /// The changes so far, to make them before the next edit is planned.
     pub(super) fn take_changes(&mut self) -> Vec<AllowedChange> {
-        self.has_taken_changes |= !self.changes.is_empty();
+        self.has_changes |= !self.changes.is_empty();
         std::mem::take(&mut self.changes)
     }
 
@@ -65,10 +70,9 @@ impl PlannedList {
         self.edit_index
     }
 
-    /// Once all changes are taken. Settings, objects and tabs change without a written
-    /// cell, and rows can go from the end of a sheet without a moved one.
+    /// Moves too, also when no cell moved: rows can go from the end of a sheet.
     pub(super) const fn has_changes(&self) -> bool {
-        !self.is_refused && self.has_taken_changes
+        !self.is_refused && self.has_changes
     }
 
     /// For the whole list, whatever its other edits are.
@@ -110,9 +114,15 @@ impl Planner<'_> {
             return Vec::new();
         }
 
-        let mut rules = self.workbook.validation_rules(sheet_id, areas);
-        rules.retain(|rule| !rule.alert.is_off && rule.condition.is_some());
-        rules
+        let found = self
+            .workbook
+            .objects_on(sheet_id, ObjectType::ValidationRule, areas);
+        found
+            .iter()
+            .filter_map(validation_rule)
+            .filter(|rule| !rule.alert.is_off && rule.condition.is_some())
+            .cloned()
+            .collect()
     }
 
     pub(super) fn report(&mut self, problem: Problem) {
@@ -151,6 +161,7 @@ impl Planner<'_> {
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),
             Edit::ClearCells { target, parts } => self.clear_parts(&target, parts.as_ref()),
+            Edit::MergeCells { target } => self.merge_cells(&target),
 
             Edit::InsertCells { target, shift } => {
                 self.insert_or_delete(&target, LinesEdit::insert(shift))
@@ -182,8 +193,19 @@ impl Planner<'_> {
         if clears(ClearedPart::Styles) {
             is_all_there &= self.add_style(address, None)?;
         }
-        if parts.is_none() || clears(ClearedPart::Content) {
+        let clears_content = parts.is_none() || clears(ClearedPart::Content);
+        if clears_content {
             is_all_there &= self.add_clear(address)?;
+        }
+        // The content takes them along.
+        if clears(ClearedPart::Links) && !clears_content {
+            is_all_there &= !self.clear_objects(address, ObjectType::Link)?;
+        }
+        if clears(ClearedPart::Notes) {
+            is_all_there &= !self.clear_notes(address)?;
+        }
+        if clears(ClearedPart::ValidationRules) {
+            is_all_there &= !self.clear_objects(address, ObjectType::ValidationRule)?;
         }
 
         self.report_unchanged(address, is_all_there);
@@ -237,6 +259,10 @@ impl Planner<'_> {
             }
         }
 
+        // As in Excel: a link goes with the content, and its look stays.
+        let open: Vec<_> = pieces.iter().map(AskedCells::Content).collect();
+        is_all_there &= !self.take_cells(&open, ObjectType::Link, |_| false)?;
+
         let clearable = ClearableCells::ask(pieces, self.workbook)
             .map_err(|cells| Box::new(fixed_problem(cells, &sheet)))?;
         for cells in clearable {
@@ -244,6 +270,34 @@ impl Planner<'_> {
         }
 
         Ok(is_all_there)
+    }
+
+    /// Returns whether there was one.
+    fn clear_notes(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
+        let sheet = sheet_of(self.workbook, address)?;
+        let place = ObjectPlace::on_sheet(sheet.clone());
+
+        Ok(self.remove_notes(&sheet, &place, address.areas()))
+    }
+
+    /// Returns whether one was on these cells.
+    fn clear_objects(
+        &mut self,
+        address: &A1Reference,
+        object_type: ObjectType,
+    ) -> Result<bool, Refusal> {
+        let sheet = sheet_of(self.workbook, address)?;
+        let mut pieces = Vec::new();
+        for &area in address.areas() {
+            let target = Target {
+                sheet: &sheet,
+                area: without_unused_lines(area, sheet.cells),
+            };
+            pieces.extend(self.ask_locks(&target).open());
+        }
+
+        let open: Vec<_> = pieces.iter().map(AskedCells::Content).collect();
+        self.take_cells(&open, object_type, |_| false)
     }
 
     pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
@@ -322,7 +376,7 @@ impl Planner<'_> {
         };
 
         let reference = target.reference(styles.area());
-        let restyled = allowed(writable.restyle_as_typed(styles), &reference)?;
+        let restyled = allowed(writable.restyle_along(styles), &reference)?;
         self.list.changes.push(restyled);
         if is_text_there {
             self.list.written_cells.push(reference);
@@ -380,6 +434,10 @@ impl Planner<'_> {
         self.refuse(problems);
         let mut is_all_there =
             matches!(pieces.as_slice(), [whole] if whole.cells().area == target.area);
+        if is_clear {
+            let open: Vec<_> = pieces.iter().map(AskedCells::Format).collect();
+            is_all_there &= !self.take_cells(&open, ObjectType::ConditionalFormat, |_| false)?;
+        }
 
         for open in pieces {
             self.check_loaded(target, open.cells())?;
@@ -408,7 +466,7 @@ impl Planner<'_> {
         };
         self.check_loaded(&target, open.cells())?;
 
-        let is_there = self.workbook.is_blank(open.cells());
+        let is_there = self.workbook.first_content(open.cells()).is_none();
         if !is_there {
             self.keep(cells.clear(), target.reference(target.area));
         }
@@ -416,7 +474,11 @@ impl Planner<'_> {
         Ok(is_there)
     }
 
-    fn check_loaded(&self, target: &Target<'_>, cells: &SheetArea) -> Result<(), Refusal> {
+    pub(super) fn check_loaded(
+        &self,
+        target: &Target<'_>,
+        cells: &SheetArea,
+    ) -> Result<(), Refusal> {
         match self.workbook.cells_not_loaded(cells) {
             None => Ok(()),
             Some(unknown) => Err(Box::new(not_loaded_problem(target.reference(unknown)))),
@@ -504,7 +566,7 @@ impl Planner<'_> {
         Ok(false)
     }
 
-    fn check_size(&mut self, target: &Target<'_>) -> Result<(), Refusal> {
+    pub(super) fn check_size(&mut self, target: &Target<'_>) -> Result<(), Refusal> {
         let all = target.sheet.cells;
         if !all.covers(target.area) {
             let reference = target.reference(target.area);
@@ -622,7 +684,7 @@ impl Planner<'_> {
     }
 
     /// Reports the cells that protected ranges close.
-    fn ask_locks(&mut self, target: &Target<'_>) -> JudgedCells {
+    pub(super) fn ask_locks(&mut self, target: &Target<'_>) -> JudgedCells {
         let given = &self.options.permissions;
         let (judged, problems) = JudgedCells::ask(target, self.workbook, given);
         self.refuse(problems);
@@ -641,7 +703,7 @@ impl Planner<'_> {
         });
     }
 
-    fn writable(
+    pub(super) fn writable(
         &self,
         target: &Target<'_>,
         pieces: Vec<OpenCells>,
@@ -674,11 +736,19 @@ impl Planner<'_> {
 }
 
 /// `None` reaches beyond the open cells.
-fn allowed<T>(part: Option<T>, reference: &A1Reference) -> Result<T, Refusal> {
+pub(super) fn allowed<T>(part: Option<T>, reference: &A1Reference) -> Result<T, Refusal> {
     part.ok_or_else(|| {
         let message = format!("The edit reaches from {reference} into locked cells.");
         Box::new(Problem::new(ProblemCode::Protected, message).at(reference.clone()))
     })
+}
+
+fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
+    if let OnDemandObject::ValidationRule(rule) = object.on_demand()? {
+        Some(rule)
+    } else {
+        None
+    }
 }
 
 fn areas_of(pieces: &[OpenCells]) -> Vec<Area> {
@@ -791,7 +861,7 @@ fn part_of(block: &CellBlock, area: Area, piece: Area) -> Result<CellBlock, Refu
     Ok(part.finish())
 }
 
-fn not_possible(action: EditAction) -> Refusal {
+pub(super) fn not_possible(action: EditAction) -> Refusal {
     Box::new(not_possible_problem(action))
 }
 

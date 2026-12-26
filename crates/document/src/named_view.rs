@@ -104,6 +104,8 @@ fn have_own_columns(conditions: &[TableCondition]) -> bool {
 }
 
 impl FollowsCells for NamedView {
+    const PLACE_FIELDS: &'static [&'static str] = &[];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

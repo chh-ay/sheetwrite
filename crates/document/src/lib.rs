@@ -366,7 +366,6 @@ pub use object_type::ObjectType;
 pub use objects::Objects;
 pub use on_demand_object::BoxedOnDemandObject;
 pub use on_demand_object::OnDemandObject;
-pub use opening::positions_of_merges_on_tables;
 pub use packed_column::PackedColumn;
 pub use packed_column::PackedValue;
 pub use packed_column::PackedValues;
