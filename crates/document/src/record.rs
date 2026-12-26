@@ -29,6 +29,7 @@ pub(crate) use patch::change_between;
 pub(crate) use patch::read_onto;
 pub(crate) use patch::ChangedByField;
 pub(crate) use patch::ChangedFields;
+pub(crate) use patch::EntryChange;
 pub use patch::EntryKeys;
 pub use patch::FieldChange;
 pub(crate) use patch::ReadFields;
@@ -132,7 +133,8 @@ pub trait Record: Sized {
     }
 
     /// With the entries of these keys as they are in `source`, or without them if they
-    /// aren't there. `None` for too many entries.
+    /// aren't there. Only a key that the patch adds brings in an entry that this list lacks.
+    /// `None` for too many entries.
     fn with_entries_of(&self, source: &Self, _keys: &EntryKeys) -> Option<Self>
     where
         Self: Clone,

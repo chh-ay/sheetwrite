@@ -261,6 +261,46 @@ fn two_people_change_different_entries_of_one_list() {
 }
 
 #[test]
+fn an_entry_that_somebody_removed_comes_back_only_by_the_undo_of_that() {
+    let first = value("v1", 0, "First");
+    let start = format!(r#"{{"values":[{{"put":{first}}}]}}"#);
+    let renamed = format!(r#"{{"values":[{{"put":{}}}]}}"#, value("v1", 0, "Mine"));
+    let removed = r#"{"values":[{"remove":"v1"}]}"#;
+    let nothing: [&str; 0] = [];
+
+    // My change came first, and my undo comes after the removal.
+    let (mut document, before) = with_a_pivot(&start);
+    let undo_of_mine = document
+        .change_as_this_person(pivot_patch(&before, &renamed))
+        .unwrap();
+    let undo_of_theirs = document
+        .change_made_by(pivot_patch(&before, removed), MadeBy::Peer)
+        .unwrap();
+    document.change_made_by(undo_of_mine, MadeBy::Undo).unwrap();
+    assert_eq!(captions(&pivot_now(&document, &before)), nothing);
+    document
+        .change_made_by(undo_of_theirs, MadeBy::Undo)
+        .unwrap();
+    assert_eq!(captions(&pivot_now(&document, &before)), ["Mine"]);
+
+    // The removal came first, and my change was made without knowing of it.
+    let (mut document, before) = with_a_pivot(&start);
+    let undo_of_theirs = document
+        .change_made_by(pivot_patch(&before, removed), MadeBy::Peer)
+        .unwrap();
+    let undo_of_mine = document
+        .change_as_this_person(pivot_patch(&before, &renamed))
+        .unwrap();
+    assert_eq!(captions(&pivot_now(&document, &before)), nothing);
+    document.change_made_by(undo_of_mine, MadeBy::Undo).unwrap();
+    assert_eq!(captions(&pivot_now(&document, &before)), nothing);
+    document
+        .change_made_by(undo_of_theirs, MadeBy::Undo)
+        .unwrap();
+    assert_eq!(captions(&pivot_now(&document, &before)), ["First"]);
+}
+
+#[test]
 fn the_last_free_entry_of_a_list_goes_to_one_of_two_people() {
     let entries: Vec<_> = (0..255)
         .map(|place| {

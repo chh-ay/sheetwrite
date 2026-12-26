@@ -1,8 +1,8 @@
-use super::{ChangedFields, EntryKeys, FieldChange};
+use super::{ChangedFields, EntryChange, EntryKeys, FieldChange};
 
 #[test]
 fn fields_that_change_together_go_whole_also_when_one_is_a_list_by_key() {
-    let entry = || FieldChange::Entries(EntryKeys(vec![r#""a""#.to_owned()]));
+    let entry = || FieldChange::Entries(EntryKeys(vec![(r#""a""#.to_owned(), EntryChange::Adds)]));
     let names = ["areas", "list", "text"];
     let together = ["areas", "list"];
 
