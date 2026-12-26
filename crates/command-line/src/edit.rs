@@ -5,8 +5,8 @@ use std::path::Path;
 use serde::Serialize;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    change_problem, edits_from_json, A1Reference, BlockCell, ClearedPart, CopiedParts, Edit,
-    EditOptions, EditStatus, Problem, ProblemCode, ProblemSeverity, SheetArea,
+    change_problem, edits_from_json, A1Reference, BlockCell, ClearedPart, CopiedContent,
+    CopiedParts, Edit, EditOptions, EditStatus, Problem, ProblemCode, ProblemSeverity, SheetArea,
 };
 use sheetwrite_engine::Workbook;
 
@@ -48,7 +48,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let source = &asked.calculation.source;
     let target = SaveTarget::of(source, &asked.save)?;
     let edits = read_edits(&asked.edits)?;
-    let mut workbook = WorkbookFile::open(source)?;
+    let mut workbook = WorkbookFile::open_for_edit(source)?;
 
     let refused = |problems| Failure::new(ExitStatus::Refused, problems);
     let not_saved: Vec<_> = (0..)
@@ -93,7 +93,8 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         Calculation::after_edits(&workbook, start, cells.into_store()).map_err(refused)?;
     list.problems.extend(calculation.warnings_after_edits());
 
-    let is_changed = result.status == EditStatus::Changed;
+    // Edits can also cancel each other out. The file then keeps its own results.
+    let is_changed = result.status == EditStatus::Changed && workbook.has_edits();
     let saved_to = match target {
         Some(place) if is_changed => Some(place.save(&workbook, &calculation)?),
         Some(place) => place.save_unchanged(&workbook)?,
@@ -143,6 +144,12 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
 /// be saved.
 fn not_saved_yet(edit: &Edit) -> Option<Problem> {
     let (action, target) = match edit {
+        Edit::CopyCells { target, parts, .. } if takes_results(parts.as_ref()) => {
+            ("copyCells with values", target)
+        }
+        Edit::FillCells { target, parts, .. } if takes_results(parts.as_ref()) => {
+            ("fillCells with values", target)
+        }
         Edit::WriteCells {
             target,
             styles: Some(_),
@@ -174,6 +181,12 @@ fn not_saved_yet(edit: &Edit) -> Option<Problem> {
     let message = format!("The edit {action} can't be saved to a file yet.");
     let problem = Problem::new(ProblemCode::EditNotSupported, message).at(target.clone());
     Some(problem.with_hint("Only the content of cells can be changed here."))
+}
+
+/// Such a copy writes what the engine calculates in place of a formula. It would be saved as fixed
+/// content, also where the engine can't calculate the formula or gets another result than Excel.
+fn takes_results(parts: Option<&CopiedParts>) -> bool {
+    parts.is_some_and(|taken| taken.content == Some(CopiedContent::Values))
 }
 
 fn takes_formats(parts: Option<&CopiedParts>) -> bool {

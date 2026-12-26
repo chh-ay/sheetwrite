@@ -206,19 +206,21 @@ impl<F: Read + Seek> WorkbookReader<F> {
         self.keeps_filled_values = true;
     }
 
-    /// The cells of the pivot tables on the sheet at `index`, with their report filters.
-    pub fn pivot_areas(&mut self, index: usize) -> Result<Vec<Area>> {
-        let Some(sheet_part) = self.sheets.get(index).and_then(|sheet| sheet.part.clone()) else {
-            return Ok(Vec::new());
-        };
+    /// The cells of the pivot tables on the sheet at `index`, with their report filters. A pivot
+    /// whose part is missing or damaged is left out: nothing else in the file depends on it.
+    pub fn pivot_areas(&mut self, index: usize) -> Vec<Area> {
+        let sheet_part = self.sheets.get(index).and_then(|sheet| sheet.part.clone());
+        let related = sheet_part.and_then(|part| self.package.relationships(&part).ok());
 
         let mut areas = Vec::new();
-        for relationship in self.package.relationships(&sheet_part)? {
-            if let Some(part) = part_of(&relationship, PIVOT_TABLES) {
-                areas.extend(read_areas(self.package.xml(part)?)?);
-            }
+        for relationship in related.into_iter().flatten() {
+            let Some(part) = part_of(&relationship, PIVOT_TABLES) else {
+                continue;
+            };
+            let read = self.package.xml(part).and_then(read_areas);
+            areas.extend(read.into_iter().flatten());
         }
-        Ok(areas)
+        areas
     }
 
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.

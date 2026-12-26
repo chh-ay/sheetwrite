@@ -823,6 +823,9 @@ fn an_edit_of_more_than_content_is_refused_and_saves_nothing() {
     for edit in [
         json!({"action": "setCellStyle", "target": "Data!A1", "style": {"font": {"bold": true}}}),
         json!({"action": "copyCells", "source": "Data!A1", "target": "Data!C1"}),
+        // What the engine calculates must not become fixed content.
+        json!({"action": "copyCells", "source": "Data!B1", "target": "Data!B1", "parts": ["values"]}),
+        json!({"action": "fillCells", "source": "Data!B1", "target": "Data!B2", "parts": ["values"]}),
         json!({"action": "clearCells", "target": "Data!A1", "parts": ["content", "styles"]}),
         json!({"action": "insertCells", "target": "Data!1:1"}),
         json!({"action": "deleteCells", "target": "Data!A:A"}),
@@ -954,4 +957,50 @@ fn a_write_into_a_pivot_table_is_refused() {
             assert_eq!(report["problems"][0]["code"], "pivot-output", "{target}");
         }
     }
+}
+
+/// This program would get 4 in C1.
+#[test]
+fn edits_that_cancel_out_leave_the_file_as_it_is() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"C1\"><f>D1+1</f><v>77</v></c>\
+                <c r=\"D1\"><v>3</v></c></row>";
+    let book = one_sheet("cancelled-out.xlsx", rows);
+    let edits = write_edits(
+        "cancelled-out.json",
+        &json!([
+            {"action": "writeCells", "target": "Data!A1", "values": 9},
+            {"action": "writeCells", "target": "Data!A1", "values": 1},
+        ]),
+    );
+    let output = new_path("cancelled-out-saved.xlsx");
+
+    let (exit_code, report) =
+        run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+    assert_eq!(
+        (exit_code, &report["status"]),
+        (0, &json!("unchanged")),
+        "{report}"
+    );
+    assert_eq!(fs::read(&output).unwrap(), fs::read(&book).unwrap());
+}
+
+#[test]
+fn a_damaged_pivot_table_stops_no_command() {
+    let book = write_workbook(&Written {
+        file_name: "damaged-pivot.xlsx",
+        after_sheets: "",
+        sheets: &[("Data", &format!("<sheetData>{ROWS}</sheetData>"))],
+        table: None,
+        pivot: Some("ref=\"D3:E6\"><"),
+    });
+    let path = book.to_str().unwrap();
+    let edits = write_edits(
+        "damaged-pivot.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]),
+    );
+
+    assert_eq!(run(&["inspect", path]).exit_code, 0);
+    let ran = run(&["edit", path, "--edits", &edits]);
+    assert_eq!(ran.exit_code, 0, "{}", ran.messages);
 }

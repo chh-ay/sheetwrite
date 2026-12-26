@@ -52,7 +52,7 @@ pub(crate) struct FileSheet {
     pub(crate) counts: CellCounts,
     /// The rows with the column names of its tables.
     pub(crate) table_headers: Vec<Area>,
-    /// The cells of its pivot tables.
+    /// The cells of its pivot tables, when the file was opened for an edit.
     pub(crate) pivot_areas: Vec<Area>,
     /// The areas that a formula of the sheet fills, by the file.
     pub(crate) filled_areas: Vec<FilledArea>,
@@ -89,13 +89,22 @@ pub(crate) struct CellCounts {
 
 impl WorkbookFile {
     pub(crate) fn open(source: &FileArguments) -> Result<Self, Failure> {
+        Self::open_for(Purpose::Reading, source)
+    }
+
+    /// Also finds what an edit must leave alone.
+    pub(crate) fn open_for_edit(source: &FileArguments) -> Result<Self, Failure> {
+        Self::open_for(Purpose::Editing, source)
+    }
+
+    fn open_for(purpose: Purpose, source: &FileArguments) -> Result<Self, Failure> {
         let limits = if source.trust_file {
             Limits::NONE
         } else {
             Limits::default()
         };
 
-        read_workbook(&source.file, &limits).map_err(|error| {
+        read_workbook(&source.file, &limits, purpose).map_err(|error| {
             let mut problem = error.to_problem();
             problem.message = format!("{}: {}", source.file.display(), problem.message);
             Failure::new(ExitStatus::FileFailed, vec![problem])
@@ -174,7 +183,13 @@ fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>, Error> {
     Ok(std::fs::read(path)?)
 }
 
-fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Reading,
+    Editing,
+}
+
+fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<WorkbookFile, Error> {
     let bytes = read_bytes(path, limits)?;
     let mut workbook = WorkbookReader::open(Cursor::new(bytes.as_slice()), limits)?;
     workbook.keep_filled_values();
@@ -216,7 +231,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             used_area_in_file: None,
             counts: CellCounts::default(),
             table_headers: table_headers_on(&workbook, index),
-            pivot_areas: workbook.pivot_areas(index)?,
+            pivot_areas: Vec::new(),
             filled_areas: Vec::new(),
             block_columns: Vec::new(),
             changed: BTreeMap::new(),
@@ -243,6 +258,12 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
         read.measure();
         read.used_area_in_file = read.used_area;
         sheets.push(read);
+    }
+
+    if purpose == Purpose::Editing {
+        for (index, sheet) in sheets.iter_mut().enumerate() {
+            sheet.pivot_areas = workbook.pivot_areas(index);
+        }
     }
 
     Ok(WorkbookFile {

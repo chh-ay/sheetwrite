@@ -38,13 +38,12 @@ fn areas_of(location: StartTag<'_>) -> Vec<Area> {
         return Vec::new();
     };
 
-    let count = |name: &[u8]| {
+    let count = |name: &[u8], default: u32| {
         let written = location.attribute(name);
-        written
-            .and_then(|text| parse_index(text.bytes()))
-            .unwrap_or(0)
+        let parsed = written.and_then(|text| parse_index(text.bytes()));
+        parsed.unwrap_or(default)
     };
-    let filters = filters_above(body, count(b"rowPageCount"), count(b"colPageCount"));
+    let filters = filters_above(body, count(b"rowPageCount", 0), count(b"colPageCount", 1));
     [Some(body), filters].into_iter().flatten().collect()
 }
 
