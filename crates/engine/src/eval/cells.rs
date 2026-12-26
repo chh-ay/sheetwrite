@@ -6,13 +6,12 @@
 //! rows each one stands for: a function that forgets the empty rest doesn't
 //! compile.
 
-use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::types::{CellRange, StringStorage, Value};
+use crate::convert::u32_from_usize;
+use crate::types::Value;
 
 use super::shape::Extent;
 use column::Column;
 use short::ShortValues;
-use stored::StoredCells;
 
 mod build;
 mod column;
@@ -20,7 +19,6 @@ mod elementwise;
 mod few;
 mod part;
 mod short;
-mod stored;
 #[cfg(test)]
 mod tests;
 mod values;
@@ -94,13 +92,7 @@ struct Tail {
 pub(super) const SHORT_CELLS: usize = 64;
 
 #[derive(Clone)]
-enum Body<'a> {
-    /// The first `rows` stay in their sheet, and a block is made when it is
-    /// read. The others are empty.
-    Stored {
-        cells: Box<StoredCells<'a>>,
-        rows: usize,
-    },
+enum Body {
     /// Up to [`SHORT_CELLS`] values, row by row.
     Short(ShortValues),
     /// Behind a pointer: calls nested inside one another each keep an array on
@@ -118,54 +110,33 @@ struct Blocks {
 
 /// A rectangle of cells, by its written size.
 #[derive(Clone)]
-pub(super) struct Cells<'a> {
+pub(super) struct Cells {
     size: Extent,
-    body: Body<'a>,
+    body: Body,
 }
 
 /// The columns of rows that lie next to each other. A column past the last one
 /// here has the values of the last one.
 #[derive(Clone, Copy)]
-pub(super) struct Columns<'c>(ColumnsOf<'c>);
-
-#[derive(Clone, Copy)]
-enum ColumnsOf<'c> {
-    Stored {
-        cells: &'c StoredCells<'c>,
-        first: usize,
-        count: usize,
-    },
-    Calculated {
-        columns: &'c [Column],
-        first: usize,
-        count: usize,
-    },
+pub(super) struct Columns<'c> {
+    columns: &'c [Column],
+    first: usize,
+    count: usize,
 }
 
 impl<'c> Columns<'c> {
     /// How many columns may differ. The last of them stands for all after it.
-    pub(super) fn distinct_count(self) -> usize {
-        match self.0 {
-            ColumnsOf::Stored { cells, .. } => cells.distinct_columns(),
-            ColumnsOf::Calculated { columns, .. } => columns.len(),
-        }
+    pub(super) const fn distinct_count(self) -> usize {
+        self.columns.len()
     }
+
     pub(super) fn column(self, index: usize) -> ColumnRows<'c> {
-        match self.0 {
-            ColumnsOf::Stored {
-                cells,
-                first,
-                count,
-            } => cells.column(index, first, count),
-            ColumnsOf::Calculated {
-                columns,
-                first,
-                count,
-            } => columns
-                .get(index)
-                .or_else(|| columns.last())
-                .map_or(ColumnRows::EMPTY, |column| column.rows(first, count)),
-        }
+        self.columns
+            .get(index)
+            .or_else(|| self.columns.last())
+            .map_or(ColumnRows::EMPTY, |column| {
+                column.rows(self.first, self.count)
+            })
     }
 }
 
@@ -181,7 +152,7 @@ pub(super) enum Rows<'c> {
 
 impl Rows<'_> {
     /// How many columns there are before the last one repeats.
-    pub(super) fn distinct_columns(self) -> usize {
+    pub(super) const fn distinct_columns(self) -> usize {
         match self {
             Self::Each(columns) => columns.distinct_count(),
             Self::Same(values) => values.len(),
@@ -235,35 +206,12 @@ pub(super) struct Run<'c> {
     pub(super) rows: Rows<'c>,
 }
 
-impl<'a> Cells<'a> {
-    /// The cells of `range`, read where `sheet` stores them. Its formulas are
-    /// calculated already. `None` for a sheet that is loaded page by page.
-    pub(super) fn of_range(
-        range: CellRange,
-        sheet: &'a crate::cells::CellStorage,
-        texts: &'a StringStorage,
-    ) -> Option<Self> {
-        let size = Extent {
-            rows: usize_from_u32(range.row_end - range.row_start) + 1,
-            columns: usize_from_u32(range.col_end - range.col_start) + 1,
-        };
-        let stored = StoredCells::of(range, sheet, texts)?;
-        let rows = stored.row_count(size.rows);
-
-        Some(Self {
-            size,
-            body: Body::Stored {
-                cells: Box::new(stored),
-                rows,
-            },
-        })
-    }
-
+impl Cells {
     /// An array of `size` from its `values`, row by row.
-    pub(super) fn from_rows(size: Extent, values: Vec<Value>) -> Cells<'static> {
+    pub(super) fn from_rows(size: Extent, values: Vec<Value>) -> Self {
         debug_assert_eq!(values.len(), size.cells(), "a value for each cell");
         if values.len() <= SHORT_CELLS {
-            return Cells::short(size, values.into());
+            return Self::short(size, values.into());
         }
 
         if size.rows == 1 {
@@ -275,18 +223,18 @@ impl<'a> Cells<'a> {
     }
 
     /// An array of `size` in blocks, however short it is.
-    fn blocks_of(size: Extent, values: &mut dyn Iterator<Item = Value>) -> Cells<'static> {
+    fn blocks_of(size: Extent, values: &mut dyn Iterator<Item = Value>) -> Self {
         let mut cells = CellsBuilder::new(size);
         cells.push_rows(size.rows, size.columns, values);
-        cells.finish()
+        cells.finish_in_blocks()
     }
 
     /// An array of empty cells.
     #[cold]
     #[inline(never)]
-    pub(super) fn empty(size: Extent) -> Cells<'static> {
+    pub(super) fn empty(size: Extent) -> Self {
         if size.cells() <= SHORT_CELLS {
-            return Cells::short(size, vec![Value::Blank; size.cells()].into());
+            return Self::short(size, vec![Value::Blank; size.cells()].into());
         }
 
         let mut cells = CellsBuilder::new(size);
@@ -295,13 +243,13 @@ impl<'a> Cells<'a> {
     }
 
     /// An array of one cell.
-    pub(super) const fn one(value: Value) -> Cells<'static> {
-        Cells::short(Extent::CELL, ShortValues::One(value))
+    pub(super) const fn one(value: Value) -> Self {
+        Self::short(Extent::CELL, ShortValues::One(value))
     }
 
     /// An array of up to [`SHORT_CELLS`] `values`, row by row.
-    const fn short(size: Extent, values: ShortValues) -> Cells<'static> {
-        Cells {
+    const fn short(size: Extent, values: ShortValues) -> Self {
+        Self {
             size,
             body: Body::Short(values),
         }
@@ -316,7 +264,6 @@ impl<'a> Cells<'a> {
     ) -> usize {
         let of_values = |values: &[Value]| values.iter().map(&of_value).sum::<usize>();
         let long = match &self.body {
-            Body::Stored { .. } => return 0,
             Body::Short(values) => return of_values(values.as_slice()),
             Body::Long(blocks) => blocks,
         };
@@ -340,7 +287,7 @@ impl<'a> Cells<'a> {
         }
 
         let values = self.written_out();
-        Cells::short(self.size, values.into())
+        Self::short(self.size, values.into())
     }
 
     /// How many values are written out.
@@ -366,21 +313,20 @@ impl<'a> Cells<'a> {
 
     /// `rows` numbers in one column, counting up from `first`.
     pub(super) fn counting(first: f64, rows: usize) -> Self {
-        let mut cells = CellsBuilder::new(Extent { rows, columns: 1 });
+        let size = Extent { rows, columns: 1 };
+        if rows <= SHORT_CELLS {
+            let numbers = Rows::Counting(first);
+            let values = (0..rows).map(|row| numbers.value(row, 0));
+            return Self::from_rows(size, values.collect());
+        }
+
+        let mut cells = CellsBuilder::new(size);
         cells.push_tail(TailRow::Counting(first), rows);
-        cells.finish().shortened()
+        cells.finish()
     }
 
     pub(super) const fn size(&self) -> Extent {
         self.size
-    }
-
-    /// The range that these cells are, or `None` for a calculated array.
-    pub(super) const fn range(&self) -> Option<CellRange> {
-        match &self.body {
-            Body::Stored { cells, .. } => Some(cells.range()),
-            Body::Short(_) | Body::Long(_) => None,
-        }
     }
 
     /// The value at `row` and `column`. The block is found without a search.
@@ -390,7 +336,7 @@ impl<'a> Cells<'a> {
             Body::Long(long) if row < long.rows => {
                 long.blocks.as_slice()[row >> BLOCK_SHIFT].value(row % BLOCK_ROWS, column)
             }
-            Body::Stored { .. } | Body::Long(_) => self.run_from(row).rows.value(0, column),
+            Body::Long(_) => self.run_from(row).rows.value(0, column),
         }
     }
 
@@ -412,26 +358,16 @@ impl<'a> Cells<'a> {
                 let in_row = &values.as_slice()[start..start + self.size.columns];
                 (1, Rows::Same(in_row))
             }
-            Body::Stored { rows, .. } if row >= *rows => (self.size.rows - row, Rows::Empty),
             Body::Long(blocks) if row >= blocks.rows => return blocks.tail_from(row),
-            Body::Stored { cells, rows } => {
-                let count = cells.rows_left_in_page(row).min(rows - row);
-                let columns = ColumnsOf::Stored {
-                    cells,
-                    first: row,
-                    count,
-                };
-                (count, Rows::Each(Columns(columns)))
-            }
             Body::Long(long) => {
                 let first = row % BLOCK_ROWS;
                 let count = (BLOCK_ROWS - first).min(long.rows - row);
                 let rows = match &long.blocks.as_slice()[row >> BLOCK_SHIFT] {
-                    Block::Columns(columns) => Rows::Each(Columns(ColumnsOf::Calculated {
+                    Block::Columns(columns) => Rows::Each(Columns {
                         columns: columns.as_slice(),
                         first,
                         count,
-                    })),
+                    }),
                     Block::Empty => Rows::Empty,
                 };
                 (count, rows)
@@ -449,7 +385,7 @@ impl<'a> Cells<'a> {
     pub(super) const fn short_values_mut(&mut self) -> Option<&mut [Value]> {
         match &mut self.body {
             Body::Short(values) => Some(values.as_mut_slice()),
-            Body::Stored { .. } | Body::Long(_) => None,
+            Body::Long(_) => None,
         }
     }
 
@@ -457,7 +393,7 @@ impl<'a> Cells<'a> {
     pub(super) const fn short_values(&self) -> Option<&[Value]> {
         match &self.body {
             Body::Short(values) => Some(values.as_slice()),
-            Body::Stored { .. } | Body::Long(_) => None,
+            Body::Long(_) => None,
         }
     }
 }
@@ -490,40 +426,4 @@ pub(super) fn text_length(value: &Value) -> usize {
         Value::Text(text) => text.len(),
         Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
     }
-}
-
-/// Rows of several arrays, cut where any of them is.
-pub(super) struct SharedRun<'c, const COUNT: usize> {
-    pub(super) first: usize,
-    pub(super) count: usize,
-    pub(super) rows: [Rows<'c>; COUNT],
-}
-
-/// The rows of `arrays`, which have the same number of them, side by side. A
-/// column of `rows` may be longer than `count`.
-pub(super) fn shared_runs<'c, const COUNT: usize>(
-    arrays: [&'c Cells<'_>; COUNT],
-) -> impl Iterator<Item = SharedRun<'c, COUNT>> {
-    let row_count = arrays.first().map_or(0, |cells| cells.size.rows);
-    debug_assert!(
-        arrays.iter().all(|cells| cells.size.rows == row_count),
-        "the caller stretches the arrays to one size first"
-    );
-
-    let mut next = 0;
-    std::iter::from_fn(move || {
-        if next >= row_count {
-            return None;
-        }
-
-        let runs = arrays.map(|cells| cells.run_from(next));
-        let count = runs.iter().map(|run| run.count).min()?;
-        let shared = SharedRun {
-            first: next,
-            count,
-            rows: runs.map(|run| run.rows),
-        };
-        next += count;
-        Some(shared)
-    })
 }

@@ -36,7 +36,7 @@ const fn own_line(count: usize, line: usize) -> Option<usize> {
 pub(in crate::eval) enum Source<'c> {
     /// The same in every element.
     Value(&'c Value),
-    Cells(&'c Cells<'c>),
+    Cells(&'c Cells),
 }
 
 impl Source<'_> {
@@ -59,7 +59,7 @@ struct Part<'c> {
 
 impl<'c> Source<'c> {
     /// A copy in blocks of a short array with several rows.
-    fn in_blocks(&self) -> Option<Cells<'static>> {
+    fn in_blocks(&self) -> Option<Cells> {
         match self {
             Self::Cells(cells) if cells.size().rows > 1 => {
                 let values = cells.short_values()?;
@@ -120,15 +120,11 @@ impl<'c> Part<'c> {
     /// How many columns of a result with `columns` may differ. The last of them
     /// stands for the others.
     fn distinct_columns(self, columns: usize) -> usize {
-        if self.columns == 1 {
-            return 1;
-        }
-
         let held = match self.rows {
             Some(rows) => rows.distinct_columns(),
             None => 1,
         };
-        let is_outside_after = self.columns < columns;
+        let is_outside_after = own_line(self.columns, columns - 1).is_none();
         if is_outside_after {
             self.columns + 1
         } else {
@@ -315,7 +311,7 @@ impl<'c> ShortOperand<'c> {
     }
 
     /// The operand's values in a result of `size`.
-    pub(in crate::eval) fn stretched(self, size: Extent) -> Cells<'static> {
+    pub(in crate::eval) fn stretched(self, size: Extent) -> Cells {
         let mut all = Vec::with_capacity(size.cells());
         for row in 0..size.rows {
             all.extend((0..size.columns).map(|column| self.value(row, column).clone()));
@@ -328,10 +324,9 @@ impl<'c> ShortOperand<'c> {
         self.at(row, column).unwrap_or(&OUTSIDE)
     }
 
-    /// Whether the operand has a value for each cell of a result of `size`.
+    /// Whether the operand has a value for each cell of a result of `size`, which isn't smaller.
     pub(in crate::eval) const fn covers(self, size: Extent) -> bool {
-        (self.size.rows == 1 || self.size.rows == size.rows)
-            && (self.size.columns == 1 || self.size.columns == size.columns)
+        self.at(size.rows - 1, size.columns - 1).is_some()
     }
 
     /// `None` outside a smaller array.
@@ -350,7 +345,7 @@ impl<'c> ShortOperand<'c> {
 fn short_cells(
     size: Extent,
     mut at: impl FnMut(usize, usize) -> FormulaResult<Value>,
-) -> FormulaResult<Cells<'static>> {
+) -> FormulaResult<Cells> {
     if size.cells() == 1 {
         return Ok(Cells::short(size, ShortValues::One(at(0, 0)?)));
     }
@@ -378,7 +373,9 @@ fn number_pair<'c>(
 }
 
 /// The operands' values at one place of the result, each read when it is asked for.
-pub(in crate::eval) enum Elements<'e, 'c> {
+pub(in crate::eval) struct Elements<'e, 'c>(Place<'e, 'c>);
+
+enum Place<'e, 'c> {
     Short {
         operands: &'e [ShortOperand<'c>],
         row: usize,
@@ -387,8 +384,8 @@ pub(in crate::eval) enum Elements<'e, 'c> {
     Rows {
         columns: &'e [Element<'c>],
         row: usize,
-        /// Whether a number was read that is another one in each row.
-        has_read_count: &'e Cell<bool>,
+        /// Set when a number is read that is another one in each row, for a caller that asks.
+        has_read_count: Option<&'e Cell<bool>>,
     },
 }
 
@@ -396,15 +393,15 @@ impl Elements<'_, '_> {
     /// The value of operand `index`; empty for one that wasn't given.
     #[inline]
     pub(in crate::eval) fn value(&self, index: usize) -> Value {
-        match *self {
-            Self::Short {
+        match self.0 {
+            Place::Short {
                 operands,
                 row,
                 column,
             } => operands
                 .get(index)
                 .map_or(Value::Blank, |operand| operand.value(row, column).clone()),
-            Self::Rows {
+            Place::Rows {
                 columns,
                 row,
                 has_read_count,
@@ -415,8 +412,8 @@ impl Elements<'_, '_> {
                 else {
                     return Value::Blank;
                 };
-                if matches!(rows, RowsOfColumn::Counting(_)) && !is_one_row {
-                    has_read_count.set(true);
+                if let Some(flag) = has_read_count.filter(|_| self.counts(index)) {
+                    flag.set(true);
                 }
 
                 rows.value(if is_one_row { 0 } else { row })
@@ -426,25 +423,25 @@ impl Elements<'_, '_> {
 
     /// Whether an operand is smaller than the result and has nothing here.
     pub(in crate::eval) fn has_outside(&self) -> bool {
-        match *self {
-            Self::Short {
+        match self.0 {
+            Place::Short {
                 operands,
                 row,
                 column,
             } => operands
                 .iter()
                 .any(|operand| operand.at(row, column).is_none()),
-            Self::Rows { columns, .. } => columns.iter().any(|element| element.is_outside),
+            Place::Rows { columns, .. } => columns.iter().any(|element| element.is_outside),
         }
     }
 
     /// Whether operand `index` is a number that counts up from row to row.
     /// What doesn't read it is the same in all of them.
     pub(in crate::eval) fn counts(&self, index: usize) -> bool {
-        match *self {
-            // An operand that counts has no short form, and with one of them all go by rows.
-            Self::Short { .. } => false,
-            Self::Rows { columns, .. } => columns.get(index).is_some_and(|element| {
+        match self.0 {
+            // Short arrays hold plain numbers, those of `ROW` too.
+            Place::Short { .. } => false,
+            Place::Rows { columns, .. } => columns.get(index).is_some_and(|element| {
                 !element.is_one_row && matches!(element.rows, RowsOfColumn::Counting(_))
             }),
         }
@@ -455,13 +452,13 @@ impl Elements<'_, '_> {
 /// loops are compiled once and not for each function that uses them.
 pub(in crate::eval) type Calculate<'f> = dyn FnMut(&Elements<'_, '_>) -> FormulaResult<Value> + 'f;
 
-/// How often a calculation is done for rows that all show the same.
+/// How often a calculation is done for elements whose operands all show the same.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::eval) enum Repeats {
     /// Once for all of them.
     Once,
     /// For each one, because it draws a random number.
-    EachRow,
+    EachElement,
 }
 
 /// Rows of all operands, cut where any of them is.
@@ -472,9 +469,12 @@ struct OperandRows<'c> {
 }
 
 impl<'c> OperandRows<'c> {
-    fn from(operands: &[Source<'c>], size: Extent, row: usize) -> Self {
+    fn from(operands: &[Source<'c>], size: Extent, row: usize, repeats: Repeats) -> Self {
         let mut count = size.rows - row;
-        let mut distinct_columns = 1;
+        let mut distinct_columns = match repeats {
+            Repeats::Once => 1,
+            Repeats::EachElement => size.columns,
+        };
         let mut parts = Vec::with_capacity(operands.len());
         for operand in operands {
             let (part, part_count) = operand.part_from(row, size.rows - row);
@@ -509,11 +509,11 @@ impl<'c> OperandRows<'c> {
         let has_read_count = Cell::new(false);
         let mut same = Vec::new();
         for index in 0..self.distinct_columns {
-            same.push(calculate(&Elements::Rows {
+            same.push(calculate(&Elements(Place::Rows {
                 columns: &self.column(index),
                 row: 0,
-                has_read_count: &has_read_count,
-            })?);
+                has_read_count: Some(&has_read_count),
+            }))?);
             if has_read_count.get() && !is_one_row {
                 return Ok(None);
             }
@@ -529,7 +529,6 @@ impl<'c> OperandRows<'c> {
         of_numbers: Option<&dyn NumberRule>,
         calculate: &mut Calculate<'_>,
     ) -> FormulaResult<Vec<ColumnValues>> {
-        let has_read_count = Cell::new(false);
         let mut block = Vec::new();
         for index in 0..self.distinct_columns {
             let columns = self.column(index);
@@ -540,11 +539,11 @@ impl<'c> OperandRows<'c> {
 
             let mut values = ColumnValues::with_capacity(count);
             for row in 0..count {
-                values.push(calculate(&Elements::Rows {
+                values.push(calculate(&Elements(Place::Rows {
                     columns: &columns,
                     row,
-                    has_read_count: &has_read_count,
-                })?);
+                    has_read_count: None,
+                }))?);
             }
             block.push(values);
         }
@@ -560,34 +559,36 @@ pub(in crate::eval) fn calculate_elements(
     size: Extent,
     repeats: Repeats,
     calculate: &mut Calculate<'_>,
-) -> FormulaResult<Cells<'static>> {
+) -> FormulaResult<Cells> {
     calculate_pairs(operands, size, repeats, None, calculate)
 }
 
 /// [`calculate_elements`] with a shorter way for two columns of numbers.
 /// `#NUM!` when the values that differ need more memory than an array may have:
 /// `ROW(A:A)*COLUMN(1:1)` has 17 billion of them, `A:B&""` a few.
+#[expect(
+    clippy::expect_used,
+    reason = "every array as small as that is a short one"
+)]
 pub(in crate::eval) fn calculate_pairs(
     operands: &[Source<'_>],
     size: Extent,
     repeats: Repeats,
     of_numbers: Option<&dyn NumberRule>,
     calculate: &mut Calculate<'_>,
-) -> FormulaResult<Cells<'static>> {
+) -> FormulaResult<Cells> {
     if size.cells() <= SHORT_CELLS {
-        let short: Option<Vec<ShortOperand<'_>>> = operands
+        let short: Vec<ShortOperand<'_>> = operands
             .iter()
-            .map(|&operand| ShortOperand::of(operand))
+            .map(|&operand| ShortOperand::of(operand).expect("no larger than the result"))
             .collect();
-        if let Some(operands) = &short {
-            return short_cells(size, |row, column| {
-                calculate(&Elements::Short {
-                    operands,
-                    row,
-                    column,
-                })
-            });
-        }
+        return short_cells(size, |row, column| {
+            calculate(&Elements(Place::Short {
+                operands: &short,
+                row,
+                column,
+            }))
+        });
     }
     // Only a single row or a few are wider than a sheet.
     if size.columns > SPILL_MAX_COLS && size.cells() > SPILL_MAX_CELLS {
@@ -595,7 +596,7 @@ pub(in crate::eval) fn calculate_pairs(
     }
 
     // A short array gives its rows one at a time, which would cut the others.
-    let in_blocks: Vec<Option<Cells<'_>>> = operands.iter().map(Source::in_blocks).collect();
+    let in_blocks: Vec<Option<Cells>> = operands.iter().map(Source::in_blocks).collect();
     let sources: Vec<Source<'_>> = operands
         .iter()
         .zip(&in_blocks)
@@ -606,7 +607,7 @@ pub(in crate::eval) fn calculate_pairs(
     let mut held_cells = 0;
     let mut row = 0;
     while row < size.rows {
-        let rows = OperandRows::from(&sources, size, row);
+        let rows = OperandRows::from(&sources, size, row, repeats);
         // A single row at the end of a longer array belongs to its last block.
         let may_be_same =
             size.rows == 1 || repeats == Repeats::Once && (rows.count > 1 || rows.shows_one_row());

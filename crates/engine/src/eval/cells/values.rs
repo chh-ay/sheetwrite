@@ -13,13 +13,13 @@ pub(in crate::eval) type EachValue<'f> = dyn FnMut(Value) -> FormulaResult<()> +
 /// Reads an array whose cells are asked for row by row. It keeps the rows that
 /// it is in, so that a cell costs no search for its place.
 pub(in crate::eval) struct CellsInOrder<'c> {
-    cells: &'c Cells<'c>,
+    cells: &'c Cells,
     rows: Range<usize>,
     columns: Vec<RowsOfColumn<'c>>,
 }
 
 impl<'c> CellsInOrder<'c> {
-    pub(in crate::eval) const fn of(cells: &'c Cells<'c>) -> Self {
+    pub(in crate::eval) const fn of(cells: &'c Cells) -> Self {
         Self {
             cells,
             rows: 0..0,
@@ -67,7 +67,7 @@ impl<'c> CellsInOrder<'c> {
     }
 }
 
-impl Cells<'_> {
+impl Cells {
     /// Whether any value is an error, found without copying one.
     pub(in crate::eval) fn has_errors(&self) -> bool {
         let is_error = |value: &Value| matches!(value, Value::Error(_));
