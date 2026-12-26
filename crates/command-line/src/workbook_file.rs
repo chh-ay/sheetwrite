@@ -186,6 +186,7 @@ fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>, Error> {
 fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
     let bytes = read_bytes(path, limits)?;
     let mut workbook = WorkbookReader::open(Cursor::new(bytes.as_slice()), limits)?;
+    workbook.keep_filled_values();
     let mut problems: Vec<Problem> = workbook.problems().cloned().collect();
     let own_names = names_defined_by(&workbook);
     let names = workbook.names();
@@ -320,6 +321,13 @@ impl WorkbookFile {
     }
 }
 
+/// What the file saved in a cell that a formula in another one fills.
+pub(crate) struct FilledCell<'a> {
+    pub(crate) at: CellPos,
+    pub(crate) value: BlockCell<'a>,
+    pub(crate) formula_at: CellPos,
+}
+
 /// What an edit does to the cells of one sheet.
 pub(crate) enum ChangedCells {
     Written {
@@ -343,7 +351,46 @@ impl FileSheet {
     /// The same as the file has them.
     pub(crate) fn cells_of_file(&self) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
         let blocks = self.blocks.iter();
-        blocks.flat_map(|placed| cells_of(placed, area_of(placed)))
+        blocks.flat_map(|placed| cells_of(placed.first, &placed.block, area_of(placed)))
+    }
+
+    /// What the file saved in the cells that formulas fill, for the formulas that no edit replaced.
+    pub(crate) fn filled_cells(&self) -> impl Iterator<Item = FilledCell<'_>> {
+        self.filled_areas.iter().flat_map(|filled| {
+            self.filled_in(filled.area).map(|(at, value)| FilledCell {
+                at,
+                value,
+                formula_at: filled.area.first(),
+            })
+        })
+    }
+
+    /// What the file saved in those cells of the area that a formula in another one fills.
+    pub(crate) fn filled_in(&self, area: Area) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
+        self.blocks.iter().flat_map(move |placed| {
+            let values = placed.filled.iter();
+            values.flat_map(move |block| {
+                let shared = area_of(placed).and_then(|own| own.intersection(area));
+                cells_of(placed.first, block, shared)
+            })
+        })
+    }
+
+    /// The cells that the replaced formulas filled in the file and that no edit wrote.
+    pub(crate) fn cells_left_by_formulas(&self) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
+        let left = self.replaced_formulas().flat_map(|(at, formula)| {
+            let last = last_filled_by(at, BlockCell::Formula(formula));
+            self.filled_in(Area::new(at, last))
+        });
+        left.filter(|(at, _)| !self.is_changed(*at))
+    }
+
+    pub(crate) fn formula_at(&self, at: CellPos) -> Option<&str> {
+        let BlockCell::Formula(formula) = self.cell(at) else {
+            return None;
+        };
+
+        Some(formula.text())
     }
 
     /// Those of [`Self::cells`] in the area.
@@ -351,7 +398,7 @@ impl FileSheet {
         let blocks = self.blocks.iter();
         let of_file = blocks.flat_map(move |placed| {
             let shared = area_of(placed).and_then(|own| own.intersection(area));
-            cells_of(placed, shared)
+            cells_of(placed.first, &placed.block, shared)
         });
         let changed = self.changed.range(area.first()..=area.last());
         let of_edits = changed
@@ -366,6 +413,22 @@ impl FileSheet {
 
     pub(crate) fn is_changed(&self, at: CellPos) -> bool {
         self.changed.contains_key(&at)
+    }
+
+    pub(crate) fn has_changes_in(&self, area: Area) -> bool {
+        let mut changed = self.changed.range(area.first()..=area.last());
+        changed.any(|(at, _)| area.contains(*at))
+    }
+
+    /// What the file shows in the cell, also when a formula in another one fills it.
+    pub(crate) fn shown_in_file(&self, at: CellPos) -> BlockCell<'_> {
+        match self.cell_in_file(at) {
+            BlockCell::Blank => {
+                let filled = self.filled_in(Area::new(at, at)).next();
+                filled.map_or(BlockCell::Blank, |(_, value)| value)
+            }
+            own => own,
+        }
     }
 
     /// The formulas of the file in cells that edits wrote or cleared.
@@ -509,11 +572,11 @@ fn area_of(placed: &PlacedBlock) -> Option<Area> {
 
 /// The cells of the block that hold something, in a part of its area.
 fn cells_of(
-    placed: &PlacedBlock,
+    first: CellPos,
+    block: &CellBlock,
     part: Option<Area>,
 ) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
-    let content = placed.block.content();
-    let first = placed.first;
+    let content = block.content();
     let offsets = part.into_iter().flat_map(move |area| {
         let rows = area.first().row.index()..=area.last().row.index();
         let columns = area.first().col.index()..=area.last().col.index();
@@ -541,7 +604,7 @@ pub(crate) fn offsets_of(block: &CellBlock) -> impl Iterator<Item = CellOffset> 
     columns.flat_map(move |column| (0..size.rows.get()).map(move |row| CellOffset { row, column }))
 }
 
-/// The last cell that a formula fills. The file leaves the others blank here.
+/// The last cell that a formula fills. The others are in [`FileSheet::filled_cells`].
 pub(crate) fn last_filled_by(at: CellPos, cell: BlockCell<'_>) -> CellPos {
     let BlockCell::Formula(formula) = cell else {
         return at;

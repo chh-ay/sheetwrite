@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use serde::ser::{Error, SerializeSeq};
+use serde::ser::{Error, SerializeStruct};
 use serde::{Serialize, Serializer};
 use serde_json::value::RawValue;
 use sheetwrite_document::{to_json, Problem, ProblemSeverity};
@@ -36,6 +36,8 @@ pub(crate) struct Outcome {
     pub(crate) status: ExitStatus,
     pub(crate) report: Box<dyn Report>,
     pub(crate) missing_zone: Option<MissingZone>,
+    /// The path of the workbook that was written.
+    pub(crate) saved_to: Option<String>,
 }
 
 pub(crate) trait Report {
@@ -75,12 +77,25 @@ impl Failure {
 }
 
 /// The problems of a report or a failure, and how many more there are.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub(crate) struct ProblemList {
-    #[serde(serialize_with = "write_each")]
     pub(crate) problems: Vec<Problem>,
     pub(crate) omitted_problem_count: usize,
+}
+
+impl Serialize for ProblemList {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // The document crate alone knows how a problem is written.
+        let written = self.problems.iter().map(to_json).map(RawValue::from_string);
+        let listed: Vec<_> = written
+            .collect::<Result<_, _>>()
+            .map_err(S::Error::custom)?;
+
+        let mut fields = serializer.serialize_struct("ProblemList", 2)?;
+        fields.serialize_field("problems", &listed)?;
+        fields.serialize_field("omittedProblemCount", &self.omitted_problem_count)?;
+        fields.end()
+    }
 }
 
 impl ProblemList {
@@ -120,17 +135,6 @@ impl From<Vec<Problem>> for ProblemList {
             omitted_problem_count: 0,
         }
     }
-}
-
-/// The document crate alone knows how a problem is written.
-fn write_each<S: Serializer>(problems: &[Problem], serializer: S) -> Result<S::Ok, S::Error> {
-    let mut list = serializer.serialize_seq(Some(problems.len()))?;
-    for problem in problems {
-        let written = RawValue::from_string(to_json(problem)).map_err(S::Error::custom)?;
-        list.serialize_element(&written)?;
-    }
-
-    list.end()
 }
 
 /// `1 formula`, `2 formulas`.

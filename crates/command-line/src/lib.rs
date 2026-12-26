@@ -36,6 +36,35 @@ pub fn run(
     output: &mut impl Write,
     messages: &mut impl Write,
 ) -> ExitStatus {
+    let answer = answer(command_line, output, messages);
+    match answer.written {
+        Ok(()) => answer.status,
+        // Whoever reads the report stopped reading, as `head` does. The command itself is done.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => answer.status,
+        Err(error) => {
+            let saved = match answer.saved_to {
+                Some(path) => format!("The workbook is saved to {path}, but the"),
+                None => "The".to_owned(),
+            };
+            // The messages can be closed too, and then only the status is left.
+            let _is_read = writeln!(messages, "{saved} report couldn't be written: {error}");
+            ExitStatus::FileFailed
+        }
+    }
+}
+
+struct Answer {
+    status: ExitStatus,
+    /// Whether the report could be written.
+    written: io::Result<()>,
+    saved_to: Option<String>,
+}
+
+fn answer(
+    command_line: impl IntoIterator<Item = OsString>,
+    output: &mut impl Write,
+    messages: &mut impl Write,
+) -> Answer {
     let arguments = match Arguments::try_parse_from(command_line) {
         Ok(arguments) => arguments,
         Err(usage) => return write_usage(&usage, output, messages),
@@ -47,36 +76,22 @@ pub fn run(
         Command::Recalc(asked) => recalculate::run(asked),
         Command::Edit(asked) => edit::run(asked),
     };
-
-    let (status, written) = match result {
-        Ok(outcome) => {
-            let written = write_outcome(&outcome, arguments.json, output, messages);
-            (outcome.status, written)
-        }
-        Err(failure) => {
-            let written = write_failure(&failure, arguments.json, output, messages);
-            (failure.status, written)
-        }
-    };
-
-    match written {
-        Ok(()) => status,
-        // Whoever reads the report stopped reading, as `head` does. The command itself is done.
-        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => status,
-        Err(error) => {
-            // The messages can be closed too, and then only the status is left.
-            let _is_read = writeln!(messages, "The report couldn't be written: {error}");
-            ExitStatus::FileFailed
-        }
+    match result {
+        Ok(outcome) => Answer {
+            status: outcome.status,
+            written: write_outcome(&outcome, arguments.json, output, messages),
+            saved_to: outcome.saved_to,
+        },
+        Err(failure) => Answer {
+            status: failure.status,
+            written: write_failure(&failure, arguments.json, output, messages),
+            saved_to: None,
+        },
     }
 }
 
 /// Help and the version are asked for, so they are output and no failure.
-fn write_usage(
-    usage: &clap::Error,
-    output: &mut impl Write,
-    messages: &mut impl Write,
-) -> ExitStatus {
+fn write_usage(usage: &clap::Error, output: &mut impl Write, messages: &mut impl Write) -> Answer {
     let text = usage.render();
     let (status, written) = if usage.use_stderr() {
         (ExitStatus::WrongArguments, write!(messages, "{text}"))
@@ -84,7 +99,11 @@ fn write_usage(
         (ExitStatus::Done, write!(output, "{text}"))
     };
 
-    written.map_or(ExitStatus::FileFailed, |()| status)
+    Answer {
+        status,
+        written,
+        saved_to: None,
+    }
 }
 
 fn write_outcome(

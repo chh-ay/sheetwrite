@@ -117,26 +117,97 @@ fn recalc_and_edit_can_save_in_place() {
     assert_eq!(fs::read(&book).unwrap(), bytes);
 }
 
-/// `B1` has another result here than in the file, and nothing says whether the edit reaches it.
+/// The file's result of a replaced formula is what the others read, also where ours is another one.
+/// `F1` has a wrong result too, but it reads nothing that changes.
 #[test]
-fn an_edit_whose_reach_nobody_can_tell_is_refused() {
-    let rows = "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">MYMACRO(1)</f><v>1</v></c>\
-                <c r=\"B1\"><f>1+1</f><v>99</v></c></row><row r=\"2\"><c r=\"A2\"><v>2</v></c></row>";
-    let book = one_sheet("unknown-reach.xlsx", rows);
-    let edits = write_edits(
-        "unknown-reach.json",
-        &json!([{"action": "writeCells", "target": "Data!A1:A2", "values": [[1], [2]]}]),
-    );
-    let output = new_path("unknown-reach-saved.xlsx");
+fn an_edit_renews_every_result_that_depends_on_it() {
+    let stale = "<c r=\"F1\"><f>1+1</f><v>99</v></c>";
+    let second = |value| format!("<row r=\"2\"><c r=\"A2\">{value}</c></row>");
+    for (name, rows, edited, values, written, results) in [
+        (
+            "stale",
+            format!(
+                "<row r=\"1\"><c r=\"A1\"><f>1+1</f><v>99</v></c>\
+                 <c r=\"B1\"><f>A1*2</f><v>198</v></c>{stale}</row>"
+            ),
+            "A1",
+            json!(2),
+            json!([{"cell": "Data!A1", "before": {"formula": "=1+1"}, "after": 2}]),
+            json!([["Data!B1", 198, 4]]),
+        ),
+        (
+            "stale-same-result",
+            format!(
+                "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+                 <c r=\"B1\"><f>IF(A1&gt;0,5,6)</f><v>7</v></c>{stale}</row>"
+            ),
+            "A1",
+            json!(2),
+            json!([{"cell": "Data!A1", "before": 1, "after": 2}]),
+            json!([["Data!B1", 7, 5]]),
+        ),
+        (
+            "hidden-row",
+            format!(
+                "<row r=\"1\"><c r=\"C1\"><v>10</v></c>{stale}</row>\
+                 <row r=\"2\" hidden=\"1\"><c r=\"C2\"><v>5</v></c></row>\
+                 <row r=\"3\"><c r=\"A3\"><f>SUBTOTAL(109,C1:C2)</f><v>10</v></c>\
+                 <c r=\"B3\"><f>A3*2</f><v>20</v></c></row>"
+            ),
+            "A3",
+            json!(15),
+            json!([
+                {"cell": "Data!A3", "before": {"formula": "=SUBTOTAL(109,C1:C2)"}, "after": 15}
+            ]),
+            json!([["Data!B3", 20, 30]]),
+        ),
+        (
+            "old-array",
+            format!(
+                "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">1+2</f><v>3</v></c>\
+                 <c r=\"B1\"><f>A2+1</f><v>4</v></c>{stale}</row>{}",
+                second("<v>3</v>")
+            ),
+            "A1:A2",
+            json!([[3], [null]]),
+            json!([
+                {"cell": "Data!A1", "before": {"formula": "=1+2"}, "after": 3},
+                {"cell": "Data!A2", "before": 3, "after": null}
+            ]),
+            json!([["Data!B1", 4, 1]]),
+        ),
+        (
+            "unknown-array",
+            format!(
+                "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:A2\">MYMACRO(1)</f>\
+                 <v>1</v></c><c r=\"B1\"><f>A2+1</f><v>3</v></c>{stale}</row>{}",
+                second("<v>2</v>")
+            ),
+            "A1",
+            json!(1),
+            json!([
+                {"cell": "Data!A1", "before": {"formula": "=MYMACRO(1)"}, "after": 1},
+                {"cell": "Data!A2", "before": 2, "after": null}
+            ]),
+            json!([["Data!B1", 3, 1]]),
+        ),
+    ] {
+        let edits = json!([{
+            "action": "writeCells", "target": format!("Data!{edited}"), "values": values
+        }]);
+        let (report, xml) = edit_and_save(&format!("depends-{name}"), &rows, &edits);
 
-    let (exit_code, report) =
-        run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
-    let problem = &report["problems"][0];
-    assert_eq!(
-        (exit_code, &problem["code"], &problem["location"]),
-        (4, &json!("not-calculated"), &json!("Data!A1"))
-    );
-    assert!(!fs::exists(&output).unwrap());
+        let changes = report["results"]["changes"].as_array().unwrap().iter();
+        let renewed: Vec<_> = changes
+            .map(|one| json!([one["cell"], one["saved"], one["calculated"]]))
+            .collect();
+        assert_eq!(
+            (&report["written"], json!(renewed)),
+            (&written, results),
+            "{name}"
+        );
+        assert!(xml.contains(stale), "{name}: {xml}");
+    }
 }
 
 /// Whoever names a new file opens it next.
@@ -665,19 +736,21 @@ fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
 
 /// `NOW()` differs from the file at any time, which says nothing about the engine.
 #[test]
-fn a_new_formula_is_doubtful_where_the_file_has_other_results() {
+fn a_result_that_no_edit_reaches_stays_and_is_named_when_ours_differs() {
     let rows = "<row r=\"1\"><c r=\"A1\"><f>NOW()</f><v>1</v></c>\
                 <c r=\"B1\"><f>1+1</f><v>99</v></c></row>";
     let book = one_sheet("doubtful-new.xlsx", rows);
 
-    for (values, messages) in [
-        (json!(5), vec![]),
+    for (values, message) in [
+        (
+            json!(5),
+            "This program gets 2 where the file has 99. The cell doesn't depend on the edits, so \
+             it stays as it was.",
+        ),
         (
             json!({"formula": "=B1*2"}),
-            vec![
-                "This program gets 2 where the file has 99, so a new formula that reads this cell \
-                 may have a wrong result.",
-            ],
+            "This program gets 2 where the file has 99. The cell doesn't depend on the edits, so \
+             it stays as it was. A new formula that reads it may have a wrong result.",
         ),
     ] {
         let edits = write_edits(
@@ -692,6 +765,6 @@ fn a_new_formula_is_doubtful_where_the_file_has_other_results() {
         let found: Vec<_> = problems
             .map(|problem| problem["message"].as_str().unwrap())
             .collect();
-        assert_eq!(found, messages);
+        assert_eq!(found, [message]);
     }
 }

@@ -121,7 +121,7 @@ use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 pub(crate) use dependency::{
-    always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
+    all_readers, always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
 };
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{

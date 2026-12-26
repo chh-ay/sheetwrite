@@ -8,7 +8,7 @@ use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
 use sheetwrite_engine::{check_formula_syntax, function_names, local_names};
 
 use crate::formula_tokens::{BareName, FirstArgument, FormulaTokens};
-use crate::workbook_file::{SheetCell, SheetIndexes, WorkbookFile};
+use crate::workbook_file::{SheetIndexes, WorkbookFile};
 
 /// The questions to `CELL` and `INFO` that don't ask for a format or for the program.
 const ANSWERED_BY_CELL: [&str; 5] = ["address", "col", "contents", "row", "type"];
@@ -43,39 +43,6 @@ pub(crate) fn check_formulas(workbook: &WorkbookFile) -> Result<bool, Vec<Proble
     }
 }
 
-/// The formulas of the file that edits replaced and that can't be calculated.
-///
-/// # Errors
-///
-/// When one of them fills several cells. Only the result of its first cell is known here, so nobody
-/// can tell which other results the edits change.
-pub(crate) fn replaced_formulas_without_result(
-    workbook: &WorkbookFile,
-) -> Result<FxHashSet<SheetCell>, Problem> {
-    let mut reasons = FormulaReasons::new(workbook);
-    let mut found = FxHashSet::default();
-    for (index, sheet) in workbook.sheets.iter().enumerate() {
-        for (at, formula) in sheet.replaced_formulas() {
-            let count_before = reasons.count;
-            reasons.check(formula.text(), || sheet.location_of(at));
-            if reasons.count == count_before {
-                continue;
-            }
-            if formula.held_spill().is_some() {
-                let message = "This program can't calculate the array formula that the edit \
-                               replaces, so it can't tell which results change.";
-                let problem = Problem::new(ProblemCode::NotCalculated, message);
-                let hint = "Clear the array in Excel and save the workbook first.";
-                return Err(problem.at(sheet.location_of(at)).with_hint(hint));
-            }
-
-            found.insert((index, at));
-        }
-    }
-
-    Ok(found)
-}
-
 /// What the formulas themselves say.
 struct FormulaReasons<'a> {
     known_functions: FxHashSet<String>,
@@ -85,7 +52,6 @@ struct FormulaReasons<'a> {
     sheet_indexes: SheetIndexes,
     /// In capitals.
     called_functions: FxHashSet<String>,
-    count: usize,
     found: Vec<FoundReason>,
     /// The place in `found` of each message, so that a reason counts once.
     places: FxHashMap<String, usize>,
@@ -103,7 +69,6 @@ impl<'a> FormulaReasons<'a> {
             own_names: &workbook.own_names,
             sheet_indexes: workbook.sheet_indexes(),
             called_functions: FxHashSet::default(),
-            count: 0,
             found: Vec::new(),
             places: FxHashMap::default(),
         }
@@ -198,7 +163,6 @@ impl<'a> FormulaReasons<'a> {
     }
 
     fn add(&mut self, code: ProblemCode, message: String, location: A1Reference) {
-        self.count += 1;
         if let Some(&place) = self.places.get(&message) {
             self.found[place].count = self.found[place].count.saturating_add(1);
             return;

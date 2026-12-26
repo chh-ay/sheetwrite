@@ -4,7 +4,7 @@ use std::path::Path;
 use serde::Serialize;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{
-    apply_edits, edits_from_json, Edit, EditOptions, EditStatus, Problem, ProblemCode,
+    apply_edits, edits_from_json, BlockCell, Edit, EditOptions, EditStatus, Problem, ProblemCode,
 };
 
 use crate::arguments::EditArguments;
@@ -78,12 +78,12 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         None => None,
     };
 
-    let mut others = written_cells(&workbook);
+    let mut others = written_cells(&workbook, &calculation);
     let written: Vec<_> = others.by_ref().take(asked.calculation.limit).collect();
     let omitted_written_count = others.count();
     let report = EditReport {
         file: workbook.name.clone(),
-        saved_to,
+        saved_to: saved_to.clone(),
         status: if is_changed { "changed" } else { "unchanged" },
         problems: list,
         written_count: written.len() + omitted_written_count,
@@ -96,6 +96,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         status: ExitStatus::Done,
         report: Box::new(report),
         missing_zone: calculation.missing_zone,
+        saved_to,
     })
 }
 
@@ -179,11 +180,26 @@ fn unchecked_content(workbook: &WorkbookFile) -> Vec<Problem> {
     problems
 }
 
-/// Without the cells of a written block that held the same before.
-fn written_cells(workbook: &WorkbookFile) -> impl Iterator<Item = WrittenCell> + '_ {
-    workbook.sheets.iter().flat_map(|sheet| {
-        sheet.changed_cells().filter_map(move |(at, cell)| {
-            let before = CellContent::input_of(sheet.cell_in_file(at));
+/// Without the cells of a written block that held the same before. A cell that a replaced formula
+/// filled counts too, unless a formula fills it again.
+fn written_cells<'a>(
+    workbook: &'a WorkbookFile,
+    calculation: &'a Calculation<'_>,
+) -> impl Iterator<Item = WrittenCell> + 'a {
+    let sheets = workbook.sheets.iter().enumerate();
+    sheets.flat_map(move |(sheet_index, sheet)| {
+        let is_filled_again = move |at| {
+            let mut spills = calculation.spills.iter();
+            spills.any(|spill| spill.sheet_index == sheet_index && spill.area.contains(at))
+        };
+        let left = sheet.cells_left_by_formulas();
+        let emptied = left
+            .filter(move |(at, _)| !is_filled_again(*at))
+            .map(|(at, _)| (at, BlockCell::Blank));
+
+        let cells = sheet.changed_cells().chain(emptied);
+        cells.filter_map(move |(at, cell)| {
+            let before = CellContent::input_of(sheet.shown_in_file(at));
             let after = CellContent::input_of(cell);
             (before != after).then(|| WrittenCell {
                 cell: sheet.location_of(at).to_string(),

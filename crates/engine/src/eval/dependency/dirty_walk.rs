@@ -77,6 +77,50 @@ pub(crate) fn always_calculated_formulas(
     })
 }
 
+/// Every formula that reads one of `cells`, directly or through other formulas and the cells that
+/// their spills fill.
+pub(crate) fn all_readers(
+    sheets: &[SheetData],
+    slots: &FormulaStore,
+    index: &DepIndex,
+    cells: impl IntoIterator<Item = AbsCellKey>,
+) -> FormulaWork {
+    with_group_marks(index, |fired| {
+        let mut walk = DirtyWalk {
+            sheets,
+            slots,
+            index,
+            affected: FormulaWork::default(),
+            range_matches: Vec::new(),
+            row_matches: Vec::new(),
+            fired,
+        };
+        for cell in cells {
+            walk.readers(cell);
+        }
+
+        let mut cursor = 0;
+        while let Some(id) = walk.affected.id_at(cursor) {
+            cursor += 1;
+            let Some(formula) = slots.location(id) else {
+                continue;
+            };
+            walk.readers(formula);
+
+            let sheet = sheets.get(formula.sheet.index());
+            let Some(spill) = sheet.and_then(|data| data.spill.installed(formula.local())) else {
+                continue;
+            };
+            for row in spill.anchor.0..=spill.row_end {
+                for column in spill.anchor.1..=spill.col_end {
+                    walk.readers(AbsCellKey::from_local(formula.sheet, (row, column)));
+                }
+            }
+        }
+        walk.affected
+    })
+}
+
 struct DirtyWalk<'a> {
     sheets: &'a [SheetData],
     slots: &'a FormulaStore,
