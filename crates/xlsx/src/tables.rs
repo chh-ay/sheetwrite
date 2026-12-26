@@ -1,7 +1,7 @@
 mod read;
 mod write;
 
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{ColumnTotal, Formula, Table, TableColumn, TableColumns, TotalsFunction};
 
 pub(crate) use read::TakenNames;
@@ -73,15 +73,26 @@ impl FileTable {
         self.table.area
     }
 
-    /// The table as the document has it. `read` gives `None` for a formula that can't be used;
-    /// its column goes without.
     #[must_use]
-    pub fn with_formulas(&self, mut read: impl FnMut(&ObjectFormula) -> Option<Formula>) -> Table {
-        let columns = self.table.columns.as_slice().iter();
-        let complete = columns.zip(&self.formulas).map(|(column, own)| {
-            let total = own.total.as_ref().and_then(&mut read);
+    pub fn has_formulas(&self) -> bool {
+        let mut all = self.formulas.iter();
+        all.any(|own| own.calculated.is_some() || own.total.is_some())
+    }
+
+    /// The table as the document has it. `read` gets each formula with the cell it is written for,
+    /// the first data cell of its column. It gives `None` for one that can't be used; the column
+    /// goes without.
+    #[must_use]
+    pub fn with_formulas(
+        &self,
+        mut read: impl FnMut(&ObjectFormula, CellPos) -> Option<Formula>,
+    ) -> Table {
+        let columns = self.table.columns_with_cells().into_iter().flatten();
+        let complete = columns.zip(&self.formulas).map(|((column, cells), own)| {
+            let mut read_here = |formula: Option<&ObjectFormula>| read(formula?, cells.first());
+            let total = read_here(own.total.as_ref());
             TableColumn {
-                formula: own.calculated.as_ref().and_then(&mut read),
+                formula: read_here(own.calculated.as_ref()),
                 hidden_total: total
                     .map(ColumnTotal::Formula)
                     .or_else(|| column.hidden_total.clone()),

@@ -405,7 +405,7 @@ impl LoadedWorkbook {
             problems,
         ));
         store.bind_inserted_names(&names);
-        tables::attach(&self.tables, store, &handles, problems);
+        tables::attach(&self.tables, &self.links, store, &handles, problems);
         Ok(handles)
     }
 

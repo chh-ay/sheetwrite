@@ -29,6 +29,52 @@ fn formulas_read_a_table() {
     assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=[@Price]*2"));
 }
 
+/// As Excel 16.0.20625 saves a column's formula, and what a new row got from it there. Only
+/// `array` says that whole columns are meant.
+#[test]
+fn a_column_keeps_the_formula_for_new_rows() {
+    for (saved, expected) in [
+        (" array=\"1\">SUM(T[A]*T[B])", Some("=SUM([A]*[B])")),
+        (
+            ">SUM(T[[#This Row],[A]]*T[[#This Row],[B]])",
+            Some("=SUM([@A]*[@B])"),
+        ),
+        (">F2*2", Some("=F2*2")),
+        (
+            ">_xlfn.XLOOKUP(T[[#This Row],[A]],T[A],T[B])",
+            Some("=XLOOKUP([@A],[A],[B])"),
+        ),
+        (">SUM(", None),
+    ] {
+        let table = format!(
+            "<table xmlns=\"{MAIN}\" id=\"1\" name=\"T\" displayName=\"T\" ref=\"A1:C3\">\
+             <tableColumns count=\"3\"><tableColumn id=\"1\" name=\"A\"/>\
+             <tableColumn id=\"2\" name=\"B\"/><tableColumn id=\"3\" name=\"C\">\
+             <calculatedColumnFormula{saved}</calculatedColumnFormula></tableColumn>\
+             </tableColumns></table>"
+        );
+        let header = ["A", "B", "C"]
+            .map(|name| format!("<c r=\"{name}1\" t=\"str\"><v>{name}</v></c>"))
+            .concat();
+        let file = write_workbook_with(
+            &[&format!("<row r=\"1\">{header}</row>")],
+            &Extras {
+                table: Some(&table),
+                ..Extras::default()
+            },
+        );
+
+        let (store, attached) = load(file);
+        let tables = store.sheet_objects(attached.sheets[0], "table").unwrap();
+        assert!(tables.contains("\"name\":\"T\""), "{tables}");
+        let found = tables
+            .split_once("\"formula\":\"")
+            .and_then(|(_, rest)| rest.split('"').next());
+        assert_eq!(found, expected, "{saved}");
+        assert_eq!(problems(&attached).is_empty(), expected.is_some());
+    }
+}
+
 /// As recorded in Excel 16.0.20625: one data row is one value wherever the formula is, and only
 /// several rows are read beside it.
 #[test]
