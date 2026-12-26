@@ -1,7 +1,9 @@
 //! An undo keeps what somebody else has made since, and says what it couldn't take back.
 
 use sheetwrite_base::{Area, CellPos, Col, Cut, PartShift, Row};
-use sheetwrite_document::{from_json, ObjectChanges, PassedEdit, StyleRuns};
+use sheetwrite_document::{
+    from_json, ObjectChanges, PassedEdit, RowOrder, RowSort, SheetArea, StyleRuns,
+};
 
 use super::*;
 
@@ -642,6 +644,91 @@ fn a_rule_of_two_areas_beside_my_cells_does_not_hold_the_undo() {
 
     assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
     assert_eq!(undone.problems, []);
+}
+
+fn sort_as_other(workbook: &mut Workbook, first_row: usize, order: &[u32]) {
+    let last_row = first_row + order.len() - 1;
+    let cells = SheetArea {
+        sheet_id: SheetId::new("s1").unwrap(),
+        area: Area::new(at(first_row, 0), at(last_row, 1)),
+    };
+    let new_order = RowOrder::from_permutation(order.to_vec()).unwrap();
+    let sort = RowSort::new(&cells, new_order).unwrap();
+    workbook
+        .make_confirmed(vec![Change::Move(MoveChange::Permute(sort))])
+        .unwrap();
+}
+
+fn shown_cells(workbook: &Workbook) -> String {
+    let mut cells = Vec::new();
+    for row in 0..8 {
+        for column in 0..4 {
+            let cell = workbook.store().get_cell(0, row, column);
+            let text = formula(workbook, row, column);
+            if cell.num() != 0.0 || !text.is_empty() {
+                cells.push(format!("r{row}c{column}={}{text}", cell.num()));
+            }
+        }
+    }
+    cells.join(" ")
+}
+
+/// Column B says which row a value came from, so that every sort shows.
+#[test]
+fn probe_open_fields_of_the_table() {
+    let write_mine = r#"{"action":"writeCells","target":"Data!A2:A3","values":[[20],[30]]}"#;
+    let insert_mine = r#"{"action":"insertCells","target":"Data!2:2"}"#;
+    let delete_mine = r#"{"action":"deleteCells","target":"Data!2:2"}"#;
+    let push_mine = r#"{"action":"insertCells","target":"Data!A2","shift":"down"}"#;
+    let sort_mine = r#"{"action":"sortRows","target":"Data!A1:B4","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#;
+    type Theirs = fn(&mut Workbook);
+    let others: [(&str, Theirs); 9] = [
+        ("sort beside, rows 5-6", |own| sort_as_other(own, 4, &[1, 0])),
+        ("sort partly, rows 3-5", |own| sort_as_other(own, 2, &[2, 0, 1])),
+        ("sort wholly, rows 1-4", |own| sort_as_other(own, 0, &[3, 2, 1, 0])),
+        ("remove row beside, row 6", |own| remove_row_as_other(own, 5)),
+        ("remove row partly, row 3", |own| remove_row_as_other(own, 2)),
+        ("remove rows wholly, 2 and 3", |own| {
+            remove_row_as_other(own, 1);
+            remove_row_as_other(own, 1);
+        }),
+        ("format beside, A6", |own| style_as_other(own, 5, 0)),
+        ("format partly, A3", |own| style_as_other(own, 2, 0)),
+        ("write beside, A6", |own| {
+            write_as_other(own, (5, 0), Content::Number(99.0));
+        }),
+    ];
+    for mine in [write_mine, insert_mine, delete_mine, push_mine, sort_mine] {
+        println!("\nPROBE ## {mine}");
+        for (name, theirs) in &others {
+            let mut workbook = empty();
+            write(
+                &mut workbook,
+                "Data!A1:B6",
+                "[[1,101],[2,102],[3,103],[4,104],[5,105],[6,106]]",
+            );
+            write(&mut workbook, "Data!D1", r#"{"formula":"=A3"}"#);
+            make(&mut workbook, mine);
+            theirs(&mut workbook);
+            println!("PROBE {name}\n  before {}", shown_cells(&workbook));
+            let undone = workbook.undo(&UndoOptions::default());
+            println!(
+                "  undo {:?} {:?} {:?}\n    {}",
+                undone.status,
+                codes(&undone),
+                places_named(&undone),
+                shown_cells(&workbook)
+            );
+            let redone = workbook.redo(&UndoOptions::default());
+            println!(
+                "  redo {:?} {:?} {:?}\n    {}",
+                redone.status,
+                codes(&redone),
+                places_named(&redone),
+                shown_cells(&workbook)
+            );
+        }
+    }
 }
 
 /// Each of them would fit by itself, but my row would bring the merge into the table.
