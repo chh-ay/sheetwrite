@@ -455,7 +455,7 @@ export class DatasourceController {
       row_move.reversal || row_move.jump,
     );
 
-    this.refresh_paged_residency(this.options.loadable, bounds.start, bounds.end, columns);
+    this.refresh_residency(this.options.loadable, bounds.start, bounds.end, columns);
     this.visible_wait_started.retain(columns, bounds.start, bounds.end, this.owners);
 
     for (const column of columns) {
@@ -608,21 +608,6 @@ export class DatasourceController {
     this.row_motion.reset();
     this.column_motion.reset();
     this.rows_landing = false;
-  }
-
-  /**
-   * After {@link reset}: takes the rows that the store has already as loaded. Asking for them
-   * again would put the source's values over edits that it hasn't saved.
-   */
-  keepKnown(): void {
-    const { loadable, activeSheet: active_sheet } = this.options;
-    const loads = loadable && storeEngine(loadable)?.loads;
-    if (!loads) return;
-
-    const { keys } = this.schema();
-    const every_column = { start: 0, end: keys.length, keys };
-    this.loaded.add(column_range(0, keys.length), 0, this.row_count);
-    loads.removeIncomplete(this.loaded, active_sheet(), [every_column], 0, this.row_count);
   }
 
   destroy(): void {
@@ -931,7 +916,7 @@ export class DatasourceController {
     loadable: SheetwriteStore,
     demand: PendingDemand,
   ): boolean {
-    this.refresh_paged_residency(loadable, demand.start, demand.end, demand.columns);
+    this.refresh_residency(loadable, demand.start, demand.end, demand.columns);
     for (const column of demand.columns) {
       let row = demand.start;
       while (row < demand.end) {
@@ -1593,15 +1578,17 @@ export class DatasourceController {
   }
 
   /**
-   * Align the known loaded bands with what the paged store actually holds.
+   * Align the known loaded bands with what the store actually holds. A dense store
+   * keeps all it has ever loaded, so its rows are only added: asking for them again
+   * would put the source's values over edits that it hasn't saved.
    *
-   * A row band the store holds in full is added outright. Otherwise one span
+   * Of a paged store, a row band that it holds in full is added outright. Otherwise one span
    * call per column returns the loaded runs, and every band row outside a run is
    * dropped. That costs one call per column, not one call per row band. A store
    * that exposes no engine (a stand-in implementing the public surface only)
    * is probed one row band at a time.
    */
-  private refresh_paged_residency(
+  private refresh_residency(
     loadable: SheetwriteStore | null,
     start: number,
     end: number,
@@ -1609,8 +1596,14 @@ export class DatasourceController {
   ): void {
     if (!loadable || columns.length === 0) return;
     const sheet = this.options.activeSheet();
-    if (!loadable.isPaged(sheet)) return;
     const engine = storeEngine(loadable);
+    if (!loadable.isPaged(sheet)) {
+      if (!engine?.loads.awaitsPages || this.loaded.covers(start, end, columns)) return;
+      const bands = this.canonical_bands(columns, this.schema());
+      this.loaded.add(columns, start, end);
+      engine.loads.removeIncomplete(this.loaded, sheet, bands, start, end);
+      return;
+    }
     if (loadable.areColumnsFullyLoaded(sheet, start, end, columns)) {
       this.loaded.add(columns, start, end);
       engine?.loads.removeUnformatted(this.loaded, sheet, columns, start, end);

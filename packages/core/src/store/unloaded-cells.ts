@@ -184,6 +184,11 @@ export class CellLoads {
     );
   }
 
+  /** Whether a cell can be unread at all. */
+  get awaitsPages(): boolean {
+    return this.blanks !== null;
+  }
+
   snapshotLoaded(sheet: SheetId): void {
     this.complete.add(sheet);
   }

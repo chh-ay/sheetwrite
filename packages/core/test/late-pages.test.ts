@@ -58,7 +58,8 @@ function flush_frames(): void {
 
 function workbook(): Workbook {
   const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
-  return { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }] };
+  const sheets = ["s", "t"].map((id) => ({ id, name: id.toUpperCase(), rowCount: ROWS, columns }));
+  return { activeSheet: "s", sheets };
 }
 
 function range(r0: number, c0: number, r1: number, c1: number): Range {
@@ -256,6 +257,8 @@ function wrong_cells(store: SheetwriteStore, server: SheetwriteStore) {
   );
 }
 
+type OpenedGrid = ReturnType<typeof open_grid>;
+
 /** Stops the engine during `patch`; gives the message after the restart. */
 async function restart(grid: Grid, patch: DocumentOp): Promise<string> {
   const { promise: restarted, resolve } = Promise.withResolvers<string>();
@@ -301,22 +304,60 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
   );
 
   const refused_edits: typeof saved_edits = [["a typed value", typed], ...saved_edits];
-  it.each(refused_edits)(
-    "leave %s that the server refused, also after a restart of the engine",
-    async (_name, patch) => {
-      const { grid, store, answer_until_quiet, edit } = open_grid(mode, false);
-      await answer_until_quiet();
-      await loadEngineFamilies(["memory"]);
-      await store.keepDocument();
-      edit(patch);
-      const edited = shown_cells(store);
+  /** Everything after which the grid no longer knows by itself which rows are loaded. */
+  const interruptions: Array<[name: string, run: (opened: OpenedGrid) => unknown]> = [
+    [
+      "a look at another sheet",
+      ({ grid }) => {
+        grid.setActiveSheet("t");
+        flush_frames();
+        grid.setActiveSheet("s");
+      },
+    ],
+    [
+      "a row inserted and removed again",
+      ({ edit }) => {
+        edit({ op: "addRows", sheet: "s", at: ROWS, count: 1 });
+        edit({ op: "removeRows", sheet: "s", at: ROWS, count: 1 });
+      },
+    ],
+    ["a restart of the engine", ({ grid }) => restart(grid, typed)],
+  ];
+  it.each(
+    refused_edits.flatMap(([edit, patch]) =>
+      interruptions.map(([interruption, run]) => ({ edit, patch, interruption, run })),
+    ),
+  )("leave $edit that the server refused, also after $interruption", async ({ patch, run }) => {
+    const opened = open_grid(mode, false);
+    const { store, answer_until_quiet } = opened;
+    await answer_until_quiet();
+    await loadEngineFamilies(["memory"]);
+    await store.keepDocument();
+    opened.edit(patch);
+    const edited = shown_cells(store);
 
-      await restart(grid, patch);
-      await answer_until_quiet();
+    await run(opened);
+    await answer_until_quiet();
 
-      expect(shown_cells(store)).toEqual(edited);
-    },
-  );
+    expect(shown_cells(store)).toEqual(edited);
+  });
+
+  it("leave an edit in rows of which only some are there", async () => {
+    const { grid, store, answer_until_quiet, edit } = open_grid(mode, false);
+    // The app has loaded two of three columns, down to the edited row.
+    const row = { a: "x", b: "y" } as DataSourcePage["rows"][number];
+    const columns = [{ start: 0, end: 2, keys: ["a", "b"] }];
+    store.loadPage("s", { start: 0, columns, rows: Array.from({ length: 5 }, () => row) });
+    edit({ op: "set", addr: { sheet: "s", row: 4, col: 0 }, value: NEW_VALUE });
+
+    grid.setActiveSheet("t");
+    grid.setActiveSheet("s");
+    await answer_until_quiet();
+
+    const edited = shown_cells(store)[4]!;
+    expect([edited[0]!.value, edited[2]!.value]).toEqual([999, "t4"]);
+    expect(shown_cells(store)[5]!.map(({ value }) => value)).toEqual([5, 105, "t5"]);
+  });
 
   it.each(edits_of_others)(
     "never show an old value, and bring the format, when someone %s",

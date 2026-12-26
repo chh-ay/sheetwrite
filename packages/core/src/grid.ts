@@ -937,8 +937,6 @@ export class GridImpl implements Grid {
   private restarted_at = -1;
   /** Set from the wait for a quiet moment until the document is kept. */
   private keep_timer: number | undefined;
-  /** Set while the grid shows the workbook that a new engine made. */
-  private is_resuming = false;
   /** Whether the app has heard that the document isn't kept. */
   private is_unkept_told = false;
   private readonly remove_engine_failure_listener: () => void;
@@ -2063,7 +2061,6 @@ export class GridImpl implements Grid {
 
   /** Shows the store again, whose workbook a new engine made, at the same place. */
   private resume(read_only: boolean): void {
-    const selection = this.getSelection();
     const editor = this.interactions.openEditor;
     const draft = editor?.draft;
     const has_focus = editor?.isFocused === true;
@@ -2082,10 +2079,8 @@ export class GridImpl implements Grid {
     this.restarted_at = this.store_epoch;
 
     this.sync_read_only_chrome(read_only);
-    this.is_resuming = true;
-    this.setActiveSheet(this.active_sheet, true);
-    this.is_resuming = false;
-    if (selection) this.setSelection(selection);
+    this.view_states.leave(this.geometry.splitView);
+    this.show_sheet(this.active_sheet);
     if (!draft) return;
     this.interactions.setEditText(draft.text, draft.caret, draft.caret);
     if (has_focus) this.interactions.openEditor?.focus();
@@ -4141,7 +4136,11 @@ export class GridImpl implements Grid {
       if (split) this.splits.set(this.active_sheet, this.with_top_left_cell(split));
       this.view_states.leave(this.geometry.splitView);
     }
+    this.show_sheet(id);
+  }
 
+  /** Shows a sheet as it was left. */
+  private show_sheet(id: SheetId): void {
     this.interactions.reconcile("sheet");
     this.hidden_active = null;
     this.notes?.dismiss();
@@ -4164,7 +4163,6 @@ export class GridImpl implements Grid {
     this.geometry.rebuildRows(this.loadable?.viewRowCount(id) ?? sheet.rowCount);
     this.selection = new SelectionModel(this.geometry.rowCount, this.first_col(), this.last_col());
     this.datasource_controller.reset(sheet.rowCount);
-    if (this.is_resuming) this.datasource_controller.keepKnown();
 
     // As in Excel, a sheet shows the selection and scroll it was left with (see
     // `viewSelection`); a sheet shown for the first time opens on its saved active cell.
