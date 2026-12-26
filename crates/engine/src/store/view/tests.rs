@@ -7,6 +7,8 @@ use super::{View, ViewMemory, ViewedPart, ViewedValue, CELLS_MAX};
 use crate::eval::number_locale::NumberLocales;
 use crate::store::CellStore;
 
+mod growth_check;
+
 const DOLLARS: u32 = 1;
 const TEXT_COLUMN: u32 = 2;
 const LINKED: u32 = 3;
