@@ -320,9 +320,6 @@ fn lost_locks(
     refused.collect()
 }
 
-/// A cut must not part cells from the ones that say whether they are locked, also
-/// if the caller may change them. Spills aren't asked: in Excel a cut of cells without
-/// their formula leaves them where they are, and one with the formula takes all along.
 /// What stops a cut, for each of its sheets.
 pub(super) struct RefusedCut {
     pub(super) at_source: Vec<RefusedCells>,
@@ -335,6 +332,9 @@ impl RefusedCut {
     }
 }
 
+/// A cut must not part cells from the ones that say whether they are locked, also
+/// if the caller may change them. Spills aren't asked: in Excel a cut of cells without
+/// their formula leaves them where they are, and one with the formula takes all along.
 pub(super) fn refused_cut(
     source: &Target<'_>,
     target: &Target<'_>,

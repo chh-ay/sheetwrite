@@ -1,7 +1,6 @@
-use std::fmt;
 use std::io::Write;
 use std::iter::Peekable;
-use std::vec;
+use std::{fmt, vec};
 
 use rustc_hash::FxHashSet;
 use sheetwrite_base::a1_notation::write_area;

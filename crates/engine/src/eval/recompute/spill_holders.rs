@@ -76,6 +76,12 @@ impl CellStore {
 
     /// A spill needs a mark when it holds cells that an earlier one wants.
     pub(crate) fn missing_spill_holder_changes(&self) -> Vec<SpillHolderChange> {
+        // Every own edit asks, and few workbooks have either.
+        let has_blocked = |data: &SheetData| data.spill.blocked_ranges().next().is_some();
+        if !self.has_spill_holders() && !self.sheets.iter().any(has_blocked) {
+            return Vec::new();
+        }
+
         let (marked, without_formula) = self.spill_holders();
         let mut needed = FormulaBits::default();
         for data in &self.sheets {

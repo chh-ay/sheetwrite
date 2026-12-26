@@ -86,7 +86,8 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   a file over its cap, move an area out of it into its own module, in its own
   pull request.
 - **Exports.** Group what a module hands out in one `pub use` with braces, and
-  hand out only what a caller outside needs.
+  hand out only what a caller outside needs. Imports have one `use` for each
+  module too, all in one block at the top of the file.
 
 The engine's exports are in `crates/wasm`, one file per topic. An export has a
 JavaScript name, its docs and the conversions, and calls `sheetwrite_engine`

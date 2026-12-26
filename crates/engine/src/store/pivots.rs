@@ -33,16 +33,15 @@ use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
+use answers::AnswersOnDemand;
+use shown::{note_pivot, PivotsBeforeEdit};
+use source::{SourceRect, StoreSource};
 
 mod answers;
 mod moved;
 mod payload;
 pub(super) mod shown;
 pub(super) mod source;
-
-use answers::AnswersOnDemand;
-use shown::{note_pivot, PivotsBeforeEdit};
-use source::{SourceRect, StoreSource};
 
 /// Its field slot names a measure ID in the string payload.
 const MEASURE_VALUE_CODE: u32 = 7;
@@ -949,10 +948,17 @@ impl CellStore {
         }
     }
 
+    /// Whether a pivot has changes that its output doesn't show yet.
+    pub(crate) fn has_waiting_pivots(&self) -> bool {
+        self.pivots
+            .as_deref()
+            .is_some_and(|registry| !registry.is_idle())
+    }
+
     /// Works round by round, until nothing changes. Pending changes wait, recorded, while the pivot
     /// family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
-        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle)
+        if !self.has_waiting_pivots()
             || !crate::families::is_resident(crate::families::Module::Pivot)
         {
             return;
@@ -1042,7 +1048,7 @@ impl CellStore {
     fn update_pivots(&mut self) -> Vec<SheetHandle> {
         // Every change that needs output work marks a pivot pending, also a structural edit that
         // moves anchors.
-        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle) {
+        if !self.has_waiting_pivots() {
             return Vec::new();
         }
         let Some(mut registry) = self.pivots.take() else {

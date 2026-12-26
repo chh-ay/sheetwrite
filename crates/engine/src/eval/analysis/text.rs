@@ -13,8 +13,7 @@ use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_C
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
 use super::super::text::limited_text;
 use super::super::value::{bool_from_value, number_from_value, text_from_value};
-use super::super::Shapes;
-use super::super::{EvalAt, EvalPass};
+use super::super::{EvalAt, EvalPass, Shapes};
 use crate::calc::Ast;
 use crate::convert::{excel_integer, f64_from_i64};
 use crate::regular_expression::{Detail, Match, Program, Search};
