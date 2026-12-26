@@ -22,11 +22,13 @@ pub struct PlacedBlock {
     pub first: CellPos,
     pub block: CellBlock,
     /// The cells without a value of their own that the file has with format 0: a formula fills
-    /// them, or their row or column has another format. In `block` they look like cells the file
-    /// doesn't have.
+    /// them, or their column has another format. In `block` they look like cells the file doesn't
+    /// have.
     pub plain_blanks: Vec<CellPos>,
-    /// What the file saved in the cells that a formula fills. In `block` they are blank, because
-    /// their values belong to the formula. As large as `block`, and `None` without such a cell.
+    /// What the file saved in the cells that a formula fills, if
+    /// [`WorkbookReader::keep_filled_values`](crate::WorkbookReader::keep_filled_values) asked for
+    /// it. In `block` they are blank, because their values belong to the formula. As large as
+    /// `block`, and `None` without such a value.
     pub filled: Option<CellBlock>,
 }
 

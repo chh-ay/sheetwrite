@@ -186,6 +186,7 @@ fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>, Error> {
 fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
     let bytes = read_bytes(path, limits)?;
     let mut workbook = WorkbookReader::open(Cursor::new(bytes.as_slice()), limits)?;
+    workbook.keep_filled_values();
     let mut problems: Vec<Problem> = workbook.problems().cloned().collect();
     let own_names = names_defined_by(&workbook);
     let names = workbook.names();
@@ -320,6 +321,13 @@ impl WorkbookFile {
     }
 }
 
+/// What the file saved in a cell that a formula in another one fills.
+pub(crate) struct FilledCell<'a> {
+    pub(crate) at: CellPos,
+    pub(crate) value: BlockCell<'a>,
+    pub(crate) formula_at: CellPos,
+}
+
 /// What an edit does to the cells of one sheet.
 pub(crate) enum ChangedCells {
     Written {
@@ -348,36 +356,29 @@ impl FileSheet {
 
     /// What the file saved in the cells that formulas fill. When an edit replaces a formula, those
     /// it filled are blank.
-    pub(crate) fn filled_cells(&self) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
+    pub(crate) fn filled_cells(&self) -> impl Iterator<Item = FilledCell<'_>> {
         let blocks = self.blocks.iter();
-        let of_file = blocks.flat_map(|placed| {
-            let filled = placed.filled.iter();
-            filled.flat_map(|block| cells_of(placed.first, block, area_of(placed)))
+        let with_values = blocks.filter_map(|placed| Some((placed, placed.filled.as_ref()?)));
+        let of_file = with_values.flat_map(|(placed, block)| {
+            self.filled_areas.iter().flat_map(move |filled| {
+                let shared = area_of(placed).and_then(|own| shared_area(own, filled.area));
+                cells_of(placed.first, block, shared).map(|(at, value)| FilledCell {
+                    at,
+                    value,
+                    formula_at: filled.area.first(),
+                })
+            })
         });
 
-        of_file.filter(|(at, _)| {
-            self.changed.is_empty()
-                || !self.changed.contains_key(at) && self.formula_filling(*at).is_some()
-        })
+        of_file.filter(|cell| !self.changed.contains_key(&cell.at))
     }
 
-    /// The first cell of the area that holds `at` and that a formula fills.
-    fn formula_filling(&self, at: CellPos) -> Option<CellPos> {
-        let mut areas = self.filled_areas.iter();
-        areas
-            .find(|filled| filled.area.contains(at))
-            .map(|filled| filled.area.first())
-    }
-
-    /// The formula in the cell, or the one that fills it.
-    pub(crate) fn formula_behind(&self, at: CellPos) -> Option<&str> {
-        let text_in = |place| {
-            let BlockCell::Formula(formula) = self.cell(place) else {
-                return None;
-            };
-            Some(formula.text())
+    pub(crate) fn formula_at(&self, at: CellPos) -> Option<&str> {
+        let BlockCell::Formula(formula) = self.cell(at) else {
+            return None;
         };
-        text_in(at).or_else(|| text_in(self.formula_filling(at)?))
+
+        Some(formula.text())
     }
 
     /// Those of [`Self::cells`] in the area.
@@ -529,9 +530,9 @@ impl FileSheet {
             let filled = Area::new(at, last_filled_by(at, cell));
             used_area = Some(used_area.map_or(filled, |used| around(used, filled)));
         }
-        for (_, cell) in self.filled_cells() {
+        for filled in self.filled_cells() {
             counts.cells += 1;
-            let value = CellContent::value_of(cell);
+            let value = CellContent::value_of(filled.value);
             counts.errors += usize::from(value.is_some_and(|content| content.is_error()));
         }
 

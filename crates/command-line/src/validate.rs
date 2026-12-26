@@ -11,7 +11,7 @@ use crate::cell_content::CellContent;
 use crate::report::{
     counted, write_json_line, write_problems, ExitStatus, Failure, Outcome, ProblemList, Report,
 };
-use crate::workbook_file::WorkbookFile;
+use crate::workbook_file::{FilledCell, WorkbookFile};
 
 /// Cells of a circle that a message names.
 const NAMED_CELLS_MAX: usize = 5;
@@ -137,31 +137,39 @@ fn shown(content: &CellContent) -> String {
 fn cell_errors(workbook: &WorkbookFile) -> Vec<Problem> {
     let mut problems = Vec::new();
     for sheet in &workbook.sheets {
-        let mut errors: Vec<_> = sheet
-            .cells()
+        let own = sheet.cells().map(|(at, value)| FilledCell {
+            at,
+            value,
+            formula_at: at,
+        });
+        let mut errors: Vec<_> = own
             .chain(sheet.filled_cells())
-            .filter_map(|(at, cell)| {
-                let error = CellContent::value_of(cell).filter(CellContent::is_error)?;
-                Some((at, error))
+            .filter_map(|cell| {
+                let error = CellContent::value_of(cell.value).filter(CellContent::is_error)?;
+                Some((cell, error))
             })
             .collect();
-        errors.sort_unstable_by_key(|(at, _)| (at.col, at.row));
+        errors.sort_unstable_by_key(|(cell, _)| (cell.at.col, cell.at.row));
 
         let runs = errors.chunk_by(|(above, one), (below, other)| {
-            above.col == below.col && above.row.index() + 1 == below.row.index() && one == other
+            let is_below = above.at.row.index() + 1 == below.at.row.index();
+            above.at.col == below.at.col && is_below && one == other
         });
         for run in runs {
             let [(first, error), ..] = run else {
                 continue;
             };
-            let last = run.last().map_or(*first, |(at, _)| *at);
-            let message = match sheet.formula_behind(*first) {
+            let last = run.last().map_or(first.at, |(cell, _)| cell.at);
+            let message = match sheet.formula_at(first.formula_at) {
                 Some(formula) => format!("{formula} shows {error}."),
                 None => format!("{error} was entered."),
             };
 
             let problem = Problem::new(ProblemCode::CellError, message)
-                .at(A1Reference::new(Some(&sheet.name), Area::new(*first, last)))
+                .at(A1Reference::new(
+                    Some(&sheet.name),
+                    Area::new(first.at, last),
+                ))
                 .in_places(u32_from_usize(run.len()));
             problems.push(problem);
         }

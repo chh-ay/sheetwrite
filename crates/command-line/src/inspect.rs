@@ -192,7 +192,8 @@ fn rows_of(sheet: &FileSheet, area: Area, wants_formulas: bool) -> Vec<Vec<CellC
         return rows;
     }
 
-    let cells = sheet.cells().chain(sheet.filled_cells());
+    let filled = sheet.filled_cells().map(|cell| (cell.at, cell.value));
+    let cells = sheet.cells().chain(filled);
     for (at, cell) in cells.filter(|(at, _)| area.contains(*at)) {
         show(
             at,
