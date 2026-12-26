@@ -25,3 +25,6 @@ mod confirmed_changes;
 mod tests;
 #[cfg(test)]
 pub(crate) mod whole_store;
+
+#[cfg(test)]
+mod zz_restore;
