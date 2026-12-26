@@ -320,6 +320,21 @@ impl LoadedSheet {
         }
     }
 
+    /// Before the sheet is calculated, since spills take their cells then.
+    pub(super) fn mark_spill_holders(
+        &self,
+        store: &mut CellStore,
+        sheet: SheetHandle,
+    ) -> Result<(), ImportError> {
+        let holders: Vec<_> = self.spill_holders().collect();
+        if holders.is_empty() || store.open_spill_holders(sheet, &holders) {
+            return Ok(());
+        }
+
+        let message = format!("The spills of {} can't be marked.", self.name);
+        Err(ImportError::Store(message))
+    }
+
     pub(super) fn make_room(
         &self,
         store: &mut CellStore,

@@ -9,9 +9,9 @@ pub(in crate::store) use header_text::header_text;
 
 use sheetwrite_base::{Axis, LineShift};
 use sheetwrite_document::{
-    ColumnId, DocumentObject, HeaderText, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, Table as TableInDocument, TableColumn as ColumnInDocument,
-    TableColumns, TableName,
+    ColumnId, DocumentObject, DocumentRefusal, HeaderText, MadeBy, ObjectChange, ObjectChanges,
+    ObjectId, ObjectKey, ObjectScope, ObjectType, Table as TableInDocument,
+    TableColumn as ColumnInDocument, TableColumns, TableName,
 };
 
 use super::lost_formulas::CellBefore;
@@ -23,6 +23,32 @@ use crate::tables::TableEdit;
 pub(super) use from_document::tables_among;
 
 const MAX_TABLES: usize = 1_024;
+
+/// Why a table isn't set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TableRefusal {
+    TooMany,
+    Name,
+    /// It's gone, or the table is on another one.
+    Sheet,
+    BeyondSheet,
+    Document(DocumentRefusal),
+}
+
+impl TableRefusal {
+    pub(crate) const fn message(&self) -> &'static str {
+        match self {
+            Self::TooMany => "The workbook has too many tables.",
+            Self::Name => "Formulas can't read its name.",
+            Self::Sheet
+            | Self::Document(DocumentRefusal::Tab(_) | DocumentRefusal::NoSuchSheet(_)) => {
+                "Its sheet isn't there."
+            }
+            Self::BeyondSheet => "It's larger than its sheet.",
+            Self::Document(DocumentRefusal::Object(refusal)) => refusal.message(),
+        }
+    }
+}
 
 /// Makes the new entry of the formula in the cell it is given after a table
 /// edit, reading the tables (and the defined names) of the formula's sheet as
@@ -127,7 +153,7 @@ impl CellStore {
 
         let corners = [row_start, col_start, row_end, col_end].map(crate::convert::u32_from_usize);
         let [first_row, first_column, last_row, last_column] = corners;
-        let table = (|| {
+        let described = (|| {
             Some(TableInDocument {
                 id: ObjectId::new(id)?,
                 name: TableName::new(name)?,
@@ -140,7 +166,7 @@ impl CellStore {
                 sort_keys: None,
             })
         })();
-        let Some(table) = table else {
+        let Some(table) = described else {
             return false;
         };
 
@@ -149,51 +175,47 @@ impl CellStore {
             Some(before) => table.with_the_rest_of(before),
             None => table,
         };
-        self.put_table(on_sheet, whole, made_by)
+        self.put_table(on_sheet, whole, made_by).is_ok()
     }
 
-    /// Whether the table is on the sheet now, new or in place of the one with its id.
+    /// Puts the table on the sheet, new or in place of the one with its id.
     pub(crate) fn put_table(
         &mut self,
         sheet: SheetHandle,
         table: TableInDocument,
         made_by: MadeBy,
-    ) -> bool {
+    ) -> Result<(), TableRefusal> {
         let tables = &self.bindings.tables;
         let known_on = tables.with_id(table.id.as_str()).map(|(_, own)| own.sheet);
-        let has_room = known_on.is_some() || tables.len() < MAX_TABLES;
-        let stays_on_its_sheet = known_on.is_none_or(|own| own == sheet);
-        if !has_room
-            || !stays_on_its_sheet
-            || !self.is_live(sheet)
-            || !matches!(parse(table.name.as_str()), Ok(Ast::Name(_)))
-        {
-            return false;
+        if known_on.is_none() && tables.len() >= MAX_TABLES {
+            return Err(TableRefusal::TooMany);
+        }
+        if known_on.is_some_and(|own| own != sheet) || !self.is_live(sheet) {
+            return Err(TableRefusal::Sheet);
+        }
+        if !matches!(parse(table.name.as_str()), Ok(Ast::Name(_))) {
+            return Err(TableRefusal::Name);
         }
 
         let cells = &self.sheets[sheet].cells;
         let last = table.area.last();
         let is_on_sheet = crate::convert::usize_from_u32(last.row.index()) < cells.row_count()
             && crate::convert::usize_from_u32(last.col.index()) < cells.n_cols();
-        let Some(scope) = self.scope_of_sheet(sheet).filter(|_| is_on_sheet) else {
-            return false;
-        };
+        if !is_on_sheet {
+            return Err(TableRefusal::BeyondSheet);
+        }
 
-        let key = ObjectKey {
-            scope: scope.clone(),
-            object_type: ObjectType::Table,
-            id: table.id.clone(),
-        };
-        let put = ObjectChange::Put {
-            scope,
-            object: DocumentObject::Table(Box::new(table)),
-        };
-        let is_set = self.change_tables(vec![put], made_by);
-        if is_set && known_on.is_none() {
+        let scope = self.scope_of_sheet(sheet).ok_or(TableRefusal::Sheet)?;
+        let object = DocumentObject::Table(Box::new(table));
+        let key = ObjectKey::of(&object, &scope);
+        self.change_document_objects(ObjectChanges::of_one(&scope, object), made_by)
+            .map_err(TableRefusal::Document)?;
+        self.recompute_all_sheets();
+        if known_on.is_none() {
             self.check_headers_of(key);
         }
 
-        is_set
+        Ok(())
     }
 
     pub(crate) fn table_on(&self, sheet: SheetHandle, name: &str) -> Option<&TableInDocument> {
@@ -224,18 +246,16 @@ impl CellStore {
             return false;
         };
 
-        self.change_tables(vec![ObjectChange::Remove(key)], MadeBy::ThisPerson)
-    }
-
-    /// Whether the document takes the changes. Then everything is calculated.
-    fn change_tables(&mut self, list: Vec<ObjectChange>, made_by: MadeBy) -> bool {
-        let made = ObjectChanges::new(list)
-            .is_some_and(|changes| self.change_document_objects(changes, made_by).is_ok());
-        if made {
+        let is_removed =
+            ObjectChanges::new(vec![ObjectChange::Remove(key)]).is_some_and(|changes| {
+                self.change_document_objects(changes, MadeBy::ThisPerson)
+                    .is_ok()
+            });
+        if is_removed {
             self.recompute_all_sheets();
         }
 
-        made
+        is_removed
     }
 
     fn scope_of_sheet(&self, sheet: SheetHandle) -> Option<ObjectScope> {

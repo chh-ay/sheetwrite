@@ -215,12 +215,21 @@ impl CellStore {
     }
 
     /// Marks the holders of spills on a sheet that is opened, see [`Document::open_spill_holders`].
+    /// A sheet that has some already keeps just those.
     pub(crate) fn open_spill_holders(&mut self, sheet: SheetHandle, cells: &[CellKey]) -> bool {
         let Some(sheet_id) = self.tabs.id(sheet) else {
             return false;
         };
 
-        self.objects.document.open_spill_holders(sheet_id, cells)
+        let document = &mut self.objects.document;
+        let scope = ObjectScope::Sheet(sheet_id.clone());
+        let objects = document.objects();
+        let has_marks = objects
+            .iter(&scope, ObjectType::SpillHolder)
+            .next()
+            .is_some();
+
+        has_marks || document.open_spill_holders(sheet_id, cells)
     }
 
     /// The objects of one type on a sheet as a JSON list; `None` for a type or a

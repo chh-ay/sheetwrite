@@ -16,7 +16,7 @@ use crate::file_words::FileWord;
 use crate::filters::{read_filter, read_sort, FileFilter, SortedColumn};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
-use crate::problem::{SORT_SETTING, UNKNOWN_TOTAL};
+use crate::problem::{SORT_SETTING, TABLE_SETTING, UNKNOWN_TOTAL};
 use crate::spreadsheet::{is_root, read_text};
 use crate::subjects::TABLES;
 use crate::xml::reader::{Token, XmlReader};
@@ -64,7 +64,9 @@ impl FileTable {
                     let id = format!("{}-column-{number}", table.id.as_str());
                     let read = column(tag, &id, problems).ok_or(SheetFault::Table);
                     table.columns.push(read.map_err(|fault| xml.locate(fault))?);
-                    table.formulas.push(ColumnFormulas::read(&mut xml)?);
+                    table
+                        .formulas
+                        .push(ColumnFormulas::read(&mut xml, problems)?);
                 }
                 Token::Start(tag) if tag.local_name() == b"tableColumns" => {}
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {
@@ -81,7 +83,10 @@ impl FileTable {
                     table.style = Some(style(tag));
                     xml.skip_element()?;
                 }
-                Token::Start(_) => xml.skip_element()?,
+                Token::Start(_) => {
+                    problems.report(TABLE_SETTING, None);
+                    xml.skip_element()?;
+                }
                 Token::Finish => {
                     let finished = table.finish(sheet).ok_or(SheetFault::Table);
                     return finished.map_err(|fault| xml.locate(fault));
@@ -225,7 +230,7 @@ fn flag(tag: StartTag<'_>, name: &[u8]) -> bool {
 
 impl ColumnFormulas {
     /// Reads the open `<tableColumn>` up to its end tag.
-    fn read(xml: &mut XmlReader<impl Input>) -> Result<Self> {
+    fn read(xml: &mut XmlReader<impl Input>, problems: &mut FileProblems) -> Result<Self> {
         let mut found = Self::default();
         loop {
             match xml.next_token()? {
@@ -235,7 +240,10 @@ impl ColumnFormulas {
                 Token::Start(tag) if tag.local_name() == b"totalsRowFormula" => {
                     found.total = Some(ObjectFormula::read(flag(tag, b"array"), xml)?);
                 }
-                Token::Start(_) => xml.skip_element()?,
+                Token::Start(_) => {
+                    problems.report(TABLE_SETTING, None);
+                    xml.skip_element()?;
+                }
                 Token::End | Token::Finish => return Ok(found),
                 Token::Text(_) => {}
             }

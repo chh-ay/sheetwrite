@@ -42,7 +42,8 @@ fn a_formula_goes_on_reading_a_column_whose_name_comes_again() {
         let only = listed.trim_start_matches('[').trim_end_matches(']');
         let table: Table = from_json(only).unwrap();
         let renewed = table.with_columns_named(names).unwrap();
-        assert!(store.put_table(SheetHandle::from_raw(0), renewed, MadeBy::ThisPerson));
+        let set = store.put_table(SheetHandle::from_raw(0), renewed, MadeBy::ThisPerson);
+        assert_eq!(set, Ok(()));
         assert_eq!(formula_text(&store, 0, 0, 3), expected);
     }
 }

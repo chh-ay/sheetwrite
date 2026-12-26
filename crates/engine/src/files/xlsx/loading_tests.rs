@@ -39,11 +39,9 @@ fn open(workbook: LoadedWorkbook, store: &mut CellStore, styles: &[u32]) -> Open
         .zip(workbook.sheet_sizes())
         .zip(workbook.cell_counts());
     let mut sheets = Vec::new();
-    for (index, ((name, (rows, columns)), cells)) in sized.enumerate() {
+    for (number, ((name, (rows, columns)), cells)) in (1..).zip(sized) {
         let sheet = store.add_sheet_for(columns, rows, Some(cells)).unwrap();
-        assert!(store.set_sheet_name(sheet.raw(), &format!("sheet-{}", index + 1), name));
-        let holders: Vec<_> = workbook.sheets[index].spill_holders().collect();
-        store.open_spill_holders(sheet, &holders);
+        assert!(store.set_sheet_name(sheet.raw(), &format!("sheet-{number}"), name));
         sheets.push(sheet.raw());
     }
 

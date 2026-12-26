@@ -306,10 +306,10 @@ impl LoadedWorkbook {
     }
 
     /// Fills sheets that the store has already, in the order of the file; `None` leaves one out.
-    /// They hold nothing yet. Names, tables and linked workbooks come with them; a name or a linked
-    /// sheet that the store has already stays as it is. `styles` has the store's style of each cell
-    /// format of the file. After an error the store has a part of the workbook, so it is of no more
-    /// use. Gives what the store couldn't take, in the order of [`Self::problems`].
+    /// They hold no cells yet. Names, tables, linked workbooks and the marks of spills come with
+    /// them; those that the store has already stay as they are. `styles` has the store's style of
+    /// each cell format of the file. After an error the store has a part of the workbook, so it is
+    /// of no more use. Gives what the store couldn't take, in the order of [`Self::problems`].
     pub fn fill(
         mut self,
         store: &mut CellStore,
@@ -326,6 +326,7 @@ impl LoadedWorkbook {
         self.sheets = loaded;
         for (sheet, handle) in self.sheets.iter().zip(&handles) {
             sheet.make_room(store, *handle)?;
+            sheet.mark_spill_holders(store, *handle)?;
         }
 
         store.begin_page_load();

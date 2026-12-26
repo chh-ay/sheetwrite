@@ -18,27 +18,24 @@ pub(super) fn attach(
 ) {
     let mut with_formulas = Vec::new();
     for table in tables {
-        let own_sheet = sheets.get(table.sheet).copied();
-        if own_sheet == Some(None) {
+        let Some(Some(sheet)) = sheets.get(table.sheet).copied() else {
             // Its sheet was left out.
             continue;
-        }
+        };
 
         let mut own = table.clone();
-        let set_on = own_sheet.flatten().filter(|sheet| {
-            let known = store.table_on(*sheet, table.table.name.as_str());
-            if let Some(same) = known.and_then(|known| table.table.with_ids_of(known)) {
-                own.table = same;
-            }
-            store.put_table(*sheet, own.table.clone(), MadeBy::Peer)
-        });
-        match set_on {
-            Some(sheet) if own.has_formulas() => with_formulas.push((sheet, own)),
-            Some(_) => {}
-            None => {
+        let known = store.table_on(sheet, table.table.name.as_str());
+        if let Some(same) = known.and_then(|there| table.table.with_ids_of(there)) {
+            own.table = same;
+        }
+        match store.put_table(sheet, own.table.clone(), MadeBy::Peer) {
+            Ok(()) if own.has_formulas() => with_formulas.push((sheet, own)),
+            Ok(()) => {}
+            Err(refusal) => {
                 let message = format!(
-                    "The table {} can't be used here. Its cells were kept.",
-                    table.table.name.as_str()
+                    "The table {} can't be used here. {} Its cells were kept.",
+                    table.table.name.as_str(),
+                    refusal.message()
                 );
                 problems.report((ProblemCode::TableNotLoaded, &message), None);
             }
@@ -54,8 +51,15 @@ pub(super) fn attach(
         })
         .collect();
     for (sheet, table) in complete {
-        let is_set = store.put_table(sheet, table, MadeBy::Peer);
-        debug_assert!(is_set, "the same table is there without its formulas");
+        let name = table.name.clone();
+        if let Err(refusal) = store.put_table(sheet, table, MadeBy::Peer) {
+            let message = format!(
+                "The table {} has columns whose formulas can't be used here. {} New rows don't get them.",
+                name.as_str(),
+                refusal.message()
+            );
+            problems.report((ProblemCode::FormulaNotLoaded, &message), None);
+        }
     }
 }
 

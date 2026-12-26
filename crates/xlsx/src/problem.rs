@@ -54,6 +54,10 @@ pub(crate) const SORT_SETTING: Loss<'static> = (
     ProblemCode::ContentNotRead,
     "How a table was sorted can't be read here. Its rows were kept in their order.",
 );
+pub(crate) const TABLE_SETTING: Loss<'static> = (
+    ProblemCode::ContentNotRead,
+    "A setting of a table can't be read here, such as its alternative text.",
+);
 pub(crate) const UNKNOWN_TOTAL: Loss<'static> = (
     ProblemCode::UnknownTotal,
     "A total in a table can't be read. The formula in its cell was kept.",

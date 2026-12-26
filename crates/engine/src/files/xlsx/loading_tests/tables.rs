@@ -91,8 +91,8 @@ fn what_the_store_has_already_keeps_its_ids_and_its_value() {
         &["<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Price</v></c>\
              <c r=\"B1\" t=\"str\"><v>Twice</v></c><c r=\"D1\"><f>Rate+New</f></c></row>"],
         &Extras {
-            table: Some(&table),
             names: "<definedName name=\"New\">1</definedName><definedName name=\"Rate\">7</definedName>",
+            table: Some(&table),
             ..Extras::default()
         },
     );
@@ -106,10 +106,9 @@ fn what_the_store_has_already_keeps_its_ids_and_its_value() {
         target: NameTarget::Formula("=5"),
     };
     assert_eq!(store.set_names(&[rate]), []);
-    let [ids, names] =
-        [["first", "second"], ["Price", "Twice"]].map(|texts| texts.map(str::to_owned).to_vec());
     let set = |store: &mut CellStore, last_row| {
-        let (ids, names) = (ids.clone(), names.clone());
+        let ids = vec!["first".to_owned(), "second".to_owned()];
+        let names = vec!["Price".to_owned(), "Twice".to_owned()];
         let by = MadeBy::Peer;
         store.set_table(
             "own", "Sales", sheet, 0, 0, last_row, 1, true, false, ids, names, by,
