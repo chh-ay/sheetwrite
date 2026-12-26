@@ -904,3 +904,20 @@ fn a_cell_beside_a_spill_or_in_it_can_be_written() {
         assert!(xml.contains("_xlfn.SEQUENCE(A1)"), "{target}: {xml}");
     }
 }
+
+#[test]
+fn a_formula_fits_the_random_number_that_is_saved_beside_it() {
+    let (_, xml) = edit_and_save(
+        "random",
+        "<row r=\"1\"><c r=\"A1\"><f>RAND()</f><v>0.5</v></c></row>",
+        &json!([{"action": "writeCells", "target": "Data!B1", "values": {"formula": "=A1"}}]),
+    );
+
+    let results: Vec<&str> = xml
+        .split("<v>")
+        .skip(1)
+        .filter_map(|rest| rest.split("</v>").next())
+        .collect();
+    assert_eq!(results.len(), 2, "{xml}");
+    assert_eq!(results[0], results[1], "{xml}");
+}
