@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use crate::calc::{lifted_args, ArrayLiteral, Ast, Func, ReferenceEntries, Shape, LAMBDA_CALL};
-use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32};
+use crate::convert::{f64_from_usize, u32_from_usize, usize_from_f64, usize_from_u32};
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 
@@ -88,7 +88,7 @@ impl ReferenceList {
     /// than another argument, the place is an error.
     fn entry(&self, place: &Value) -> FormulaResult<CellRange> {
         match place {
-            Value::Number(number) => self.entries[*number as usize],
+            Value::Number(number) => self.entries[usize_from_f64(*number)],
             Value::Error(error) => Err(*error),
             Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
         }

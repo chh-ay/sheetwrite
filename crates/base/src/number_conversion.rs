@@ -89,6 +89,20 @@ pub const fn f64_from_usize(value: usize) -> f64 {
     number
 }
 
+/// The count that [`f64_from_usize`] made a number of.
+#[inline(always)]
+#[must_use]
+pub const fn usize_from_f64(number: f64) -> usize {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a count is whole and not negative"
+    )]
+    let count = number as usize;
+    count
+}
+
 #[inline(always)]
 #[must_use]
 pub const fn f64_from_i64(value: i64) -> f64 {
