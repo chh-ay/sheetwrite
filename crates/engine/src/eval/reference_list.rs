@@ -177,10 +177,6 @@ fn listing_call(func: Func, arguments: &[Ast]) -> Option<ListingCall<'_>> {
 
 /// The arguments of INDEX and XLOOKUP of which an array gives several values, though
 /// one position gives a reference.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other function gives the same for one position and for several"
-)]
 const fn value_positions(func: Func, arguments: &[Ast]) -> &[Ast] {
     match (func, arguments) {
         (Func::Index, [_, positions @ ..]) => positions,
