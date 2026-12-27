@@ -58,6 +58,29 @@ impl ChangedCells {
     }
 }
 
+/// Where the areas of one sheet were written last, as places in the list of writes.
+struct LastWrites {
+    places: FxHashMap<Area, usize>,
+    index: AreaIndex,
+}
+
+impl From<FxHashMap<Area, usize>> for LastWrites {
+    fn from(places: FxHashMap<Area, usize>) -> Self {
+        let index = places.keys().copied().collect();
+        Self { places, index }
+    }
+}
+
+impl LastWrites {
+    /// The areas near these cells that were written after `place`. One question for all of the
+    /// cells: a clear has many places, and the same area can meet each of them.
+    fn after(&self, place: usize, cells: &CellChange) -> Vec<Area> {
+        let around = cells.written_areas().into_iter().reduce(Area::around);
+        let met = around.into_iter().flat_map(|area| self.index.meeting(area));
+        met.filter(|area| self.places[area] < place).collect()
+    }
+}
+
 /// Of the content or of the styles, which are written apart from each other.
 fn are_last_writes_there(
     last_first: &[&CellChange],
@@ -65,28 +88,22 @@ fn are_last_writes_there(
     is_there: &impl Fn(&CellChange) -> bool,
 ) -> bool {
     let writes: Vec<_> = last_first.iter().filter(|own| has(own.parts())).collect();
-    // Each area once, with the place of its last write.
-    let mut last_writes: FxHashMap<&SheetId, FxHashMap<Area, usize>> = FxHashMap::default();
+    let mut places: FxHashMap<&SheetId, FxHashMap<Area, usize>> = FxHashMap::default();
     for (place, cells) in writes.iter().enumerate() {
-        let on_sheet = last_writes.entry(cells.sheet_id()).or_default();
+        let on_sheet = places.entry(cells.sheet_id()).or_default();
         for area in cells.written_areas() {
             on_sheet.entry(area).or_insert(place);
         }
     }
-    let with_index = last_writes.into_iter().map(|(sheet, places)| {
-        let index: AreaIndex = places.keys().copied().collect();
-        (sheet, (places, index))
-    });
-    let by_sheet: FxHashMap<_, _> = with_index.collect();
+    let sheets = places.into_iter();
+    let last_writes: FxHashMap<_, LastWrites> =
+        sheets.map(|(sheet, own)| (sheet, own.into())).collect();
 
     writes.iter().enumerate().all(|(place, cells)| {
         if is_there(cells) {
             return true;
         }
-        let (places, index) = &by_sheet[cells.sheet_id()];
-        let areas = cells.written_areas().into_iter();
-        let met = areas.flat_map(|area| index.meeting(area));
-        let later: Vec<_> = met.filter(|area| places[area] < place).collect();
+        let later = last_writes[cells.sheet_id()].after(place, cells);
         let own = cells.split().into_iter().filter(|part| has(part.parts()));
         let mut rest = own.map(|part| part.without(&later));
         rest.all(|made| made.is_ok_and(|left| left.changes.iter().all(is_there)))
@@ -187,3 +204,6 @@ impl Undo {
             .sum();
     }
 }
+
+#[cfg(test)]
+mod tests;

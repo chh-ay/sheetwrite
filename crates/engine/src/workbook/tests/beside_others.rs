@@ -710,23 +710,23 @@ fn an_older_merge_that_a_redo_would_tear_into_single_cells_holds_it() {
     assert!(merges.contains("B2:B3"), "{merges}");
 }
 
-/// One step deletes rows 5 and 3. Where the formula was before both is what counts.
+/// The formula stands below both rows, so each of the two moves changes where it is.
 #[test]
 fn a_broken_formula_behind_two_moves_of_one_step_is_named() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A5", "[[7]]");
-    write(&mut workbook, "Data!B4", r#"[[{"formula":"=A5"}]]"#);
+    write(&mut workbook, "Data!B8", r#"[[{"formula":"=A5"}]]"#);
     let rows = r#"[{"action":"deleteCells","target":"Data!5:5"},
         {"action":"deleteCells","target":"Data!3:3"}]"#;
     let made = workbook.edit(edits_from_json(rows).unwrap(), &EditOptions::default());
     assert_eq!(codes(&made), []);
-    assert_eq!(formula(&workbook, 2, 1), "=#REF!");
-    cut_as_other(&mut workbook, Area::new(at(2, 1), at(2, 1)), at(2, 3));
+    assert_eq!(formula(&workbook, 5, 1), "=#REF!");
+    cut_as_other(&mut workbook, Area::new(at(5, 1), at(5, 1)), at(5, 3));
 
     let undone = workbook.undo(&UndoOptions::default());
 
-    assert_eq!(formula(&workbook, 3, 3), "=#REF!", "{undone:?}");
-    assert_eq!(places_named(&undone), [("Data!D4".to_owned(), 1)]);
+    assert_eq!(formula(&workbook, 7, 3), "=#REF!", "{undone:?}");
+    assert_eq!(places_named(&undone), [("Data!D8".to_owned(), 1)]);
 }
 
 /// My cut goes over a merge, which is there again after the undo. The redo removes it as the
