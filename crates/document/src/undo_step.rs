@@ -695,6 +695,7 @@ pub fn covered_cells(
         let after = moved_cells.as_ref().and_then(|own| {
             let references = references_of(now, formulas);
             let pieces = pieces_after_move(now, &key.scope, own, references, formulas);
+            // `objects_that_hold` holds the undo for the same refusal.
             pieces.ok()?
         });
         let object = after

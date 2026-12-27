@@ -19,10 +19,19 @@ fn put_as_other(workbook: &mut Workbook, object_type: &str, json: &str) {
 }
 
 fn remove_row_as_other(workbook: &mut Workbook, row: u32) {
-    let lines = Lines::new(Axis::Row, row, 1).unwrap();
+    let line = Lines::new(Axis::Row, row, 1).unwrap();
+    change_lines_as_other(workbook, LineShift::Remove(line));
+}
+
+fn insert_row_as_other(workbook: &mut Workbook, row: u32) {
+    let line = Lines::new(Axis::Row, row, 1).unwrap();
+    change_lines_as_other(workbook, LineShift::Insert(line));
+}
+
+fn change_lines_as_other(workbook: &mut Workbook, edit: LineShift) {
     let shift = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
-        shift: Shift::Lines(LineShift::Remove(lines)),
+        shift: Shift::Lines(edit),
     });
     workbook.make_confirmed(vec![shift]).unwrap();
 }
@@ -551,12 +560,7 @@ fn a_formula_that_somebody_cut_away_is_named_where_it_is() {
     cut_as_other(&mut workbook, Area::new(at(1, 2), at(1, 2)), at(4, 0));
     assert_eq!(formula(&workbook, 4, 0), "=#REF!");
 
-    let top = Lines::new(Axis::Row, 0, 1).unwrap();
-    let row = Change::Move(MoveChange::Shift {
-        sheet: SheetId::new("s1").unwrap(),
-        shift: Shift::Lines(LineShift::Insert(top)),
-    });
-    workbook.make_confirmed(vec![row]).unwrap();
+    insert_row_as_other(&mut workbook, 0);
 
     // Their new row and my old one push it down to row 7.
     let undone = workbook.undo(&UndoOptions::default());
@@ -639,6 +643,90 @@ fn an_undo_that_takes_back_only_a_format_can_be_done_again() {
     assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
     assert_eq!(workbook.store().cell_style_id(0, 0, 0), 0);
     assert!(workbook.can_redo());
+}
+
+/// Rows of my edit go or come, and what somebody has left of the merge is too small to be one.
+/// Their other merge is far away and has nothing to do with it.
+#[test]
+fn an_older_merge_goes_when_too_few_of_its_cells_are_left() {
+    let insert = |rows| format!(r#"{{"action":"insertCells","target":"Data!{rows}"}}"#);
+    let delete = |rows| format!(r#"{{"action":"deleteCells","target":"Data!{rows}"}}"#);
+    for (what, merge, mine, is_redo, their_rows) in [
+        ("one cell, undo", "A2:A3", insert("3:3"), false, vec![1]),
+        ("no cell, undo", "A2:A3", insert("3:4"), false, vec![4, 1]),
+        ("one cell, redo", "A2:A4", delete("4:4"), true, vec![2]),
+        ("no cell, redo", "A2:A5", delete("3:4"), true, vec![4, 1]),
+    ] {
+        let mut workbook = empty();
+        let older = format!(r#"{{"id":"m9","area":"{merge}"}}"#);
+        put_as_other(&mut workbook, "merge", &older);
+        make(&mut workbook, &mine);
+        if is_redo {
+            workbook.undo(&UndoOptions::default());
+        }
+        for row in their_rows {
+            remove_row_as_other(&mut workbook, row);
+        }
+        put_as_other(&mut workbook, "merge", r#"{"id":"o9","area":"C5:D6"}"#);
+
+        let made = if is_redo {
+            workbook.redo(&UndoOptions::default())
+        } else {
+            workbook.undo(&UndoOptions::default())
+        };
+
+        assert_eq!(made.status, EditStatus::Changed, "{what}: {made:?}");
+        let merges = workbook.store().sheet_objects(0, "merge").unwrap();
+        assert!(
+            merges.contains("o9") && !merges.contains("m9"),
+            "{what}: {merges}"
+        );
+    }
+}
+
+/// They delete a row of the merge and put a new one between the rows that I had moved. My moves
+/// would leave its two cells apart: enough for a merge, but no longer one area.
+#[test]
+fn an_older_merge_that_a_redo_would_tear_into_single_cells_holds_it() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(6, 14);
+    store.set_sheet_name(sheet, "s1", "Data");
+    let mut workbook = Workbook::new(store);
+    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"B2:B4"}"#);
+    let moves = r#"[{"action":"moveCells","source":"Data!8:9","startCell":"Data!A4","destinationMode":"insert"},
+        {"action":"moveCells","source":"Data!6:7","startCell":"Data!A5","destinationMode":"insert"}]"#;
+    let made = workbook.edit(edits_from_json(moves).unwrap(), &EditOptions::default());
+    assert_eq!(codes(&made), []);
+    workbook.undo(&UndoOptions::default());
+    remove_row_as_other(&mut workbook, 1);
+    insert_row_as_other(&mut workbook, 7);
+    put_as_other(&mut workbook, "merge", r#"{"id":"o9","area":"E11:F12"}"#);
+
+    let redone = workbook.redo(&UndoOptions::default());
+
+    assert_eq!(redone.status, EditStatus::Refused, "{redone:?}");
+    assert_eq!(places_named(&redone), [("Data!B2:B3".to_owned(), 1)]);
+    let merges = workbook.store().sheet_objects(0, "merge").unwrap();
+    assert!(merges.contains("B2:B3"), "{merges}");
+}
+
+/// One step deletes rows 5 and 3. Where the formula was before both is what counts.
+#[test]
+fn a_broken_formula_behind_two_moves_of_one_step_is_named() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A5", "[[7]]");
+    write(&mut workbook, "Data!B4", r#"[[{"formula":"=A5"}]]"#);
+    let rows = r#"[{"action":"deleteCells","target":"Data!5:5"},
+        {"action":"deleteCells","target":"Data!3:3"}]"#;
+    let made = workbook.edit(edits_from_json(rows).unwrap(), &EditOptions::default());
+    assert_eq!(codes(&made), []);
+    assert_eq!(formula(&workbook, 2, 1), "=#REF!");
+    cut_as_other(&mut workbook, Area::new(at(2, 1), at(2, 1)), at(2, 3));
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(formula(&workbook, 3, 3), "=#REF!", "{undone:?}");
+    assert_eq!(places_named(&undone), [("Data!D4".to_owned(), 1)]);
 }
 
 /// My cut goes over a merge, which is there again after the undo. The redo removes it as the

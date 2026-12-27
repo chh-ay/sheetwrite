@@ -18,6 +18,7 @@ use crate::edits::problems::{
 use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::{ObjectScope, SheetId};
+use crate::merge::MergeArea;
 use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
@@ -279,16 +280,13 @@ fn make_parts(
     // A merge may only go with its cells, whether it was there before or comes back. Nobody
     // made room for one that comes back, so the rest of the step is made without it.
     for (key, before) in older.iter().zip(older_before) {
-        let after = places_after(&moves, before.clone());
-        if is_merge_lost(key, &after, workbook) {
+        if place_of_lost_merge(key, &before, &moves, workbook).is_some() {
             all.held_by.extend(before);
         }
     }
     for (key, (moves_before, cells)) in &coming_back {
-        let after = places_after(&moves[*moves_before..], cells.clone());
-        if is_merge_lost(key, &after, workbook) {
-            all.covered.extend(after);
-        }
+        let lost = place_of_lost_merge(key, cells, &moves[*moves_before..], workbook);
+        all.covered.extend(lost.into_iter().flatten());
     }
     Ok(all)
 }
@@ -311,8 +309,25 @@ fn add_merges(merges: &mut MergesComingBack, part: &EditPart, moves_before: usiz
     }
 }
 
-/// `cells` is where it has to be. A cut can have taken it to another sheet.
-fn is_merge_lost(key: &ObjectKey, cells: &[SheetArea], workbook: &impl UndoableWorkbook) -> bool {
+/// Where the merge of these cells has to be after the moves, if it's missing there. It isn't lost
+/// when the lines that went left too few of its cells for a merge.
+fn place_of_lost_merge(
+    key: &ObjectKey,
+    cells: &[SheetArea],
+    moves: &[MoveChange],
+    workbook: &impl UndoableWorkbook,
+) -> Option<Vec<SheetArea>> {
+    if !workbook.cells_of_object(key).is_empty() {
+        return None;
+    }
+
+    let after = places_after(moves, cells.to_vec());
+    let can_be_merged = match after.as_slice() {
+        [] => false,
+        [only] => MergeArea::new(only.area).is_some(),
+        _ => true,
+    };
+    // A cut can have taken it to another sheet.
     let is_there = |own: &SheetArea| {
         let on_its_sheet = ObjectKey {
             scope: ObjectScope::Sheet(own.sheet_id.clone()),
@@ -320,7 +335,7 @@ fn is_merge_lost(key: &ObjectKey, cells: &[SheetArea], workbook: &impl UndoableW
         };
         !workbook.cells_of_object(&on_its_sheet).is_empty()
     };
-    !cells.iter().any(is_there)
+    (can_be_merged && !after.iter().any(is_there)).then_some(after)
 }
 
 /// What others have changed, cut or deleted since.

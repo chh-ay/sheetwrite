@@ -1,14 +1,18 @@
 //! What takes an edit back.
 
+use rustc_hash::FxHashMap;
+use sheetwrite_base::Area;
+
 use super::already_closed::AlreadyClosed;
+use crate::area_index::AreaIndex;
 use crate::cell_block::builder::BlockParts;
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::CellChange;
 use crate::document::DocumentChanges;
+use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::sheet_area::SheetArea;
-use crate::undo_steps::others_cells::OthersCells;
 
 /// What takes one part of an edit back.
 #[derive(Clone, Debug)]
@@ -60,21 +64,33 @@ fn are_last_writes_there(
     has: fn(BlockParts) -> bool,
     is_there: &impl Fn(&CellChange) -> bool,
 ) -> bool {
-    let mut later = OthersCells::default();
-    for cells in last_first.iter().filter(|own| has(own.parts())) {
-        if !is_there(cells) {
-            let areas: Vec<_> = later.on_sheet(cells.sheet_id()).collect();
-            let own = cells.split().into_iter().filter(|part| has(part.parts()));
-            let mut rest = own.map(|part| part.without(&areas));
-            if !rest.all(|made| made.is_ok_and(|left| left.changes.iter().all(is_there))) {
-                return false;
-            }
-        }
+    let writes: Vec<_> = last_first.iter().filter(|own| has(own.parts())).collect();
+    // Each area once, with the place of its last write.
+    let mut last_writes: FxHashMap<&SheetId, FxHashMap<Area, usize>> = FxHashMap::default();
+    for (place, cells) in writes.iter().enumerate() {
+        let on_sheet = last_writes.entry(cells.sheet_id()).or_default();
         for area in cells.written_areas() {
-            later.add(cells.sheet_id().clone(), area);
+            on_sheet.entry(area).or_insert(place);
         }
     }
-    true
+    let with_index = last_writes.into_iter().map(|(sheet, places)| {
+        let index: AreaIndex = places.keys().copied().collect();
+        (sheet, (places, index))
+    });
+    let by_sheet: FxHashMap<_, _> = with_index.collect();
+
+    writes.iter().enumerate().all(|(place, cells)| {
+        if is_there(cells) {
+            return true;
+        }
+        let (places, index) = &by_sheet[cells.sheet_id()];
+        let areas = cells.written_areas().into_iter();
+        let met = areas.flat_map(|area| index.meeting(area));
+        let later: Vec<_> = met.filter(|area| places[area] < place).collect();
+        let own = cells.split().into_iter().filter(|part| has(part.parts()));
+        let mut rest = own.map(|part| part.without(&later));
+        rest.all(|made| made.is_ok_and(|left| left.changes.iter().all(is_there)))
+    })
 }
 
 /// The engine sets them by itself for a formula that waits for room.
