@@ -320,8 +320,7 @@ fn is_merge_lost(key: &ObjectKey, cells: &[SheetArea], workbook: &impl UndoableW
         };
         !workbook.cells_of_object(&on_its_sheet).is_empty()
     };
-    let has_cells = cells.iter().any(|own| own.area.first() != own.area.last());
-    has_cells && !cells.iter().any(is_there)
+    !cells.iter().any(is_there)
 }
 
 /// What others have changed, cut or deleted since.

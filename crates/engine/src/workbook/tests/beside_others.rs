@@ -1,7 +1,9 @@
 //! An undo keeps what somebody else has made since, and says what it couldn't take back.
 
-use sheetwrite_base::{Area, CellPos, Col, Cut, PartShift, Row};
-use sheetwrite_document::{from_json, ObjectChanges, PassedEdit, StyleRuns};
+use sheetwrite_base::{Area, CellPos, Cut, PartShift};
+use sheetwrite_document::{
+    from_json, ObjectChanges, PassedEdit, RowOrder, RowSort, SheetArea, StyleRuns,
+};
 
 use super::*;
 
@@ -37,6 +39,25 @@ fn style_as_other(workbook: &mut Workbook, row: usize, column: usize) {
         styles: StyleRuns::uniform(cell, style),
     };
     workbook.make_confirmed(vec![change.into()]).unwrap();
+}
+
+fn cut_as_other(workbook: &mut Workbook, source: Area, target: CellPos) {
+    let cut = Change::Move(MoveChange::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Cut(Cut::new(source, target).unwrap()),
+    });
+    workbook.make_confirmed(vec![cut]).unwrap();
+}
+
+/// Column A from this row on.
+fn sort_as_other(workbook: &mut Workbook, first: usize, order: &[u32]) {
+    let cells = SheetArea {
+        sheet_id: SheetId::new("s1").unwrap(),
+        area: Area::new(at(first, 0), at(first + order.len() - 1, 0)),
+    };
+    let order = RowOrder::from_permutation(order.to_vec()).unwrap();
+    let sort = MoveChange::Permute(RowSort::new(&cells, order).unwrap());
+    workbook.make_confirmed(vec![Change::Move(sort)]).unwrap();
 }
 
 /// The first place of each problem, and how many places it has.
@@ -525,23 +546,21 @@ fn a_formula_that_somebody_cut_away_is_named_where_it_is() {
         &mut workbook,
         r#"{"action":"deleteCells","target":"Data!3:3"}"#,
     );
-    let at = |row, column| CellPos {
-        row: Row::new(row).unwrap(),
-        col: Col::new(column).unwrap(),
-    };
-    let cut = Cut::new(Area::new(at(1, 2), at(1, 2)), at(4, 0)).unwrap();
-    let theirs = Change::Move(MoveChange::Shift {
-        sheet: SheetId::new("s1").unwrap(),
-        shift: Shift::Cut(cut),
-    });
-    workbook.make_confirmed(vec![theirs]).unwrap();
+    cut_as_other(&mut workbook, Area::new(at(1, 2), at(1, 2)), at(4, 0));
     assert_eq!(formula(&workbook, 4, 0), "=#REF!");
 
-    // My row 3 pushes it down to row 6.
+    let top = Lines::new(Axis::Row, 0, 1).unwrap();
+    let row = Change::Move(MoveChange::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Lines(LineShift::Insert(top)),
+    });
+    workbook.make_confirmed(vec![row]).unwrap();
+
+    // Their new row and my old one push it down to row 7.
     let undone = workbook.undo(&UndoOptions::default());
 
-    assert_eq!(formula(&workbook, 5, 0), "=#REF!");
-    assert_eq!(places_named(&undone), [("Data!A6".to_owned(), 1)]);
+    assert_eq!(formula(&workbook, 6, 0), "=#REF!");
+    assert_eq!(places_named(&undone), [("Data!A7".to_owned(), 1)]);
 }
 
 /// The row comes back inside their table, where no merge can be.
@@ -588,6 +607,101 @@ fn a_merge_that_goes_back_to_its_sheet_is_not_missed() {
     assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
     let merges = workbook.store().sheet_objects(0, "merge").unwrap();
     assert!(merges.contains("A1:B1"), "{merges}");
+}
+
+/// Both formulas of B3 read row 2, so without it they are the same.
+#[test]
+fn an_undo_that_makes_no_difference_any_more_says_so() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!B3", r#"[[{"formula":"=C2"}]]"#);
+    write(&mut workbook, "Data!B3", r#"[[{"formula":"=A2"}]]"#);
+    remove_row_as_other(&mut workbook, 1);
+    assert_eq!(formula(&workbook, 1, 1), "=#REF!");
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Unchanged, "{undone:?}");
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
+    assert!(!workbook.can_redo());
+}
+
+#[test]
+fn an_undo_that_takes_back_only_a_format_can_be_done_again() {
+    let mut workbook = empty();
+    set_style(&mut workbook, "Data!D8", r#"{"font":{"italic":true}}"#);
+    set_style(&mut workbook, "Data!A1:B1", BOLD);
+    style_as_other(&mut workbook, 0, 1);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(workbook.store().cell_style_id(0, 0, 0), 0);
+    assert!(workbook.can_redo());
+}
+
+/// My cut goes over a merge, which is there again after the undo. The redo removes it as the
+/// cut did.
+#[test]
+fn a_redo_of_a_cut_over_an_older_merge_is_not_held_by_a_new_table() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1:B1", "[[1,2]]");
+    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"C1:D1"}"#);
+    let cut = r#"{"action":"moveCells","source":"Data!A1:B1","startCell":"Data!C1"}"#;
+    make(&mut workbook, cut);
+    workbook.undo(&UndoOptions::default());
+    let table = r#"{"id":"o9","name":"Theirs","area":"A5:B7",
+        "columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}"#;
+    put_as_other(&mut workbook, "table", table);
+
+    let redone = workbook.redo(&UndoOptions::default());
+
+    assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
+    assert_eq!(redone.problems, []);
+}
+
+/// Their merge gets narrower, and nothing of mine stays in it.
+#[test]
+fn a_redo_that_deletes_a_part_of_somebodys_merge_names_nothing() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1:D1", "[[1,2,3,4]]");
+    let delete = r#"{"action":"deleteCells","target":"Data!B:C"}"#;
+    make(&mut workbook, delete);
+    workbook.undo(&UndoOptions::default());
+    put_as_other(&mut workbook, "merge", r#"{"id":"o9","area":"A6:B7"}"#);
+
+    let redone = workbook.redo(&UndoOptions::default());
+
+    assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
+    assert_eq!(redone.problems, []);
+    let merges = workbook.store().sheet_objects(0, "merge").unwrap();
+    assert!(merges.contains("A6:A7"), "{merges}");
+}
+
+/// My deletion breaks C2. Their cut takes it along together with a cell of my new row, so without
+/// that row nobody can tell what they cut.
+#[test]
+fn a_broken_formula_in_a_cut_that_cannot_be_traced_is_named() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!C2", r#"[[{"formula":"=D6"}]]"#);
+    write(&mut workbook, "Data!D6", "[[7]]");
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!6:6"}"#,
+    );
+    make(
+        &mut workbook,
+        r#"{"action":"insertCells","target":"Data!3:3"}"#,
+    );
+    cut_as_other(&mut workbook, Area::new(at(1, 2), at(2, 2)), at(4, 0));
+
+    workbook.undo(&UndoOptions::default());
+    let undone = workbook.undo(&UndoOptions::default());
+
+    let broken: Vec<_> = (0..10)
+        .filter(|&row| formula(&workbook, row, 0) == "=#REF!")
+        .collect();
+    assert_eq!(broken, [4], "{undone:?}");
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
 }
 
 /// A1 gets 3 and then 1 again, which is what it had.
@@ -642,6 +756,149 @@ fn a_rule_of_two_areas_beside_my_cells_does_not_hold_the_undo() {
 
     assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
     assert_eq!(undone.problems, []);
+}
+
+type Theirs = fn(&mut Workbook);
+
+/// I write 20 and 30 over the 2 and 3 in A2:A3. Somebody else changes cells beside them, one of
+/// them, or both. The redo leads back to what was there before the undo.
+#[test]
+fn what_the_undo_of_two_values_does_beside_each_change() {
+    let gone = "Nothing of this edit is left to undo";
+    let changes: [(&str, Theirs, [f64; 7], &str); 14] = [
+        (
+            "value beside",
+            |own| write_as_other(own, (4, 0), Content::Number(9.0)),
+            [1.0, 2.0, 3.0, 4.0, 9.0, 0.0, 0.0],
+            "",
+        ),
+        (
+            "value on one",
+            |own| write_as_other(own, (2, 0), Content::Number(9.0)),
+            [1.0, 2.0, 9.0, 4.0, 5.0, 0.0, 0.0],
+            "Data!A3",
+        ),
+        (
+            "format beside",
+            |own| style_as_other(own, 4, 0),
+            [1.0, 2.0, 3.0, 4.0, 5.0, 0.0, 0.0],
+            "",
+        ),
+        (
+            "format on one",
+            |own| style_as_other(own, 2, 0),
+            [1.0, 2.0, 3.0, 4.0, 5.0, 0.0, 0.0],
+            "",
+        ),
+        (
+            "format on both",
+            |own| {
+                style_as_other(own, 1, 0);
+                style_as_other(own, 2, 0);
+            },
+            [1.0, 2.0, 3.0, 4.0, 5.0, 0.0, 0.0],
+            "",
+        ),
+        (
+            "cut beside",
+            |own| cut_as_other(own, Area::new(at(3, 0), at(4, 0)), at(0, 2)),
+            [1.0, 2.0, 3.0, 0.0, 0.0, 4.0, 5.0],
+            "",
+        ),
+        (
+            "cut of one",
+            |own| cut_as_other(own, Area::new(at(2, 0), at(3, 0)), at(0, 2)),
+            [1.0, 2.0, 0.0, 0.0, 5.0, 30.0, 4.0],
+            "Data!C1",
+        ),
+        (
+            "cut of both",
+            |own| cut_as_other(own, Area::new(at(1, 0), at(2, 0)), at(0, 2)),
+            [1.0, 0.0, 0.0, 4.0, 5.0, 20.0, 30.0],
+            "Data!C1:C2",
+        ),
+        (
+            "row gone beside",
+            |own| remove_row_as_other(own, 4),
+            [1.0, 2.0, 3.0, 4.0, 0.0, 0.0, 0.0],
+            "",
+        ),
+        (
+            "row gone with one",
+            |own| remove_row_as_other(own, 2),
+            [1.0, 2.0, 4.0, 5.0, 0.0, 0.0, 0.0],
+            "A part of this edit",
+        ),
+        (
+            "rows gone with both",
+            |own| {
+                remove_row_as_other(own, 1);
+                remove_row_as_other(own, 1);
+            },
+            [1.0, 4.0, 5.0, 0.0, 0.0, 0.0, 0.0],
+            gone,
+        ),
+        (
+            "sort beside",
+            |own| sort_as_other(own, 3, &[1, 0]),
+            [1.0, 2.0, 3.0, 5.0, 4.0, 0.0, 0.0],
+            "",
+        ),
+        (
+            "sort with one",
+            |own| sort_as_other(own, 2, &[1, 2, 0]),
+            [1.0, 2.0, 4.0, 5.0, 30.0, 0.0, 0.0],
+            "Data!A3",
+        ),
+        (
+            "sort with both",
+            |own| sort_as_other(own, 0, &[4, 3, 2, 1, 0]),
+            [5.0, 4.0, 30.0, 20.0, 1.0, 0.0, 0.0],
+            "Data!A2:A3",
+        ),
+    ];
+
+    for (name, theirs, expected, told) in changes {
+        let mut workbook = empty();
+        set_style(&mut workbook, "Data!D8", BOLD);
+        write(&mut workbook, "Data!A1:A5", "[[1],[2],[3],[4],[5]]");
+        write(&mut workbook, "Data!A2:A3", "[[20],[30]]");
+        theirs(&mut workbook);
+        let values = |own: &Workbook| {
+            let places = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (0, 2), (1, 2)];
+            places.map(|(row, column)| number(own, 0, row, column))
+        };
+        let styles =
+            |own: &Workbook| [0, 1, 2, 3, 4].map(|row| own.store().cell_style_id(0, row, 0));
+        let before = (values(&workbook), styles(&workbook));
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        assert_eq!(
+            (values(&workbook), styles(&workbook)),
+            (expected, before.1),
+            "{name}"
+        );
+        let heard = undone.problems.iter().map(|own| match &own.location {
+            Some(place) => place.to_string(),
+            None => own.message.clone(),
+        });
+        let heard = heard.collect::<Vec<_>>().join(", ");
+        assert!(
+            heard.starts_with(told) && heard.is_empty() == told.is_empty(),
+            "{name}: {heard}"
+        );
+        let is_made = expected != before.0;
+        assert_eq!(undone.status == EditStatus::Changed, is_made, "{name}");
+
+        assert_eq!(workbook.can_redo(), is_made, "{name}");
+        workbook.redo(&UndoOptions::default());
+        assert_eq!(
+            (values(&workbook), styles(&workbook)),
+            before,
+            "{name}, redo"
+        );
+    }
 }
 
 /// Each of them would fit by itself, but my row would bring the merge into the table.

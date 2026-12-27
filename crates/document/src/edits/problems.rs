@@ -231,7 +231,8 @@ pub(super) fn changed_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Pr
 }
 
 /// Somebody else has removed or changed everything that a step was about.
-pub(super) fn nothing_left_to_undo() -> Problem {
+#[must_use]
+pub fn nothing_left_to_undo() -> Problem {
     Problem::new(
         ProblemCode::ChangedByOther,
         "Nothing of this edit is left to undo: somebody else has deleted its cells or changed \

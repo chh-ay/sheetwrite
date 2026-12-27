@@ -3,10 +3,10 @@
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, CellBlock, Change,
-    ChangeRefusal, ChangedCells, Direction, Edit, EditOptions, EditResult, EditStatus,
-    OthersChange, Permissions, Problem, SheetArea, StepAfter, Undo, UndoList, UndoOptions,
-    UndoStep,
+    apply_edits, apply_undo, check_edits, nothing_left_to_undo, steps_lost, AllowedChange,
+    CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions, EditResult,
+    EditStatus, OthersChange, Permissions, Problem, SheetArea, StepAfter, Undo, UndoList,
+    UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -159,16 +159,17 @@ impl Workbook {
             StepAfter::Made { left_out } if left_out.is_empty() => Vec::new(),
             StepAfter::Made { left_out } => vec![OthersChange::cells(left_out)],
         };
-        // What wrote only what was there already is nothing to do again. That needs somebody
-        // else's change, which is named then.
+        // What wrote only what was there already is nothing to do again.
         let changed = made.filter(|own| {
-            let may_be_nothing = !result.problems.is_empty();
             result.status != EditStatus::Unchanged
-                && !(may_be_nothing && self.store.is_already(&own.changes.undo))
+                && !(step.has_met_others() && self.store.is_already(&own.changes.undo))
         });
         if changed.is_none() && result.status == EditStatus::Changed {
             result.status = EditStatus::Unchanged;
             result.written_cells.clear();
+            if result.problems.is_empty() {
+                result.problems.push(nothing_left_to_undo().as_warning());
+            }
         }
         if let Some(MadeEdit { changes, .. }) = changed {
             let back = match direction {

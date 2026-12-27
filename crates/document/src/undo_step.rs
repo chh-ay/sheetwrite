@@ -38,6 +38,7 @@ pub struct UndoStep {
     revision: u32,
     /// The last one first. Others can write between two edits, so each has its own marks.
     edits: Vec<UndoOfEdit>,
+    has_met_others: bool,
 }
 
 /// The marks say where cells are when the turn of this edit comes: before its first part is
@@ -181,6 +182,7 @@ impl UndoStep {
         Self {
             revision,
             edits: vec![edit],
+            has_met_others: false,
         }
     }
 
@@ -192,6 +194,13 @@ impl UndoStep {
     /// A later edit belongs to the step. It's taken back first.
     pub fn join(&mut self, later: Self) {
         self.edits.splice(0..0, later.edits);
+        self.has_met_others |= later.has_met_others;
+    }
+
+    /// Something was made in between. Only then can the step write what is there already.
+    #[must_use]
+    pub const fn has_met_others(&self) -> bool {
+        self.has_met_others
     }
 
     #[must_use]
@@ -214,6 +223,7 @@ impl UndoStep {
         theirs: &mut PassingChanges,
         formulas: &dyn FormulaReferences,
     ) -> Result<(), ChangeRefusal> {
+        self.has_met_others = true;
         for edit in &mut self.edits {
             edit.go_past(theirs, formulas)?;
         }
@@ -615,12 +625,32 @@ pub(crate) fn without_covered(
         EditPart::InPlace(changes) => {
             EditPart::InPlace(without(&changes, &covered(before), left_out)?)
         }
-        EditPart::Move(own) => EditPart::Move(MovePart {
-            before: without(&own.before, &covered(before), left_out)?,
-            moved: own.moved,
-            after: without(&own.after, &covered(after), left_out)?,
-        }),
+        EditPart::Move(own) => {
+            // Nothing is hidden in cells that the move takes away.
+            let stays = match cells_wiped_by(&own.moved) {
+                Some(gone) => cells_outside(before, &gone),
+                None => before,
+            };
+            EditPart::Move(MovePart {
+                before: without(&own.before, &covered(stays), left_out)?,
+                moved: own.moved,
+                after: without(&own.after, &covered(after), left_out)?,
+            })
+        }
     })
+}
+
+fn cells_outside(cells: Vec<SheetArea>, gone: &SheetArea) -> Vec<SheetArea> {
+    let mut left = Vec::with_capacity(cells.len());
+    for own in cells {
+        if own.sheet_id == gone.sheet_id {
+            let rest = own.area.without(gone.area).into_iter();
+            left.extend(rest.map(|area| on_sheet(&own.sheet_id, area)));
+        } else {
+            left.push(own);
+        }
+    }
+    left
 }
 
 /// Merges that were there before all of `theirs`. One gives way when it comes into a table or
