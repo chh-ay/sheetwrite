@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::areas::has_areas;
-use super::argument::{ArgumentList, ArgumentSlot, ValueSource};
+use super::argument::{may_pass_reference, ArgumentList, ArgumentSlot, ValueSource};
 use super::cells::{Cells, ColumnRows, Rows, Run};
 use super::clipped_range::ClippedRange;
 use super::functions::{treats_cell_as_reference, ReductionFold};
@@ -15,7 +15,7 @@ use super::shape::Extent;
 use super::value::aggregate_number;
 use super::{literal_cell_value, produces_array_with, EvalAt, EvalPass, Shapes};
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, Shape};
 use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
@@ -144,6 +144,16 @@ impl CellStore {
 
         let mut sum = MixedFold::new(Func::Sum)?;
         for argument in arguments {
+            // The walk above let only a call pass that is no array, and this one stays none.
+            if matches!(argument, Ast::Func(.., shape) if shape.get() == Shape::Scalar) {
+                if let Err(error) =
+                    self.sum_argument(argument, &mut sum, EvalAt::new(sheet, depth), pass)
+                {
+                    return Some(Value::Error(error));
+                }
+                continue;
+            }
+
             let result = match sum_scalar_or_range(argument, names, || pass.shapes(names))? {
                 SumArg::Range(range) => self
                     .fold_range(range, &mut sum.fold, pass, depth)
@@ -179,7 +189,11 @@ impl CellStore {
             index: 0,
             argument,
         };
-        match self.push_passed_argument(slot, at, pass, sum) {
+        // SUM reads every argument as a reference, so the tables needn't be asked.
+        let passed = may_pass_reference(argument)
+            .then(|| self.push_returned(slot, at, pass, sum))
+            .flatten();
+        match passed {
             Some(pushed) => pushed.map(|_| ()),
             None => sum.push(
                 &self.eval_ast(argument, at.sheet, pass, at.depth),
