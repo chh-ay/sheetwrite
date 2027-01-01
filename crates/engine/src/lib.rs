@@ -61,6 +61,7 @@ mod formula_slots;
 mod formula_tokens;
 mod formula_xlsx;
 mod graph;
+mod opening_workbook;
 mod permute;
 mod pivot;
 mod query;
@@ -92,6 +93,8 @@ mod formula_tokens_tests;
 #[cfg(test)]
 mod number_keys_tests;
 #[cfg(test)]
+mod opening_workbook_tests;
+#[cfg(test)]
 mod permute_tests;
 #[cfg(test)]
 mod tests;
@@ -116,6 +119,7 @@ pub use formula_xlsx::{
     convert_xlsx_formulas, export_xlsx_formulas, formula_for_file, typed_formula,
     xlsx_array_formulas, SeveralValues,
 };
+pub use opening_workbook::OpeningWorkbook;
 pub use query::distinct::DistinctColumn;
 pub use query::find::FindSession;
 pub use query::sort_keys::text_ranks;

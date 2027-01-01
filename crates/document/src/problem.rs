@@ -130,7 +130,13 @@ choice! {
         PivotTableNotRead = "pivot-table-not-read",
         /// The names under which Excel keeps print areas, print titles and filters.
         ExcelNameNotRead = "excel-name-not-read",
-        SheetProtectionNotRead = "sheet-protection-not-read",
+        /// The sheet stays locked, and no password opens it.
+        DamagedPassword = "damaged-password",
+        /// Without it, the sheet can't be unlocked.
+        PasswordNeeded = "password-needed",
+        WrongPassword = "wrong-password",
+        /// The file guards its password in a way that isn't known here.
+        UnsupportedPassword = "unsupported-password",
         /// Rules and merged cells, against which Excel would check an edit.
         EditRulesNotRead = "edit-rules-not-read",
     }
@@ -176,6 +182,9 @@ impl ProblemCode {
             | Self::Protected
             | Self::Locked
             | Self::ProtectedSheet
+            | Self::PasswordNeeded
+            | Self::WrongPassword
+            | Self::UnsupportedPassword
             | Self::PivotOutput
             | Self::SplitsSpill
             | Self::ChangedByOther
@@ -224,7 +233,7 @@ impl ProblemCode {
             | Self::HiddenRowsNotRead
             | Self::PivotTableNotRead
             | Self::ExcelNameNotRead
-            | Self::SheetProtectionNotRead
+            | Self::DamagedPassword
             | Self::EditRulesNotRead => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
@@ -243,7 +252,7 @@ impl ProblemCode {
                 | Self::Apostrophe
                 | Self::UnknownTotal
                 | Self::ContentNotRead
-                | Self::SheetProtectionNotRead
+                | Self::DamagedPassword
                 | Self::EditRulesNotRead
         ) {
             return AffectedFormulas::None;
@@ -309,7 +318,7 @@ impl ProblemCode {
             Self::NoRoom => "Save the changes, or edit fewer cells.",
             Self::InternalFault => "Report this message, with the edit that led to it.",
             Self::NoChange | Self::Apostrophe => "Nothing needs to be done.",
-            Self::NotChecked => "Look at the cells in Excel.",
+            Self::NotChecked | Self::UnknownErrorValue => "Look at the cells in Excel.",
             Self::FileExists => "Choose another name for the new file.",
             Self::FileChanged => "Run the command again, with the file as it is now.",
             Self::WorkbookChanged => "Check the edits again. Their cells may have moved.",
@@ -318,7 +327,6 @@ impl ProblemCode {
             Self::LostDigits => LOST_DIGITS_HINT,
             Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
             Self::DateText => "Type the date again.",
-            Self::UnknownErrorValue => "Check the cell in Excel.",
             Self::DataTable => "Keep the original file if you need it to recalculate.",
             Self::UnknownFormat => "Check how the cells look, and format them again.",
             Self::SimplifiedFormat => "Use fewer different formats, and save again.",
@@ -340,7 +348,9 @@ impl ProblemCode {
             Self::RefusedFormula => "Correct the formula and save again.",
             Self::LiveDataFormula => "Enter the formula again in Excel.",
             Self::GettingData => "Wait until the data is there, and save again.",
-            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::SheetProtectionNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
+            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
+            Self::PasswordNeeded | Self::WrongPassword => "Ask whoever protected the sheet for it.",
+            Self::UnsupportedPassword | Self::DamagedPassword => "Use Excel, or an earlier copy.",
         }
     }
 }

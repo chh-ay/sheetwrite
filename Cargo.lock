@@ -394,6 +394,9 @@ dependencies = [
 [[package]]
 name = "sheetwrite-delimited"
 version = "0.8.1"
+dependencies = [
+ "sheetwrite-base",
+]
 
 [[package]]
 name = "sheetwrite-document"
