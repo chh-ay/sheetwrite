@@ -183,10 +183,7 @@ impl Workbook {
         }
         if let Some(MadeEdit { changes, .. }) = changed {
             let (back, step_back) = match direction {
-                Direction::Undo => (
-                    Direction::Redo,
-                    UndoStep::redo(changes.undo, step.revision()),
-                ),
+                Direction::Undo => (Direction::Redo, step.redo(changes.undo)),
                 Direction::Redo => (
                     Direction::Undo,
                     UndoStep::new(changes.undo, step.revision()),

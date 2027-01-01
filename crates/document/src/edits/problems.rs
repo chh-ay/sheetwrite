@@ -323,7 +323,7 @@ pub(super) fn redo_is_outdated() -> Problem {
     Problem::new(
         ProblemCode::ChangedByOther,
         "This can't be done again, because somebody else has changed the workbook since you \
-         undid it."
+         made this edit."
             .to_owned(),
     )
 }

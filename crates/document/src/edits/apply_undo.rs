@@ -360,11 +360,8 @@ fn make_parts(
     };
     let (mut moves, mut locks) = (Vec::<MoveChange>::new(), LocksOfUndo::default());
     for mut own in left.parts {
-        let stay = if left.has_met_others {
-            without_objects_moved_by_others(&mut own, workbook)
-        } else {
-            Vec::new()
-        };
+        let has_met_others = left.has_met_others;
+        let stay = has_met_others.then(|| without_objects_moved_by_others(&mut own, workbook));
         // Only what others have made or changed is looked up through them.
         let moved = own.part.moved().filter(|_| left.has_met_others).cloned();
         if let Some(own_move) = &moved {
@@ -380,7 +377,7 @@ fn make_parts(
         }
         let part = without_covered(own.part, before, after, &mut all.covered)
             .map_err(ChangeRefusal::from)?;
-        all.covered.extend(stay);
+        all.covered.extend(stay.into_iter().flatten());
         let moves_before = moves.len();
         moves.extend(moved);
         if part.is_empty() {

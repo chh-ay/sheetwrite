@@ -192,18 +192,19 @@ impl UndoStep {
         }
     }
 
-    /// What takes the undo of a step back.
+    /// What takes the undo of this step back.
     #[must_use]
-    pub fn redo(mut undo_of_undo: Undo, revision: u32) -> Self {
+    pub fn redo(&self, mut undo_of_undo: Undo) -> Self {
         undo_of_undo.leave_out_what_its_moves_do();
         Self {
+            has_met_others: self.has_met_others,
             is_redo: true,
-            ..Self::new(undo_of_undo, revision)
+            ..Self::new(undo_of_undo, self.revision)
         }
     }
 
     /// A redo makes its moves, and what they did beside them, as the edit did. That is only
-    /// sure in the workbook that the undo left.
+    /// sure when nobody else has changed anything since that edit.
     pub(crate) fn is_outdated_redo(&self) -> bool {
         let mut moves = self.edits.iter().flat_map(UndoOfEdit::moves);
         self.is_redo && self.has_met_others && moves.next().is_some()
