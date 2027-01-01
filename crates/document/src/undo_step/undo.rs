@@ -133,7 +133,8 @@ pub struct Undo {
     parts: Vec<UndoPart>,
     /// Every new edit asks it of all steps.
     byte_length: usize,
-    /// Formulas that only followed a move. Every write by others asks it of all steps.
+    /// Formulas that only followed a move or a table. Every write by others asks it of all
+    /// steps.
     has_repairs: bool,
 }
 
@@ -224,8 +225,8 @@ impl Undo {
         self.byte_length = parts
             .map(|own| own.part.byte_length() + own.when_made.byte_length())
             .sum();
-        let mut moves = self.parts.iter().filter(|own| own.part.moves_cells());
-        self.has_repairs = moves.any(|own| own.part.in_place().any(InPlaceChange::is_repair));
+        let mut changes = self.parts.iter().flat_map(|own| own.part.in_place());
+        self.has_repairs = changes.any(InPlaceChange::is_repair);
     }
 }
 

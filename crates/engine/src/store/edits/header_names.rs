@@ -56,7 +56,7 @@ struct HeadersOfSheet<'c> {
 }
 
 /// Where a cut takes cells away and where it puts them. `None` for any other move.
-fn areas_of_cut(moved: &MoveChange) -> Option<[(&SheetId, Area); 2]> {
+const fn areas_of_cut(moved: &MoveChange) -> Option<[(&SheetId, Area); 2]> {
     match moved {
         MoveChange::Shift {
             sheet,

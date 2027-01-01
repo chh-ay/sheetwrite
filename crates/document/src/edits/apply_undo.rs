@@ -185,6 +185,9 @@ fn make_left_of(
         written,
         has_made_any,
     } = make_parts(left, is_whole, workbook, options, list)?;
+    if has_made_any {
+        list.note_change();
+    }
     if !held_by.is_empty() {
         list.forget_changes();
         not_coming_back.cells.extend(held_by);
@@ -406,11 +409,7 @@ fn make_parts(
         .cloned()
         .collect();
     let mut merges = MergesOfStep::new(&left);
-    let on_cells = |own: &_, keys: &[ObjectKey]| -> Vec<Vec<SheetArea>> {
-        let places = |key| UndoableWorkbook::cells_of_object(own, key);
-        keys.iter().map(places).collect()
-    };
-    let theirs_before = on_cells(&*workbook, theirs);
+    let theirs_before = cells_of_each(theirs, workbook);
 
     let mut all = MadeParts {
         held_by: left.held_by,
@@ -458,10 +457,7 @@ fn make_parts(
                 add_merges(&mut merges.coming_back, allowed.part(), moves_before);
             }
             match locks.make(allowed, workbook, &options.permissions) {
-                Ok(None) => {
-                    list.note_change();
-                    all.has_made_any = true;
-                }
+                Ok(None) => all.has_made_any = true,
                 Ok(Some(opened)) => {
                     all.stopped.push(opened);
                     break;
@@ -478,12 +474,19 @@ fn make_parts(
     }
 
     // Each of two objects can fit by itself where both together don't.
-    let both = theirs_before.into_iter().zip(on_cells(&*workbook, theirs));
+    let both = theirs_before
+        .into_iter()
+        .zip(cells_of_each(theirs, workbook));
     let gone = both.filter(|(_, now)| now.is_empty());
     all.held_by.extend(gone.flat_map(|(before, _)| before));
 
     merges.add_lost(&moves, workbook, &mut all);
     Ok(all)
+}
+
+fn cells_of_each(keys: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec<Vec<SheetArea>> {
+    let places = keys.iter().map(|key| workbook.cells_of_object(key));
+    places.collect()
 }
 
 fn cells_ruled_by(theirs: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec<RuledCells> {
