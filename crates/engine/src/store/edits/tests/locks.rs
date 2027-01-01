@@ -10,9 +10,13 @@ use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 
 pub(super) fn protect(store: &mut CellStore, allowed: &str) {
+    protect_as(store, "s1", allowed);
+}
+
+pub(super) fn protect_as(store: &mut CellStore, sheet_id: &str, allowed: &str) {
     let settings = SettingsChange::Protection(Some(Box::new(from_json(allowed).unwrap())));
     let of_sheet = DocumentChanges {
-        settings: vec![(SheetId::new("s1").unwrap(), settings)],
+        settings: vec![(SheetId::new(sheet_id).unwrap(), settings)],
         ..DocumentChanges::default()
     };
     store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
