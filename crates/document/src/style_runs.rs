@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ops::Range;
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u64};
@@ -22,24 +23,26 @@ pub struct StyleRuns {
 impl StyleRuns {
     /// `None` unless there is one style for each cell.
     pub fn new(area: Area, styles: impl IntoIterator<Item = Option<u32>>) -> Option<Self> {
+        Self::from_counts(area, styles.into_iter().map(|style| (1, style)))
+    }
+
+    /// How many cells, one after the other, have a style. Neighbours with the same one become
+    /// one run. `None` unless there is one style for each cell.
+    pub fn from_counts(
+        area: Area,
+        counts: impl IntoIterator<Item = (u64, Option<u32>)>,
+    ) -> Option<Self> {
         let mut runs: Vec<StyleRun> = Vec::new();
-        for style in styles {
+        let mut covered = 0;
+        for (cell_count, style) in counts {
+            covered += cell_count;
             match runs.last_mut() {
-                Some(last) if last.style == style => last.cell_count += 1,
-                _ => runs.push(StyleRun {
-                    cell_count: 1,
-                    style,
-                }),
+                Some(last) if last.style == style => last.cell_count += cell_count,
+                _ => runs.push(StyleRun { cell_count, style }),
             }
         }
 
-        Self::from_runs(area, runs)
-    }
-
-    /// `None` unless the runs have one style for each cell.
-    pub(crate) fn from_runs(area: Area, runs: Vec<StyleRun>) -> Option<Self> {
-        let cell_count: u64 = runs.iter().map(|run| run.cell_count).sum();
-        (cell_count == cells_in(area)).then_some(Self { area, runs })
+        (covered == cells_in(area)).then_some(Self { area, runs })
     }
 
     #[must_use]
@@ -57,57 +60,10 @@ impl StyleRuns {
     /// The styles of parts of the area, each where it is now. `None` unless each part keeps
     /// its size and is in the area.
     pub(crate) fn of_parts(&self, parts: &[(Area, Area)]) -> Option<Vec<Self>> {
-        let mut end = 0;
-        let ends = self.runs.iter().map(|run| {
-            end += run.cell_count;
-            end
-        });
-        let ends_of_runs: Vec<u64> = ends.collect();
-
-        let of_part = |&(before, after): &(Area, Area)| {
-            if !self.area.covers(before) {
-                return None;
-            }
-            let mut runs = Vec::new();
-            for cells in self.columns_of(before) {
-                self.add_runs(&ends_of_runs, cells, &mut runs);
-            }
-            Self::from_runs(after, runs)
-        };
+        let by_place = StylesByPlace::new(self);
+        let of_part =
+            |&(before, after): &(Area, Area)| Self::from_counts(after, by_place.of_cells(before));
         parts.iter().map(of_part).collect()
-    }
-
-    /// The cells of each column of the part, as the runs count them.
-    fn columns_of(&self, part: Area) -> impl Iterator<Item = Range<u64>> {
-        let row_count = u64::from(self.area.lines(Axis::Row).count());
-        let first = self.area.first();
-        let above = u64::from(part.first().row.index() - first.row.index());
-        let count = u64::from(part.lines(Axis::Row).count());
-
-        let columns = part.first().col.index()..=part.last().col.index();
-        columns.map(move |column| {
-            let start = u64::from(column - first.col.index()) * row_count + above;
-            start..start + count
-        })
-    }
-
-    fn add_runs(&self, ends: &[u64], cells: Range<u64>, runs: &mut Vec<StyleRun>) {
-        let first = ends.partition_point(|&end| end <= cells.start);
-        let mut at = cells.start;
-        for (run, &end) in self.runs.iter().zip(ends).skip(first) {
-            if at == cells.end {
-                break;
-            }
-            let until = cells.end.min(end);
-            match runs.last_mut() {
-                Some(own) if own.style == run.style => own.cell_count += until - at,
-                _ => runs.push(StyleRun {
-                    cell_count: until - at,
-                    style: run.style,
-                }),
-            }
-            at = until;
-        }
     }
 
     /// The cells that get a style. One area when all of them do.
@@ -181,6 +137,71 @@ impl StyleRuns {
     }
 }
 
+/// Runs that are asked for the styles of many parts.
+pub(crate) struct StylesByPlace<'r> {
+    styles: &'r StyleRuns,
+    /// How many cells there are up to the end of each run.
+    ends: Vec<u64>,
+}
+
+impl<'r> StylesByPlace<'r> {
+    pub(crate) fn new(styles: &'r StyleRuns) -> Self {
+        let mut end = 0;
+        let ends = styles.runs.iter().map(|run| {
+            end += run.cell_count;
+            end
+        });
+
+        Self {
+            styles,
+            ends: ends.collect(),
+        }
+    }
+
+    /// Down one column after the other, how many cells have a style. Cells outside have none,
+    /// so that they are missing in the count.
+    pub(crate) fn of_cells(&self, part: Area) -> impl Iterator<Item = (u64, Option<u32>)> + '_ {
+        let inside = self.styles.area.covers(part).then_some(part);
+        let columns = inside.into_iter().flat_map(|own| self.columns_of(own));
+        columns.flat_map(|cells| self.in_range(cells))
+    }
+
+    /// `None` unless the part is inside.
+    pub(crate) fn part(&self, part: Area) -> Option<Cow<'r, StyleRuns>> {
+        if part == self.styles.area {
+            return Some(Cow::Borrowed(self.styles));
+        }
+        StyleRuns::from_counts(part, self.of_cells(part)).map(Cow::Owned)
+    }
+
+    /// The cells of each column of the part, as the runs count them.
+    fn columns_of(&self, part: Area) -> impl Iterator<Item = Range<u64>> + use<'r> {
+        let whole = self.styles.area;
+        let row_count = u64::from(whole.lines(Axis::Row).count());
+        let first = whole.first();
+        let above = u64::from(part.first().row.index() - first.row.index());
+        let count = u64::from(part.lines(Axis::Row).count());
+
+        let columns = part.first().col.index()..=part.last().col.index();
+        columns.map(move |column| {
+            let start = u64::from(column - first.col.index()) * row_count + above;
+            start..start + count
+        })
+    }
+
+    fn in_range(&self, cells: Range<u64>) -> impl Iterator<Item = (u64, Option<u32>)> + '_ {
+        let first = self.ends.partition_point(|&end| end <= cells.start);
+        let mut at = cells.start;
+        let runs = self.styles.runs.iter().zip(&self.ends).skip(first);
+        runs.map_while(move |(run, &end)| {
+            let until = cells.end.min(end);
+            let cell_count = until - at;
+            at = until;
+            (cell_count > 0).then_some((cell_count, run.style))
+        })
+    }
+}
+
 fn cells_in(area: Area) -> u64 {
     let (first, last) = (area.first(), area.last());
     let rows = u64::from(last.row.index() - first.row.index()) + 1;
@@ -188,3 +209,6 @@ fn cells_in(area: Area) -> u64 {
 
     rows * columns
 }
+
+#[cfg(test)]
+mod tests;
