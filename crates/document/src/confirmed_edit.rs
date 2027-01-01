@@ -2,6 +2,10 @@
 //!
 //! First the length of a JSON text, then the text, then the blocks of cells that it names,
 //! each behind its length. So a server reads what an edit does without the engine.
+//!
+//! `kind` says how an edit is made, not that it was allowed: an undo may move cells that an
+//! edit may not. So a server judges what an edit does, and lets nothing pass because it says
+//! `undo`.
 
 mod lines;
 mod read;
@@ -15,7 +19,10 @@ use crate::moved_cells::MadeBy;
 use crate::record::RecordError;
 use crate::style::{Style, StyleId, StyleTable};
 
-/// Raise it when an older reader would understand an edit wrongly.
+/// The number in an edit is the lowest one whose readers know everything in it. So a new kind
+/// of change, a new field or a new version of a block needs a higher one, and only the edits
+/// that have it get that number. An older reader then says that the program is too old, and
+/// not that the edit is broken.
 const FORMAT: u32 = 1;
 
 /// Whoever receives an edit makes the whole of it as its maker did.
@@ -60,6 +67,8 @@ pub enum EditReadError {
     Damaged,
     /// A newer version of the program wrote it.
     NewerFormat(u32),
+    /// The edit can be read once the code for its objects is there.
+    CodeNotLoaded,
     Invalid(RecordError),
 }
 

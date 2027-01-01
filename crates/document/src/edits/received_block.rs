@@ -18,7 +18,7 @@ impl ReceivedBlock {
         let fault = if block.styles().is_some() {
             Some("has styles, and an edit takes only content".to_owned())
         } else {
-            fault_in(&block).or_else(|| array_in(&block))
+            fault_in(&block)
         };
 
         match fault {
@@ -135,13 +135,6 @@ pub(crate) fn fault_in(block: &CellBlock) -> Option<String> {
     Some(fault_at(block, position, &fault))
 }
 
-fn array_in(block: &CellBlock) -> Option<String> {
-    let mut formulas = block.content()?.formulas();
-    let (position, _) = formulas.find(|(_, formula)| formula.array_area().is_some())?;
-    let fault = "was entered with Ctrl+Shift+Enter, which no edit can do yet";
-    Some(fault_at(block, usize_from_u32(position), fault))
-}
-
 fn fault_at(block: &CellBlock, position: usize, fault: &str) -> String {
     let row_count = usize_from_u32(block.size().rows.get());
     let (row, column) = (position % row_count + 1, position / row_count + 1);
@@ -152,6 +145,10 @@ fn fault_of(cell: BlockCell<'_>) -> Option<String> {
     if let BlockCell::Formula(formula) = cell {
         if formula.saved().is_some() || formula.held_spill().is_some() {
             return Some("has the state of a calculated formula".to_owned());
+        }
+        if formula.array_area().is_some() {
+            let fault = "was entered with Ctrl+Shift+Enter, which no edit can do yet";
+            return Some(fault.to_owned());
         }
     }
 

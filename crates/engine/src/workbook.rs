@@ -53,6 +53,9 @@ impl Workbook {
     /// What was made after this local revision, in the form that others read with
     /// [`ConfirmedEdit::from_bytes`]. Empty unless [`Self::keep_edits`] was called. What
     /// couldn't be told to others is refused and not made, so nothing is missing here.
+    ///
+    /// Each is given as it was made. One that somebody else's edit has come before must not be
+    /// sent: it isn't carried past that one yet.
     #[must_use]
     pub fn edits_after(&self, local_revision: u32) -> Vec<SentEdit> {
         let kept = self.sent.iter();

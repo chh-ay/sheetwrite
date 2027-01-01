@@ -19,7 +19,8 @@ use super::{
 const TAG: u32 = u32::from_le_bytes(*b"SWCB");
 /// Raise it with every new kind, error slot or part, and with every change to the layout or
 /// its meaning. Otherwise an older reader calls a good block damaged. Each version that a
-/// release has written stays readable.
+/// release has written stays readable. An edit with a block of a higher version has a higher
+/// `format`, too.
 const VERSION: u32 = 1;
 
 const PARTS_CONTENT: u8 = 1;

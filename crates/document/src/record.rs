@@ -133,18 +133,11 @@ pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
 
 /// [`from_json`] in a browser, where the code for some objects can be missing.
 pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, RecordError> {
-    read_json(text, code, T::read)
+    from_json_with_reader(text, code, T::read)
 }
 
 /// [`from_json`] for a reader that knows more than the text.
 pub(crate) fn from_json_with_reader<T>(
-    text: &str,
-    read: impl FnOnce(&mut Input<'_, '_>) -> T,
-) -> Result<T, RecordError> {
-    read_json(text, OnDemandCode::Loaded, read)
-}
-
-fn read_json<T>(
     text: &str,
     code: OnDemandCode,
     read: impl FnOnce(&mut Input<'_, '_>) -> T,

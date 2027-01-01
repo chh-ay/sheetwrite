@@ -12,7 +12,7 @@ use crate::edits::plan::CELLS_MAX;
 use crate::edits::received_block::{fault_in, unreadable, NamedBlocks};
 use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
-use crate::record::{from_json_with_reader, Fields, Input, RecordError};
+use crate::record::{from_json_with_reader, Fields, Input, OnDemandCode, RecordError};
 use crate::sheet_area::SheetArea;
 use crate::sorted_rows::RowOrder;
 use crate::style::{Style, CELL_FORMATS_MAX};
@@ -29,7 +29,7 @@ impl ConfirmedEdit {
     /// # Errors
     ///
     /// Why the bytes are no edit that this version understands. Nothing of it is skipped.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, EditReadError> {
+    pub fn from_bytes(bytes: &[u8], code: OnDemandCode) -> Result<Self, EditReadError> {
         let mut rest = bytes;
         let json = take_part(&mut rest).ok_or(EditReadError::Damaged)?;
         let mut blocks = Vec::new();
@@ -39,9 +39,13 @@ impl ConfirmedEdit {
 
         let text =
             std::str::from_utf8(json).map_err(|_| EditReadError::Invalid(RecordError::NotJson))?;
-        let read = from_json_with_reader(text, |input| read_edit(input, NamedBlocks::new(blocks)));
-        read.map_err(|error| {
-            newer_format(text).map_or(EditReadError::Invalid(error), EditReadError::NewerFormat)
+        let read = from_json_with_reader(text, code, |input| {
+            read_edit(input, NamedBlocks::new(blocks))
+        });
+        read.map_err(|error| match (newer_format(text), error) {
+            (Some(format), _) => EditReadError::NewerFormat(format),
+            (None, RecordError::NotLoaded) => EditReadError::CodeNotLoaded,
+            (None, other) => EditReadError::Invalid(other),
         })
     }
 }
@@ -57,7 +61,7 @@ fn take_part<'b>(rest: &mut &'b [u8]) -> Option<&'b [u8]> {
 /// A newer edit can have fields and changes that are unknown here. That it is newer says
 /// more than the first of them.
 fn newer_format(text: &str) -> Option<u32> {
-    let format = from_json_with_reader(text, |input| {
+    let format = from_json_with_reader(text, OnDemandCode::Loaded, |input| {
         let mut found = None;
         input.each_member(usize::MAX, |name, member| {
             if name == "format" {

@@ -59,7 +59,7 @@ fn keep_what_was_written(block: &mut CellBlock) -> Result<(), ChangeRefusal> {
 struct Writer<'s> {
     styles: &'s StyleTable,
     /// The styles that the edit uses, in the order of their first use.
-    used: Vec<StyleId>,
+    used: Vec<Style>,
     /// By the number of the style, its place in `used`, counted from 1.
     places: FxHashMap<u32, u32>,
     /// Each behind its length.
@@ -96,7 +96,7 @@ pub fn write_edit(
     if let Some(word) = kind.word() {
         edit.string("kind", word);
     }
-    edit.list("styles", &writer.used_styles());
+    edit.list("styles", &writer.used);
     edit.json("changes", &list);
     edit.close();
 
@@ -112,21 +112,17 @@ fn write_part(out: &mut Vec<u8>, part: &[u8]) {
 }
 
 impl Writer<'_> {
-    fn used_styles(&self) -> Vec<Style> {
-        let used = self.used.iter();
-        used.filter_map(|&id| self.styles.get(id).cloned())
-            .collect()
-    }
-
     /// 0 for no format of its own.
     fn place_of(&mut self, number: u32) -> u32 {
         let id = StyleId::from_number(number);
-        if self.styles.get(id).is_none() {
+        if id == StyleId::NOT_LISTED {
             return 0;
         }
 
         *self.places.entry(number).or_insert_with(|| {
-            self.used.push(id);
+            let known = self.styles.get(id);
+            let style = known.expect("a change was made with the styles of its own workbook");
+            self.used.push(style.clone());
             u32_from_usize(self.used.len())
         })
     }

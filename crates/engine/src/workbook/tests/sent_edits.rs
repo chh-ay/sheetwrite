@@ -1,6 +1,6 @@
 //! Two workbooks: what one of them makes arrives at the other one as bytes.
 
-use sheetwrite_document::{to_json, ConfirmedEdit, StyleId};
+use sheetwrite_document::{to_json, ConfirmedEdit, OnDemandCode, StyleId};
 
 use super::undo::put_on_sheet;
 use super::*;
@@ -90,7 +90,7 @@ impl TwoWorkbooks {
         assert_eq!(sent.len(), 1, "{context}");
         for own in sent {
             self.heard = own.local_revision;
-            let edit = ConfirmedEdit::from_bytes(&own.bytes).unwrap();
+            let edit = ConfirmedEdit::from_bytes(&own.bytes, OnDemandCode::Loaded).unwrap();
             let made = self.receiver.make_confirmed_edit(edit);
             assert!(made.is_ok(), "{context}: {made:?}");
         }
@@ -220,7 +220,7 @@ fn an_undo_that_can_not_be_sent_is_not_made() {
     let undone = workbook.undo(&UndoOptions::default());
 
     assert_eq!(undone.status, EditStatus::Refused);
-    assert_eq!(codes(&undone), [ProblemCode::NotLoaded]);
+    assert_eq!(codes(&undone), [ProblemCode::EditNotSupported]);
     assert_eq!(workbook.store().local_revision(), before);
     assert!(!workbook.can_undo());
     write(&mut workbook, "Data!A1", "[[1]]");

@@ -6,7 +6,7 @@ use crate::change::{BlockCells, CellChange, Change, ChangeRefusal, NotSendable};
 use crate::edits::locks::allowed_change::AllowedChange;
 use crate::ids::SheetId;
 use crate::moved_cells::MadeBy;
-use crate::record::from_json;
+use crate::record::{from_json, OnDemandCode};
 use crate::style::StyleTable;
 
 /// One column with these cells. A style is a place in the edit's list, counted from 1.
@@ -36,6 +36,21 @@ fn formula(text: &str, change: impl FnOnce(&mut NewFormula)) -> CellBlock {
     };
     change(&mut new);
     let added = builder.add_formula(new).unwrap();
+    let at = CellOffset { row: 0, column: 0 };
+    builder.set_content(at, CellSource::Formula(added)).unwrap();
+    builder.finish()
+}
+
+fn entered_as_array() -> CellBlock {
+    let mut builder = CellBlockBuilder::new(BlockSize::ONE_CELL, BlockParts::Content).unwrap();
+    let text = builder.add_text("=A1:A3").unwrap();
+    let formula = NewFormula {
+        text,
+        held_spill: None,
+        saved: None,
+    };
+    let added = builder.add_formula(formula).unwrap();
+    builder.set_array_area(added, BlockSize::ONE_CELL).unwrap();
     let at = CellOffset { row: 0, column: 0 };
     builder.set_content(at, CellSource::Formula(added)).unwrap();
     builder.finish()
@@ -103,7 +118,7 @@ fn an_edit_is_the_same_after_it_was_sent_and_made_elsewhere() {
         // Its numbers of styles are others than the places in the edit.
         let mut styles = StyleTable::default();
         styles.add(from_json(r#"{"font":{"italic":true}}"#).unwrap());
-        let read = ConfirmedEdit::from_bytes(&sent).unwrap();
+        let read = ConfirmedEdit::from_bytes(&sent, OnDemandCode::Loaded).unwrap();
         assert_eq!(read.kind(), kind);
         let allowed = read.into_allowed(&mut styles);
         assert!(allowed.iter().all(|own| own.made_by() == made_by));
@@ -164,6 +179,12 @@ fn a_refusal_names_the_place_in_the_edit() {
         (&whole, vec![styled], "changes[0].block"),
         (&whole, vec![saved], "changes[0].block"),
         (&whole, vec![newer], "changes[0].block"),
+        // The engine would make an ordinary formula of it.
+        (
+            &whole,
+            vec![entered_as_array().to_bytes()],
+            "changes[0].block",
+        ),
         (
             &format!("{whole},{whole}"),
             vec![one.clone()],
@@ -172,7 +193,8 @@ fn a_refusal_names_the_place_in_the_edit() {
         (&whole, vec![one.clone(), one.clone()], "changes"),
         (followed, vec![one], "changes[0].block"),
     ] {
-        let read = ConfirmedEdit::from_bytes(&bytes(&with_change(change), &blocks));
+        let sent = bytes(&with_change(change), &blocks);
+        let read = ConfirmedEdit::from_bytes(&sent, OnDemandCode::Loaded);
         let Err(EditReadError::Invalid(error)) = read else {
             panic!("{change}: {read:?}");
         };
@@ -180,7 +202,7 @@ fn a_refusal_names_the_place_in_the_edit() {
     }
 
     let other_kind = r#"{"format":1,"kind":"edit","styles":[],"changes":[]}"#;
-    let read = ConfirmedEdit::from_bytes(&bytes(other_kind, &[]));
+    let read = ConfirmedEdit::from_bytes(&bytes(other_kind, &[]), OnDemandCode::Loaded);
     assert!(matches!(read, Err(EditReadError::Invalid(error)) if error.field() == Some("kind")));
 }
 
@@ -190,14 +212,15 @@ fn lengths_that_do_not_fit_are_refused() {
     let change =
         r#"{"type":"cells","sheetId":"s1","first":"A1","rowCount":1,"columnCount":1,"block":0}"#;
     let whole = bytes(&with_change(change), &[block]);
-    assert!(ConfirmedEdit::from_bytes(&whole).is_ok());
+    assert!(ConfirmedEdit::from_bytes(&whole, OnDemandCode::Loaded).is_ok());
 
     for end in 0..whole.len() {
-        assert!(ConfirmedEdit::from_bytes(&whole[..end]).is_err(), "{end}");
+        let read = ConfirmedEdit::from_bytes(&whole[..end], OnDemandCode::Loaded);
+        assert!(read.is_err(), "{end}");
     }
     for more in [vec![0], vec![255; 4], vec![1, 0, 0, 0]] {
         let longer = [whole.clone(), more].concat();
-        let read = ConfirmedEdit::from_bytes(&longer);
+        let read = ConfirmedEdit::from_bytes(&longer, OnDemandCode::Loaded);
         assert_eq!(read.unwrap_err(), EditReadError::Damaged);
     }
 }
@@ -205,9 +228,26 @@ fn lengths_that_do_not_fit_are_refused() {
 #[test]
 fn an_edit_of_a_newer_version_is_told_from_a_broken_one() {
     let newer = r#"{"format":2,"changes":[{"type":"paint"}],"styles":[],"author":"x"}"#;
-    let read = ConfirmedEdit::from_bytes(&bytes(newer, &[vec![1, 2, 3]]));
+    let read = ConfirmedEdit::from_bytes(&bytes(newer, &[vec![1, 2, 3]]), OnDemandCode::Loaded);
 
     assert_eq!(read.unwrap_err(), EditReadError::NewerFormat(2));
+}
+
+/// The edit isn't broken: the same bytes are read once the code is there.
+#[test]
+fn an_edit_waits_for_the_code_of_its_objects() {
+    let measure =
+        r#"{"type":"measure","put":{"id":"m","name":"Total","tableId":"t","formula":"=1"}}"#;
+    let note = r#"{"type":"note","sheetId":"s1","put":{"id":"n","cell":"A1","text":"a"}}"#;
+    let edit = |object: &str| {
+        let change = format!(r#"{{"type":"document","changes":[{object}]}}"#);
+        bytes(&with_change(&change), &[])
+    };
+
+    let waiting = ConfirmedEdit::from_bytes(&edit(measure), OnDemandCode::NotLoaded);
+    assert_eq!(waiting.unwrap_err(), EditReadError::CodeNotLoaded);
+    assert!(ConfirmedEdit::from_bytes(&edit(measure), OnDemandCode::Loaded).is_ok());
+    assert!(ConfirmedEdit::from_bytes(&edit(note), OnDemandCode::NotLoaded).is_ok());
 }
 
 #[test]
@@ -216,6 +256,10 @@ fn only_what_somebody_wrote_is_sent() {
         write_one(column(&[CellSource::NotLoaded], None)),
         Err(ChangeRefusal::NotSendable(NotSendable::NotLoaded))
     );
+    assert!(matches!(
+        write_one(entered_as_array()),
+        Err(ChangeRefusal::NotSendable(NotSendable::InvalidCell(_)))
+    ));
 
     let calculated = formula("=A1:A3", |new| {
         new.held_spill = BlockSize::new(3, 1);

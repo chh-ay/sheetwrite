@@ -385,7 +385,7 @@ pub fn change_problem(refusal: ChangeRefusal) -> Problem {
             )
         }
         ChangeRefusal::NotSendable(NotSendable::NotLoaded) => Problem::new(
-            ProblemCode::NotLoaded,
+            ProblemCode::EditNotSupported,
             "Some of these cells were never loaded, so nobody could tell the others what they hold.",
         ),
         ChangeRefusal::NotSendable(NotSendable::TabsOrSettings) => Problem::new(
