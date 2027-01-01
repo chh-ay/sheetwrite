@@ -1,5 +1,5 @@
 //! How often a value occurs among others, as Excel's rules for duplicate and unique values
-//! count it: like COUNTIF, but a text with an operator such as `>5` is only a text, errors
+//! count it: like COUNTIF, but a text such as `>5`, `TRUE` or `#N/A` is only a text, errors
 //! count, and an empty text is equal to a blank cell.
 
 use std::cell::RefCell;
@@ -133,12 +133,10 @@ impl CountedValues {
 
         match &criterion.operand {
             CriterionOperand::Number(equal) => self.count_number(equal),
-            CriterionOperand::Bool(flag) => self.count_logical(*flag),
+            CriterionOperand::Bool(_) | CriterionOperand::Error(_) => self.count_same_text(text),
             CriterionOperand::Text(written) => self.count_same_text(written),
             CriterionOperand::Pattern(pattern) => self.count_matches(text, pattern),
-            CriterionOperand::Error(_)
-            | CriterionOperand::Nothing
-            | CriterionOperand::Shown { .. } => 0,
+            CriterionOperand::Nothing | CriterionOperand::Shown { .. } => 0,
         }
     }
 

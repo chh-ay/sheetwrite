@@ -415,8 +415,8 @@ fn marks(store: &mut CellStore, sheet: u32, condition: &str) -> String {
     window.cond_matches.iter().map(u64::to_string).collect()
 }
 
-/// `session-conditional-text-rules`: the rows that Excel colors. The ones in neither list are
-/// blank.
+/// `session-conditional-text-rules` and `session-duplicate-texts`: the rows that Excel colors.
+/// The ones in neither list are blank, or a text that matches nothing, not even itself.
 #[test]
 fn duplicate_and_unique_values_are_those_that_excel_colors() {
     const MIXED: [&str; 37] = [
@@ -424,7 +424,7 @@ fn duplicate_and_unique_values_are_those_that_excel_colors() {
         "\u{a0}", "=TRUE", "'TRUE", "=NA()", "=1/0", "ß", "ss", "é", "e\u{301}", ">5", "<>",
         "46065", "'2026", "0", "0.5", "'0.5", "'5%", "0.05", "2", "2", "=NA()", "axc",
     ];
-    let cases: [(&[&str], &[usize], &[usize]); 6] = [
+    let cases: [(&[&str], &[usize], &[usize]); 16] = [
         (
             &MIXED,
             &[
@@ -436,6 +436,16 @@ fn duplicate_and_unique_values_are_those_that_excel_colors() {
         (&["=\"\"", "x", "x", "1"], &[2, 3], &[1, 4]),
         (&["=\"\"", "=\"\"", "x", "1"], &[1, 2], &[3, 4]),
         (&["", "", "1"], &[], &[3]),
+        (&["'TRUE", "other"], &[], &[1, 2]),
+        (&["'TRUE", "'TRUE", "other"], &[1, 2], &[3]),
+        (&["'TRUE", "=TRUE", "=TRUE", "other"], &[2, 3], &[1, 4]),
+        (&["'TRUE", "'TRUE", "=TRUE", "other"], &[1, 2], &[3, 4]),
+        (&["'#N/A", "other"], &[], &[1, 2]),
+        (&["'#N/A", "'#N/A", "other"], &[1, 2], &[3]),
+        (&["'#N/A", "=NA()", "=NA()", "other"], &[2, 3], &[1, 4]),
+        (&["~*", "~*", "other"], &[], &[3]),
+        (&["~*", "*", "other"], &[2], &[1, 3]),
+        (&["'1", "1", "other"], &[1, 2], &[3]),
         (
             &[
                 "a*", "ab", "abc", "*", "**", "?", "x", ">1", "2", "3", "'=2", "~*", "<>",
