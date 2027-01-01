@@ -24,6 +24,7 @@ mod growing_while_calculating;
 mod indirect;
 mod iteration;
 mod local_paged;
+mod loops;
 mod missing_module;
 mod moves;
 mod named_formula;

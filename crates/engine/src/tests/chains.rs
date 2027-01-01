@@ -2,6 +2,7 @@
 //! many links as rows.
 
 use super::*;
+use crate::convert::f64_from_usize;
 
 /// Far more links than one formula may nest, and than a test thread's stack
 /// holds.
@@ -169,11 +170,13 @@ fn a_spill_reads_the_end_of_a_chain() {
                 runs_up,
                 ..down("a chain", |row, previous| format!("={previous}+$A{row}"))
             };
+
             let mut sheets = chain.enter();
             let sheet = sheets.ids[0];
             sheets.store.set_formula(sheet, 0, 3, formula, 0);
             sheets.store.commit_sources();
             chain.assert_balances(&sheets, |_| 0.0, formula);
+
             let spilled = [0, 1].map(|row| number(&sheets.store, sheet, row, 3));
             let expected = match (runs_up, formula.starts_with("=SEQ")) {
                 (false, true) => [3_001.0, 3_002.0],
@@ -235,59 +238,172 @@ fn a_formula_that_waits_does_not_repeat_its_host_calls() {
     assert_eq!(calls.get(), 4);
 }
 
-/// E1 and F1 iterate while A1 waits for D1, and F1 reads A1 only after a few
-/// rounds.
-#[test]
-fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
-    for (first, expected) in [
-        (
-            "=INDIRECT(\"C1\")+INDIRECT(\"D1\")",
-            [100.0, 99.0, 99.0, 99.0],
-        ),
-        ("=INDIRECT(\"D1\")", [99.0, 99.0, 99.0, 99.0]),
-    ] {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(7, 1);
-        assert!(store.set_iterative_calculation(true, 100, 0.001));
-        store.set_number(sheet, 0, 6, 1.0, 0);
-        let formulas = [
-            (0, first),
-            (3, "=INDIRECT(\"E1\")"),
-            (4, "=INDIRECT(\"F1\")+1"),
-            (5, "=IF(E1>5,INDIRECT(\"A1\"),0)+E1"),
-        ];
-        for (column, formula) in formulas {
-            store.set_formula(sheet, 0, column, formula, 0);
-        }
-        store.set_formula(sheet, 0, 2, "=INDIRECT(\"G1\")", 0);
-        store.commit_sources();
-        let shown = formulas.map(|(column, _)| number(&store, sheet, 0, column));
-        assert_eq!(shown, expected, "{first}");
-    }
+/// The ways in which functions take the range `@`. `~` begins before the changed cells.
+const RANGE_ARGUMENTS: [&str; 20] = [
+    "@",
+    "~",
+    "@,1",
+    "1,@",
+    "@,@",
+    "@,1,1",
+    "1,@,@",
+    "6,@,0",
+    "6,@,@",
+    "@,\">5\"",
+    "@,\">5\",@",
+    "@,@,\">5\"",
+    "\",\",TRUE,@",
+    "9,@",
+    "9,4,@",
+    "@,1,1,1",
+    "1,1,@",
+    "@,LAMBDA(x,SUM(x))",
+    "0,@,LAMBDA(a,b,a+b)",
+    "@,6,@,1",
+];
+
+/// Readers of the same ranges, so that each finds what the pass kept for another one.
+const READERS_BESIDE: [(usize, &str); 4] = [
+    (4, "=SUM(A5:A7)"),
+    (5, "=LARGE(A5:A7,1)"),
+    (6, "=MATCH(6,A5:A7,0)"),
+    (7, "=SUM(A1:A7)"),
+];
+
+/// Every function over the range, in every way that it could take one. Not those that
+/// give random numbers or the time, or ask for the formula of a cell.
+fn formulas_over_a_range() -> Vec<String> {
+    let left_out = [
+        "RAND",
+        "RANDARRAY",
+        "RANDBETWEEN",
+        "NOW",
+        "TODAY",
+        "ISFORMULA",
+        "FORMULATEXT",
+    ];
+    let names = calc::function_names();
+    names
+        .iter()
+        .filter(|name| !left_out.contains(&name.as_str()))
+        .flat_map(|name| {
+            RANGE_ARGUMENTS.map(|arguments| {
+                let ranges = arguments.replace('@', "A5:A7").replace('~', "A1:A7");
+                format!("=VSTACK({name}({ranges}),1)")
+            })
+        })
+        .collect()
 }
 
-/// C4 and E6 iterate and read all other formulas. E9 reads C6 before C6 has
-/// joined that loop, and the text in F7 reaches C6 only later.
-#[test]
-fn a_formula_follows_the_loop_it_reads_until_it_settles() {
+fn shown_by_readers(store: &CellStore, sheet: u32) -> Vec<String> {
+    let spilled = (0..19).map(|row| shown(store, sheet, row, 1));
+    let beside = READERS_BESIDE.map(|(column, _)| shown(store, sheet, 0, column));
+    spilled.chain(beside).collect()
+}
+
+/// What `formula` in B1 and the readers beside it show, when the spill of A1 first has
+/// the size `rows`, then `change` rows more, then `rows` again, all in one calculation.
+fn read_while_cells_change(
+    formula: &str,
+    (rows, change): (usize, i32),
+    in_pages: bool,
+) -> Vec<String> {
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(6, 10);
-    assert!(store.set_iterative_calculation(true, 100, 0.001));
-    store.set_string(sheet, 6, 5, "a", 0);
-    let formulas = [
-        (3, 2, "=IF(ISNUMBER(E7),1,SUM(B5:E9)&\"\")"),
-        (4, 1, "=OFFSET(A3,2,2)+INDIRECT(\"F7\")"),
-        (5, 2, "=INDIRECT(\"B9\")+INDIRECT(\"B7\")"),
-        (5, 4, "=SUM(INDIRECT(\"D5:F9\"))+C4"),
-        (8, 1, "=INDIRECT(\"D1\")+SUM(INDIRECT(\"C6:F10\"))"),
-        (8, 4, "=MOD(N(INDIRECT(\"C6\")),7)"),
-    ];
-    for (row, column, formula) in formulas {
-        store.set_formula(sheet, row, column, formula, 0);
+    let sheet = store.add_sheet(8, 40);
+    if in_pages {
+        store.convert_sheet_to_local_paged(SheetHandle::from_raw(sheet));
+    }
+
+    let size = format!("=SEQUENCE({rows}+SUM(INDIRECT(\"C21:C22\"))+SUM(INDIRECT(\"D21:D22\")))");
+    store.set_formula(sheet, 0, 0, &size, 0);
+    store.set_formula(sheet, 19, 2, &format!("=SEQUENCE(2,1,0,{change})"), 0);
+    store.set_formula(sheet, 19, 3, &format!("=SEQUENCE(2,1,0,{})", -change), 0);
+    store.set_formula(sheet, 0, 1, formula, 0);
+    for (column, beside) in READERS_BESIDE {
+        store.set_formula(sheet, 0, column, beside, 0);
     }
     store.commit_sources();
-    for (row, column, formula) in formulas {
-        assert_eq!(shown(&store, sheet, row, column), "#VALUE!", "{formula}");
+    shown_by_readers(&store, sheet)
+}
+
+/// A spill empties and fills cells within one calculation, after B1 has read them. For
+/// every function, B1 has to show the same as over typed numbers, however it reads the
+/// range, also where the sheet is kept in pages.
+#[test]
+fn every_reader_of_a_range_notices_cells_that_change_late() {
+    let formulas = formulas_over_a_range();
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for size in [(7, -4), (3, 4)] {
+        let mut typed = CellStore::new();
+        let numbers = typed.add_sheet(8, 40);
+        for row in 0..size.0 {
+            typed.set_number(numbers, row, 0, f64_from_usize(row + 1), 0);
+        }
+        for (column, beside) in READERS_BESIDE {
+            typed.set_formula(numbers, 0, column, beside, 0);
+        }
+
+        for formula in &formulas {
+            typed.set_formula(numbers, 0, 1, formula, 0);
+            typed.commit_sources();
+            let expected = shown_by_readers(&typed, numbers);
+            if expected[0].starts_with('#') {
+                continue;
+            }
+
+            compared += 2;
+            wrong.extend([false, true].into_iter().filter_map(|in_pages| {
+                let late = read_while_cells_change(formula, size, in_pages);
+                (late != expected)
+                    .then(|| format!("{formula}, {size:?}, pages {in_pages}: {late:?}"))
+            }));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared}: {wrong:#?}",
+        wrong.len()
+    );
+    assert!(compared > 4_000, "only {compared} formulas gave a result");
+}
+
+/// What `reader` shows in G1, after A1 read with `first` and then `spill` ran in D1.
+fn shown_after_a_late_spill(first: &str, spill: &str, reader: &str) -> String {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 40);
+    let size = format!("=SEQUENCE(1+IFERROR({first},0))");
+    store.set_formula(sheet, 0, 0, &size, 0);
+    store.set_formula(sheet, 0, 3, spill, 0);
+    store.set_formula(sheet, 0, 6, reader, 0);
+    store.commit_sources();
+    shown(&store, sheet, 0, 6)
+}
+
+/// A1 reads D2:D4 while they are empty, then D1 fills them, then G1 reads them for the
+/// first time, once as a spill and once not. What the pass kept for A1 must not reach it.
+#[test]
+fn a_second_reader_gets_nothing_kept_from_before_a_spill() {
+    let readers = [
+        ("SUM(D2:D4)", "9"),
+        ("LARGE(D2:D4,1)", "4"),
+        ("MATCH(3,D2:D4,0)", "2"),
+        ("VLOOKUP(3,D2:D4,1,FALSE)", "3"),
+        ("SUMPRODUCT(D2:D4,D2:D4)", "29"),
+    ];
+    for (first, _) in readers {
+        for (second, expected) in readers {
+            let as_spill = format!("=SEQUENCE(2,1,{second})");
+            for spill in [
+                "=SEQUENCE(4)",
+                "=SEQUENCE(4+H3)",
+                "=SEQUENCE(4+N(INDIRECT(\"H3\")))",
+            ] {
+                let results = [&format!("={second}"), &as_spill]
+                    .map(|reader| shown_after_a_late_spill(first, spill, reader));
+                assert_eq!(results, [expected; 2], "{first}, {second}, {spill}");
+            }
+        }
     }
 }
 
@@ -371,27 +487,5 @@ fn offset_from_a_spill_reads_its_new_values() {
         store.set_number(sheet, 0, 3, 11.0, 0);
         store.commit_sources();
         assert_eq!(shown(&store), [13.0, 36.0], "spill first: {spill_first}");
-    }
-}
-
-/// C1 reads A1 back, but A1 reads C1 only when B1 is not 1.
-#[test]
-fn a_loop_through_a_branch_not_taken_is_no_loop() {
-    for iterates in [false, true] {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(4, 1);
-        assert!(store.set_iterative_calculation(iterates, 100, 0.001));
-        store.set_number(sheet, 0, 3, 1.0, 0);
-        let formulas = [
-            "=IF(INDIRECT(\"B1\")=1,5,INDIRECT(\"C1\"))",
-            "=INDIRECT(\"D1\")",
-            "=INDIRECT(\"A1\")+1",
-        ];
-        for (column, formula) in formulas.into_iter().enumerate() {
-            store.set_formula(sheet, 0, column, formula, 0);
-        }
-        store.commit_sources();
-        let shown = [0, 1, 2].map(|column| number(&store, sheet, 0, column));
-        assert_eq!(shown, [5.0, 1.0, 6.0], "iterates {iterates}");
     }
 }

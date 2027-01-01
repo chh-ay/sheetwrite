@@ -40,7 +40,8 @@ impl CellStore {
     /// closes through another formula shows its own result beside that 0.
     fn is_0_of_a_loop(&self, id: FormulaId, key: AbsCellKey) -> bool {
         let spills = &self.sheets[key.sheet].spill;
-        let mut through_spills = self.circular.spill_loops().iter().flatten();
+        let loops = self.circular.spill_loops().iter();
+        let mut through_spills = loops.flat_map(|known| &known.formulas);
         self.circular.formulas().contains(id)
             || (spills.installed(key.local()).is_none() && through_spills.any(|&other| other == id))
     }
