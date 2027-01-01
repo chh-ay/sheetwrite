@@ -4,11 +4,10 @@
 
 use sheetwrite_base::same_local_name;
 
-use super::{
-    bindings, identifier, is_qualified, text_gives_several, Binding, Edit, Given, TokenSpan,
-    TokenView,
+use super::{text_gives_several, Edit, TokenView};
+use crate::calc::{
+    bindings, identifier, is_qualified, parse, parse_a1, Ast, Binding, Given, Tok, TokenSpan,
 };
-use crate::calc::{parse, parse_a1, Ast, Tok};
 use crate::eval::Shapes;
 use crate::store::names::{NameValues, NamesOnSheet};
 

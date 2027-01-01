@@ -75,6 +75,7 @@ pub(crate) const SHEET_COLS: u32 = Axis::Column.length();
 mod address;
 mod ast;
 mod binding;
+mod declared_names;
 mod functions;
 mod lexer;
 mod parser;
@@ -87,6 +88,7 @@ mod table_reference;
 mod template;
 #[cfg(test)]
 mod tests;
+mod tokens;
 mod write;
 
 pub(crate) use sheetwrite_base::a1_notation::{
@@ -97,6 +99,7 @@ pub(crate) use sheetwrite_base::{name_key, sheet_name_key, NameKey, SheetNameKey
 pub(crate) use address::*;
 pub(crate) use ast::*;
 pub(crate) use binding::*;
+pub(crate) use declared_names::*;
 pub(crate) use functions::*;
 pub(crate) use lexer::*;
 pub(crate) use parser::*;
@@ -109,4 +112,5 @@ pub(crate) use signatures::{
 pub(crate) use structural::*;
 pub(crate) use table_reference::*;
 pub(crate) use template::*;
+pub(crate) use tokens::*;
 pub(crate) use write::*;

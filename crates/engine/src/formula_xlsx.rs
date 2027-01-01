@@ -7,18 +7,18 @@
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
-use sheetwrite_base::{is_in_name, same_local_name, sheet_name_key};
+use sheetwrite_base::sheet_name_key;
 
-use crate::calc::{parse, parse_a1, Tok};
+use crate::calc::{
+    bindings, identifier, is_declared, is_qualified, lex_tolerant, optional_parameter, parse,
+    parse_a1, strip_prefix, Spanned, Tok, TokenSpan, OPTIONAL_PREFIX,
+};
 use crate::eval::{gives_several, Shapes};
-use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
 use name_uses::{NameUses, OtherNames};
 use old_style_reading::LegacyReading;
-use prefixes::{
-    future_prefix, is_eta_lambda, strip_optional_prefix, strip_prefix, OPTIONAL_PREFIX,
-};
+use prefixes::{future_prefix, is_eta_lambda, strip_optional_prefix};
 use table_references::{
     bare_table_at, row_of_column, table_ref_from_xlsx, table_ref_to_xlsx, FormulaTables,
 };
@@ -35,22 +35,6 @@ mod table_references;
 mod trim_refs;
 
 pub(crate) use linked_workbooks::renamed_workbooks;
-
-fn identifier<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
-    match &token.tok {
-        Ok(Tok::Ident(name, false)) => Some(name),
-        _ => None,
-    }
-}
-
-fn is_qualified(tokens: &[Spanned<'_>], index: usize) -> bool {
-    matches!(
-        tokens.get(index + 1).map(|token| &token.tok),
-        Some(Ok(Tok::Bang | Tok::Structured(_)))
-    ) || index
-        .checked_sub(1)
-        .is_some_and(|previous| matches!(tokens[previous].tok, Ok(Tok::Bang)))
-}
 
 /// The first token of the cell reference at token `cell`, its sheet qualifier
 /// (`Sheet1!A1`) included, so the qualifier is copied as written and never
@@ -408,9 +392,6 @@ impl<'t, 's> TokenView<'t, 's> {
     }
 }
 
-/// The tokens from the first index to the second, exclusive.
-type TokenSpan = (usize, usize);
-
 /// `_xlfn.SINGLE(A1:A9)` as `@A1:A9`; an operand that `@` would not take
 /// whole keeps its parentheses, as in `@(A1:C3 B2:D4)`. `None` when the
 /// formula calls no `_xlfn.SINGLE`.
@@ -469,7 +450,7 @@ fn bare_tables(tokens: &[Spanned<'_>]) -> Vec<Edit<'static>> {
     let mut locals = None;
     let mut is_variable = |index: usize| {
         identifier(&tokens[index]).is_some_and(|name| {
-            is_local(locals.get_or_insert_with(|| bindings(tokens)), index, name)
+            is_declared(locals.get_or_insert_with(|| bindings(tokens)), index, name)
         })
     };
 
@@ -595,151 +576,6 @@ fn changed_names_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<S
     })
 }
 
-struct Binding<'a> {
-    name: &'a str,
-    declaration: usize,
-    start: usize,
-    end: usize,
-    given: Given,
-}
-
-/// Where a name of a `LET` or `LAMBDA` gets its value.
-#[derive(Clone, Copy)]
-enum Given {
-    /// The argument after a name of a `LET`.
-    Value(TokenSpan),
-    /// Whatever the `LAMBDA` is called with.
-    Parameter,
-}
-
-impl Binding<'_> {
-    /// Whether the token at `index` can use the name.
-    fn covers(&self, index: usize) -> bool {
-        (self.start..self.end).contains(&index)
-    }
-}
-
-struct Frame {
-    start: usize,
-    arguments: Vec<(usize, usize)>,
-    argument_start: usize,
-}
-
-/// Pushes to `bindings` the names that a `LAMBDA` (when `lambda`) or `LET`
-/// call, which ends at token `end`, declares with its `arguments`: each
-/// parameter, or each name of a `LET` pair, as one token. A name is in
-/// scope from the next argument after its value (the body, for a
-/// `LAMBDA`) to the end of the call.
-fn push_bindings<'a>(
-    bindings: &mut Vec<Binding<'a>>,
-    tokens: &'a [Spanned<'_>],
-    arguments: &[(usize, usize)],
-    lambda: bool,
-    end: usize,
-) {
-    let Some(body) = arguments.last() else {
-        return;
-    };
-    for (position, &(start, stop)) in arguments.iter().enumerate().take(arguments.len() - 1) {
-        if (!lambda && position % 2 != 0) || stop != start + 1 {
-            continue;
-        }
-        let optional = lambda.then(|| optional_parameter(&tokens[start])).flatten();
-        let Some(parameter) = identifier(&tokens[start]).or(optional) else {
-            continue;
-        };
-        let scope_start = if lambda {
-            body.0
-        } else {
-            arguments
-                .get(position + 2)
-                .map_or(end, |argument| argument.0)
-        };
-        let given = if lambda {
-            Given::Parameter
-        } else {
-            Given::Value(arguments[position + 1])
-        };
-
-        bindings.push(Binding {
-            name: strip_prefix(parameter),
-            declaration: start,
-            start: scope_start,
-            end,
-            given,
-        });
-    }
-}
-
-fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
-    if !tokens.iter().any(|token| {
-        identifier(token).is_some_and(|name| {
-            let bare = strip_prefix(name);
-            bare.eq_ignore_ascii_case("LAMBDA") || bare.eq_ignore_ascii_case("LET")
-        })
-    }) {
-        return Vec::new();
-    }
-    let mut frames: Vec<Frame> = Vec::new();
-    let mut bindings = Vec::new();
-    for (index, token) in tokens.iter().enumerate() {
-        match token.tok {
-            Ok(Tok::LParen | Tok::LBrace) => frames.push(Frame {
-                start: index,
-                arguments: Vec::new(),
-                argument_start: index + 1,
-            }),
-            Ok(Tok::Comma | Tok::Semicolon) => {
-                if let Some(frame) = frames.last_mut() {
-                    frame.arguments.push((frame.argument_start, index));
-                    frame.argument_start = index + 1;
-                }
-            }
-            Ok(Tok::RParen | Tok::RBrace) => {
-                let Some(mut frame) = frames.pop() else {
-                    continue;
-                };
-                frame.arguments.push((frame.argument_start, index));
-                let Some(name) = frame
-                    .start
-                    .checked_sub(1)
-                    .and_then(|index| identifier(&tokens[index]))
-                else {
-                    continue;
-                };
-                let bare_name = strip_prefix(name);
-                let lambda = bare_name.eq_ignore_ascii_case("LAMBDA");
-                if !lambda && !bare_name.eq_ignore_ascii_case("LET") {
-                    continue;
-                }
-                push_bindings(&mut bindings, tokens, &frame.arguments, lambda, index);
-            }
-            _ => {}
-        }
-    }
-    bindings
-}
-
-/// The name of a LAMBDA parameter in brackets, `[b]`, which a call can leave
-/// out.
-fn optional_parameter<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
-    let Ok(Tok::Structured(text)) = &token.tok else {
-        return None;
-    };
-    let name = text.strip_prefix('[')?.strip_suffix(']')?.trim();
-    name.chars()
-        .all(|character| character == '_' || is_in_name(character))
-        .then_some(name)
-}
-
-/// Whether token `index` is the LET or LAMBDA name `name`.
-fn is_local(bindings: &[Binding<'_>], index: usize, name: &str) -> bool {
-    bindings.iter().any(|binding| {
-        same_local_name(binding.name, name)
-            && (binding.declaration == index || binding.covers(index))
-    })
-}
-
 /// Write each `@` of a formula as Excel stores it. A formula that is no
 /// dynamic array is read with legacy evaluation, so an `@` that legacy
 /// evaluation applies anyway is left out, and Excel and a legacy import show
@@ -842,7 +678,7 @@ fn changed_names_in(
             continue;
         }
         let bare = strip_prefix(name);
-        let bound = is_local(&bindings, index, bare);
+        let bound = is_declared(&bindings, index, bare);
         let calls = !bound
             && matches!(
                 tokens.get(index + 1).map(|token| &token.tok),
