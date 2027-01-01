@@ -76,7 +76,7 @@ impl GivenQueryResult {
 }
 
 fn read_rows(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Option<CellBlock> {
-    match CellInputs::read(input, blocks) {
+    match CellInputs::read(input, blocks, None) {
         CellInputs::Block(block) => {
             let content = block.content();
             if content.is_some_and(|cells| cells.formula_count() > 0) {
@@ -85,7 +85,7 @@ fn read_rows(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Option<C
             Some(block)
         }
         CellInputs::Nothing => None,
-        CellInputs::One(_) => {
+        CellInputs::One(_) | CellInputs::Unread(_) => {
             input.explain(|| "needs rows of cells, such as [[1, 2], [3, 4]]".to_owned());
             None
         }
@@ -538,7 +538,7 @@ impl Planner<'_> {
             match rows {
                 Some(all) => {
                     let part = part_in_columns(all, run.first_in_result, run.places.len())?;
-                    self.write_block(&target, part, None)?;
+                    self.write_block(&target, part, None, None)?;
                 }
                 None => {
                     self.add_clear(&target.reference(area))?;
@@ -571,7 +571,7 @@ impl Planner<'_> {
             set(&mut block, area, at, source)?;
         }
 
-        self.write_block(&Target { sheet, area }, block.finish(), None)?;
+        self.write_block(&Target { sheet, area }, block.finish(), None, None)?;
         Ok(())
     }
 

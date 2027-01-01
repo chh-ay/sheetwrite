@@ -13,7 +13,7 @@ use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellS
 use crate::cell_block::{BlockCell, BlockContent, BlockSize, CellBlock};
 use crate::change::ChangeRefusal;
 use crate::edits::apply::{EditOptions, OnRefusedCell};
-use crate::edits::cell_input::{CellInput, CellInputs};
+use crate::edits::cell_input::{CellInput, CellInputs, UnreadTexts};
 use crate::edits::cell_styles::CellStyles;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
@@ -27,14 +27,14 @@ use crate::edits::merged_cells::Brought;
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
-    change_problem, fixed_problem, no_answer_problem, no_typing_problem, not_loaded_problem,
-    not_possible_problem,
+    change_problem, fixed_problem, lost_digits_problem, no_answer_problem, no_typing_problem,
+    not_loaded_problem, not_possible_problem,
 };
 use crate::edits::result::NewPlace;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::workbook::{EditableWorkbook, EditedSheet, TypedCells};
+use crate::edits::workbook::{BroughtStyles, EditableWorkbook, EditedSheet, ReadTexts, TypedCells};
 use crate::ids::SheetId;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -65,6 +65,10 @@ pub(super) struct PlannedList {
     /// Once they are taken.
     has_changes: bool,
     edit_index: u32,
+    /// How many of `written_cells` are of the edits before this one.
+    written_before: usize,
+    /// Cells of this edit whose number can't hold all digits of its text, each in one column.
+    digits_lost: Vec<Area>,
     written_cell_count: u64,
     formula_byte_count: usize,
 }
@@ -134,6 +138,7 @@ pub(super) struct Planner<'w> {
 impl Planner<'_> {
     pub(super) fn plan(&mut self, edit_index: u32, edit: Edit) {
         self.list.edit_index = edit_index;
+        self.list.written_before = self.list.written_cells.len();
         let is_skipping = self.options.on_refused_cell == OnRefusedCell::Skip;
         let planned = if is_skipping && edit.is_one_whole() {
             let options = EditOptions {
@@ -343,10 +348,20 @@ impl Planner<'_> {
                     sheet: &sheet,
                     area: area_for_block(address, block.size())?,
                 };
-                is_all_there = self.write_block(&target, block, None)?;
+                is_all_there = self.write_block(&target, block, None, None)?;
+            }
+            CellInputs::Unread(texts) => {
+                let target = Target {
+                    sheet: &sheet,
+                    area: area_for_block(address, texts.block.size())?,
+                };
+                let (block, styles) = self.read_texts(&target, &texts, None)?;
+                let formats = styles.as_ref().map(StylesByPlace::new);
+                is_all_there = self.write_block(&target, block, None, formats.as_ref())?;
             }
         }
 
+        self.report_lost_digits(&sheet);
         self.report_unchanged(address, is_all_there);
         Ok(())
     }
@@ -372,13 +387,35 @@ impl Planner<'_> {
 
         let action = EditAction::WriteCells;
         let new = self.new_styles(&target, action, CopiedStyles::Whole, &by_place);
-        let is_all_there = if let Some(CellInputs::Block(block)) = values {
-            self.write_block(&target, block, new)?
-        } else {
-            self.check_size(&target)?;
-            self.give_styles(&target, new)?
+        let is_all_there = match values {
+            Some(CellInputs::Block(block)) => self.write_block(&target, block, new, None)?,
+            Some(CellInputs::Unread(texts)) => {
+                let brought = BroughtStyles {
+                    styles: &runs,
+                    is_written: new.is_some(),
+                };
+                let (block, styles) = self.read_texts(&target, &texts, Some(brought))?;
+                let formats = styles.as_ref().map(StylesByPlace::new);
+                match (new, &styles) {
+                    (Some(given), Some(shown)) => {
+                        // An entry's format goes before the General that came along.
+                        let both = shown.styles().zip(runs.styles());
+                        let merged = both.map(|(entry, own)| entry.or(own));
+                        let all = StyleRuns::new(target.area, merged)
+                            .ok_or_else(|| fault("the styles of read texts"))?;
+                        let all_by_place = StylesByPlace::new(&all);
+                        self.write_block(&target, block, Some(given.with(&all_by_place)), None)?
+                    }
+                    _ => self.write_block(&target, block, new, formats.as_ref())?,
+                }
+            }
+            Some(CellInputs::One(_) | CellInputs::Nothing) | None => {
+                self.check_size(&target)?;
+                self.give_styles(&target, new)?
+            }
         };
 
+        self.report_lost_digits(&sheet);
         self.report_unchanged(address, is_all_there);
         Ok(())
     }
@@ -472,6 +509,27 @@ impl Planner<'_> {
         }
         Ok(has_taken)
     }
+
+    /// Excel says nothing about them. Only cells that this edit writes are named.
+    fn report_lost_digits(&mut self, sheet: &EditedSheet) {
+        if self.list.digits_lost.is_empty() || self.list.is_refused {
+            return;
+        }
+
+        let mut lost = std::mem::take(&mut self.list.digits_lost);
+        lost.sort_unstable_by_key(|own| (own.first().col, own.first().row));
+        let written = self
+            .list
+            .written_cells
+            .iter()
+            .skip(self.list.written_before);
+        let areas = written.flat_map(|cells| cells.areas());
+        let named: Vec<Area> = areas.flat_map(|&area| parts_inside(&lost, area)).collect();
+        if let Some(problem) = lost_digits_problem(sheet, &named) {
+            self.report(problem);
+        }
+    }
+
     pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
         if is_all_there {
             let message = format!("{address} already holds this.");
@@ -492,6 +550,7 @@ impl Planner<'_> {
             is_all_there &= self.type_into(&target, text, written_at)?;
         }
 
+        self.report_lost_digits(&sheet);
         self.report_unchanged(address, is_all_there);
         Ok(())
     }
@@ -509,6 +568,8 @@ impl Planner<'_> {
         for cells in &typed {
             self.check_formula(target, &cells.input, written_first)?;
         }
+        let losing = typed.iter().filter(|cells| cells.loses_digits);
+        self.list.digits_lost.extend(losing.map(|cells| cells.area));
         let value_at = |at: CellPos| {
             // They go down each column, one after the other.
             let is_before = |cells: &TypedCells| {
@@ -536,6 +597,29 @@ impl Planner<'_> {
         }
 
         Ok(is_all_there)
+    }
+
+    /// Before the locks and the rules are asked, which have to see the values.
+    fn read_texts(
+        &mut self,
+        target: &Target<'_>,
+        texts: &UnreadTexts,
+        brought: Option<BroughtStyles<'_>>,
+    ) -> Result<(CellBlock, Option<StyleRuns>), Refusal> {
+        self.check_size(target)?;
+        let cells = target.sheet_area(target.area);
+        let read = self.workbook.read_texts(&cells, texts, brought);
+        let ReadTexts {
+            block,
+            styles,
+            digits_lost,
+        } = read.map_err(|reason| {
+            let action = EditAction::WriteCells;
+            let problem = no_typing_problem(action, reason, target.reference(target.area));
+            Box::new(problem)
+        })?;
+        self.list.digits_lost.extend(digits_lost);
+        Ok((block, styles))
     }
 
     /// The format that a typed text brings. Its cells are named once: with the text, or
@@ -569,7 +653,9 @@ impl Planner<'_> {
         let typed = self
             .workbook
             .typed_cells(&target.sheet_area(area), text)
-            .map_err(|reason| no_typing_problem(reason, target.reference(area)))?;
+            .map_err(|reason| {
+                no_typing_problem(EditAction::EnterText, reason, target.reference(area))
+            })?;
 
         match typed.iter().find_map(|cells| cells.input.fault()) {
             None => Ok(typed),
@@ -732,6 +818,7 @@ impl Planner<'_> {
         target: &Target<'_>,
         block: CellBlock,
         styles: Option<NewStyles<'_>>,
+        formats_of_texts: Option<&StylesByPlace<'_>>,
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let value_at = |at| cell_of(&block, target.area, at).and_then(CellInput::from_block);
@@ -755,7 +842,7 @@ impl Planner<'_> {
         }
         let mut pieces = self.writable(target, open)?;
         if let Some(whole) = pieces.pop_if(|piece| piece.open().area() == target.area) {
-            return self.keep_cells(target, whole, block, styles);
+            return self.keep_block(target, whole, block, styles, formats_of_texts);
         }
 
         for piece in pieces {
@@ -764,9 +851,30 @@ impl Planner<'_> {
             let part = block
                 .selected(size_of(own), &places, &mut |_, text| text.to_owned())
                 .map_err(no_block)?;
-            self.keep_cells(target, piece, part, styles)?;
+            self.keep_block(target, piece, part, styles, formats_of_texts)?;
         }
 
+        Ok(false)
+    }
+
+    /// As [`Self::write_block`], for cells that nothing closes.
+    fn keep_block(
+        &mut self,
+        target: &Target<'_>,
+        writable: WritableCells,
+        block: CellBlock,
+        styles: Option<NewStyles<'_>>,
+        formats_of_texts: Option<&StylesByPlace<'_>>,
+    ) -> Result<bool, Refusal> {
+        let area = writable.open().area();
+        let of_part = formats_of_texts.and_then(|formats| formats.part(area));
+        let Some(formats) = of_part.filter(|own| !own.changes_nothing()) else {
+            return self.keep_cells(target, writable, block, styles);
+        };
+
+        let same_cells = allowed(writable.part(area), &target.reference(area))?;
+        let is_there = self.keep_cells(target, writable, block, styles)?;
+        self.keep_format(target, &same_cells, Some(formats.into_owned()), is_there)?;
         Ok(false)
     }
 
@@ -933,6 +1041,23 @@ impl Planner<'_> {
         self.list.changes.push(change);
         self.list.written_cells.push(reference);
     }
+}
+
+/// The parts of `areas` in `whole`. Each of them is in one column, and they go down each column
+/// one after the other.
+fn parts_inside(areas: &[Area], whole: Area) -> impl Iterator<Item = Area> + '_ {
+    let (first, last) = (whole.first(), whole.last());
+    (first.col.index()..=last.col.index()).flat_map(move |column| {
+        let from = areas.partition_point(|own| {
+            let end = own.last();
+            (end.col.index(), end.row) < (column, first.row)
+        });
+        areas
+            .iter()
+            .skip(from)
+            .take_while(move |own| own.first().col.index() == column && own.first().row <= last.row)
+            .filter_map(move |own| own.intersection(whole))
+    })
 }
 
 /// `None` reaches beyond the open cells.

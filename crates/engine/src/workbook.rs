@@ -251,9 +251,7 @@ impl Workbook {
         then: impl FnOnce(OpenWorkbook<'_>) -> T,
     ) -> (T, Option<MadeEdit>) {
         let numbers = &self.numbers;
-        let read_typing = |text: &str, cell_format: Option<&str>, locale: &str| {
-            numbers.typed_input(text, cell_format, locale)
-        };
+        let read_typing = |locale: &str| numbers.text_reader(locale).boxed();
 
         let mut made = None;
         let answer = then(OpenWorkbook::new(

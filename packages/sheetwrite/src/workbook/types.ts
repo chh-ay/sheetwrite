@@ -118,6 +118,7 @@ export type ProblemCode =
   | "image-not-found"
   | "last-visible-sheet"
   | "too-many-sheets"
+  | "lost-digits"
   | "rich-text"
   | "phonetic-text"
   | "date-text"

@@ -104,6 +104,16 @@ impl DocumentChanges {
             && patches.is_empty()
     }
 
+    /// Whether a name or a table changes. Formulas that read it can then give something else,
+    /// although nobody has written to a cell.
+    pub(crate) fn changes_what_formulas_read(&self) -> bool {
+        let whole = self.objects.iter().map(|(key, _)| key.object_type);
+        let in_fields = self.patches.iter().map(|patch| patch.key().object_type);
+        whole
+            .chain(in_fields)
+            .any(|object_type| matches!(object_type, ObjectType::DefinedName | ObjectType::Table))
+    }
+
     /// Whatever it makes of this object, or only of the `fields` that somebody else has changed.
     /// An object that this would remove stays then, with what they changed. Returns whether
     /// there was something to leave out.

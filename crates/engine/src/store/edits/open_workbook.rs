@@ -6,15 +6,16 @@ use std::cell::RefCell;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 use sheetwrite_document::{
     cells_of_object, covered_cells, merges_beside, objects_that_hold, AllowedChange, AllowedUndo,
-    AlreadyClosed, AreaIndex, BlockError, BlockSize, CalculatedCells, CalculationSettings,
-    CellBlock, ChangeRefusal, ColumnName, Compared, CopiedCells, CopiedStyles, DocumentObject,
-    EditPart, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Font, Formula,
-    FormulaReference, FormulaReferences, FormulaSheetNames, FrozenPanes, LockState, MadeBy,
-    MoveChange, NewIds, NewNames, NoCells, NoOrder, NoTyping, ObjectChanges, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
-    RowsToRemove, RuleAnswer, RuleValue, SavedTables, SeriesCells, SettingsChange, SheetArea,
-    SheetId, SheetName, SheetProtection, SortKeys, Style, StyleRuns, Table, Tabs, TriedCell,
-    TypedCells, UndoList, UndoPart, UndoableWorkbook, WhenMade,
+    AlreadyClosed, AreaIndex, BlockError, BlockSize, BroughtStyles, CalculatedCells,
+    CalculationSettings, CellBlock, ChangeRefusal, ColumnName, Compared, CopiedCells, CopiedStyles,
+    DocumentObject, EditPart, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule,
+    FinishedEdit, Font, Formula, FormulaReference, FormulaReferences, FormulaSheetNames,
+    FrozenPanes, LockState, MadeBy, MoveChange, NewIds, NewNames, NoCells, NoOrder, NoTyping,
+    ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
+    ProtectedWorkbook, ReadTexts, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SavedTables,
+    SeriesCells, SettingsChange, SheetArea, SheetId, SheetName, SheetProtection, SortKeys, Style,
+    StyleRuns, Table, Tabs, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook,
+    UnreadTexts, WhenMade,
 };
 
 use super::header_names::with_new_names;
@@ -502,6 +503,15 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
         self.read_results(|store| store.typed_cells(cells, text, self.read_typing))
+    }
+
+    fn read_texts(
+        &self,
+        cells: &SheetArea,
+        texts: &UnreadTexts,
+        brought: Option<BroughtStyles<'_>>,
+    ) -> Result<ReadTexts, NoTyping> {
+        self.read_results(|store| store.read_texts(cells, texts, brought, self.read_typing))
     }
 
     fn styles_after(

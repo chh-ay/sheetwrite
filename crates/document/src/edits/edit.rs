@@ -6,6 +6,7 @@ use crate::column_id::ColumnName;
 use crate::column_width::WidthInPixels;
 use crate::edits::cell_input::name_of;
 use crate::edits::cell_input::CellInputs;
+use crate::edits::cell_input::ParseTexts;
 use crate::edits::cell_styles::CellStyles;
 use crate::edits::copied_parts::CopiedParts;
 use crate::edits::plan::query_result::GivenQueryResult;
@@ -523,11 +524,22 @@ impl Edit {
 
         Ok(match action {
             EditAction::WriteCells => {
-                let known = ["action", "target", "values", "styles", "cellStyles"];
+                let known = [
+                    "action",
+                    "target",
+                    "values",
+                    "styles",
+                    "cellStyles",
+                    "parseTexts",
+                ];
                 let fields = Fields::open(input, &known);
+                let parse = fields
+                    .has("parseTexts")
+                    .then(|| fields.read("parseTexts", ParseTexts::read))
+                    .flatten();
                 let has_styles = fields.has("styles") || fields.has("cellStyles");
                 let values = (fields.has("values") || !has_styles)
-                    .then(|| fields.read("values", |own| CellInputs::read(own, blocks)));
+                    .then(|| fields.read("values", |own| CellInputs::read(own, blocks, parse)));
                 Self::WriteCells {
                     target: fields.field("target"),
                     styles: has_styles

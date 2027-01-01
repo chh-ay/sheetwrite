@@ -51,9 +51,13 @@ pub(super) fn no_answer_problem(action: EditAction, refusal: ChangeRefusal) -> P
     }
 }
 
-pub(super) fn no_typing_problem(reason: NoTyping, cells: A1Reference) -> Problem {
+pub(super) fn no_typing_problem(
+    action: EditAction,
+    reason: NoTyping,
+    cells: A1Reference,
+) -> Problem {
     let problem = match reason {
-        NoTyping::Refused(refusal) => no_answer_problem(EditAction::EnterText, refusal),
+        NoTyping::Refused(refusal) => no_answer_problem(action, refusal),
         NoTyping::UnknownLocale(locale) => Problem::new(
             ProblemCode::EditNotSupported,
             format!("How numbers are typed in the number locale \"{locale}\" isn't known here."),
@@ -91,6 +95,15 @@ pub(super) fn refused_by_reason(
     }
 
     refused
+}
+
+/// `None` without such cells.
+pub(super) fn lost_digits_problem(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
+    let first = A1Reference::new(Some(&sheet.name), *areas.first()?);
+    let message = "A number holds 15 digits, so the digits after those became 0.";
+    let mut problem = Problem::new(ProblemCode::LostDigits, message).at(first);
+    count_places(&mut problem, sheet, areas);
+    Some(problem)
 }
 
 fn count_places(problem: &mut Problem, sheet: &EditedSheet, areas: &[Area]) {

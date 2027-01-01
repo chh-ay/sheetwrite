@@ -4,6 +4,9 @@
 
 mod accepted;
 mod date_parts;
+mod kind;
+#[cfg(test)]
+mod kind_tests;
 mod pieces;
 #[cfg(test)]
 mod pieces_tests;
@@ -14,6 +17,7 @@ pub use self::date_parts::{
     is_second_fraction, meridiem_len, run_len, DatePart, DateParts, DateUnit, NumberForm,
     SECONDS_PER_HOUR, SECONDS_PER_MINUTE,
 };
+pub use self::kind::FormatKind;
 pub use self::pieces::{brackets, Piece, Pieces};
 pub use self::tokens::{parse_section, starts_with_general, Section, Token};
 

@@ -1,0 +1,61 @@
+.sheetwrite-grid {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font:
+    13px system-ui,
+    sans-serif;
+  touch-action: none;
+}
+
+.sheetwrite-grid > canvas {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+
+.sheetwrite-grid > textarea {
+  box-sizing: border-box;
+  position: absolute;
+  inset: 0 auto auto 0;
+  margin: 0;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  outline: none;
+  overflow: hidden;
+  resize: none;
+  white-space: pre;
+  color: transparent;
+  background: transparent;
+  caret-color: transparent;
+  font: inherit;
+  pointer-events: none;
+}
+
+.sheetwrite-grid > textarea.sheetwrite-is-typing {
+  border-color: var(--sheetwrite-selection-border, #0969da);
+  color: var(--sheetwrite-fg, #1f2328);
+  background: var(--sheetwrite-bg, #ffffff);
+  caret-color: auto;
+  pointer-events: auto;
+}
+
+.sheetwrite-notices {
+  position: absolute;
+  inset: auto 8px 8px auto;
+  max-width: min(420px, calc(100% - 16px));
+}
+
+.sheetwrite-notices > p {
+  margin: 8px 0 0;
+  padding: 8px;
+  border: 1px solid var(--sheetwrite-grid-line, #e1e4e8);
+  border-radius: 6px;
+  color: var(--sheetwrite-fg, #1f2328);
+  background: var(--sheetwrite-header-bg, #f6f8fa);
+}
+
+.sheetwrite-notices button {
+  margin-inline-start: 8px;
+  font: inherit;
+}

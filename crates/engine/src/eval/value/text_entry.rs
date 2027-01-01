@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 
+use sheetwrite_base::format_code::FormatKind;
 use sheetwrite_document::CellInput;
 
 pub use super::text_value::DateOrder;
@@ -17,9 +18,75 @@ pub(crate) struct Entry {
     pub(crate) format: EntryFormat,
 }
 
-/// What a typed text makes in a cell, and the code of the number format that shows it as typed,
-/// empty for General.
-pub(crate) type TypedInput = (CellInput<'static>, Cow<'static, str>);
+/// What a typed text makes in a cell.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TypedInput {
+    pub(crate) input: CellInput<'static>,
+    /// The code of the number format that shows it as typed, empty for General.
+    pub(crate) entry_code: Cow<'static, str>,
+    /// The number can't hold all digits that the text has before its decimal point.
+    pub(crate) loses_digits: bool,
+}
+
+/// For what needs no format.
+impl From<CellInput<'static>> for TypedInput {
+    fn from(input: CellInput<'static>) -> Self {
+        Self {
+            input,
+            entry_code: Cow::Borrowed(""),
+            loses_digits: false,
+        }
+    }
+}
+
+/// A smaller number has at most 15 digits before its decimal point, a percentage included.
+const MAY_LOSE_DIGITS_FROM: f64 = 1e13;
+const DIGITS_KEPT: usize = 15;
+
+/// Whether one of the digits that became 0 was another one, such as the last of a card number.
+pub(crate) fn loses_digits(text: &str, number: f64, conventions: &Conventions) -> bool {
+    if number.abs() < MAY_LOSE_DIGITS_FROM {
+        return false;
+    }
+
+    let digits = folded_digits(text);
+    let from_first = digits.trim_start_matches(|sign: char| !sign.is_ascii_digit());
+    let whole = from_first.split([conventions.decimal, 'e', 'E']).next();
+    let in_whole = whole.unwrap_or_default().bytes().filter(u8::is_ascii_digit);
+    in_whole
+        .skip_while(|digit| *digit == b'0')
+        .skip(DIGITS_KEPT)
+        .any(|digit| digit != b'0')
+}
+
+/// Where a text comes from that is read for a cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextSource {
+    Typed,
+    /// From another program.
+    Pasted {
+        /// The cell's format came along with the text, so the text is what it shows.
+        brings_format: bool,
+        runs_formulas: bool,
+    },
+}
+
+/// What a text makes in a cell with a number format, `None` for General. The answer is `None`
+/// when it needs a number locale that nobody has passed.
+pub(crate) type ReadText<'r> = dyn Fn(&str, Option<&str>, TextSource) -> Option<TypedInput> + 'r;
+
+/// Whether a cell with the number format `own`, `None` for General, takes the one that shows
+/// an entry as it was written. Recorded in Excel 16.0: `0.00`, `#,##0` and `$#,##0.00` always
+/// stay, and the other kinds give way to a percentage, an amount, a fraction, a date or a time.
+pub(crate) fn takes_entry_format(own: Option<&str>, entry_code: &str) -> bool {
+    own.is_none_or(|code| {
+        let own_kind = FormatKind::of_code(code);
+        let entry_kind = FormatKind::of_code(entry_code);
+        let stays = matches!(own_kind, FormatKind::Plain | FormatKind::Currency);
+        let replaces = !matches!(entry_kind, FormatKind::Plain | FormatKind::Scientific);
+        !stays && replaces && own_kind != entry_kind
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -339,10 +406,20 @@ pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry>
 /// format; in any other cell, and in a file, it stays text.
 pub(crate) fn percent_fraction(text: &str, conventions: &Conventions) -> Option<Entry> {
     let number = conventions.us_number(text.trim_matches(' '))?;
-    if !number.ends_with('%') || !number.contains('/') {
-        return None;
-    }
+    (number.ends_with('%') && number.contains('/'))
+        .then(|| without_whole_number(&number))
+        .flatten()
+}
 
+/// `1/2` in a cell whose format shows fractions. In any other it is a date.
+pub(crate) fn fraction(text: &str, conventions: &Conventions) -> Option<Entry> {
+    let number = conventions.us_number(text.trim_matches(' '))?;
+    (number.contains('/') && !number.contains(' '))
+        .then(|| without_whole_number(&number))
+        .flatten()
+}
+
+fn without_whole_number(number: &str) -> Option<Entry> {
     let (sign, fraction) = number.split_at(usize::from(number.starts_with(['+', '-'])));
     dressed_number(&format!("{sign}0 {fraction}"))
 }

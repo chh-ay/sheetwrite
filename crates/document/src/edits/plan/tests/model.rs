@@ -33,12 +33,14 @@ use crate::edits::apply::EditOptions;
 use crate::edits::apply::OnRefusedCell;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
+use crate::edits::cell_input::UnreadTexts;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::edits_from_json;
 use crate::edits::edit::Edit;
 use crate::edits::edit::FillRule;
 use crate::edits::locks::allowed_change::AllowedChange;
 use crate::edits::result::EditResult;
+use crate::edits::workbook::BroughtStyles;
 use crate::edits::workbook::CalculatedCells;
 use crate::edits::workbook::CopiedCells;
 use crate::edits::workbook::EditedSheet;
@@ -48,6 +50,7 @@ use crate::edits::workbook::NoCells;
 use crate::edits::workbook::NoOrder;
 use crate::edits::workbook::NoTyping;
 use crate::edits::workbook::ProtectedWorkbook;
+use crate::edits::workbook::ReadTexts;
 use crate::edits::workbook::RuleAnswer;
 use crate::edits::workbook::RuleValue;
 use crate::edits::workbook::SeriesCells;
@@ -725,7 +728,21 @@ impl EditedWorkbook for Model {
         };
 
         let area = cells.area;
-        Ok(vec![TypedCells { area, input, style }])
+        Ok(vec![TypedCells {
+            area,
+            input,
+            style,
+            loses_digits: false,
+        }])
+    }
+
+    fn read_texts(
+        &self,
+        _cells: &SheetArea,
+        _texts: &UnreadTexts,
+        _brought: Option<BroughtStyles<'_>>,
+    ) -> Result<ReadTexts, NoTyping> {
+        Err(NoTyping::Refused(self.refusal.clone()))
     }
 
     fn styles_after(
