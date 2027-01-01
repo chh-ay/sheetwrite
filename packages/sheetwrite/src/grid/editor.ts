@@ -1,18 +1,19 @@
-import { areasName, cellName, onSheet } from "#grid/address";
+import { areasName, areaWithName, cellName, onSheet } from "#grid/address";
 import { type CommandResult, type Edits, problemsOf } from "#grid/edits";
 import type { NoticeContent, Notices } from "#grid/notices";
 import {
+  type Area,
   enter,
   isOneCell,
   oneCell,
   type Selection,
+  type SheetWithMerges,
   stay,
   type Step,
   withoutOverlaps,
 } from "#grid/selection";
 import { type Draft, type GridState, type Place, typingIn, type WatchedState } from "#grid/state";
 import { fillText, TEXTS } from "#grid/texts";
-import type { Sheet } from "#workbook/sheet";
 import type { Problem } from "#workbook/types";
 import type { Workbook } from "#workbook/workbook";
 
@@ -50,6 +51,7 @@ export class Editor {
   /** The reference that the pointer put into the field last; the next one takes its place. */
   #reference: { readonly start: number; readonly end: number } | null = null;
   #lastId = 0;
+  #merges: { names: readonly string[]; areas: readonly Area[] } = { names: [], areas: [] };
 
   constructor(
     field: HTMLTextAreaElement,
@@ -236,9 +238,10 @@ export class Editor {
 
     // Noted now, because the selection goes on while the open text is entered.
     const { activeCell } = typingIn(this.#state.current).selection;
+    const { merges } = this.#sheet;
     const place = this.isSameCell(draft)
-      ? { sheetId: draft.sheetId, selection: oneCell(draft.cell, draft.revision) }
-      : { sheetId, selection: oneCell(activeCell, this.#shownAt()) };
+      ? { sheetId: draft.sheetId, selection: oneCell(draft.cell, merges, draft.revision) }
+      : { sheetId, selection: oneCell(activeCell, merges, this.#shownAt()) };
     while (this.#state.current.draft || this.#word) {
       await this.#word?.promise;
       if (!(await this.#enterOpen()) && this.#state.current.draft) return;
@@ -267,8 +270,11 @@ export class Editor {
     this.#reference = null;
   }
 
-  get #sheet(): Sheet {
-    return this.#workbook.sheetWithId(this.#state.current.sheetId);
+  get #sheet(): SheetWithMerges {
+    const { sheetId } = this.#state.current;
+    const names = this.#workbook.mergesOf(sheetId);
+    if (names !== this.#merges.names) this.#merges = { names, areas: names.map(areaWithName) };
+    return { ...this.#workbook.sheetWithId(sheetId), merges: this.#merges.areas };
   }
 
   #enterLater(entry: Entry | null, after: Selection): void {

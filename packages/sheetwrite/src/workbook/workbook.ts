@@ -41,6 +41,7 @@ export class Workbook {
   /** For each edit that can be undone or redone, whether it moves cells. Rust will tell it. */
   #undoable: boolean[] = [];
   #redoable: boolean[] = [];
+  readonly #merges = new Map<string, { revision: number; areas: readonly string[] }>();
 
   constructor(
     engine: Engine,
@@ -135,6 +136,22 @@ export class Workbook {
   subscribe(listener: () => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /** The addresses of a sheet's merged cells, such as `C3:D5`. The list is new after a change. */
+  mergesOf(sheetId: string): readonly string[] {
+    const known = this.#merges.get(sheetId);
+    if (known?.revision === this.#revision) return known.areas;
+
+    let areas = known?.areas ?? [];
+    try {
+      areas = this.#engine.mergesOf(sheetId);
+    } catch (error) {
+      // Without the engine, one still selects in the last picture, with the last list.
+      if (!this.#isClosed) reportError(error);
+    }
+    this.#merges.set(sheetId, { revision: this.#revision, areas });
+    return areas;
   }
 
   openReader(): GridReader {
