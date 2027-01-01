@@ -69,6 +69,9 @@ enum Rows {
     Old(usize, usize),
 }
 
+/// Why a table is lost.
+const DAMAGED: &str = "whose rows are damaged";
+
 /// Excel can't hold the model. Each problem says why.
 type Refused = Vec<Problem>;
 
@@ -122,6 +125,16 @@ fn has_rows(table: &ModelTable, rows: &ModelRows) -> bool {
     })
 }
 
+/// Opening the file read the rows of a table that a query loads and no sheet has. Those of the other
+/// tables are read here once, so that a damaged table is lost by name.
+fn check_old_rows(file: &mut OldModel, workbook_tables: &[ModelTable], rows: &ModelRows) {
+    file.check_rows(|table| {
+        let mut models = workbook_tables.iter();
+        let model = models.find(|model| same_name(&model.excel_name, &table.name));
+        !model.is_some_and(|known| table.source.query().is_some() || has_rows(known, rows))
+    });
+}
+
 fn plan(
     mut workbook_tables: Vec<ModelTable>,
     document: &Document,
@@ -130,12 +143,7 @@ fn plan(
     written_queries: &[String],
 ) -> Result<PlannedModel, Refused> {
     if let Some(file) = &mut old {
-        file.check_rows(|table| {
-            let mut models = workbook_tables.iter();
-            let model = models.find(|model| same_name(&model.excel_name, &table.name));
-            // Opening the file read the rows of a table that a query loads and no sheet has.
-            !model.is_some_and(|known| table.source.query().is_some() || has_rows(known, &rows))
-        });
+        check_old_rows(file, &workbook_tables, &rows);
     }
     for table in &mut workbook_tables {
         // Later, names are compared as they are.
@@ -167,22 +175,15 @@ fn plan(
             if names.iter().any(|name| same_name(name, &table.name)) {
                 continue;
             }
-            if table.is_damaged {
-                lose(
-                    &mut losses,
-                    &format!("the table {}, whose rows are damaged", table.name),
-                );
-                continue;
-            }
             match plan_old_table(place, table, written_queries) {
-                Some(planned) => {
+                Ok(planned) => {
                     definitions.tables.push(TableDefinition {
                         name: planned.name.clone(),
                         ..TableDefinition::default()
                     });
                     tables.push(planned);
                 }
-                None => lose(&mut losses, &format!("the table {}", table.name)),
+                Err(why) => lose(&mut losses, &format!("the table {}, {why}", table.name)),
             }
         }
         let mut put_back = PutBack::new(&file.definitions, &tables, &mut definitions);
@@ -239,9 +240,7 @@ fn plan_table(
     // As in Excel, a table whose sheet is deleted keeps the rows that the model has.
     let reason = match old_query {
         _ if has_rows => None,
-        _ if known.is_some_and(|(_, table)| table.is_damaged) => {
-            Some("whose rows are damaged".to_owned())
-        }
+        _ if known.is_some_and(|(_, table)| table.is_damaged) => Some(DAMAGED.to_owned()),
         _ if query.is_some() || source == Some(&TableSource::Sheet) => None,
         Some(gone) => Some(format!(
             "whose query {} is no longer in the workbook",
@@ -328,18 +327,23 @@ fn plan_column(
     })
 }
 
-/// A table that nothing in the workbook names any more. It stays if Excel can load it.
+/// A table that nothing in the workbook names any more. It stays if Excel can load it, and the error
+/// says why it can't.
 fn plan_old_table(
     place: usize,
     table: &OldTable,
     written_queries: &[String],
-) -> Option<PlannedTable> {
+) -> Result<PlannedTable, &'static str> {
+    if table.is_damaged {
+        return Err(DAMAGED);
+    }
     let query = match &table.source {
         TableSource::Query(query) if written_queries.contains(&query.name) => Some(query.clone()),
         TableSource::Sheet => None,
-        TableSource::Query(_) | TableSource::Other => return None,
+        TableSource::Query(_) => return Err("whose query is no longer in the workbook"),
+        TableSource::Other => return Err("which isn't loaded by a query"),
     };
-    Some(PlannedTable {
+    Ok(PlannedTable {
         id: None,
         name: table.name.clone(),
         query,

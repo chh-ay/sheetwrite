@@ -317,7 +317,7 @@ class ExcelModelTable
 class ExcelModelTables
   class ExcelModelTables {
     [Symbol.dispose]: () => void;
-    add: (id: string, name: string, excel_name: string, column_ids: string[], column_names: string[]) => boolean;
+    add: (id: string, name: string, excel_name: string, column_ids: string[], column_names: string[], names_at_opening: string[]) => boolean;
     free: () => void
   }
 
@@ -703,7 +703,7 @@ interface InitOutput
     readonly excelmodeltable_columnTypes: (a: number) => [number,
       number];
     readonly excelmodeltable_rowCount: (a: number) => number;
-    readonly excelmodeltables_add: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
+    readonly excelmodeltables_add: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
     readonly excelmodeltables_new: () => number;
     readonly exportXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: any, l: number, m: number, n: any) => [number,
       number,

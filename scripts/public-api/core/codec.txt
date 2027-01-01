@@ -351,6 +351,7 @@ interface SlopModelTable
       readonly id: string;
       readonly name: string
     }[];
+    readonly namesAtOpening?: readonly string[];
   }
 
 interface SnapshotCells
