@@ -13,6 +13,8 @@ export interface PaintedCell {
   readonly value: number;
   /** Only for a number in the format General, which Excel shortens. */
   readonly generalLocale: string | null;
+  /** Of a merged cell: only its borders at the outside are drawn. */
+  readonly isCovered: boolean;
 }
 
 export type ShortenNumbers = (asked: NumbersToShorten) => readonly string[];
