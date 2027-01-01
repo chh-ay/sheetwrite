@@ -4,6 +4,7 @@ import {
   createEngineFromModule,
   type EngineInstance,
   type GridReader,
+  type NumberFormatter,
 } from "@sheetwrite/wasm";
 
 import type { Edit } from "#workbook/edit";
@@ -13,6 +14,16 @@ import type { EditOptions, EditResult } from "#workbook/types";
 /** Keeps the texts of one grid's numbers from a frame to the next. */
 export type { GridReader };
 
+/** One entry for each number. An empty locale is US English. */
+export interface NumbersToShorten {
+  readonly numbers: number[];
+  readonly locales: string[];
+  readonly places: number[];
+}
+
+/** The engine's name for the format General. */
+const GENERAL = "";
+
 /** Compiling takes longer than all else when a workbook opens, so a page does it once. */
 let compiledEngine: Promise<WebAssembly.Module> | undefined;
 
@@ -20,6 +31,7 @@ let compiledEngine: Promise<WebAssembly.Module> | undefined;
 export class Engine {
   readonly #instance: EngineInstance;
   readonly store: CellStore;
+  #formatter: NumberFormatter | undefined;
 
   private constructor(instance: EngineInstance) {
     this.#instance = instance;
@@ -70,7 +82,23 @@ export class Engine {
     return this.store.view(reader, sheetId, parts, NO_THEME);
   }
 
+  /** General numbers, each with at most so many characters besides its minus sign. `#` has no room. */
+  shortenNumbers({ numbers, locales, places }: NumbersToShorten): string[] {
+    this.#formatter ??= new this.#instance.NumberFormatter();
+    const tags = [...new Set(locales)];
+    const packed = this.#formatter.showNumbers(
+      numbers,
+      locales.map((locale) => tags.indexOf(locale)),
+      tags.flatMap((tag) => [GENERAL, tag]),
+      places,
+    );
+    const ends = new Uint32Array(packed.buffer, packed.byteOffset, numbers.length);
+    const texts = new TextDecoder().decode(packed.subarray(ends.byteLength + numbers.length));
+    return Array.from(ends, (end, index) => texts.slice(index === 0 ? 0 : ends[index - 1], end));
+  }
+
   close(): void {
+    this.#formatter?.free();
     this.store.free();
     this.#instance.retire();
   }

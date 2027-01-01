@@ -81,6 +81,16 @@ export class Pen {
     }
   }
 
+  /** How wide a text may be in a cell, in device pixels. */
+  roomIn(cell: Box, { indent }: Look): number {
+    return this.#viewport.pixels(cell.width - indent - 2 * TEXT_INSET);
+  }
+
+  widthOf(text: string, { font }: Look): number {
+    this.paint.font = font;
+    return this.paint.measureText(text).width;
+  }
+
   text(text: string, cell: Box, look: Look, usualAlign: HorizontalPlace): void {
     const { paint } = this;
     const align = look.align ?? usualAlign;
@@ -97,11 +107,10 @@ export class Pen {
       if (look.underlines > 0 || look.isStruck) this.#linesOfText(text, x, y, align, look);
     };
 
-    const room = this.#viewport.pixels(cell.width - inset - TEXT_INSET);
     const isLow =
       look.underlines < 2 && look.fontSize <= this.#viewport.pixels(cell.height - 2 * TEXT_MARGIN);
     // Hardly a sign is wider than high, so most texts fit for sure, without being measured.
-    if (isLow && text.length * look.fontSize <= room) draw();
+    if (isLow && text.length * look.fontSize <= this.roomIn(cell, look)) draw();
     else this.clipped(withoutEdges(cell), draw);
   }
 
