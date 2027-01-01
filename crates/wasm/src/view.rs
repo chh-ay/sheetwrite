@@ -13,12 +13,14 @@ const WAITING: u8 = 5;
 
 /// What one grid keeps from a frame to the next: the texts of its numbers.
 /// @internal
+/// @enginePublic The grid that will draw from it isn't published yet.
 #[wasm_bindgen]
 #[derive(Debug, Default)]
 pub struct GridReader(ViewMemory);
 
 #[wasm_bindgen]
 impl GridReader {
+    /// @enginePublic The grid that will draw from it isn't published yet.
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new() -> Self {
@@ -41,6 +43,8 @@ impl CellStore {
     /// those of the cells, the looks as `paintedStylesAsJson` says them, the locales and the
     /// unknown locales.
     /// @internal
+    /// @enginePublic The grid that will draw from it isn't published yet.
+    #[wasm_bindgen(js_name = view)]
     pub fn view(
         &self,
         reader: &mut GridReader,
@@ -66,8 +70,8 @@ impl CellStore {
 }
 
 /// `None` when the numbers don't fit together.
-fn parts_of(sheet_id: &str, numbers: &[u32]) -> Option<Vec<ViewedPart>> {
-    let sheet_id = SheetId::new(sheet_id)?;
+fn parts_of(sheet: &str, numbers: &[u32]) -> Option<Vec<ViewedPart>> {
+    let sheet_id = SheetId::new(sheet)?;
     let mut parts = Vec::new();
     let mut rest = numbers;
     while let [row_count, column_count, lines @ ..] = rest {
@@ -163,7 +167,11 @@ const fn number_of(value: ViewedValue) -> f64 {
     match value {
         ViewedValue::Number(number) => number,
         ViewedValue::Boolean(true) => 1.0,
-        _ => 0.0,
+        ViewedValue::Boolean(false)
+        | ViewedValue::Blank
+        | ViewedValue::Text
+        | ViewedValue::Error
+        | ViewedValue::Waiting => 0.0,
     }
 }
 

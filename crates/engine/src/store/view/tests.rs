@@ -245,7 +245,8 @@ fn a_view_shows_the_looks_that_edits_start_from() {
                 area: Area::new(cell, cell),
             };
             let id = store.looks(&alone, cell.col)[0].look.shown;
-            let expected = store.styles.get(id).unwrap_or(store.styles.plain());
+            let shown_alone = store.styles.get(id);
+            let expected = shown_alone.unwrap_or_else(|| store.styles.plain());
             assert_eq!(&look, expected, "{cell:?}");
         }
     }

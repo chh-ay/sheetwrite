@@ -260,9 +260,10 @@ impl<'w, 'r> Reader<'w, 'r> {
         let shown_columns = ShownLines::of_columns(columns);
         for area in links {
             for down in shown_rows.places_in(area) {
-                for right in shown_columns.places_in(area) {
-                    is_linked[down * columns.len() + right] = true;
-                }
+                let row = &mut is_linked[down * columns.len()..][..columns.len()];
+                shown_columns
+                    .places_in(area)
+                    .for_each(|right| row[right] = true);
             }
         }
         is_linked

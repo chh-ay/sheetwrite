@@ -763,6 +763,8 @@ pub(crate) struct WindowCells {
     /// Window-local formula-error sentinels, indexed by the local string ids.
     strings: Vec<String>,
     style_dict: Vec<u32>,
+    /// The places of the styles in `style_dict` after the first [`SCANNED_STYLES`].
+    later_styles: FxHashMap<u32, u32>,
     error_slots: [i32; FormulaError::SHOWN_COUNT],
 }
 
@@ -775,7 +777,8 @@ const _: () = assert!(
 
 /// Room for the style dictionary after the cell sections: a window holds a
 /// handful of styles, so appending it does not move the buffer.
-const STYLE_DICT_RESERVE_BYTES: usize = 16 * size_of::<u32>();
+const STYLE_DICT_RESERVE_BYTES: usize = SCANNED_STYLES * size_of::<u32>();
+const SCANNED_STYLES: usize = 16;
 
 impl WindowCells {
     /// `None` when the window's byte length overflows `usize`.
@@ -805,6 +808,7 @@ impl WindowCells {
             style_index_start,
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
+            later_styles: FxHashMap::default(),
             error_slots: [-1i32; FormulaError::SHOWN_COUNT],
         })
     }
@@ -825,6 +829,7 @@ impl WindowCells {
             style_index_start: START,
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
+            later_styles: FxHashMap::default(),
             error_slots: [-1i32; FormulaError::SHOWN_COUNT],
         }
     }
@@ -856,6 +861,27 @@ impl WindowCells {
         }
     }
 
+    /// The place of a style in `style_dict`. Most windows hold a handful of styles, and then a
+    /// scan beats a map in every frame.
+    fn local_style_index(&mut self, style_id: u32) -> u32 {
+        let styles = &mut self.style_dict;
+        let mut scanned = styles.iter().take(SCANNED_STYLES);
+        if let Some(place) = scanned.position(|&known| known == style_id) {
+            return u32_from_usize(place);
+        }
+
+        let is_short = styles.len() < SCANNED_STYLES;
+        let mut added = || {
+            styles.push(style_id);
+            u32_from_usize(styles.len() - 1)
+        };
+        if is_short {
+            added()
+        } else {
+            *self.later_styles.entry(style_id).or_insert_with(added)
+        }
+    }
+
     /// Write the cell `at` of `source` into its window slot. `None` marks an
     /// unloaded cell; its payload must not be read before this check.
     #[inline(always)]
@@ -872,7 +898,7 @@ impl WindowCells {
             return;
         };
 
-        let style_index = local_style_index(style, &mut self.style_dict);
+        let style_index = self.local_style_index(style);
         self.write(self.style_index_start, slot, style_index.to_le_bytes());
 
         match stored_kind {
@@ -1011,17 +1037,6 @@ impl WindowCells {
         }
         Some(packed)
     }
-}
-
-/// Window-local style index: linear scan over the (tiny) per-window dict. A
-/// visible window holds a handful of distinct styles, so a scan beats a
-/// per-frame `HashMap` allocation and hashing on the 60Hz render path.
-fn local_style_index(style_id: u32, style_dict: &mut Vec<u32>) -> u32 {
-    if let Some(local_index) = style_dict.iter().position(|&known| known == style_id) {
-        return local_index as u32;
-    }
-    style_dict.push(style_id);
-    (style_dict.len() - 1) as u32
 }
 
 /// Window-local index of an error's sentinel, with one slot per `FormulaError`.
