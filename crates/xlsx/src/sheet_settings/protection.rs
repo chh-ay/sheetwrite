@@ -3,7 +3,7 @@ use sheetwrite_document::{
     PasswordHash, ProblemCode, RoundCount, SheetProtection, ShortText,
 };
 
-use crate::number::parse_index;
+use crate::number::{is_flag_off, parse_index};
 use crate::spreadsheet::has_flag;
 use crate::xml::tag::StartTag;
 
@@ -104,7 +104,9 @@ impl PasswordWords {
 
     fn legacy_hash_of(&self, tag: StartTag<'_>) -> Option<LegacyHash> {
         let digits = tag.attribute(self.legacy.as_bytes())?.decode();
-        LegacyHash::new(u16::from_str_radix(&digits, 16).ok()?)
+        let is_hex = digits.bytes().all(|digit| digit.is_ascii_hexdigit());
+        let hash = is_hex.then(|| u16::from_str_radix(&digits, 16).ok())??;
+        LegacyHash::new(hash)
     }
 
     fn as_written(&self, tag: StartTag<'_>) -> DamagedPassword {
@@ -119,18 +121,13 @@ impl PasswordWords {
     }
 }
 
-/// Whether a flag says "off". A damaged one doesn't, so that it never opens a sheet.
-const fn is_off(flag: &[u8]) -> bool {
-    matches!(flag.trim_ascii(), b"0" | b"false")
-}
-
 /// `None` if the element stands there without protecting anything.
 pub(crate) fn read_sheet_protection(
     tag: StartTag<'_>,
     problems: &mut FileProblems,
 ) -> Option<SheetProtection> {
     let is_protected = tag.attribute(b"sheet");
-    if is_protected.is_none_or(|flag| is_off(flag.bytes())) {
+    if is_protected.is_none_or(|flag| is_flag_off(flag.bytes())) {
         return None;
     }
 
@@ -143,12 +140,31 @@ pub(crate) fn read_sheet_protection(
     for permission in &PERMISSIONS {
         let written = tag.attribute(permission.word.as_bytes());
         let is_refused = written.map_or(permission.is_refused_unless_said, |flag| {
-            !is_off(flag.bytes())
+            !is_flag_off(flag.bytes())
         });
         *(permission.allowed)(&mut protection) = !is_refused;
     }
 
     Some(protection)
+}
+
+/// Of a damaged sheet that has two: what one of them refuses stays refused.
+pub(crate) fn stricter_protection(
+    mut first: SheetProtection,
+    mut second: SheetProtection,
+) -> SheetProtection {
+    for Permission { allowed, .. } in &PERMISSIONS {
+        *allowed(&mut first) &= *allowed(&mut second);
+    }
+
+    SheetProtection {
+        password: first.password.take().or(second.password),
+        refuses_selecting_locked_cells: first.refuses_selecting_locked_cells
+            || second.refuses_selecting_locked_cells,
+        refuses_selecting_unlocked_cells: first.refuses_selecting_unlocked_cells
+            || second.refuses_selecting_unlocked_cells,
+        ..first
+    }
 }
 
 #[cfg(test)]

@@ -51,6 +51,32 @@ fn a_damaged_flag_opens_nothing() {
     }
 }
 
+/// Each pair is two elements, and what they refuse together.
+#[test]
+fn of_two_protections_the_stricter_one_counts() {
+    for (written, together) in [
+        ("sheet=\"1\"/><sheetProtection sheet=\"0\"", "sheet=\"1\""),
+        ("sheet=\"0\"/><sheetProtection sheet=\"1\"", "sheet=\"1\""),
+        ("sheet=\"1\"/><sheetProtection", "sheet=\"1\""),
+        (
+            "sheet=\"1\" sort=\"0\" autoFilter=\"0\"/>\
+             <sheetProtection sheet=\"1\" sort=\"0\" objects=\"1\" selectLockedCells=\"1\"",
+            "sheet=\"1\" sort=\"0\" objects=\"1\" selectLockedCells=\"1\"",
+        ),
+        (
+            "sheet=\"1\"/><sheetProtection sheet=\"1\" password=\"CC1A\"",
+            "sheet=\"1\" password=\"CC1A\"",
+        ),
+        (
+            "sheet=\"1\" password=\"CC1A\"/><sheetProtection sheet=\"1\" password=\"CBEB\"",
+            "sheet=\"1\" password=\"CC1A\"",
+        ),
+    ] {
+        let expected = read(together).0.unwrap();
+        assert_eq!(read(written).0, Some(expected), "{written}");
+    }
+}
+
 #[test]
 fn a_damaged_password_keeps_the_sheet_locked() {
     let algorithm = "sheet=\"1\" algorithmName=\"SHA-512\"";
@@ -87,10 +113,12 @@ fn a_damaged_password_keeps_the_sheet_locked() {
         assert_eq!(codes, [ProblemCode::DamagedPassword], "{attributes}");
     }
 
-    let (protection, codes) = read("sheet=\"1\" password=\"\"");
-    let password = protection.unwrap().password;
-    assert!(matches!(password, Some(PasswordCheck::Damaged(_))));
-    assert_eq!(codes, [ProblemCode::DamagedPassword]);
+    for old in ["", "+CBE", "CBEBE"] {
+        let (protection, codes) = read(&format!("sheet=\"1\" password=\"{old}\""));
+        let password = protection.unwrap().password;
+        assert!(matches!(password, Some(PasswordCheck::Damaged(_))), "{old}");
+        assert_eq!(codes, [ProblemCode::DamagedPassword], "{old}");
+    }
 }
 
 #[test]

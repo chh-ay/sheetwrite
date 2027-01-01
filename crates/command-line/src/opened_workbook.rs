@@ -52,7 +52,8 @@ pub(crate) fn open(
 
 fn settings_of(workbook: &WorkbookFile, sheet: &FileSheet) -> Option<Vec<SettingsChange>> {
     let format = |number: FormatNumber| workbook.formats.get(usize_from_u32(number)).cloned();
-    let runs = runs_of(&sheet.column_formats).into_iter();
+    let is_locked = |number| format(number).is_none_or(|own| own.protection.locked != Some(false));
+    let runs = runs_of(&sheet.column_formats, is_locked).into_iter();
     let patches = runs.filter_map(|(columns, number)| {
         let patch = ColumnPatch {
             format: Some(Some(Box::new(format(number)?))),
@@ -68,14 +69,23 @@ fn settings_of(workbook: &WorkbookFile, sheet: &FileSheet) -> Option<Vec<Setting
     Some(settings)
 }
 
-/// Where the runs of a file overlap, the later one counts.
-fn runs_of(columns: &[(Lines, FormatNumber)]) -> Vec<(Lines, FormatNumber)> {
+/// Where the runs of a damaged file overlap, the later one counts, unless it would open a column.
+fn runs_of(
+    columns: &[(Lines, FormatNumber)],
+    is_locked: impl Fn(FormatNumber) -> bool,
+) -> Vec<(Lines, FormatNumber)> {
     let last = columns.iter().map(|(run, _)| run.last()).max();
-    let mut formats = vec![0; last.map_or(0, |column| usize_from_u32(column) + 1)];
+    let mut named = vec![None; last.map_or(0, |column| usize_from_u32(column) + 1)];
     for (run, format) in columns {
-        formats[usize_from_u32(run.first())..=usize_from_u32(run.last())].fill(*format);
+        let can_open = !is_locked(*format);
+        for before in &mut named[usize_from_u32(run.first())..=usize_from_u32(run.last())] {
+            if !(can_open && before.is_some_and(&is_locked)) {
+                *before = Some(*format);
+            }
+        }
     }
 
+    let formats: Vec<FormatNumber> = named.into_iter().map(Option::unwrap_or_default).collect();
     let mut first = 0;
     let alike = formats.chunk_by(|one, next| one == next);
     alike

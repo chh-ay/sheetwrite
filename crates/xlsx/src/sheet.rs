@@ -31,7 +31,7 @@ use crate::problem::{
 use crate::rich_errors::RichErrors;
 use crate::rows::RowSettings;
 use crate::shared_strings::SharedStrings;
-use crate::sheet_settings::read_sheet_protection;
+use crate::sheet_settings::{read_sheet_protection, stricter_protection};
 use crate::skipped;
 use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
 use crate::subjects::WORKSHEETS;
@@ -261,7 +261,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     self.read_filter(area)?;
                 }
                 Token::Start(tag) if tag.local_name() == b"sheetProtection" => {
-                    self.protection = read_sheet_protection(tag, &mut self.problems);
+                    let read = read_sheet_protection(tag, &mut self.problems);
+                    self.protection = match (self.protection.take(), read) {
+                        (Some(first), Some(second)) => Some(stricter_protection(first, second)),
+                        (first, second) => first.or(second),
+                    };
                     self.xml.skip_element()?;
                 }
                 Token::Start(tag) => {

@@ -51,3 +51,9 @@ pub(crate) fn parse_index(text: &[u8]) -> Option<u32> {
 pub(crate) const fn parse_flag(text: &[u8]) -> bool {
     matches!(text.trim_ascii(), b"1" | b"true")
 }
+
+/// The question for flags that can lock cells: a damaged one doesn't say "off", so that it opens
+/// nothing.
+pub(crate) const fn is_flag_off(text: &[u8]) -> bool {
+    matches!(text.trim_ascii(), b"0" | b"false")
+}

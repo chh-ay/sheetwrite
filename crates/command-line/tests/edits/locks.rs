@@ -221,6 +221,55 @@ fn a_damaged_or_unknown_protection_stays_and_goes_back_as_it_was() {
     }
 }
 
+/// Excel repairs such files. Here none of them may open a cell.
+#[test]
+fn a_damaged_lock_opens_no_cell() {
+    let unlocked = "<xf numFmtId=\"0\"><protection locked=\"0\"/></xf>";
+    let value = "<sheetData><row r=\"1\"><c r=\"A1\" s=\"1\"><v>1</v></c></row></sheetData>";
+    let protection = "<sheetProtection sheet=\"1\"/>";
+    let format = |inside: &str| format!("<xf numFmtId=\"0\"/><xf numFmtId=\"0\">{inside}</xf>");
+
+    let sound = format("<protection locked=\"0\"/>");
+    let cases = [
+        ("flag-of-a-cell", format("<protection locked=\"no\"/>"), format!("{value}{protection}")),
+        ("empty-flag", format("<protection locked=\"\"/>"), format!("{value}{protection}")),
+        (
+            "two-locks-of-a-cell",
+            format("<protection locked=\"1\"/><protection locked=\"0\"/>"),
+            format!("{value}{protection}"),
+        ),
+        (
+            "two-protections",
+            format("<protection locked=\"1\"/>"),
+            format!("{value}{protection}<sheetProtection sheet=\"0\"/>"),
+        ),
+        (
+            "flag-of-a-row",
+            format!("{}{unlocked}", format("<protection locked=\"1\"/>")),
+            format!(
+                "<cols><col min=\"1\" max=\"3\" style=\"2\"/></cols>\
+                 <sheetData><row r=\"1\" s=\"1\" customFormat=\"yes\"/></sheetData>{protection}"
+            ),
+        ),
+        (
+            "two-runs-of-columns",
+            format!("{}{unlocked}", format("<protection locked=\"1\"/>")),
+            format!(
+                "<cols><col min=\"1\" max=\"3\" style=\"1\"/><col min=\"1\" max=\"1\" style=\"2\"/></cols>\
+                 <sheetData/>{protection}"
+            ),
+        ),
+    ];
+
+    let open = book("sound-lock.xlsx", &sound, &format!("{value}{protection}"));
+    assert_eq!(write_five(&open, "sound-lock", "A1", &[]), (0, vec![]));
+    for (name, formats, inside) in cases {
+        let book = book(&format!("{name}.xlsx"), &formats, &inside);
+        let refused = (4, vec!["protected-sheet".to_owned()]);
+        assert_eq!(write_five(&book, name, "A1", &[]), refused, "{name}");
+    }
+}
+
 #[test]
 fn unlocking_one_sheet_leaves_the_others_locked() {
     let inside = |attributes: &str| {
@@ -282,6 +331,7 @@ fn a_sheet_with_a_password_is_unlocked_only_with_it() {
         path
     };
     let right = password_file("right-password.txt", "test\n");
+    let marked = password_file("marked-password.txt", "\u{feff}test\r\n");
     let wrong = password_file("wrong-password.txt", "Test");
     let unknown_method = PASSWORD.replace("SHA-512", "MD5");
     let damaged = PASSWORD.replace("BzCkbn4x/mMZ", "?");
@@ -289,6 +339,7 @@ fn a_sheet_with_a_password_is_unlocked_only_with_it() {
     for (name, attributes, password, refused_as) in [
         ("new-right", PASSWORD, Some(&right), None),
         ("old-right", OLD_PASSWORD, Some(&right), None),
+        ("byte-order-mark", PASSWORD, Some(&marked), None),
         ("none-needed", "", None, None),
         ("not-needed", "", Some(&wrong), None),
         ("new-wrong", PASSWORD, Some(&wrong), Some("wrong-password")),

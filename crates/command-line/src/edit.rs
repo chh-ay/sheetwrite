@@ -187,8 +187,10 @@ fn read_text(path: &Path) -> Result<String, Failure> {
 
 /// Without the end of the line, which most programs add to a text file.
 fn read_password(path: &Path) -> Result<String, Failure> {
-    let text = read_text(path)?;
-    let line = text.strip_suffix('\n').unwrap_or(&text);
+    let whole = read_text(path)?;
+    // Some programs put a byte order mark before the text.
+    let text = whole.strip_prefix('\u{feff}').unwrap_or(&whole);
+    let line = text.strip_suffix('\n').unwrap_or(text);
     Ok(line.strip_suffix('\r').unwrap_or(line).to_owned())
 }
 
