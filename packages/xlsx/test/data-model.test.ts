@@ -1634,6 +1634,12 @@ it("names a key performance indicator that a changed data model loses", async ()
     "applied",
   );
   expect(await lost_now()).toEqual(["Excel's data model loses key performance indicators (1)."]);
+
+  // The hidden names of the old model's tables go with its connections.
+  const saved = await toXlsxWorkbook(store);
+  const names = partText(saved, "xl/workbook.xml").matchAll(/definedName name="(_xlcn[^"]*)"/gu);
+  const sources = partText(saved, "xl/connections.xml").matchAll(/sourceName="([^"]*)"/gu);
+  expect([...names].map(([, name]) => name)).toEqual([...sources].map(([, name]) => name));
   store.dispose();
 });
 

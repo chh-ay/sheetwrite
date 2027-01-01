@@ -617,11 +617,13 @@ export function withDataModel(
     (preserved?.queryConnections ?? []).filter((query) => !query.inModel),
     kept,
   );
-  // A name the kept parts' hook writes already, from Excel's model of the same file, is written once.
-  const named = (preserved?.definedNames ?? []).join("");
+  // Only the old model's connections used its hidden names, and none of those is kept.
+  const other_names = (preserved?.definedNames ?? []).filter(
+    (element) => !element.startsWith('<definedName name="_xlcn.'),
+  );
   const defined_names = tables.flatMap(({ name: table_name, query, worksheet: shown }) => {
+    if (query) return [];
     const name = `_xlcn.WorksheetConnection_${escapeXml(table_name)}`;
-    if (query || named.includes(`name="${name}"`)) return [];
 
     // As Excel does for a deleted table: the name stays and names nothing.
     const source = shown ? `${shown.name}[]` : table_name.replaceAll(/[^\p{L}\p{N}_.]/gu, "_");
@@ -644,7 +646,7 @@ export function withDataModel(
       ...(preserved?.contentTypeDefaults ?? []),
       { extension: "data", contentType: MODEL_CONTENT },
     ],
-    definedNames: [...(preserved?.definedNames ?? []), ...defined_names],
+    definedNames: [...other_names, ...defined_names],
     ...pivots,
     workbookExtensions: [...(preserved?.workbookExtensions ?? []), extension_xml(tables, plan)],
     queryTable(table) {
