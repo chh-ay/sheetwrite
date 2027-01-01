@@ -78,6 +78,76 @@ fn rows_right_below_a_lone_header_are_its_tables_again() {
     }
 }
 
+/// These compute another area from the table's. The formulas are there before the table loses
+/// its rows, and nothing calculates them but the edits.
+#[test]
+fn areas_computed_from_a_table_follow_when_it_is_emptied_and_filled_again() {
+    let over_table = [
+        ("SUMIF(Sales[Item],\">0\",Sales[Count])", 0.0, 10.0),
+        ("SUMIF(Sales,1,Sales)", 0.0, 1.0),
+        (
+            "IFERROR(AVERAGEIF(Sales[Item],\">0\",Sales[Count]),-1)",
+            -1.0,
+            10.0,
+        ),
+        ("IFERROR(LOOKUP(2,Sales[Item],Sales[Count]),-1)", -1.0, 10.0),
+    ];
+    for has_totals in [false, true] {
+        let mut workbook = filled();
+        write(&mut workbook, "Data!H20:H22", "[[1],[1],[1]]");
+        if has_totals {
+            make(
+                &mut workbook,
+                r#"{"action":"setTableRows","name":"Sales","totals":true}"#,
+            );
+        }
+        let own = if has_totals {
+            // No row is left between the header and the totals.
+            vec![("IFERROR(SUM(Sales[Count] A1:C9),-1)", -1.0, 10.0)]
+        } else {
+            // A stranger's value stands right below the header then. Only the sum over more rows
+            // than the table has reads on into it.
+            write(&mut workbook, "Data!B4", "7");
+            vec![
+                ("SUM(Sales[Count] A1:C9)", 0.0, 10.0),
+                ("SUM(A1:C9 Sales[Count])", 0.0, 10.0),
+                ("SUMIF(H20:H22,1,Sales[Count])", 7.0, 17.0),
+            ]
+        };
+        let cases: Vec<_> = over_table.into_iter().chain(own).collect();
+        for (column, (formula, ..)) in (3..).zip(&cases) {
+            let target = format!("Data!{}1", char::from(b'A' + column));
+            let text = format!("={formula}").replace('"', "\\\"");
+            write(
+                &mut workbook,
+                &target,
+                &format!(r#"{{"formula":"{text}"}}"#),
+            );
+        }
+        let shown = |workbook: &Workbook| -> Vec<f64> {
+            (3..)
+                .zip(&cases)
+                .map(|(column, _)| workbook.store().get_cell(0, 0, column).num())
+                .collect()
+        };
+
+        rows_by_other(
+            &mut workbook,
+            LineShift::Remove(Lines::new(Axis::Row, 1, 2).unwrap()),
+        );
+        let emptied: Vec<_> = cases.iter().map(|case| case.1).collect();
+        assert_eq!(shown(&workbook), emptied, "totals: {has_totals}");
+
+        make(
+            &mut workbook,
+            r#"{"action":"insertCells","target":"Data!2:2"}"#,
+        );
+        write(&mut workbook, "Data!A2:B2", "[[1,10]]");
+        let filled: Vec<_> = cases.iter().map(|case| case.2).collect();
+        assert_eq!(shown(&workbook), filled, "totals: {has_totals}");
+    }
+}
+
 /// A row goes in above the totals, and the next step is refused, so the row is taken away
 /// again, which a person may not do.
 #[test]

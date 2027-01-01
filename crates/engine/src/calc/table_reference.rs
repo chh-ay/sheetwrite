@@ -295,6 +295,36 @@ impl CellRange {
             ..self
         })
     }
+
+    /// The cells that both have. Where one is the row of an emptied table, they're still blank,
+    /// whatever stands in its place.
+    pub(crate) fn shared_with(self, other: Self) -> Result<Option<Self>, FormulaError> {
+        if self.sheet != other.sheet {
+            return Ok(None);
+        }
+
+        let (one, two) = (self.in_place()?, other.in_place()?);
+        let (row_start, row_end) = (
+            one.row_start.max(two.row_start),
+            one.row_end.min(two.row_end),
+        );
+        let (col_start, col_end) = (
+            one.col_start.max(two.col_start),
+            one.col_end.min(two.col_end),
+        );
+        if row_start > row_end || col_start > col_end {
+            return Ok(None);
+        }
+
+        let blank = [self, other]
+            .into_iter()
+            .find(|range| range.is_row_of_emptied_table());
+        let (row_start, row_end) =
+            blank.map_or((row_start, row_end), |row| (row.row_start, row.row_end));
+        Ok(Some(Self::new(
+            self.sheet, row_start, col_start, row_end, col_end,
+        )))
+    }
 }
 
 impl StructuredRef {

@@ -120,13 +120,16 @@ impl CellRange {
         row_end: u32,
         col_end: u32,
     ) -> Self {
-        Self {
+        let range = Self {
             sheet,
             row_start,
             col_start,
             row_end,
             col_end,
-        }
+        };
+        // Whoever computes another area from this one has to ask for its place first.
+        debug_assert!(!range.is_row_of_emptied_table() || row_end == row_start);
+        range
     }
 
     /// Whether some cell is in both.
