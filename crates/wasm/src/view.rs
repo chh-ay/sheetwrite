@@ -69,6 +69,26 @@ impl CellStore {
     }
 }
 
+#[wasm_bindgen]
+impl CellStore {
+    /// As the engine's `trial_open`, for the trial with the engine in two files.
+    /// @internal
+    /// @enginePublic The trial's page calls it.
+    #[wasm_bindgen(js_name = trialOpen)]
+    pub fn trial_open(
+        &mut self,
+        id: &str,
+        name: &str,
+        columns: usize,
+        numbers: &[f64],
+        texts: &str,
+    ) -> bool {
+        self.0
+            .store_for_old_calls()
+            .trial_open(id, name, columns, numbers, texts)
+    }
+}
+
 /// `None` when the numbers don't fit together.
 fn parts_of(sheet: &str, numbers: &[u32]) -> Option<Vec<ViewedPart>> {
     let sheet_id = SheetId::new(sheet)?;

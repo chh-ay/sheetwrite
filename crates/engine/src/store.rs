@@ -106,6 +106,7 @@ mod styles;
 mod tables;
 mod tabs;
 mod transfer;
+mod trial_open;
 #[cfg(test)]
 mod undo_tests;
 mod unloaded_cells;
