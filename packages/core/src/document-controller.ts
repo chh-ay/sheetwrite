@@ -193,6 +193,8 @@ export class DocumentController {
 
     const capture_replay = takeTransactionReplayRollbackRequest(operations);
     const inverses = capture_replay ? this.inverses("rollback") : undefined;
+    const unsaved = capture_replay ? storeEngine(this.options.store)?.unsaved : undefined;
+    unsaved?.beginReplay();
     let outcome: ApplyTransactionResult;
     try {
       const transaction = withAdmittedTransactionResources({ patches }, admitted);
@@ -207,10 +209,12 @@ export class DocumentController {
       );
     } catch (error) {
       inverses?.dispose();
+      unsaved?.endReplay(false);
       throw error;
     }
 
     if (outcome.status === "applied" && inverses) {
+      let is_taken_back = false;
       const inverse = inverses.take(outcome.transaction.patches);
       const moves = this.history_moves(
         outcome.transaction.patches,
@@ -224,11 +228,16 @@ export class DocumentController {
         rollback: () => {
           if (!inverse) throw new Error("A replayed transaction has no inverse");
           this.rollback_replay(inverse);
+          is_taken_back = true;
         },
-        dispose: () => disposeParts(inverse?.action ?? []),
+        dispose: () => {
+          disposeParts(inverse?.action ?? []);
+          unsaved?.endReplay(is_taken_back);
+        },
       });
     } else {
       inverses?.dispose();
+      unsaved?.endReplay(false);
       // A replay rebases history in its `commit` callback, once every stored
       // record has applied. Any other applied transaction rebases it now.
       if (outcome.status === "applied") {

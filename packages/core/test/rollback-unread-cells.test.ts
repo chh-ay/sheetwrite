@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 
 import { DocumentController } from "../src/document-controller.js";
-import { type DocumentOp, initSheetwrite, SheetwriteStore } from "../src/index.js";
+import {
+  type DocumentOp,
+  initSheetwrite,
+  SheetwriteStore,
+  type SheetwriteStoreOptions,
+} from "../src/index.js";
 import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { UnreadCells } from "../src/store/unread-cells.js";
@@ -54,7 +59,10 @@ function load_rows(store: SheetwriteStore, rows: RowData[]): void {
 }
 
 /** Rows 17 to 32 aren't loaded. */
-function partly_loaded_store(storage: "paged" | "dense", cacheBytes?: number): SheetwriteStore {
+function partly_loaded_store(
+  storage: "paged" | "dense",
+  more: SheetwriteStoreOptions = {},
+): SheetwriteStore {
   const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
   const sheets = [
     { id: "s", name: "S", rowCount: ROWS, columns },
@@ -63,12 +71,55 @@ function partly_loaded_store(storage: "paged" | "dense", cacheBytes?: number): S
   const store = new SheetwriteStore({ activeSheet: "s", sheets }, undefined, {
     storage,
     chunkRows: 16,
-    cacheBytes,
+    ...more,
   });
   storeEngine(store)?.loads.awaitPages();
   load(store, 0, LOADED_ROWS);
   return store;
 }
+
+// The cells of a sheet with a data source don't count.
+it("an edit that fills too many cells of a dense sheet leaves the unread ones unread", () => {
+  const store = partly_loaded_store("dense", { snapshotResourceLimits: { maxFilledCells: 50 } });
+  const before = cells(store);
+  const added = [1, 2, 3].flatMap((row) =>
+    [0, 1, 2].map((col): DocumentOp => ({
+      op: "set",
+      addr: { sheet: "s", row, col },
+      value: { kind: "literal", value: -1 },
+    })),
+  );
+  const outcome = store.applyTransaction({
+    patches: [{ op: "addRows", sheet: "s", at: 1, count: 3 }, ...added],
+  });
+  expect(outcome).toMatchObject({
+    status: "rejected",
+    issues: [{ kind: "resource-limit", resource: "filled-cells" }],
+  });
+  expect(cells(store)).toEqual(before);
+  store.dispose();
+});
+
+it("stored edits that stay are unsaved", () => {
+  const store = partly_loaded_store("paged");
+  const controller = controller_of(store);
+  const replays = [3, 4].map((row) => {
+    const stored: DocumentOp[] = [
+      { op: "set", addr: { sheet: "s", row, col: 0 }, value: { kind: "literal", value: 7 } },
+    ];
+    const outcome = controller.applyRemoteOperations(requestTransactionReplayRollback(stored), {
+      localReplay: true,
+    });
+    if (outcome.status !== "applied") throw new Error(JSON.stringify(outcome));
+    return takeTransactionReplayRollback(outcome.transaction)!;
+  });
+  for (const replay of replays) {
+    replay.commit();
+    replay.dispose();
+  }
+  expect(store.getPagedStats("s").dirtyCells).toBe(2);
+  store.dispose();
+});
 
 function controller_of(store: SheetwriteStore): DocumentController {
   return new DocumentController({
@@ -290,7 +341,7 @@ it.each(edits_of_one_page)(
     const server = partly_loaded_store("dense");
     load(server, LOADED_ROWS, ROWS);
     // Room for the first 16 rows.
-    const store = partly_loaded_store("paged", 700);
+    const store = partly_loaded_store("paged", { cacheBytes: 700 });
     store.on("change", ({ transaction }) => {
       server.applyTransaction({ patches: transaction.patches }, { source: "remote" });
       store.acknowledgeOperations(transaction.patches, transactionStorageRevision(transaction));
@@ -467,6 +518,44 @@ describe.each(["paged", "dense"] as const)("in a %s sheet with unread rows", (st
     load(store, LOADED_ROWS, ROWS);
     const sum = -3 - 14 - 15 + 17 + 18;
     expect(store.getCell({ sheet, row: 0, col: 2 }).resolved).toBe(sum);
+    store.dispose();
+  });
+
+  it.each(stories)("%s: stored edits are taken back around what was typed", (_name, patches) => {
+    const store = partly_loaded_store(storage);
+    const set = (row: number, col: number, value: CellValue): DocumentOp => ({
+      op: "set",
+      addr: { sheet, row, col },
+      value,
+    });
+    const typed = [3, 14, 15].map((row) => set(row, 0, { kind: "literal", value: -row }));
+    const reader = set(0, 2, { kind: "formula", src: "=SUM(A4,A15:A18)" });
+    expect(store.applyTransaction({ patches: [...typed, reader] }).status).toBe("applied");
+    const now = () => ({
+      cells: cells(store),
+      reader: store.getCell({ sheet, row: 0, col: 2 }),
+      unsaved: store.getPagedStats(sheet).dirtyCells,
+    });
+    const before = now();
+
+    const controller = controller_of(store);
+    const over_typed = set(14, 0, { kind: "literal", value: 1 });
+    const beside_typed = set(5, 0, { kind: "literal", value: 1 });
+    const rollbacks = [[over_typed, beside_typed], patches].map((stored) => {
+      const replay = requestTransactionReplayRollback(stored);
+      const outcome = controller.applyRemoteOperations(replay, { localReplay: true });
+      if (outcome.status !== "applied") throw new Error(JSON.stringify(outcome));
+      return takeTransactionReplayRollback(outcome.transaction)!;
+    });
+    for (const rollback of rollbacks.reverse()) {
+      rollback.rollback();
+      rollback.dispose();
+    }
+    expect(now()).toEqual(before);
+
+    const theirs = { patches: [set(5, 0, { kind: "literal", value: 500 })] };
+    expect(store.applyTransaction(theirs, { source: "remote" }).status).toBe("applied");
+    expect(store.getCell({ sheet, row: 5, col: 0 }).resolved).toBe(500);
     store.dispose();
   });
 });

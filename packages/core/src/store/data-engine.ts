@@ -3346,7 +3346,6 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
-      isRollback = false,
       isHistoryStep = false,
       ownEdit = false,
       keepsSpillHolders = false,
@@ -3372,7 +3371,7 @@ export class StoreDataEngine {
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
     let mutation_revision = 0n;
     // Somebody else's edit leaves unsaved cells alone, but its rollback has to put them back.
-    if (isRollback) this.wasm.beginRollback();
+    if (unread) this.wasm.beginRollback();
     else if (remoteLoad) this.wasm.beginRemoteLoad();
     else if (isHistoryStep) mutation_revision = this.wasm.beginHistoryStep();
     else mutation_revision = this.wasm.beginMutation();

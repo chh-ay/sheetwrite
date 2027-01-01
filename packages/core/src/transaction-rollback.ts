@@ -62,7 +62,6 @@ export function takeBackApplied(
   controller.rollBack(inverses, applied, (patches, unread) => {
     const effects = engine.applyPatches(patches, {
       remoteLoad,
-      isRollback: true,
       captureChanges: false,
       origin: "undo",
       unread,
