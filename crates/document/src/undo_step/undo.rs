@@ -150,15 +150,20 @@ impl Undo {
         self.parts
     }
 
-    /// What takes an undo back. Somebody can have changed since what its moves take along, so
-    /// it never writes that as it was.
-    #[must_use]
-    pub fn for_redo(mut self) -> Self {
+    /// For a redo.
+    pub(super) fn leave_out_what_its_moves_do(&mut self) {
         for own in &mut self.parts {
             own.when_made.taken = own.part.leave_out_what_its_move_does();
         }
         self.count_bytes();
-        self
+    }
+
+    /// For a redo, once somebody can have put the objects somewhere else.
+    pub(super) fn leave_out_objects_behind_moves(&mut self) {
+        for own in &mut self.parts {
+            own.part.leave_out_objects_behind_move();
+        }
+        self.count_bytes();
     }
 
     /// Whether every cell ends as it is now: only its last write counts. `is_there` says it of

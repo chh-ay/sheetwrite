@@ -13,6 +13,7 @@ use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::moved_cells::MadeBy;
 use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
@@ -441,5 +442,5 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// # Errors
     ///
     /// Why nothing of it was made.
-    fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal>;
+    fn make_undo(&mut self, part: AllowedUndo, made_by: MadeBy) -> Result<(), ChangeRefusal>;
 }

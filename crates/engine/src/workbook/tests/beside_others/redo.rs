@@ -91,36 +91,65 @@ fn a_second_undo_gives_what_the_first_one_gave() {
     }
 }
 
+/// The rules after an edit, and after its undo and redo.
+fn rules_edited_and_redone(
+    object_type: &str,
+    condition: &str,
+    edit: &str,
+    has_others: bool,
+) -> [String; 2] {
+    let mut workbook = with_numbers_in_d();
+    for (id, area) in [("r1", "B2:B3"), ("r2", "D2:D3")] {
+        let rule = format!(r#"{{"id":"{id}","areas":["{area}"],{condition}}}"#);
+        put_as_other(&mut workbook, object_type, &rule);
+    }
+    make(&mut workbook, edit);
+    let edited = objects(&workbook, object_type);
+
+    workbook.undo(&UndoOptions::default());
+    if has_others {
+        write_as_other(&mut workbook, (7, 0), Content::Number(1.0));
+    }
+    workbook.redo(&UndoOptions::default());
+    [edited, objects(&workbook, object_type)]
+}
+
 /// A move joins rules that are equal by then: one takes the cells of the other, which goes.
 #[test]
 fn equal_rules_keep_all_of_their_cells_in_a_redo() {
-    for (object_type, condition) in [
-        (
-            "validationRule",
-            r#""alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=9"}}}"#,
-        ),
-        (
-            "conditionalFormat",
-            r#""priority":1,"condition":{"formula":"=TRUE"}"#,
-        ),
-    ] {
-        let mut workbook = with_numbers_in_d();
-        for (id, area) in [("r1", "B2:B3"), ("r2", "D2:D3")] {
-            let rule = format!(r#"{{"id":"{id}","areas":["{area}"],{condition}}}"#);
-            put_as_other(&mut workbook, object_type, &rule);
-        }
-        make(
-            &mut workbook,
+    let decimal = r#""alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=9"}}}"#;
+    let format = r#""priority":1,"condition":{"formula":"=TRUE"}"#;
+    for (object_type, condition) in [("validationRule", decimal), ("conditionalFormat", format)] {
+        for edit in [
             r#"{"action":"deleteCells","target":"Data!1:1"}"#,
-        );
-        let edited = objects(&workbook, object_type);
-
-        for _ in 0..2 {
-            workbook.undo(&UndoOptions::default());
-            workbook.redo(&UndoOptions::default());
-            assert_eq!(objects(&workbook, object_type), edited);
+            r#"{"action":"insertCells","target":"Data!4:4"}"#,
+        ] {
+            for has_others in [false, true] {
+                let [edited, redone] =
+                    rules_edited_and_redone(object_type, condition, edit, has_others);
+                assert_eq!(redone, edited, "{edit}, others: {has_others}");
+            }
         }
     }
+}
+
+/// The new rows belong to the rule above them, wherever somebody has pushed it.
+#[test]
+fn a_redo_extends_a_rule_where_it_is_by_now() {
+    let mut workbook = empty();
+    let rule = r#"{"id":"c1","areas":["B4:B5"],"priority":1,"condition":{"formula":"=TRUE"}}"#;
+    put_as_other(&mut workbook, "conditionalFormat", rule);
+    make(
+        &mut workbook,
+        r#"{"action":"insertCells","target":"Data!5:6"}"#,
+    );
+    workbook.undo(&UndoOptions::default());
+    insert_row_as_other(&mut workbook, 0);
+
+    workbook.redo(&UndoOptions::default());
+
+    let rules = objects(&workbook, "conditionalFormat");
+    assert!(rules.contains("B5:B8"), "{rules}");
 }
 
 #[test]

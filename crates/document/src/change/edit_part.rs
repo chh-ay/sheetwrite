@@ -170,8 +170,8 @@ impl EditPart {
         std::iter::once(first).chain(second)
     }
 
-    /// A move takes formulas and objects along to where they are by now. What it deletes is kept
-    /// for the way back from the sheet, so nobody has to write it first.
+    /// A move takes formulas and objects along by itself. What it deletes is kept for the way
+    /// back from the sheet, so nobody has to write it first.
     /// Returns the objects that the move takes away.
     pub(crate) fn leave_out_what_its_move_does(&mut self) -> Vec<ObjectKey> {
         let mut taken = Vec::new();
@@ -197,6 +197,14 @@ impl EditPart {
             }
         });
         taken
+    }
+
+    /// Objects as the move had left them, such as a rule that it had extended over new lines.
+    pub(crate) fn leave_out_objects_behind_move(&mut self) {
+        if let Self::Move(own) = self {
+            own.after
+                .retain(|change| !matches!(change, InPlaceChange::FollowedObjects(_)));
+        }
     }
 
     pub(crate) fn changed_objects(&self) -> impl Iterator<Item = &ObjectKey> {

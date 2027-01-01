@@ -19,6 +19,7 @@ use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::{ObjectScope, SheetId};
 use crate::merge::MergeArea;
+use crate::moved_cells::MadeBy;
 use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
@@ -162,7 +163,7 @@ fn make_left_of(
         stopped,
         written,
         has_made_any,
-    } = make_parts(left, is_whole, workbook, options, list)?;
+    } = make_parts(left, step.made_by(), workbook, options, list)?;
     if !held_by.is_empty() {
         list.forget_changes();
         not_coming_back.cells.extend(held_by);
@@ -287,7 +288,7 @@ impl MergesOfStep {
 /// When something is refused or held, the rest is only made to ask about all of it.
 fn make_parts(
     left: PartsLeft,
-    is_whole: bool,
+    made_by: MadeBy,
     workbook: &mut impl UndoableWorkbook,
     options: &UndoOptions,
     list: &mut PlannedList,
@@ -298,6 +299,7 @@ fn make_parts(
         .filter(|key| can_cover_cells(key))
         .cloned()
         .collect();
+    let is_whole = left.parts.iter().any(|part| part.part.moves_cells());
     let mut merges = MergesOfStep::new(&left);
     let on_cells = |own: &_, keys: &[ObjectKey]| -> Vec<Vec<SheetArea>> {
         let places = |key| UndoableWorkbook::cells_of_object(own, key);
@@ -344,7 +346,7 @@ fn make_parts(
             if left.has_met_others {
                 add_merges(&mut merges.coming_back, allowed.part(), moves_before);
             }
-            match workbook.make_undo(allowed) {
+            match workbook.make_undo(allowed, made_by) {
                 Ok(()) => all.has_made_any = true,
                 Err(_) if !all.held_by.is_empty() => break,
                 Err(refusal) => return Err(refusal.into()),
