@@ -24,7 +24,7 @@ function meet(one: Area, other: Area): boolean {
   );
 }
 
-/** Whether nothing stands on the cells, so that a table can have them as an empty row. */
+/** Whether nothing stands on the cells, not even a totals row, so that they can be a table's row. */
 function are_free(area: Area, sheet: SheetSnapshot): boolean {
   const has_cell = sheet.cells.some(({ startRow: start_row, startCol: start_col, cells }) =>
     cells.some(({ rowOffset: row_offset, colOffset: col_offset, value }) => {
@@ -71,7 +71,7 @@ export async function withRowsInTables(
       if (!has_header || range.end.row !== range.start.row + Number(has_totals)) return table;
 
       const below = { ...area_of(range), row, endRow: row };
-      if (has_totals || row >= MAX_ROWS || !are_free(below, sheet)) {
+      if (row >= MAX_ROWS || !are_free(below, sheet)) {
         left_out.push({ sheet, table });
         return table;
       }

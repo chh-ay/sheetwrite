@@ -1,12 +1,17 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 
-import type {
-  CellValue,
-  PivotDefinition,
-  WorkbookTable,
-  WorkbookTableTotalsFunction,
+import {
+  type CellValue,
+  initSheetwrite,
+  type PivotDefinition,
+  type SheetSnapshot,
+  SheetwriteStore,
+  toXlsxWorkbook,
+  type WorkbookTable,
+  type WorkbookTableTotalsFunction,
 } from "@sheetwrite/core";
 
+import { xlsxAddon } from "../src/addon.js";
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
 import {
   BASE_STYLES_BODY,
@@ -93,6 +98,9 @@ async function reimported(table_xml: string, options?: Parameters<typeof native_
 
 describe("native XLSX workbook tables", () => {
   describe("a table whose rows are all deleted", () => {
+    beforeAll(async () => {
+      await initSheetwrite({ addons: [xlsxAddon()] });
+    });
     const sales = (extra: Partial<WorkbookTable> = {}): WorkbookTable => ({
       id: "sales",
       name: "Sales",
@@ -114,47 +122,59 @@ describe("native XLSX workbook tables", () => {
       columns: [],
       values: [{ field: 1, aggregation: "SUM" }],
     };
-    const save = async (rows: GridCell[][], table: WorkbookTable) => {
-      const { warnings, onWarning: on_warning } = collectWarnings();
+    const HEADER: GridCell[] = ["Region", "Amount"];
+    /** The file of the live workbook, which hands over its own cells, and that of its snapshot. */
+    const save_both = async (rows: GridCell[][], extra: Partial<SheetSnapshot>) => {
       const source = book([
-        sheet("s", "Data", rows, { tables: [table] }),
+        sheet("s", "Data", rows, { rowCount: 20, tables: [sales()], ...extra }),
         sheet("r", "Report", [], { rowCount: 20, columns: columns(4), pivots: [pivot] }),
         sheet("f", "Formulas", [[formula("=SUM(Sales[Amount])")], [formula("=ROWS(Sales)")]]),
       ]);
-      const bytes = await backend.toXlsxWorkbook(source, { onWarning: on_warning });
-      const told = warnings.map(({ message }) => message).filter((one) => one.includes("no row"));
-      return { bytes, told, formulas: partText(bytes, "xl/worksheets/sheet3.xml") };
+      const store = SheetwriteStore.fromSnapshot(source);
+      const files = [];
+      for (const workbook of [source, store]) {
+        const { warnings, onWarning: on_warning } = collectWarnings();
+        const bytes = await toXlsxWorkbook(workbook, { onWarning: on_warning });
+        const told = warnings.map(({ message }) => message).filter((one) => one.includes("no row"));
+        files.push({ bytes, told, formulas: partText(bytes, "xl/worksheets/sheet3.xml") });
+      }
+      store.dispose();
+      return files;
     };
 
     it("is written with the empty row below it", async () => {
-      const { bytes, told, formulas } = await save([["Region", "Amount"]], sales());
-      expect(partText(bytes, TABLE_PART)).toContain('ref="A1:B2"');
-      expect(formulas).toContain("SUM(Sales[Amount])");
-      expect(told).toEqual([]);
-      const again = await backend.fromXlsxWorkbook(bytes);
-      expect(sheetAt(again).tables?.[0]?.range.end).toEqual({ row: 1, col: 1 });
+      for (const { bytes, told, formulas } of await save_both([HEADER], {})) {
+        expect(partText(bytes, TABLE_PART)).toContain('ref="A1:B2"');
+        expect(formulas).toContain("SUM(Sales[Amount])");
+        expect(told).toEqual([]);
+        const again = await backend.fromXlsxWorkbook(bytes);
+        expect(sheetAt(again).tables?.[0]?.range.end).toEqual({ row: 1, col: 1 });
+      }
     });
 
+    const with_totals = sales({ range: range("s", 0, 0, 1, 1), totalsRow: true });
     it.each([
-      ["a value", [["Region", "Amount"], [null, "below"]], sales()],
+      ["a value", [HEADER, [null, "below"]], {}],
+      ["its totals row", [HEADER, ["Total", 0]], { tables: [with_totals] }],
+      ["its blank totals row", [HEADER], { tables: [with_totals] }],
+      ["a merged cell", [HEADER], { merges: [{ r0: 1, c0: 1, r1: 2, c1: 1 }] }],
       [
-        "its totals row",
-        [
-          ["Region", "Amount"],
-          ["Total", 0],
-        ],
-        sales({ range: range("s", 0, 0, 1, 1), totalsRow: true }),
+        "a pivot table",
+        [HEADER],
+        { pivots: [{ ...pivot, id: "below", name: "PivotTable2", anchor: { row: 1, col: 0 } }] },
       ],
-    ] as [string, GridCell[][], WorkbookTable][])(
-      "is left out and named when %s is below it, and nothing names it any more",
-      async (_name, rows, table) => {
-        const { bytes, told, formulas } = await save(rows, table);
-        expect(partNames(bytes).filter((name) => name.includes("/tables/"))).toEqual([]);
-        expect(formulas).not.toContain("Sales");
-        expect(told).toHaveLength(1);
-        expect(told[0]).toContain("Sales");
-        const again = await backend.fromXlsxWorkbook(withoutSidecar(bytes));
-        expect(valuesOf(again)).toHaveLength(rows.flat().filter((cell) => cell !== null).length);
+    ] as [string, GridCell[][], Partial<SheetSnapshot>][])(
+      "is left out and named when %s is below it, and no formula names it",
+      async (_name, rows, extra) => {
+        for (const { bytes, told, formulas } of await save_both(rows, extra)) {
+          expect(partNames(bytes).filter((name) => name.includes("/tables/"))).toEqual([]);
+          expect(formulas).not.toContain("Sales");
+          expect(told).toHaveLength(1);
+          expect(told[0]).toContain("Sales");
+          const again = await backend.fromXlsxWorkbook(withoutSidecar(bytes));
+          const texts = valuesOf(again).map((cell) => ("value" in cell ? cell.value : null));
+          expect(texts).toEqual(expect.arrayContaining(rows.flat().filter((cell) => cell !== null)));
+        }
       },
     );
   });
