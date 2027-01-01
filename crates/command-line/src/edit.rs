@@ -315,7 +315,9 @@ fn changed_headers(workbook: &WorkbookFile) -> Vec<Problem> {
         .collect()
 }
 
-/// A cell without a format of its own is locked by that of its row, which isn't read yet.
+/// A cell without a format of its own is locked by that of its row, which isn't read yet. This is
+/// the only lock that the workbook can't judge itself. It closes a sheet and never opens one, and it
+/// goes as soon as the formats of rows are read.
 fn unknown_locks(workbook: &WorkbookFile) -> Vec<Problem> {
     let sheets = workbook.sheets.iter();
     let unknown = sheets.filter(|sheet| {

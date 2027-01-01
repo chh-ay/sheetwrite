@@ -171,6 +171,28 @@ fn every_edit_that_reaches_a_locked_cell_is_refused_whole() {
     }
 }
 
+/// Excel does the same: nobody writes into these cells, the formula above them fills them.
+#[test]
+fn an_array_grows_into_locked_cells() {
+    let inside = "<sheetData><row r=\"1\"><c r=\"A1\" s=\"1\"><v>2</v></c><c r=\"C1\" cm=\"1\">\
+                  <f t=\"array\" ref=\"C1:C2\">_xlfn.SEQUENCE(A1)</f><v>1</v></c></row>\
+                  <row r=\"2\"><c r=\"C2\"><v>2</v></c></row></sheetData><sheetProtection sheet=\"1\"/>";
+    let book = book("locked-array.xlsx", FORMATS, inside);
+    let output = new_path("locked-array-saved.xlsx");
+    let edit = json!([{"action": "writeCells", "target": "Data!A1", "values": 4}]);
+
+    let written = edit_book(&book, "locked-array", &edit, &["--output", &output]);
+
+    assert_eq!(written, (0, vec![]));
+    let xml = sheet_xml(&output);
+    assert!(
+        xml.contains("ref=\"C1:C4\"") && xml.contains("r=\"C4\""),
+        "{xml}"
+    );
+    let closed = (4, vec!["protected-sheet".to_owned()]);
+    assert_eq!(write_five(&book, "locked-array", "C4", &[]), closed);
+}
+
 #[test]
 fn a_damaged_or_unknown_protection_stays_and_goes_back_as_it_was() {
     let damaged = PASSWORD.replace("BzCkbn4x/mMZ", "?");
