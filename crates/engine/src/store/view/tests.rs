@@ -159,6 +159,99 @@ fn a_merge_that_begins_outside_brings_its_first_cell() {
     assert!(first_cells.eq(expected));
 }
 
+/// Row, column and text, sorted.
+fn texts_beside(store: &CellStore, asked: ViewedPart) -> Vec<(u32, u32, String)> {
+    let mut memory = ViewMemory::default();
+    let views = store
+        .view(&[asked.clone()], &NumberLocales::default(), &mut memory)
+        .unwrap();
+    let view = &views[0];
+    let mut texts: Vec<_> = view
+        .beside
+        .iter()
+        .map(|beside| {
+            let row = asked.rows[usize::try_from(beside.row).unwrap()];
+            let cell = usize::try_from(beside.cell).unwrap();
+            let text = text_of(view, cell).to_owned();
+            (row.index(), beside.column.index(), text)
+        })
+        .collect();
+    texts.sort_unstable();
+    texts
+}
+
+#[test]
+fn the_nearest_text_beside_a_part_comes_with_it() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(10, 12);
+    store.set_sheet_name(sheet, "s1", "Data");
+    // The part shows the columns 4 and 5.
+    let texts = [
+        (0, 1, "through blank cells"),
+        (1, 1, "behind a number"),
+        (2, 1, "behind a formula"),
+        (3, 1, "behind a shown cell"),
+        (3, 4, "shown"),
+        (4, 9, "from the right"),
+        (5, 1, "behind a merge"),
+        (6, 1, "at a merge in the part"),
+        (7, 2, "left"),
+        (7, 7, "right"),
+        (8, 0, "farther"),
+        (8, 1, "nearer"),
+        (9, 2, "merged itself"),
+        (10, 9, "behind a merge on the right"),
+    ];
+    for (row, column, text) in texts {
+        store.set_string(sheet, row, column, text, 0);
+    }
+    store.set_number(sheet, 1, 3, 1.0, 0);
+    store.set_formula(sheet, 2, 3, "=\"\"", 0);
+    store.commit_sources();
+    let answer = store.change_objects(
+        r#"[
+            {"type":"merge","sheetId":"s1","put":{"id":"m1","area":"C6:D6"}},
+            {"type":"merge","sheetId":"s1","put":{"id":"m2","area":"E7:F7"}},
+            {"type":"merge","sheetId":"s1","put":{"id":"m3","area":"C10:D10"}},
+            {"type":"merge","sheetId":"s1","put":{"id":"m4","area":"G11:H11"}}
+        ]"#,
+    );
+    assert!(!answer.contains("\"code\""), "{answer}");
+
+    let expected = [
+        (0, 1, "through blank cells"),
+        (2, 3, ""),
+        (4, 9, "from the right"),
+        (7, 2, "left"),
+        (7, 7, "right"),
+        (8, 1, "nearer"),
+    ]
+    .map(|(row, column, text)| (row, column, text.to_owned()));
+    let rows: Vec<u32> = (0..12).rev().collect();
+    assert_eq!(texts_beside(&store, part(&rows, &[4, 5])), expected);
+
+    let cells = &mut store.sheets[0].cells;
+    cells.convert_to_local_paged().unwrap();
+    assert_eq!(texts_beside(&store, part(&rows, &[4, 5])), expected);
+}
+
+#[test]
+fn no_text_comes_through_a_cell_that_is_not_loaded() {
+    let mut store = CellStore::new();
+    let sheet = store.new_paged_sheet(5, 2, 0, 1 << 20, 100).unwrap();
+    store.set_sheet_name(sheet, "s1", "Data");
+    store.begin_page_load();
+    store.set_string(sheet, 0, 1, "behind it", 0);
+    store.set_string(sheet, 1, 1, "through a blank cell", 0);
+    for (row, column) in [(0, 3), (1, 3), (1, 2)] {
+        store.clear_cell(sheet, row, column, 0);
+    }
+    store.commit_sources();
+
+    let expected = [(1, 1, "through a blank cell".to_owned())];
+    assert_eq!(texts_beside(&store, part(&[0, 1], &[3])), expected);
+}
+
 #[test]
 fn an_unknown_number_locale_is_named_and_shows_us_english() {
     let mut store = store();

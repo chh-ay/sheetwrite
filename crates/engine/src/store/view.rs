@@ -1,5 +1,6 @@
 //! What somebody sees in a sheet: the shown texts and looks of the cells that a reader names.
 
+mod beside;
 mod memory;
 mod shown_lines;
 
@@ -23,6 +24,7 @@ use crate::window::WindowCells;
 use memory::FormatPlace;
 use shown_lines::ShownLines;
 
+pub use beside::ViewedBeside;
 pub use memory::ViewMemory;
 
 /// More than twice the cells of a 4K screen at a quarter of the size.
@@ -39,7 +41,8 @@ pub struct ViewedPart {
 
 #[derive(Debug)]
 pub struct View<'w> {
-    /// Row by row. After them come the first cells of merges that begin outside of the part.
+    /// Row by row. After them come the first cells of merges that begin outside of the part,
+    /// and then the texts beside it.
     pub cells: Vec<ViewedCell>,
     /// The texts of all cells, one after the other.
     pub texts: String,
@@ -50,6 +53,9 @@ pub struct View<'w> {
     pub unknown_locales: Vec<&'w str>,
     /// Those with a cell in the part.
     pub merges: Vec<ViewedMerge>,
+    /// For each row with a blank cell at an edge of the part, the nearest text beyond that
+    /// edge, unless another filled cell or a merge is nearer. It can be empty.
+    pub beside: Vec<ViewedBeside>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -160,6 +166,7 @@ impl CellStore {
                 locales: Vec::new(),
                 unknown_locales: Vec::new(),
                 merges: Vec::new(),
+                beside: Vec::new(),
             },
             own_looks: FxHashMap::default(),
             column_looks: Vec::new(),
@@ -168,6 +175,7 @@ impl CellStore {
         };
         reader.add_cells(&part.rows, &part.columns);
         reader.add_merges(part);
+        reader.add_texts_beside(part);
         Ok(reader.view)
     }
 }
@@ -348,22 +356,16 @@ impl<'w, 'r> Reader<'w, 'r> {
         let Some(bounds) = bounds_of(&part.rows, &part.columns) else {
             return;
         };
-        let scope = ObjectScope::Sheet(part.sheet_id.clone());
-        let objects = self.store.objects.document().objects();
-        let merges = objects.meeting(&scope, ObjectType::Merge, &[bounds]);
         let shown_rows = ShownLines::of_rows(&part.rows);
         let shown_columns = ShownLines::of_columns(&part.columns);
-        for object in merges {
-            let DocumentObject::Merge(merge) = object else {
-                continue;
-            };
-            let covered = merge.area.area();
+        for merge in self.merges_meeting(bounds) {
+            let covered = merge.area();
             let mut places = [&shown_rows, &shown_columns].map(|lines| lines.places_in(covered));
             if places.iter_mut().any(|lines| lines.next().is_none()) {
                 continue;
             }
 
-            let first = merge.area.first();
+            let first = merge.first();
             let corner = Area::new(first, first);
             let at_row = shown_rows.places_in(corner).next();
             let at_column = shown_columns.places_in(corner).next();
@@ -374,10 +376,23 @@ impl<'w, 'r> Reader<'w, 'r> {
                 self.view.cells.len() - 1
             };
             self.view.merges.push(ViewedMerge {
-                area: merge.area,
+                area: merge,
                 first_cell: u32_from_usize(first_cell),
             });
         }
+    }
+
+    fn merges_meeting(&self, cells: Area) -> Vec<MergeArea> {
+        let scope = ObjectScope::Sheet(self.sheet_id.clone());
+        let objects = self.store.objects.document().objects();
+        let merges = objects.meeting(&scope, ObjectType::Merge, &[cells]);
+        merges
+            .into_iter()
+            .filter_map(|object| match object {
+                DocumentObject::Merge(merge) => Some(merge.area),
+                _ => None,
+            })
+            .collect()
     }
 
     /// `None` for a cell without a format of its own.
