@@ -1,5 +1,7 @@
 use super::*;
 
+mod challenge;
+
 const TABLES: &str = r#"<Load><ObjectDefinition><Dimension><ID>Sales_1</ID><Name>Sales</Name><Type>Regular</Type>
 <Attributes>
 <Attribute><ID>Customer_1</ID><Name>Customer &amp; co</Name><OrderByAttributeID>Customer_1</OrderByAttributeID></Attribute>
