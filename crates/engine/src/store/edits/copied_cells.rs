@@ -63,10 +63,13 @@ impl CellStore {
 
         let mut known: FxHashMap<(StyleId, u32), StyleId> = FxHashMap::default();
         let mut style_after = |shown: StyleId, number: u32| -> Option<StyleId> {
+            let new = StyleId::from_number(number);
+            if parts == CopiedStyles::Whole && !keeps_locks {
+                return Some(new);
+            }
             if let Some(&style) = known.get(&(shown, number)) {
                 return Some(style);
             }
-            let new = StyleId::from_number(number);
             let style = self.pasted_style(new, shown, parts, keeps_locks)?;
             known.insert((shown, number), style);
             Some(style)
@@ -92,10 +95,6 @@ impl CellStore {
         parts: CopiedStyles,
         keeps_locks: bool,
     ) -> Option<StyleId> {
-        if parts == CopiedStyles::Whole && !keeps_locks {
-            return Some(new);
-        }
-
         let mut style = self.styles.get(new)?.clone();
         let cell = self.styles.get(shown)?.clone();
         let locked = cell.protection.locked;
