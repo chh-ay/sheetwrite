@@ -22,24 +22,15 @@ fn column_a(workbook: &Workbook) -> Vec<f64> {
 
 #[test]
 fn a_step_is_not_made_in_half_when_somebody_has_parted_rows_that_it_moves() {
-    for (is_redo, row, first_place) in [(false, 3, "Data!1:1"), (true, 6, "Data!6:6")] {
-        let mut workbook = after_two_moves();
-        if is_redo {
-            workbook.undo(&UndoOptions::default());
-        }
-        insert_row_as_other(&mut workbook, row);
-        let before = whole_sheet(&workbook);
+    let mut workbook = after_two_moves();
+    insert_row_as_other(&mut workbook, 3);
+    let before = whole_sheet(&workbook);
 
-        let result = if is_redo {
-            workbook.redo(&UndoOptions::default())
-        } else {
-            workbook.undo(&UndoOptions::default())
-        };
+    let undone = workbook.undo(&UndoOptions::default());
 
-        assert_eq!(whole_sheet(&workbook), before, "redo: {is_redo}");
-        assert_eq!(codes(&result), [ProblemCode::ChangedByOther]);
-        assert_eq!(places_named(&result), [(first_place.to_owned(), 3)]);
-    }
+    assert_eq!(whole_sheet(&workbook), before);
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
+    assert_eq!(places_named(&undone), [("Data!1:1".to_owned(), 3)]);
 }
 
 #[test]
@@ -116,8 +107,8 @@ fn an_undo_keeps_a_rule_that_equals_one_it_brings_back() {
 
         assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
         let rules = workbook.store().sheet_objects(0, "conditionalFormat");
-        let rules = rules.unwrap();
-        assert!(rules.contains("B1:C3") && rules.contains(theirs), "{rules}");
+        let has = |area: &str| rules.as_ref().is_some_and(|own| own.contains(area));
+        assert!(has("B1:C3") && has(theirs), "{rules:?}");
     }
 }
 

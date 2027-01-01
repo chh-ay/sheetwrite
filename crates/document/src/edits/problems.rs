@@ -318,6 +318,16 @@ pub fn steps_lost(reason: ChangeRefusal) -> Problem {
     Problem::new(change_problem(reason).code, message).as_warning()
 }
 
+/// See [`crate::undo_step::UndoStep::is_outdated_redo`].
+pub(super) fn redo_is_outdated() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "This can't be done again, because somebody else has changed the workbook since you \
+         undid it."
+            .to_owned(),
+    )
+}
+
 /// Each step to redo builds on the one before it.
 #[must_use]
 pub fn later_redos_gone() -> Problem {

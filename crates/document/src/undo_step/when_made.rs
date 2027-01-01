@@ -23,8 +23,6 @@ pub struct WhenMade {
     /// Under a merge, among the cells that the undo puts back behind its move. Before that move
     /// they have no place, so this is where they come back.
     hidden: OthersCells,
-    /// Only for a redo: objects that its move took away when the edit was made, and will again.
-    pub(super) taken: Vec<ObjectKey>,
     /// Those that only follow moves, with what others have done to them since. They are where
     /// they are when the turn of the part comes.
     pub(super) objects: ObjectChanges,
@@ -50,25 +48,14 @@ impl WhenMade {
             closed,
             closed_by_own_move: OthersCells::default(),
             hidden: hidden.collect(),
-            taken: Vec::new(),
             objects,
         }
-    }
-
-    /// Whether the object isn't any more as the undo left it, so that a redo can't know what it
-    /// is to be.
-    pub(crate) fn has_changed(&self, key: &ObjectKey, now: &ObjectChanges) -> bool {
-        self.objects.get(key) != now.get(key)
     }
 
     /// Where the object is if others haven't changed it since.
     pub(crate) fn cells_of(&self, key: &ObjectKey) -> Vec<SheetArea> {
         let object = self.objects.get(key).and_then(Option::as_ref);
         object.map_or_else(Vec::new, |own| cells_of_object(key, own))
-    }
-
-    pub(crate) fn taken(&self) -> &[ObjectKey] {
-        &self.taken
     }
 
     pub(crate) const fn closed(&self) -> &AlreadyClosed {
@@ -117,9 +104,8 @@ impl WhenMade {
     }
 
     pub(crate) fn byte_length(&self) -> usize {
-        let of_keys = size_of_val(self.taken.as_slice());
         let of_objects = self.objects.iter().count() * size_of::<(ObjectKey, usize)>();
         let of_cells = self.closed_by_own_move.byte_length() + self.hidden.byte_length();
-        self.closed.byte_length() + of_cells + of_keys + of_objects
+        self.closed.byte_length() + of_cells + of_objects
     }
 }

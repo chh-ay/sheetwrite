@@ -14,7 +14,8 @@ use crate::edits::locks::closed_cells::Asked;
 use crate::edits::locks::opened_cells::LocksOfUndo;
 use crate::edits::plan::PlannedList;
 use crate::edits::problems::{
-    change_problem, changed_by_other, nothing_left_to_undo, partly_gone, torn_by_other,
+    change_problem, changed_by_other, nothing_left_to_undo, partly_gone, redo_is_outdated,
+    torn_by_other,
 };
 use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
@@ -143,6 +144,10 @@ fn make_left_of(
     options: &UndoOptions,
     list: &mut PlannedList,
 ) -> Result<Option<LeftOut>, NotMade> {
+    if step.is_outdated_redo() {
+        list.refuse(redo_is_outdated());
+        return Err(NotMade::Closed(StepAfter::Dropped));
+    }
     let left = match step.left().map_err(ChangeRefusal::from)? {
         LeftOfStep::Parts(left) => left,
         LeftOfStep::Torn(cells) => {
@@ -236,47 +241,16 @@ fn under_merges(part: &EditPart, workbook: &impl UndoableWorkbook) -> Vec<SheetA
     }
 }
 
-/// Where the objects are that a redo's move changes, and that aren't any more as the undo left
-/// them.
-fn changed_objects(own: &UndoPart, workbook: &impl UndoableWorkbook) -> Vec<SheetArea> {
-    let followed: Vec<_> = own.part.followed_objects().map(|(key, _)| key).collect();
-    let now = workbook.objects_now(&followed);
-    let changed = followed
-        .into_iter()
-        .filter(|key| own.when_made.has_changed(key, &now));
-    changed
-        .flat_map(|key| {
-            own.when_made
-                .cells_of(key)
-                .into_iter()
-                .chain(workbook.cells_of_object(key))
-        })
-        .collect()
-}
-
-/// Where the objects are that a redo would change and others have changed since.
-fn changed_by_both(left: &PartsLeft, workbook: &impl UndoableWorkbook) -> Vec<SheetArea> {
-    let changed = left.objects.iter().flat_map(|key| {
-        // One that is gone has been here.
-        let before = left
-            .parts
-            .iter()
-            .flat_map(|own| own.when_made.cells_of(key));
-        before.chain(workbook.cells_of_object(key))
-    });
-    each_once(changed.collect())
-}
-
 /// An undo only gives an object back what the edit had taken from it. If it would take cells
-/// away, others have moved the object, and it stays where they have it.
+/// away, others have moved the object, and it stays where they have it. Returns these places.
 fn without_objects_moved_by_others(
     own: &mut UndoPart,
     workbook: &impl UndoableWorkbook,
-    left_out: &mut Vec<SheetArea>,
-) {
+) -> Vec<SheetArea> {
+    let mut left_out = Vec::new();
     let UndoPart { part, when_made } = own;
     let Some(moved) = part.moved() else {
-        return;
+        return left_out;
     };
     let mut stay = Vec::new();
     for (key, object) in part.followed_objects() {
@@ -304,6 +278,7 @@ fn without_objects_moved_by_others(
         }
     }
     part.leave_out_followed(|key| stay.contains(key));
+    left_out
 }
 
 /// A merge may only go with its cells.
@@ -318,7 +293,7 @@ struct MergesOfStep {
 impl MergesOfStep {
     fn new(left: &PartsLeft) -> Self {
         let parts = left.parts.iter().filter(|_| left.has_met_others);
-        let of_step = parts.flat_map(|own| own.part.changed_objects().chain(own.when_made.taken()));
+        let of_step = parts.flat_map(|own| own.part.changed_objects());
         let keys = of_step.chain(&left.others_objects);
         let merges = keys.filter(|key| key.object_type == ObjectType::Merge);
         Self {
@@ -379,21 +354,17 @@ fn make_parts(
     };
     let theirs_before = on_cells(&*workbook, theirs);
 
-    let mut all = MadeParts::default();
-    if left.is_redo {
-        all.held_by = changed_by_both(&left, workbook);
-    }
-    all.held_by.extend(left.held_by);
-    let mut moves: Vec<MoveChange> = Vec::new();
-    let mut locks = LocksOfUndo::default();
+    let mut all = MadeParts {
+        held_by: left.held_by,
+        ..MadeParts::default()
+    };
+    let (mut moves, mut locks) = (Vec::<MoveChange>::new(), LocksOfUndo::default());
     for mut own in left.parts {
-        let mut stay = Vec::new();
-        if left.has_met_others && left.is_redo {
-            let changed = changed_objects(&own, workbook);
-            all.held_by.extend(places_before(&moves, changed));
-        } else if left.has_met_others {
-            without_objects_moved_by_others(&mut own, workbook, &mut stay);
-        }
+        let stay = if left.has_met_others {
+            without_objects_moved_by_others(&mut own, workbook)
+        } else {
+            Vec::new()
+        };
         // Only what others have made or changed is looked up through them.
         let moved = own.part.moved().filter(|_| left.has_met_others).cloned();
         if let Some(own_move) = &moved {

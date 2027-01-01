@@ -29,40 +29,24 @@ fn with_merge(area: &str) -> Workbook {
 
 #[test]
 fn a_merge_that_has_grown_is_not_torn_by_a_row_that_comes_back_into_it() {
-    let to_the_end = r#"{"action":"moveCells","source":"Data!4:4","startCell":"Data!A9","destinationMode":"insert"}"#;
-    for (edit, is_redo, their_rows, merge) in [
-        (
-            r#"{"action":"moveCells","source":"Data!8:8","startCell":"Data!A4","destinationMode":"insert"}"#,
-            true,
-            &[][..],
-            "B2:B5",
-        ),
-        (to_the_end, false, &[], "B2:B5"),
-        // Two cells are left, and apart they aren't a merge.
-        (to_the_end, false, &[3, 1], "B2:B3"),
-    ] {
+    // In the second case two cells are left, and apart they aren't a merge.
+    for (their_rows, merge) in [(&[][..], "B2:B5"), (&[3, 1], "B2:B3")] {
         let mut workbook = with_merge("B2:B3");
-        make(&mut workbook, edit);
-        if is_redo {
-            workbook.undo(&UndoOptions::default());
-        }
+        make(
+            &mut workbook,
+            r#"{"action":"moveCells","source":"Data!4:4","startCell":"Data!A9","destinationMode":"insert"}"#,
+        );
         push_down_as_other(&mut workbook, 2, 1);
         for &row in their_rows {
             remove_row_as_other(&mut workbook, row);
         }
         assert!(merges(&workbook).contains(merge), "{}", merges(&workbook));
 
-        let result = if is_redo {
-            workbook.redo(&UndoOptions::default())
-        } else {
-            workbook.undo(&UndoOptions::default())
-        };
+        let undone = workbook.undo(&UndoOptions::default());
 
-        assert_eq!(result.status, EditStatus::Refused, "{edit}: {result:?}");
-        // A redo names its own row, which it would have moved.
-        let named = if is_redo { "8:8" } else { merge };
-        assert_eq!(places_named(&result), [(format!("Data!{named}"), 1)]);
-        assert!(merges(&workbook).contains(merge), "{edit}");
+        assert_eq!(undone.status, EditStatus::Refused, "{undone:?}");
+        assert_eq!(places_named(&undone), [(format!("Data!{merge}"), 1)]);
+        assert!(merges(&workbook).contains(merge), "{merge}");
     }
 }
 

@@ -40,6 +40,7 @@ pub struct UndoStep {
     /// The last one first. Others can write between two edits, so each has its own marks.
     edits: Vec<UndoOfEdit>,
     has_met_others: bool,
+    is_redo: bool,
 }
 
 /// The marks say where cells are when the turn of this edit comes: before its first part is
@@ -47,7 +48,6 @@ pub struct UndoStep {
 #[derive(Debug, Default)]
 struct UndoOfEdit {
     undo: Undo,
-    is_redo: bool,
     others: Marks,
     /// Such as a note that somebody else has put into a row of the edit.
     others_objects: Vec<ObjectKey>,
@@ -114,7 +114,6 @@ pub(crate) struct PartsLeft {
     pub has_gone: bool,
     /// Something was made since the step, so merges can stand in its way.
     pub has_met_others: bool,
-    pub is_redo: bool,
 }
 
 impl From<Vec<OthersChange>> for PassingChanges {
@@ -189,6 +188,7 @@ impl UndoStep {
             revision,
             edits: vec![edit],
             has_met_others: false,
+            is_redo: false,
         }
     }
 
@@ -196,11 +196,17 @@ impl UndoStep {
     #[must_use]
     pub fn redo(mut undo_of_undo: Undo, revision: u32) -> Self {
         undo_of_undo.leave_out_what_its_moves_do();
-        let mut step = Self::new(undo_of_undo, revision);
-        for edit in &mut step.edits {
-            edit.is_redo = true;
+        Self {
+            is_redo: true,
+            ..Self::new(undo_of_undo, revision)
         }
-        step
+    }
+
+    /// A redo makes its moves, and what they did beside them, as the edit did. That is only
+    /// sure in the workbook that the undo left.
+    pub(crate) fn is_outdated_redo(&self) -> bool {
+        let mut moves = self.edits.iter().flat_map(UndoOfEdit::moves);
+        self.is_redo && self.has_met_others && moves.next().is_some()
     }
 
     #[must_use]
@@ -241,6 +247,11 @@ impl UndoStep {
         formulas: &dyn FormulaReferences,
     ) -> Result<(), ChangeRefusal> {
         self.has_met_others = true;
+        if self.is_outdated_redo() {
+            // The steps before it go with it.
+            *theirs = PassingChanges::default();
+            return Ok(());
+        }
         for edit in &mut self.edits {
             edit.go_past(theirs, formulas)?;
         }
@@ -267,7 +278,6 @@ impl UndoStep {
     pub(crate) fn left(&self) -> Result<LeftOfStep, BlockError> {
         let mut all = PartsLeft {
             has_met_others: self.has_met_others,
-            is_redo: self.edits.iter().any(|own| own.is_redo),
             ..PartsLeft::default()
         };
         for edit in &self.edits {
@@ -423,10 +433,6 @@ impl UndoOfEdit {
     ) -> Result<Vec<OthersChange>, BlockError> {
         // A step that moves cells itself is held by what others move.
         let has_moves = self.moves().next().is_some();
-        let cells: OthersCells = moved.moved_areas().into_iter().collect();
-        if has_moves && self.is_redo && self.has_repairs_in(&MarkedAreas::of(&[&cells])) {
-            return Ok(self.tear(&Change::Move(moved.clone()), self.places_of_moves()));
-        }
         let taken_along = if has_moves {
             Vec::new()
         } else {
@@ -439,9 +445,7 @@ impl UndoOfEdit {
         if let (true, Some((undo, has_gone))) = (passing.has_lost_track, traced) {
             self.undo = undo;
             self.has_gone = has_gone;
-            if self.is_redo {
-                return Ok(self.tear(&Change::Move(moved.clone()), self.places_of_moves()));
-            }
+            let cells: OthersCells = moved.moved_areas().into_iter().collect();
             let repairs = self.leave_out_repairs(&cells)?;
             self.name_after_undo(cells_taken_along(repairs, moved));
             self.leave_out_formulas_that_read(&cells, formulas)?;
@@ -480,34 +484,6 @@ impl UndoOfEdit {
         parts.retain(|own| !own.part.is_empty());
         self.undo = Undo::new(parts);
         Ok(now)
-    }
-
-    /// Where the moves are made: the cells that they move, and the lines that come or go.
-    fn places_of_moves(&self) -> OthersCells {
-        let mut before: Vec<&MoveChange> = Vec::new();
-        let mut places = self.moved_cells();
-        for MovePart { moved, .. } in self.moves() {
-            if let MoveChange::Shift {
-                sheet,
-                shift: Shift::Lines(LineShift::Insert(lines) | LineShift::Remove(lines)),
-            } = moved
-            {
-                let cells = cells_of_lines(*lines).map(|area| on_sheet(sheet, area));
-                places.extend(places_before(&before, cells.into_iter().collect()));
-            }
-            before.push(moved);
-        }
-        places.into_iter().collect()
-    }
-
-    /// Nothing of this edit can be made any more, because of `theirs`. These cells are named.
-    /// Returns what the edit that was made before this one has to go past.
-    fn tear(&mut self, theirs: &Change, cells: OthersCells) -> Vec<OthersChange> {
-        self.torn = cells;
-        let mut done = self.what_stays();
-        done.extend(OthersChange::of(theirs));
-        self.undo = Undo::default();
-        done
     }
 
     /// A cell of them that goes has no place to name any more, but it doesn't come back either.
@@ -643,12 +619,13 @@ impl UndoOfEdit {
         let earlier = if let Some(before) = torn {
             self.undo = before;
             let moved = self.moved_cells();
-            let cells = self.torn.areas().into_iter().chain(moved);
-            let done = self.tear(&theirs, places_after_all(cells, sheet, edit));
-            theirs
-                .as_move()
-                .into_iter()
-                .for_each(|moved| self.follow_left_behind(moved));
+            self.torn = places_after_all(self.torn.areas().into_iter().chain(moved), sheet, edit);
+            let mut done = self.what_stays();
+            done.extend(OthersChange::of(&theirs));
+            self.undo = Undo::default();
+            if let Some(moved) = theirs.as_move() {
+                self.follow_left_behind(moved);
+            }
             done
         } else {
             self.torn.follow_lines(sheet, &[edit]);

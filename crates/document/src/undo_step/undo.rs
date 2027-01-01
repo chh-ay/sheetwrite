@@ -156,7 +156,7 @@ impl Undo {
     /// For a redo.
     pub(super) fn leave_out_what_its_moves_do(&mut self) {
         for own in &mut self.parts {
-            own.when_made.taken = own.part.leave_out_what_its_move_does();
+            own.part.leave_out_what_its_move_does();
         }
         self.count_bytes();
     }
