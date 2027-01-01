@@ -142,8 +142,8 @@ impl<'r> StylesByPlace<'r> {
         });
 
         Self {
-            ends: ends.collect(),
             styles,
+            ends: ends.collect(),
         }
     }
 

@@ -260,8 +260,8 @@ impl Planner<'_> {
         let added = self.workbook.add_styles(&styles.styles);
         let numbers = added.map_err(|reason| no_answer(EditAction::SetCellStyle, reason))?;
         let of_cells = styles.places().map(|place| numbers.get(place?).copied());
-        let runs = StyleRuns::new(target.area, of_cells);
-        let runs = runs.ok_or_else(|| fault("the styles of written cells"))?;
+        let found = StyleRuns::new(target.area, of_cells);
+        let runs = found.ok_or_else(|| fault("the styles of written cells"))?;
         let by_place = StylesByPlace::new(&runs);
 
         let action = EditAction::WriteCells;

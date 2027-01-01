@@ -160,32 +160,55 @@ impl Pasted<'_> {
         None
     }
 
-    /// Column by column from those of the copied cells, without asking for each cell.
+    /// Column by column from those of the copied cells, without asking for each cell. What
+    /// repeats down a column is looked up once.
     fn styles(&self, target: Area) -> Option<StyleRuns> {
-        let pieces = &self.copied.pieces;
+        let pieces = self.copied.pieces.iter();
         let stored: Vec<_> = pieces
-            .iter()
             .map(|piece| StylesByPlace::new(&piece.cells.styles))
             .collect();
-        let end = target.last().row.index() + 1;
+        let row_count = target.lines(Axis::Row).count();
+        let repeated = row_count.min(self.copied.size.rows.get());
+        let row = target.first().row;
         let columns = target.first().col.index()..=target.last().col.index();
 
-        let parts = columns.filter_map(Col::new).flat_map(|col| {
-            let mut next = target.first().row.index();
-            std::iter::from_fn(move || {
-                let row = Row::new(next).filter(|_| next < end)?;
-                let (place, from) = self.source_of(CellPos { row, col })?;
-                let left_in_piece = pieces.get(place)?.named.last().row.index() + 1;
-                let row_count = (left_in_piece - from.row.index()).min(end - next);
-                next += row_count;
-                Some((place, from, row_count))
+        let counts = columns.filter_map(Col::new).flat_map(|column| {
+            let first = CellPos { row, col: column };
+            let once = self.styles_down(&stored, first, repeated);
+            let mut left = u64::from(row_count);
+            (0..once.len()).cycle().map_while(move |place| {
+                let &(found, style) = once.get(place)?;
+                let cell_count = found.min(left);
+                left -= cell_count;
+                (cell_count > 0).then_some((cell_count, style))
             })
         });
-        let counts = parts.flat_map(|(place, from, row_count)| {
+        StyleRuns::from_counts(target, counts)
+    }
+
+    /// Of so many cells from `first` down.
+    fn styles_down(
+        &self,
+        stored: &[StylesByPlace<'_>],
+        first: CellPos,
+        row_count: u32,
+    ) -> Vec<(u64, Option<u32>)> {
+        let pieces = &self.copied.pieces;
+        let mut next = first.row.index();
+        let end = next + row_count;
+        let parts = std::iter::from_fn(|| {
+            let row = Row::new(next).filter(|_| next < end)?;
+            let (place, from) = self.source_of(CellPos { row, ..first })?;
+            let left_in_piece = pieces.get(place)?.named.last().row.index() + 1;
+            let row_count = (left_in_piece - from.row.index()).min(end - next);
+            next += row_count;
+            Some((place, from, row_count))
+        });
+        let styles = parts.flat_map(|(place, from, row_count)| {
             let piece = pieces.get(place).zip(stored.get(place)).into_iter();
             piece.flat_map(move |(own, styles)| own.styles_below(styles, from, row_count))
         });
-        StyleRuns::from_counts(target, counts)
+        styles.collect()
     }
 }
 
@@ -359,8 +382,8 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let found = taken.styles.map(|_| pasted.styles(target.area));
-        let whole = found.map(|own| own.ok_or_else(|| fault("the styles of a copy")));
-        let whole = whole.transpose()?;
+        let checked = found.map(|own| own.ok_or_else(|| fault("the styles of a copy")));
+        let whole = checked.transpose()?;
         let by_place = whole.as_ref().map(StylesByPlace::new);
         let asked = taken.styles.zip(by_place.as_ref());
         let styles =
@@ -570,8 +593,8 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         self.check_loaded(target, cells.cells())?;
         let area = cells.cells().area;
-        let pasted = new.styles.part(area);
-        let pasted = pasted.ok_or_else(|| fault("the styles of a paste"))?;
+        let part = new.styles.part(area);
+        let pasted = part.ok_or_else(|| fault("the styles of a paste"))?;
 
         let sheet_id = &target.sheet.sheet_id;
         let keeps_locks = self.workbook.sheet_protection(sheet_id).is_some();

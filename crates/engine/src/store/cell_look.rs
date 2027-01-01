@@ -230,16 +230,16 @@ pub(in crate::store) fn overlaps<A: Copy, B: Copy>(
     other: impl IntoIterator<Item = (u64, B)>,
 ) -> impl Iterator<Item = (u64, A, B)> {
     let [mut left_of_one, mut left_of_other] = [0, 0];
-    let mut one = one.into_iter().filter(|run| run.0 > 0);
-    let mut other = other.into_iter().filter(|run| run.0 > 0);
+    let mut runs_of_one = one.into_iter().filter(|run| run.0 > 0);
+    let mut runs_of_other = other.into_iter().filter(|run| run.0 > 0);
     let (mut of_one, mut of_other) = (None, None);
     std::iter::from_fn(move || {
         if left_of_one == 0 {
-            let (count, next) = one.next()?;
+            let (count, next) = runs_of_one.next()?;
             (left_of_one, of_one) = (count, Some(next));
         }
         if left_of_other == 0 {
-            let (count, next) = other.next()?;
+            let (count, next) = runs_of_other.next()?;
             (left_of_other, of_other) = (count, Some(next));
         }
 
