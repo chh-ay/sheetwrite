@@ -80,6 +80,7 @@ mod text_series;
 mod undo_step;
 mod undo_steps;
 mod validation_rule;
+mod version;
 
 pub use address::A1Reference;
 pub use address::AddressError;
@@ -710,3 +711,4 @@ pub use validation_rule::ValidationAlert;
 pub use validation_rule::ValidationCondition;
 pub use validation_rule::ValidationPrompt;
 pub use validation_rule::ValidationRule;
+pub use version::{Opening, Version};

@@ -33,13 +33,13 @@ use crate::objects::{cells_of_object, for_each_area, references_of, Objects, Sav
 use crate::record::ChangedFields;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
+use crate::version::Version;
 
 /// Nobody can take back what somebody else wrote, so a step knows those cells.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct UndoStep {
-    /// The local revision that the first of its edits made. It stays while the step is undone
-    /// and redone.
-    revision: u32,
+    /// The one that the first of its edits made. It stays while the step is undone and redone.
+    version: Version,
     /// The last one first. Others can write between two edits, so each has its own marks.
     edits: Vec<UndoOfEdit>,
     has_met_others: bool,
@@ -205,13 +205,13 @@ impl OthersChange {
 
 impl UndoStep {
     #[must_use]
-    pub fn new(undo: Undo, revision: u32) -> Self {
+    pub fn new(undo: Undo, version: Version) -> Self {
         let edit = UndoOfEdit {
             undo,
             ..UndoOfEdit::default()
         };
         Self {
-            revision,
+            version,
             edits: vec![edit],
             has_met_others: false,
             is_redo: false,
@@ -225,7 +225,7 @@ impl UndoStep {
         Self {
             has_met_others: self.has_met_others,
             is_redo: true,
-            ..Self::new(undo_of_undo, self.revision)
+            ..Self::new(undo_of_undo, self.version)
         }
     }
 
@@ -246,8 +246,8 @@ impl UndoStep {
     }
 
     #[must_use]
-    pub const fn revision(&self) -> u32 {
-        self.revision
+    pub const fn version(&self) -> Version {
+        self.version
     }
 
     /// A later edit belongs to the step. It's taken back first.

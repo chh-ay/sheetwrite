@@ -19,6 +19,8 @@ const area = (row: number, column: number, lastRow: number, lastColumn: number):
 const columns = (first: number, last: number): Area =>
   areaBetween({ row: 0, column: first }, { row: 0, column: last }, "columns");
 
+const START = { version: "start", moveCount: 0 };
+
 const selectionOf = (areas: readonly Area[]): Selection => ({
   areas,
   activeArea: areas.length - 1,
@@ -27,7 +29,7 @@ const selectionOf = (areas: readonly Area[]): Selection => ({
   cameTo: areas.at(-1)!.first,
   corner: areas.at(-1)!.last,
   enterColumn: null,
-  chosenAt: 0,
+  chosenAt: START,
 });
 
 const sheetOf = (
@@ -74,7 +76,7 @@ it("walks through each selected cell once in a round, line by line in each area"
         const walked: string[] = [];
         let selection = selectionOf(areas);
         for (let count = 0; count < expected.length; count++) {
-          selection = step(selection, sheet, 0);
+          selection = step(selection, sheet, START);
           walked.push(`${selection.activeCell.row},${selection.activeCell.column}`);
         }
         const inOrder = direction === 1 ? expected : expected.toReversed();
@@ -101,7 +103,7 @@ it("comes to each merged cell once in a round, in every direction", () => {
     const walked: string[] = [];
     let selection = selectionOf([area(0, 1, 5, 5)]);
     for (let count = 0; count < uncovered.length; count++) {
-      selection = step(selection, sheetOf(9, 9, merges), 0);
+      selection = step(selection, sheetOf(9, 9, merges), START);
       walked.push(`${selection.activeCell.row},${selection.activeCell.column}`);
     }
     expect(walked.toSorted()).toEqual(uncovered.toSorted());
@@ -112,14 +114,14 @@ it("passes a hundred thousand covered cells at once", () => {
   const merges = Array.from({ length: 100_000 }, (_, row) => area(row, 0, row, 1));
   const sheet = sheetOf(1_048_576, 16_384, merges);
   const both = selectionOf([area(0, 0, 99_999, 1)]);
-  expect(enter(-1)(both, sheet, 0).activeCell).toEqual({ row: 99_999, column: 0 });
+  expect(enter(-1)(both, sheet, START).activeCell).toEqual({ row: 99_999, column: 0 });
 });
 
 it("walks at once over millions of cells that an earlier area has had", () => {
   const sheet = sheetOf(1_048_576, 16_384);
   const selection = { ...selectionOf([columns(1, 16_383), columns(0, 16_383)]), activeArea: 0 };
   const start = { ...selection, activeCell: { row: 0, column: 1 } };
-  expect(enter(-1)(start, sheet, 0).activeCell).toEqual({ row: 1_048_575, column: 0 });
+  expect(enter(-1)(start, sheet, START).activeCell).toEqual({ row: 1_048_575, column: 0 });
 });
 
 it("names each selected cell once, and the active one first", () => {

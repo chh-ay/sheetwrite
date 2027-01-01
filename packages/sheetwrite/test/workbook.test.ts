@@ -5,7 +5,7 @@ import { openWorkbook } from "#workbook/workbook";
 
 const typeInto = (target: string) => [{ action: "enterText" as const, target, text: "1" }];
 
-const withoutOwnStep: Readonly<Record<string, (insertedAt: number) => EditOptions>> = {
+const withoutOwnStep: Readonly<Record<string, (insertedAt: string) => EditOptions>> = {
   "an edit that completes it": (insertedAt) => ({ completes: insertedAt }),
   "an edit with permissions": () => ({ permissions: ["admin"] }),
 };
@@ -17,10 +17,10 @@ for (const [name, optionsOf] of Object.entries(withoutOwnStep)) {
     });
     await workbook.edit(typeInto("Data!B10"));
     const inserted = await workbook.edit([{ action: "insertCells", target: "Data!3:4" }]);
-    const { status } = await workbook.edit(typeInto("Data!F20"), optionsOf(inserted.localRevision));
+    const { status } = await workbook.edit(typeInto("Data!F20"), optionsOf(inserted.version));
     expect(status).toBe("changed");
 
-    const chosenAt = workbook.revision;
+    const chosenAt = workbook.moment;
     for (let step = 0; step < 3 && workbook.keepsPlacesSince(chosenAt); step++) {
       const undone = await workbook.undo();
       if (undone.movedCells.length > 0) break;
@@ -36,7 +36,7 @@ it("knows that an undo of typing moves nothing", async () => {
   });
   await workbook.edit([{ action: "insertCells", target: "Data!3:4" }]);
   await workbook.edit(typeInto("Data!B10"));
-  const chosenAt = workbook.revision;
+  const chosenAt = workbook.moment;
   await workbook.undo();
   expect(workbook.keepsPlacesSince(chosenAt)).toBe(true);
   await workbook.undo();

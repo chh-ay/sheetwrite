@@ -13,7 +13,7 @@ fn with_locked_rows(locked: &[usize]) -> Workbook {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(9, 5);
     store.set_sheet_name(sheet, "s1", "Data");
-    let mut workbook = Workbook::new(store, NewIds::new(1));
+    let mut workbook = Workbook::new(store, Opening::new(1));
     let kept = [1, 2, 3, 4, 5].map(|row| format!(r#"["kept {row}"]"#));
     write(
         &mut workbook,
@@ -341,7 +341,7 @@ fn a_row_that_is_not_loaded_is_locked_and_says_so() {
         store.clear_cell(sheet, row, column, 0);
     }
     store.commit_sources();
-    let mut workbook = Workbook::new(store, NewIds::new(1));
+    let mut workbook = Workbook::new(store, Opening::new(1));
     put_on_sheet(&mut workbook, "s1", "protectedRange", ROWS);
 
     let result = in_part(&mut workbook, &paste(LETTERS));

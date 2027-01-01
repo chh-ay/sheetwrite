@@ -10,6 +10,7 @@ use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::SavedNames;
 use crate::undo_step::undo::{Undo, UndoPart};
+use crate::version::{Opening, Version};
 
 #[test]
 fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
@@ -26,7 +27,7 @@ fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
         Undo::new(vec![UndoPart::from(EditPart::InPlace(vec![
             removes_both.into()
         ]))]),
-        1,
+        Version::first(Opening::new(1)),
     );
     let changed = |id: &str| OthersChange::Object {
         key: note(id),
@@ -68,7 +69,8 @@ fn an_undo_gives_up_only_the_fields_that_somebody_else_changed() {
     let mine = patch(r#"{"text":"Old","shown":true}"#);
     let left_of = |fields: &str| {
         let part = EditPart::InPlace(vec![changes(mine.clone()).into()]);
-        let mut step = UndoStep::new(Undo::new(vec![UndoPart::from(part)]), 1);
+        let version = Version::first(Opening::new(1));
+        let mut step = UndoStep::new(Undo::new(vec![UndoPart::from(part)]), version);
         let theirs = OthersChange::of(&Change::Document(changes(patch(fields))));
         step.go_past(&mut theirs.into(), &A1Text).unwrap();
         step

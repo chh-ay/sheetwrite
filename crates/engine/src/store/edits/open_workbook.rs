@@ -13,7 +13,8 @@ use sheetwrite_document::{
     ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
     ProtectedWorkbook, ReadTexts, RenamedSince, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
     SavedNames, SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns,
-    Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook, UnreadTexts, WhenMade,
+    Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook, UnreadTexts, Version,
+    WhenMade,
 };
 
 use super::header_names::with_new_names;
@@ -35,6 +36,7 @@ pub(crate) struct OpenWorkbook<'s> {
     /// Reading can calculate, and a new value stands in its cell for as long as a
     /// rule looks at it.
     steps: RefCell<ChangesInSteps<'s>>,
+    version: Version,
     permissions: &'s Permissions,
     new_ids: &'s NewIds,
     read_typing: &'s ReadTyping<'s>,
@@ -47,6 +49,8 @@ pub(crate) struct OpenWorkbook<'s> {
 pub(crate) struct MadeEdit {
     pub changes: MadeChanges,
     pub undo_list: UndoList,
+    /// Of the workbook with the edit.
+    pub version: Version,
 }
 
 impl<'s> OpenWorkbook<'s> {
@@ -54,6 +58,7 @@ impl<'s> OpenWorkbook<'s> {
     /// was changed.
     pub(crate) fn new(
         steps: ChangesInSteps<'s>,
+        version: Version,
         permissions: &'s Permissions,
         new_ids: &'s NewIds,
         read_typing: &'s ReadTyping<'s>,
@@ -61,6 +66,7 @@ impl<'s> OpenWorkbook<'s> {
     ) -> Self {
         Self {
             steps: RefCell::new(steps),
+            version,
             permissions,
             new_ids,
             read_typing,
@@ -233,8 +239,8 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
 }
 
 impl EditedWorkbook for OpenWorkbook<'_> {
-    fn local_revision(&self) -> u32 {
-        self.read(CellStore::local_revision)
+    fn version(&self) -> Version {
+        self.version
     }
 
     fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
@@ -553,12 +559,16 @@ impl EditableWorkbook for OpenWorkbook<'_> {
     }
 
     fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
-        let revision_before = self.local_revision();
         let mut changes = self.steps.into_inner().finish()?;
         let changed_objects = std::mem::take(&mut changes.changed_objects);
-        *self.made = Some(MadeEdit { changes, undo_list });
+        let version = self.version.next();
+        *self.made = Some(MadeEdit {
+            changes,
+            undo_list,
+            version,
+        });
         Ok(FinishedEdit {
-            local_revision: revision_before.wrapping_add(1),
+            version,
             changed_objects,
         })
     }
@@ -655,11 +665,6 @@ const fn table(object: &DocumentObject) -> Option<&Table> {
 }
 
 impl CellStore {
-    /// How many edits were made since the workbook was opened.
-    pub(crate) const fn local_revision(&self) -> u32 {
-        self.edit.commit_count
-    }
-
     fn edited_sheet(&self, handle: SheetHandle) -> Result<EditedSheet, NoCells> {
         let cells = &self.sheets[handle].cells;
         let is_fixed = cells.is_datasource_paged();
