@@ -229,7 +229,13 @@ impl ChangesInSteps<'_> {
                 continue;
             }
             if let [InPlaceChange::FollowedObjects(objects)] = alike {
-                let before = self.store.make_document_change(objects, made_by)?;
+                // The move can have taken some of them away already.
+                let now = self.store.objects.document().objects();
+                let left = now
+                    .without_gone(&objects.objects)
+                    .map(DocumentChanges::from);
+                let changes = left.as_ref().unwrap_or(objects);
+                let before = self.store.make_document_change(changes, made_by)?;
                 back.push(InPlaceChange::FollowedObjects(before));
                 continue;
             }

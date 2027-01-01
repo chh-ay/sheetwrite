@@ -391,9 +391,7 @@ impl Document {
     ) -> ObjectChanges {
         let leaving = match made_by {
             MadeBy::ThisPerson => Vec::new(),
-            MadeBy::Undo | MadeBy::Redo | MadeBy::Peer => {
-                rules::merges_on_tables(&self.objects, &previous)
-            }
+            MadeBy::Undo | MadeBy::Peer => rules::merges_on_tables(&self.objects, &previous),
         };
         if leaving.is_empty() {
             return previous;
@@ -544,7 +542,7 @@ impl Document {
             // it was before.
             (
                 Err(ObjectRefusal::OverlapsMerge(_) | ObjectRefusal::OverlapsTable(_)),
-                MadeBy::Undo | MadeBy::Redo | MadeBy::Peer,
+                MadeBy::Undo | MadeBy::Peer,
             ) => self.move_and_record(moved, changes, formulas),
             (moved_or_refused, _) => Ok(moved_or_refused?),
         }

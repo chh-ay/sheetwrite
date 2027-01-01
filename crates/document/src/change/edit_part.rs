@@ -3,6 +3,7 @@
 use super::{CellChange, Change, MoveChange};
 use crate::document::DocumentChanges;
 use crate::object::change::ObjectKey;
+use crate::object_type::ObjectType;
 
 /// What takes a part back is a part again.
 #[derive(Clone, Debug)]
@@ -73,6 +74,30 @@ impl InPlaceChange {
 }
 
 impl MovePart {
+    /// New cells extend the rules above them. Where two are equal by then, one takes the cells
+    /// of the other, which goes with it.
+    fn take_joined_rules(&mut self, taken: &[ObjectKey]) {
+        let mut lists = self.after.iter_mut().filter_map(|change| match change {
+            InPlaceChange::FollowedObjects(changes) => Some(&mut changes.objects),
+            InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => None,
+        });
+        let Some(behind) = lists.next() else {
+            return;
+        };
+        for key in taken {
+            let is_rule = matches!(
+                key.object_type,
+                ObjectType::ConditionalFormat | ObjectType::ValidationRule
+            );
+            let has_extended = behind
+                .iter()
+                .any(|(own, object)| object.is_some() && own.is_in(&key.scope, key.object_type));
+            if is_rule && has_extended {
+                behind.insert(key.clone(), None);
+            }
+        }
+    }
+
     #[must_use]
     pub fn brings_content_back(&self) -> bool {
         let mut cells = self.after.iter().filter_map(InPlaceChange::as_cells);
@@ -196,15 +221,10 @@ impl EditPart {
                 false
             }
         });
-        taken
-    }
-
-    /// Objects as the move had left them, such as a rule that it had extended over new lines.
-    pub(crate) fn leave_out_objects_behind_move(&mut self) {
-        if let Self::Move(own) = self {
-            own.after
-                .retain(|change| !matches!(change, InPlaceChange::FollowedObjects(_)));
+        if own.moved.inserts_cells() {
+            own.take_joined_rules(&taken);
         }
+        taken
     }
 
     pub(crate) fn changed_objects(&self) -> impl Iterator<Item = &ObjectKey> {

@@ -474,9 +474,9 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         self.read(|store| merges_beside(store.objects.document().objects(), moved))
     }
 
-    fn make_undo(&mut self, part: AllowedUndo, made_by: MadeBy) -> Result<(), ChangeRefusal> {
+    fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {
         let steps = self.steps.get_mut();
-        steps.make_part(&part.into_part(), made_by)?;
+        steps.make_part(&part.into_part(), MadeBy::Undo)?;
         self.note_when_made();
         Ok(())
     }

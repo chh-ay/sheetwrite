@@ -325,6 +325,17 @@ impl MoveChange {
             .collect()
     }
 
+    pub(crate) const fn inserts_cells(&self) -> bool {
+        let Self::Shift { shift, .. } = self else {
+            return false;
+        };
+        match shift {
+            Shift::Lines(edit) => matches!(edit, LineShift::Insert(_)),
+            Shift::Part(part) => matches!(part.shift(), LineShift::Insert(_)),
+            Shift::Cut(_) => false,
+        }
+    }
+
     /// What goes with its lines. A cut deletes nothing, it pastes over its target.
     pub(crate) fn deleted_cells(&self) -> Option<SheetArea> {
         let Self::Shift { sheet, shift } = self else {

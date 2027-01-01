@@ -86,7 +86,7 @@ impl MovedCells<'_> {
             Some(EffectOnSheet::Shift(Shift::Lines(shift))) => {
                 let after = self.after_lines(shift, table);
                 let gives_way = match self.made_by {
-                    MadeBy::ThisPerson | MadeBy::Undo | MadeBy::Redo => false,
+                    MadeBy::ThisPerson | MadeBy::Undo => false,
                     MadeBy::Peer => shift.axis() == Axis::Row,
                 };
                 if after.is_err() && gives_way {
@@ -160,7 +160,7 @@ impl MovedCells<'_> {
                 }
                 let is_allowed = match self.made_by {
                     MadeBy::ThisPerson | MadeBy::Peer => false,
-                    MadeBy::Undo | MadeBy::Redo => is_between_others(moved, table),
+                    MadeBy::Undo => is_between_others(moved, table),
                 };
                 if moves_out_of(moved, table) && !is_allowed {
                     return Err(MoveRefusal::TearsTable);

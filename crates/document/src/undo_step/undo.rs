@@ -158,14 +158,6 @@ impl Undo {
         self.count_bytes();
     }
 
-    /// For a redo, once somebody can have put the objects somewhere else.
-    pub(super) fn leave_out_objects_behind_moves(&mut self) {
-        for own in &mut self.parts {
-            own.part.leave_out_objects_behind_move();
-        }
-        self.count_bytes();
-    }
-
     /// Whether every cell ends as it is now: only its last write counts. `is_there` says it of
     /// one write. A move or an object counts as a change.
     #[must_use]
