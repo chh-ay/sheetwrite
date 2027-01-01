@@ -2,6 +2,10 @@
 
 use super::{leave_out, FormulaDefinition, LeftOut, LeftOuts};
 
+const CREATE_MEASURE: &str = "CREATE MEASURE";
+/// Stands before the table of a measure that a pivot made for a value field, as in
+/// `[Model].'Table'[Sum of Amount]`.
+pub(in crate::data_model) const MODEL: &str = "[Model].";
 /// They stand in every script.
 const USUAL: [&str; 3] = [
     "CALCULATE",
@@ -20,7 +24,7 @@ pub(super) fn read_script(
         let statement = rest[..end].trim();
         rest = after_space(rest[end..].trim_start_matches(';'));
 
-        match statement.strip_prefix("CREATE MEASURE") {
+        match statement.strip_prefix(CREATE_MEASURE) {
             Some(definition) => match read_measure(definition.trim_start()) {
                 Some(Defined::ByPerson(measure)) => measures.push(measure),
                 Some(Defined::ByPivot) => {}
@@ -39,12 +43,26 @@ fn unread(statement: &str) -> LeftOut {
 
 enum Defined {
     ByPerson(FormulaDefinition),
-    /// `[Model].'Table'[Sum of Amount]`, for a value field.
     ByPivot,
 }
 
+/// `table` is as [`dax_table`] writes it.
+pub(in crate::data_model) fn create_measure(table: &str, name: &str, formula: &str) -> String {
+    format!("{CREATE_MEASURE} {table}{}={formula};\n", dax_column(name))
+}
+
+/// `'It''s'`
+pub(in crate::data_model) fn dax_table(name: &str) -> String {
+    format!("'{}'", name.replace('\'', "''"))
+}
+
+/// `[a]]b]`, for a column or a measure.
+pub(in crate::data_model) fn dax_column(name: &str) -> String {
+    format!("[{}]", name.replace(']', "]]"))
+}
+
 fn read_measure(definition: &str) -> Option<Defined> {
-    if definition.starts_with("[Model].") {
+    if definition.starts_with(MODEL) {
         return Some(Defined::ByPivot);
     }
 

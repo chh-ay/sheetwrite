@@ -15,7 +15,7 @@ use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u64};
 
 const HEADER_BYTES: usize = 4096;
 /// Follows each file.
-const CHECKSUM_BYTES: usize = 4;
+pub(super) const CHECKSUM_BYTES: usize = 4;
 /// The one file that the directory lists by a name of its own.
 const LOG: &str = "LOG";
 /// The folder on the writing machine that the log's paths start with. Excel names one of its own in

@@ -5,9 +5,10 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_document::{PackedColumn, StoredColumnType};
+use sheetwrite_document::PackedColumn;
 
 use super::backup_writer::NewFile;
+use super::file_names;
 use super::hierarchy_members::Members;
 use super::new_model::{ColumnPlace, PlacedModel, PlacedRelationship, RowsOf};
 use super::packing::{
@@ -15,6 +16,7 @@ use super::packing::{
     places_by_id_file, relationship_file, row_numbers_file, segment_sizes, NewColumn, NewValues,
     OrderLayout,
 };
+use super::table_store::type_number;
 use super::table_store_writer::{
     helper_store_xml, write_hierarchy, HelperColumn, HelperRecords, RelationshipEntry, TableStore,
     ValueColumn,
@@ -49,8 +51,15 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
         };
         let store = files.pack_all()?;
         let name = model.tables[table].name;
-        files.add(format!("{name}.0.tbl.xml"), store.into_bytes());
+        files.add_store(name, store);
         Ok(files.files)
+    }
+
+    fn add_store(&mut self, name: &str, xml: String) {
+        self.add(
+            format!("{name}.0{}", file_names::TABLE_STORE),
+            xml.into_bytes(),
+        );
     }
 
     fn add(&mut self, name: String, content: Vec<u8>) {
@@ -131,7 +140,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
         };
         let helpers = [helper("POS_TO_ID", 7), helper("ID_TO_POS", 5)];
         let xml = helper_store_xml(&store, 4, records, &helpers)?;
-        self.add(format!("{store}.0.tbl.xml"), xml.into_bytes());
+        self.add_store(&store, xml);
         self.add(
             format!("0.{store}.POS_TO_ID.0.idf"),
             ids_by_place_file(&values),
@@ -171,7 +180,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
             let records = HelperRecords::InOneSegment(rows.len());
             let xml = helper_store_xml(&store, 2, records, &[index])?;
             self.add(format!("0.{store}.INDEX.0.idf"), file);
-            self.add(format!("{store}.0.tbl.xml"), xml.into_bytes());
+            self.add_store(&store, xml);
         }
         Ok(())
     }
@@ -241,7 +250,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
             });
             let records = HelperRecords::InOneSegment(members.ids.len());
             let xml = helper_store_xml(&store, 5, records, &helpers)?;
-            self.add(format!("{store}.0.tbl.xml"), xml.into_bytes());
+            self.add_store(&store, xml);
         }
         Ok(())
     }
@@ -263,15 +272,5 @@ impl Key {
                 Self::Number((numbers[place] + 0.0).to_bits())
             }
         }
-    }
-}
-
-const fn type_number(column_type: StoredColumnType) -> u8 {
-    match column_type {
-        StoredColumnType::Text => 130,
-        StoredColumnType::WholeNumber => 20,
-        StoredColumnType::Decimal | StoredColumnType::Currency => 5,
-        StoredColumnType::Date => 7,
-        StoredColumnType::Logical => 11,
     }
 }

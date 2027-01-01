@@ -4,6 +4,7 @@
 
 use sheetwrite_document::StoredColumnType;
 
+use super::file_names::new_partition;
 use super::new_model::{
     ColumnPlace, PlaceNames, PlacedColumn, PlacedHierarchy, PlacedModel, PlacedRelationship,
     PlacedTable, TableQuery,
@@ -454,7 +455,7 @@ pub(super) fn measure_group_xml(model: &PlacedModel<'_>, place: usize, object_id
         ));
         object.fixed(NO_BINDING_CHANGE);
         object.fixed("<AggregationDesignFileList/>");
-        let partition = format!("{}.1.prt.xml", table.name);
+        let partition = new_partition(table.name);
         object.child("PartitionFileList").text(partition.as_str());
     })
 }

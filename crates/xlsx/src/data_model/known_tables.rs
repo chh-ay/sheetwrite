@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 
 use super::new_model::TableQuery;
 use super::source_cipher::sealed_query;
-use super::ModelReader;
+use super::{file_names, ModelReader};
 use crate::error::Result;
 use crate::xml::reader::{Token, XmlReader};
 
@@ -32,16 +32,16 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
         let mut source_of_table = FxHashMap::default();
         let mut tables = Vec::new();
         for (index, path) in self.backup.paths().enumerate() {
-            if path.ends_with("CryptKey.bin") {
+            if path.ends_with(file_names::KEY) {
                 key_file = self.file(index)?;
-            } else if path.ends_with(".ds.xml") {
+            } else if path.ends_with(file_names::DATA_SOURCE) {
                 let words = ["ID", "Name", "ConnectionString"];
                 sources.push(first_texts(&self.file(index)?, words)?);
-            } else if path.ends_with(".prt.xml") {
+            } else if path.ends_with(file_names::PARTITION) {
                 let words = ["MeasureGroupID", "DataSourceID"];
                 let [table, source] = first_texts(&self.file(index)?, words)?;
                 source_of_table.insert(table, source);
-            } else if path.ends_with(".dim.xml") {
+            } else if path.ends_with(file_names::TABLE) {
                 tables.push(first_texts(&self.file(index)?, ["ID", "Name"])?);
             }
         }

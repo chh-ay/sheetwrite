@@ -2,6 +2,8 @@
 //! [MS-SSAS]): the database, its cube, its measures and where its queries come from. The tables are
 //! in `table_objects`.
 
+use super::definitions::script::{create_measure, dax_column, dax_table, MODEL};
+use super::file_names::{self, new_script};
 use super::new_model::{PivotMeasure, PlacedModel, PlacedTable, Summary, TableQuery};
 use super::table_objects::write_all_hierarchies;
 use crate::xml::writer::{Element, OpenTag};
@@ -179,15 +181,14 @@ pub(super) fn cube_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
         object.child("LastUpdate").text(TIME);
         let tables = model.tables.iter();
         let files: Vec<_> = tables
-            .map(|table| format!("{}.0.det.xml", table.name))
+            .map(|table| format!("{}.0{}", table.name, file_names::MEASURE_GROUP))
             .collect();
         object
             .child("MeasureGroupFileList")
             .text(files.join(";").as_str());
-        object.fixed(concat!(
-            "<PerspectiveFileList/><AssemblyFileList>MdxScript.0.scr.xml</AssemblyFileList>",
-            "<PermissionFileList/>",
-        ));
+        object.fixed("<PerspectiveFileList/>");
+        object.child("AssemblyFileList").text(new_script().as_str());
+        object.fixed("<PermissionFileList/>");
     })
 }
 
@@ -274,12 +275,12 @@ pub(super) fn script_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
 
 fn write_measure(commands: &mut Element<'_>, table: &str, name: &str, formula: &str) {
     let line = "-".repeat(58);
-    let place = format!("{}{}", dax_table(table), dax_column(name));
+    let statement = create_measure(&dax_table(table), name, formula);
     let mut command = commands.child("Command").content();
     command.child("Text").text(
         format!(
             "{line}\n-- PowerPivot measures command (do not modify manually) --\n{line}\n\n\n\
-             CREATE MEASURE {place}={formula};\n"
+             {statement}"
         )
         .as_str(),
     );
@@ -301,15 +302,11 @@ fn write_pivot_measure(commands: &mut Element<'_>, measure: &PivotMeasure) {
     };
     let table = dax_table(&column.table);
     let formula = format!("{function}({table}{})", dax_column(&column.column));
+    let statement = create_measure(&format!("{MODEL}{table}"), name, &formula);
 
     let mut command = commands.child("Command").content();
     command.child("Text").text(
-        format!(
-            "-- Excel measure command (do not modify manually) --\n\n\n\
-             CREATE MEASURE [Model].{table}{}={formula};\n",
-            dax_column(name)
-        )
-        .as_str(),
+        format!("-- Excel measure command (do not modify manually) --\n\n\n{statement}").as_str(),
     );
     let annotations = [
         ("Type", "Implicit"),
@@ -478,14 +475,4 @@ pub(super) fn view_xml(model: &PlacedModel<'_>, object_id: &str) -> Option<Vec<u
         schema.end();
         object.child("DataSourceID").text(&*first.data_source);
     }))
-}
-
-/// `'It''s'`
-fn dax_table(name: &str) -> String {
-    format!("'{}'", name.replace('\'', "''"))
-}
-
-/// `[a]]b]`, for a column or a measure.
-fn dax_column(name: &str) -> String {
-    format!("[{}]", name.replace(']', "]]"))
 }

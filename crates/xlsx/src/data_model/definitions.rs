@@ -1,7 +1,7 @@
 //! What a data model says about its tables: relationships, measures, calculated columns, hierarchies
 //! and date tables, by the names that Excel gives them.
 
-mod script;
+pub(super) mod script;
 mod words;
 
 use std::collections::BTreeMap;

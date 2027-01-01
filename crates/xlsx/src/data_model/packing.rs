@@ -7,9 +7,10 @@ use sheetwrite_base::compare_texts;
 use sheetwrite_base::number_conversion::{u32_from_usize, u64_from_usize, usize_from_u32};
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 
+use super::dictionary::{PAGE_BEGIN, PAGE_END};
+use super::segments::PACKED_RUN;
+
 pub(super) const BLANK_ID: i32 = 2;
-/// The value of a run whose rows are among the packed ones.
-const PACKED_RUN: i32 = -1;
 pub(super) const SEGMENT_ROWS: usize = 1_048_576;
 /// Excel reserves so many words for the runs of a segment.
 const RUN_WORDS: usize = 16;
@@ -337,8 +338,6 @@ pub(super) fn members_file(values: &[i32], first: i32) -> Vec<u8> {
 }
 
 const HASH_BIN_BYTES: i32 = 64;
-const PAGE_BEGIN: u32 = 0xAABB_CCDD;
-const PAGE_END: u32 = 0xABCD_ABCD;
 
 pub(super) fn dictionary_file(values: &NewValues<'_>) -> Vec<u8> {
     let mut file = Vec::new();

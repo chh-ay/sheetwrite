@@ -312,6 +312,18 @@ const fn column_type(number: u32) -> StoredColumnType {
     }
 }
 
+/// The type as a new model has it. Excel's own currency type needs scaled numbers; here they are
+/// stored as they are, like decimals.
+pub(super) const fn type_number(column_type: StoredColumnType) -> u8 {
+    match column_type {
+        StoredColumnType::Text => 130,
+        StoredColumnType::WholeNumber => 20,
+        StoredColumnType::Decimal | StoredColumnType::Currency => 5,
+        StoredColumnType::Date => 7,
+        StoredColumnType::Logical => 11,
+    }
+}
+
 fn number<T: FromStr>(text: &str) -> Option<T> {
     text.trim().parse().ok()
 }

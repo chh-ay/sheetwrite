@@ -6,7 +6,7 @@ use crate::fields::Fields;
 
 /// The value of a run whose rows are the first packed ones. A later such run has this less the
 /// number of packed rows before it.
-const PACKED_RUN: i32 = -1;
+pub(super) const PACKED_RUN: i32 = -1;
 const WORD_BITS: u32 = u64::BITS;
 
 /// Up to 1,048,576 rows of a column. Equal rows are stored as runs, the others packed one after the

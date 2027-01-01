@@ -5,6 +5,7 @@ mod backup;
 mod backup_writer;
 pub(crate) mod definitions;
 mod dictionary;
+mod file_names;
 mod hierarchy_members;
 pub(crate) mod known_tables;
 mod lz77;
@@ -33,8 +34,6 @@ use self::table_store::{read_table_store, ColumnLayout, ValuesPlace};
 use crate::error::{Error, ModelFault, Result};
 use crate::limits::Limits;
 use sheetwrite_base::number_conversion::u64_from_usize;
-
-const TABLE_STORE_ENDING: &str = ".tbl.xml";
 
 /// Reads a data model part, one table and one column at a time. `B` holds the part's bytes.
 #[derive(Debug)]
@@ -179,13 +178,13 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
     pub fn definitions(&self) -> Result<(Definitions, LeftOuts)> {
         let mut files = DefinitionFiles::default();
         for (index, path) in self.backup.paths().enumerate() {
-            let list = if path.ends_with(".dim.xml") {
+            let list = if path.ends_with(file_names::TABLE) {
                 &mut files.tables
-            } else if path.ends_with(".det.xml") {
+            } else if path.ends_with(file_names::MEASURE_GROUP) {
                 &mut files.measure_groups
-            } else if path.ends_with(".cub.xml") {
+            } else if path.ends_with(file_names::CUBE) {
                 &mut files.cubes
-            } else if path.ends_with(".scr.xml") {
+            } else if path.ends_with(file_names::SCRIPT) {
                 &mut files.scripts
             } else {
                 continue;
@@ -216,7 +215,8 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
 /// The table and the version in `Sales.3.tbl.xml`. The files of hierarchies and relationships have
 /// a `$` in their names.
 fn split_table_store(name: &str) -> Option<(&str, u32)> {
-    let (table, digits) = name.strip_suffix(TABLE_STORE_ENDING)?.rsplit_once('.')?;
+    let name_and_version = name.strip_suffix(file_names::TABLE_STORE)?;
+    let (table, digits) = name_and_version.rsplit_once('.')?;
     let version = digits.parse().ok()?;
     (!table.contains('$')).then_some((table, version))
 }

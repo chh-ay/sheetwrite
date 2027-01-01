@@ -3,6 +3,7 @@
 use sheetwrite_base::number_conversion::u64_from_usize;
 
 use super::backup_writer::{FileGroup, NewBackup, NewFile, NewPartition};
+use super::file_names::{self, new_partition, new_script};
 use super::new_model::{NewModel, PlacedModel, RowsOf, TableQuery};
 use super::server_objects::{
     cube_xml, data_source_xml, database_xml, script_xml, view_xml, SealedTexts,
@@ -115,7 +116,10 @@ impl GroupWriter<'_> {
                 format!("{folder}.xml"),
                 database_xml(self.model, &self.new_id()),
             ),
-            NewFile::new(format!(r"{folder}\0.CryptKey.bin"), KEY_FILE.to_vec()),
+            NewFile::new(
+                format!(r"{folder}\0.{}", file_names::KEY),
+                KEY_FILE.to_vec(),
+            ),
         ];
         self.add(DATABASE, &self.model.id, folder, files).name =
             "Microsoft_SQLServer_AnalysisServices".to_owned();
@@ -142,7 +146,7 @@ impl GroupWriter<'_> {
         let partition_folder = format!(r"{folder}\{name}.0.prt");
         let files = vec![
             NewFile::new(
-                format!(r"{folder}\{name}.1.prt.xml"),
+                format!(r"{folder}\{}", new_partition(name)),
                 partition_xml(self.model, table, &self.new_id()),
             ),
             NewFile::new(
@@ -156,7 +160,7 @@ impl GroupWriter<'_> {
     fn add_script(&mut self) {
         let folder = self.cube_folder.clone();
         let file = NewFile::new(
-            format!(r"{folder}\MdxScript.0.scr.xml"),
+            format!(r"{folder}\{}", new_script()),
             script_xml(self.model, &self.new_id()),
         );
         self.add(SCRIPT, "MdxScript", folder, vec![file]);
@@ -176,7 +180,7 @@ impl GroupWriter<'_> {
 
         let mut files = vec![
             NewFile::new(
-                format!(r"{}\{name}.1.dim.xml", self.database_folder),
+                format!(r"{}\{name}.1{}", self.database_folder, file_names::TABLE),
                 definition,
             ),
             NewFile::new(

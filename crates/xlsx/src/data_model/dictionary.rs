@@ -17,8 +17,8 @@ const HASH_TABLE_BYTES: usize = 16;
 const NO_HASH_TABLE: i64 = -1;
 
 /// Marks around each page of texts.
-const PAGE_BEGIN: u32 = 0xAABB_CCDD;
-const PAGE_END: u32 = 0xABCD_ABCD;
+pub(super) const PAGE_BEGIN: u32 = 0xAABB_CCDD;
+pub(super) const PAGE_END: u32 = 0xABCD_ABCD;
 /// All characters of the page have the same upper byte.
 const ONE_CHARACTER_SET: u32 = 0x000A_BA91;
 const HANDLE_BYTES: i32 = 8;
