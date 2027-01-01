@@ -1,5 +1,7 @@
 mod beside_others;
 mod copies;
+mod plan_probes;
+mod query_probes;
 mod undo;
 mod undone_objects;
 mod whole_edits;
