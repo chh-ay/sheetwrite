@@ -172,9 +172,11 @@ impl EditPart {
 
     /// A move takes formulas and objects along to where they are by now. What it deletes is kept
     /// for the way back from the sheet, so nobody has to write it first.
-    pub(crate) fn leave_out_what_its_move_does(&mut self) {
+    /// Returns the objects that the move takes away.
+    pub(crate) fn leave_out_what_its_move_does(&mut self) -> Vec<ObjectKey> {
+        let mut taken = Vec::new();
         let Self::Move(own) = self else {
-            return;
+            return taken;
         };
         let deleted = own.moved.deleted_cells();
         let is_deleted = |cells: &CellChange| {
@@ -184,17 +186,17 @@ impl EditPart {
             })
         };
 
-        own.before.retain_mut(|change| match change {
+        own.before.retain(|change| match change {
             InPlaceChange::Cells(CellChange::FollowedFormulas { .. }) => false,
             InPlaceChange::Cells(cells) => !is_deleted(cells),
             InPlaceChange::Objects(_) => true,
             InPlaceChange::FollowedObjects(changes) => {
-                // The edit itself had taken those that go.
-                changes.objects.retain(|_, object| object.is_none());
-                changes.patches.clear();
-                !changes.is_empty()
+                let gone = changes.objects.iter().filter(|(_, now)| now.is_none());
+                taken.extend(gone.map(|(key, _)| key.clone()));
+                false
             }
         });
+        taken
     }
 
     pub fn changed_objects(&self) -> impl Iterator<Item = ObjectKey> + '_ {

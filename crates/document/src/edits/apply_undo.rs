@@ -284,7 +284,10 @@ fn older_merges(left: &PartsLeft, workbook: &impl UndoableWorkbook) -> Vec<Objec
     let parts = left.parts.iter();
     let moves: Vec<_> = parts.clone().filter_map(|own| own.part.moved()).collect();
     let mut merges = workbook.merges_beside(&moves);
-    let of_step = parts.flat_map(|own| own.part.changed_objects());
+    let of_step = parts.flat_map(|own| {
+        let taken = own.when_made.taken().iter().cloned();
+        own.part.changed_objects().chain(taken)
+    });
     let known: BTreeSet<_> = of_step.chain(left.others_objects.iter().cloned()).collect();
     merges.retain(|key| !known.contains(key));
     merges

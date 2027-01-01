@@ -92,6 +92,38 @@ fn a_second_undo_gives_what_the_first_one_gave() {
     }
 }
 
+/// A move joins rules that are equal by then: one takes the cells of the other, which goes.
+#[test]
+fn equal_rules_keep_all_of_their_cells_in_a_redo() {
+    for (object_type, condition) in [
+        (
+            "validationRule",
+            r#""alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=9"}}}"#,
+        ),
+        (
+            "conditionalFormat",
+            r#""priority":1,"condition":{"formula":"=TRUE"}"#,
+        ),
+    ] {
+        let mut workbook = with_numbers_in_d();
+        for (id, area) in [("r1", "B2:B3"), ("r2", "D2:D3")] {
+            let rule = format!(r#"{{"id":"{id}","areas":["{area}"],{condition}}}"#);
+            put_as_other(&mut workbook, object_type, &rule);
+        }
+        make(
+            &mut workbook,
+            r#"{"action":"deleteCells","target":"Data!1:1"}"#,
+        );
+        let edited = objects(&workbook, object_type);
+
+        for _ in 0..2 {
+            workbook.undo(&UndoOptions::default());
+            workbook.redo(&UndoOptions::default());
+            assert_eq!(objects(&workbook, object_type), edited);
+        }
+    }
+}
+
 #[test]
 fn a_redo_deletes_no_row_that_somebody_has_written_into_since() {
     let mut workbook = with_numbers_in_d();

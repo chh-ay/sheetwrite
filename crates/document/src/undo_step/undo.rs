@@ -160,7 +160,7 @@ impl Undo {
     #[must_use]
     pub fn for_redo(mut self) -> Self {
         for own in &mut self.parts {
-            own.part.leave_out_what_its_move_does();
+            own.when_made.taken = own.part.leave_out_what_its_move_does();
         }
         self.count_bytes();
         self
