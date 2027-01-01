@@ -136,6 +136,31 @@ fn a_whole_column_is_copied_whole_whatever_the_sheets_store() {
 }
 
 #[test]
+fn a_whole_column_takes_its_format_below_the_stored_rows_too() {
+    let mut store = store();
+    let long = store.add_sheet(8, 36);
+    store.set_sheet_name(long, "s2", "Long");
+    let dollars = r#"[{"firstIndex":1,"lastIndex":1,"settings":{"format":{"numberFormat":{"code":"$0.00"}}}}]"#;
+    let settings = SettingsChange::Columns(from_json(dollars).unwrap());
+    let of_sheet = DocumentChanges {
+        settings: vec![(SheetId::new("s1").unwrap(), settings)],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
+
+    let whole = r#"[{"action":"copyCells","source":"Data!B:B","target":"Long!A:A"}]"#;
+    assert_eq!(codes(&apply(&mut store, whole).0), []);
+    for row in [0, 11, 12, 35] {
+        let style = store.get_cell(long, row, 0).style();
+        assert_eq!(
+            store.styles_as_json(&[style]),
+            r#"[{"numberFormat":{"code":"$0.00"}}]"#,
+            "{row}"
+        );
+    }
+}
+
+#[test]
 fn a_spill_comes_with_its_formula_or_as_values() {
     let formulas = [
         write("A1", r#"{"formula":"=SEQUENCE(3)"}"#),
@@ -158,12 +183,11 @@ fn a_spill_comes_with_its_formula_or_as_values() {
     }
 }
 
-/// A1 is bold with two decimals and locked, B2 is open.
+/// A1 is bold with two decimals and locked, B2 and B3 are open.
 fn with_formats(protection: Option<&str>) -> CellStore {
     let mut store = store();
     let bold = r#"{"action":"setCellStyle","target":"Data!A1","style":{"font":{"bold":true},"numberFormat":{"code":"0.00"}}}"#;
-    let open =
-        r#"{"action":"setCellStyle","target":"Data!B2","style":{"protection":{"locked":false}}}"#;
+    let open = r#"{"action":"setCellStyle","target":"Data!B2:B3","style":{"protection":{"locked":false}}}"#;
     apply(
         &mut store,
         &format!("[{},{bold},{open}]", write("A1", "1.5")),
@@ -229,6 +253,14 @@ fn a_protected_sheet_can_leave_out_the_formats_and_never_takes_the_lock() {
         assert_eq!(store.styles_as_json(&[cell.style()]), style, "{case}");
     }
 
+    // Each of several cells stays open.
+    let mut store = with_formats(formats);
+    let result = apply(&mut store, &copy("A1", "B2:B3", "")).0;
+    assert_eq!(codes(&result), []);
+    let both = [1, 2].map(|row| store.get_cell(0, row, 1).style());
+    assert_eq!(both[0], both[1]);
+    assert_eq!(store.styles_as_json(&both[..1]), bold_and_open);
+
     // Excel pastes formats onto the locked C2, and doesn't fill them over it.
     let only_formats =
         r#"[{"action":"ACTION","source":"Data!A1","target":"Data!TARGET","parts":["styles"]}]"#;
@@ -277,6 +309,12 @@ fn a_copy_without_borders_keeps_those_of_the_target() {
         shown.contains(r#""bottom""#) && !shown.contains(r#""top""#),
         "{shown}"
     );
+
+    // The same new format under cells that look different: only the first one has a border.
+    let edit = copy("A1", "B1:B2", r#","parts":["stylesWithoutBorders"]"#);
+    assert_eq!(codes(&apply(&mut store, &edit).0), []);
+    let below = store.styles_as_json(&[store.get_cell(0, 1, 1).style()]);
+    assert_eq!(below, r#"[{"font":{"bold":true}}]"#);
 }
 
 #[test]

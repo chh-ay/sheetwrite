@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use sheetwrite_base::{Area, LineShift, Shift};
 
-use self::marks::{cells_after, objects_after, MarkedCells, Marks, SharedMarks};
+use self::marks::{cells_after, each_cell_after, objects_after, MarkedCells, Marks, SharedMarks};
 use self::undo::{Undo, UndoPart};
 use crate::block_area::cells_of_lines;
 use crate::cell_block::builder::BlockError;
@@ -364,11 +364,13 @@ impl UndoOfEdit {
             if let Some(held) = own.part.moved().and_then(|moved| theirs.held_by(moved)) {
                 return Ok(LeftOfStep::HeldBy(held));
             }
+            let mut already_closed = own.already_closed.clone();
+            already_closed.forget_own_move(|cells| theirs.cells.among(cells).collect());
             let part = theirs.left_of(&own.part, &mut left_out)?;
             if !part.is_empty() {
                 left.push(UndoPart {
                     part,
-                    already_closed: own.already_closed.clone(),
+                    already_closed,
                 });
             }
         }
@@ -477,6 +479,15 @@ impl Theirs {
             Some(on_sheet(&cells.sheet_id, area))
         })
     }
+}
+
+/// Where the cells are after all these moves.
+pub(crate) fn places_after(moves: &[&MoveChange], cells: Vec<SheetArea>) -> Vec<SheetArea> {
+    let mut after = cells;
+    for moved in moves {
+        after = each_cell_after(moved, after).areas();
+    }
+    after
 }
 
 /// What is in these cells before a move is gone after it. Each kind of move has to say here
