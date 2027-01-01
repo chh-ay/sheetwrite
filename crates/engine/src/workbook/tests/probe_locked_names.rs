@@ -221,7 +221,7 @@ fn probe_locks_behind_names_stay_closed() {
 fn probe_time_of_a_named_edit_beside_many_locks() {
     for rows in [5_000_usize, 10_000, 20_000] {
         let mut store = CellStore::new();
-        let sheet = store.add_sheet(12, u32::try_from(rows).unwrap() + 10);
+        let sheet = store.add_sheet(12, rows + 10);
         assert!(store.set_sheet_name(sheet, "s1", "Data"));
         for row in 0..rows {
             store.set_string(sheet, row, 7, if row % 2 == 0 { "Done" } else { "Open" }, 0);
