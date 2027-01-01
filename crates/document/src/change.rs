@@ -7,7 +7,7 @@ pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, CellPos, Cut, LineShift, Lines, Shift};
+use sheetwrite_base::{Area, CellPos, Cut, LineShift, Lines, Row, Shift};
 
 use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
@@ -339,6 +339,48 @@ impl MoveChange {
             Shift::Part(part) => matches!(part.shift(), LineShift::Insert(_)),
             Shift::Cut(_) => false,
         }
+    }
+
+    /// Where one cell is afterwards. `None` when it's gone or something was pasted over it.
+    pub(crate) fn cell_after(&self, sheet: &SheetId, cell: CellPos) -> Option<(SheetId, CellPos)> {
+        let own = Area::new(cell, cell);
+        let stays = || Some((sheet.clone(), cell));
+        let (source, target, cut) = match self {
+            Self::Permute(sort) => {
+                let mut areas = sort.areas().into_iter();
+                if sort.sheet_id() != sheet || !areas.any(|area| area.covers(own)) {
+                    return stays();
+                }
+                let first = sort.rows().first();
+                let order = sort.order().reversed();
+                let place = usize_from_u32(cell.row.index() - first);
+                let row = Row::new(first + order.as_slice().get(place)?)?;
+                return Some((sheet.clone(), CellPos { row, ..cell }));
+            }
+            Self::Shift {
+                sheet: on,
+                shift: Shift::Cut(cut),
+            } => (on, on, cut),
+            Self::CutToSheet {
+                source,
+                target,
+                cut,
+            } => (source, target, cut),
+            Self::Shift { sheet: on, shift } => {
+                if on != sheet {
+                    return stays();
+                }
+                let after = shift.cells_after(own).first().copied()?;
+                return Some((sheet.clone(), after.first()));
+            }
+        };
+
+        let taken = cut.moved_part(own).filter(|_| source == sheet);
+        if let Some(area) = taken {
+            return Some((target.clone(), area.first()));
+        }
+        let is_pasted_over = target == sheet && cut.target().covers(own);
+        (!is_pasted_over).then(stays).flatten()
     }
 
     /// What goes with its lines. A cut deletes nothing, it pastes over its target.

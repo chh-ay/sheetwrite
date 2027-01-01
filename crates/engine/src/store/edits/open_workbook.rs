@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Lines, Row};
 use sheetwrite_document::{
     cells_of_object, covered_cells, merges_beside, objects_that_hold, AllowedChange, AllowedUndo,
     AlreadyClosed, BlockError, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, CopiedCells,
@@ -122,6 +122,10 @@ impl FormulaReferences for OpenWorkbook<'_> {
         replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
     ) -> String {
         self.read(|store| store.object_formulas().with_references(formula, replace))
+    }
+
+    fn sorted_formula(&self, formula: &str, from: Row, to: Row) -> String {
+        self.read(|store| store.object_formulas().sorted_formula(formula, from, to))
     }
 }
 

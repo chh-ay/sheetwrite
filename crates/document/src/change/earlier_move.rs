@@ -63,6 +63,16 @@ pub(super) fn formula_after(
     written_on: &SheetId,
     formulas: &dyn FormulaReferences,
 ) -> String {
+    formula_taken_along(moved, text, [written_on; 2], formulas)
+}
+
+/// The same when its own cell is on the second of these sheets by then.
+pub(super) fn formula_taken_along(
+    moved: &MovedCells<'_>,
+    text: &str,
+    [written_on, now_on]: [&SheetId; 2],
+    formulas: &dyn FormulaReferences,
+) -> String {
     formulas.with_references(text, &mut |reference| {
         let Some(area) = reference.area() else {
             return Some(reference);
@@ -73,7 +83,7 @@ pub(super) fn formula_after(
             sheet_id: read_on.clone(),
             area,
         })?;
-        let needs_name = is_named || followed.sheet_id != *written_on;
+        let needs_name = is_named || followed.sheet_id != *now_on;
         let named_sheet = needs_name.then_some(followed.sheet_id);
         Some(reference.moved_to(named_sheet, followed.area))
     })
