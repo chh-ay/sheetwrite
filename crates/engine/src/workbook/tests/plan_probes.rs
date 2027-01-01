@@ -258,6 +258,141 @@ fn p34_formats_beside_a_single_field_of_others() {
     }
 }
 
+/// The format with this id, as the sheet has it.
+fn format_json(workbook: &Workbook, id: &str) -> Option<String> {
+    let all = workbook.store().sheet_objects(0, "conditionalFormat").unwrap();
+    let start = all.find(&format!(r#"{{"id":"{id}""#))?;
+    let mut depth = 0;
+    let end = all[start..].char_indices().find(|(_, letter)| {
+        match letter {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    })?;
+    Some(all[start..=start + end.0].to_owned())
+}
+
+/// The text of a field, up to the next one that is named here.
+fn field<'t>(json: &'t str, name: &str, next: &str) -> &'t str {
+    let start = json.find(name).unwrap() + name.len();
+    let end = json[start..].find(next).unwrap();
+    &json[start..start + end]
+}
+
+/// Up to four edits of mine, one field that somebody else changes, then all undos and redos.
+#[test]
+fn p36_their_field_outlives_all_undos() {
+    let set = |id: &str, fields: &str| format!(r#"{{"action":"setObject","sheetName":"Data","type":"conditionalFormat","id":"{id}","object":{fields}}}"#);
+    let put = |workbook: &mut Workbook, json: &str| {
+        let objects: ObjectChanges = from_json(&format!(r#"[{{"type":"conditionalFormat","sheetId":"s1","put":{json}}}]"#)).unwrap();
+        workbook.make_confirmed(vec![Change::Document(DocumentChanges::from(objects))]).unwrap();
+    };
+    let (mut stories, mut faults, mut kept, mut statuses) = (0, 0, 0, std::collections::BTreeMap::new());
+    for seed in 0..1_500_u64 {
+        let mut random = Random(seed * 104_729 + 7);
+        let mut workbook = new(6, 30);
+        put(&mut workbook, r#"{"id":"f1","areas":["B3:B8"],"priority":5,"condition":{"is":"duplicate"},"style":{"font":{"bold":true}}}"#);
+        let mut ids = vec!["f1"];
+        let mut history = Vec::new();
+        for step in 0..=random.below(4) {
+            let id = ids[random.below(ids.len())];
+            let edit = match random.below(8) {
+                0 | 1 => set(id, &format!(r#"{{"priority":{}}}"#, 20 + step)),
+                2 => set(id, r#"{"condition":{"formula":"=$B3>1"}}"#),
+                3 => set(id, &format!(r#"{{"areas":["B3:C{}"]}}"#, 10 + step)),
+                4 => set(id, &format!(r#"{{"style":{{"font":{{"size":{}}}}}}}"#, 10 + step)),
+                5 => r#"{"action":"insertCells","target":"Data!1:1"}"#.to_owned(),
+                6 => r#"{"action":"deleteCells","target":"Data!5:6"}"#.to_owned(),
+                _ if ids.len() == 1 => {
+                    ids.push("f2");
+                    set("f2", r#"{"areas":["D3:D9"],"priority":8,"condition":{"is":"unique"},"style":{"font":{"bold":true}}}"#)
+                }
+                _ => r#"{"action":"insertCells","target":"Data!4:4"}"#.to_owned(),
+            };
+            let result = try_edit(&mut workbook, &edit);
+            if result.status != EditStatus::Changed && edit.contains("f2") && edit.contains("unique") {
+                ids.pop();
+            }
+            history.push(format!("{:?} {edit}", result.status));
+        }
+
+        let id = ids[random.below(ids.len())];
+        let Some(now) = format_json(&workbook, id) else { continue };
+        let (old, new) = if random.below(2) == 0 {
+            let old = field(&now, r#""priority":"#, ",");
+            (format!(r#"{{"priority":{old}}}"#), now.replace(&format!(r#""priority":{old},"#), r#""priority":77,"#))
+        } else {
+            let old = field(&now, r#""condition":"#, r#","style""#);
+            (format!(r#"{{"condition":{old}}}"#), now.replace(old, r#"{"is":"blank"}"#))
+        };
+        let mut peer = new(6, 30);
+        put(&mut peer, &new);
+        let mut patch = Vec::new();
+        let list = edits_from_json(&format!("[{}]", set(id, &old))).unwrap();
+        peer.edit_and_see(list, &EditOptions::default(), |undo| patch = changes_of(undo));
+        workbook.make_confirmed(patch).unwrap();
+        let wanted = if old.contains("priority") { r#""priority":77,"# } else { r#""condition":{"is":"blank"}"# };
+        history.push(format!("THEIRS {id} {wanted}"));
+        stories += 1;
+
+        let after_theirs = formats_shown(&workbook);
+        for (name, count) in [("undo", 5), ("redo", 5), ("undo", 5)] {
+            for _ in 0..count {
+                let result = if name == "undo" { workbook.undo(&UndoOptions::default()) } else { workbook.redo(&UndoOptions::default()) };
+                *statuses.entry(format!("{name} {:?} {:?}", result.status, codes(&result))).or_insert(0) += 1;
+                history.push(format!("{name} {:?} {:?}", result.status, codes(&result)));
+            }
+            match format_json(&workbook, id) {
+                Some(json) if json.contains(wanted) => kept += 1,
+                other => {
+                    faults += 1;
+                    if faults <= 6 {
+                        println!("FAULT {seed} after {name}: {other:?}\n   after theirs {after_theirs}\n   {}", history.join("\n   "));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    println!("== {stories} stories, kept {kept} times, {faults} faults");
+    for (status, count) in statuses {
+        println!("   {status}: {count}");
+    }
+}
+
+/// The first refresh is undone after somebody else has changed a field of its new table.
+#[test]
+fn p37_undo_of_the_first_refresh_beside_others() {
+    for theirs in ["nothing", "style", "a value", "a row inside", "query name"] {
+        let mut workbook = new(11, 14);
+        make(&mut workbook, &refresh(&THREE, TWO_ROWS));
+        let mut peer = new(11, 14);
+        make(&mut peer, &refresh(&THREE, TWO_ROWS));
+        let list = match theirs {
+            "style" => r#"{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{"style":{"name":"TableStyleLight1"}}}"#,
+            "a value" => r#"{"action":"writeCells","target":"Data!C3","values":[["theirs"]]}"#,
+            "a row inside" => r#"{"action":"insertCells","target":"Data!4:4"}"#,
+            "query name" => r#"{"action":"setObject","type":"savedQuery","id":"q1","object":{"name":"Meals"}}"#,
+            _ => "",
+        };
+        if !list.is_empty() {
+            // What undoes their undo is what they made.
+            let mut back = None;
+            let edits = edits_from_json(&format!("[{list}]")).unwrap();
+            let made = peer.edit_and_see(edits, &EditOptions::default(), |undo| back = Some(undo.clone()));
+            tell(&format!("their edit, {theirs}"), &made);
+            let forward = peer.store.make_undo(&back.unwrap()).unwrap().undo;
+            workbook.make_confirmed(changes_of(&forward)).unwrap();
+        }
+        tell(&format!("undo beside {theirs}"), &workbook.undo(&UndoOptions::default()));
+        say("undone", &workbook);
+        tell("refresh again", &try_edit(&mut workbook, &refresh(&THREE, TWO_ROWS)));
+        say("refreshed again", &workbook);
+    }
+}
+
 fn new_sheet() -> Workbook {
     new(6, 20)
 }
