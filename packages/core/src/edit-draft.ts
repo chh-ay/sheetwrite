@@ -16,6 +16,8 @@ export interface EditDraftSink {
    * from the cell's text with `null` (F2). False when the sink cannot.
    */
   edit?(initial: string | null): boolean;
+  /** Rows arrived from the data source, perhaps the active cell's. */
+  rowsLoaded?(): void;
 }
 
 /** What the shell's formula bar uses to type the cell's draft. */

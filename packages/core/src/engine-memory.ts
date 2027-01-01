@@ -1,4 +1,5 @@
 import {
+  engineFailedError,
   engineGeneration,
   getEngine,
   hasCause,
@@ -85,6 +86,7 @@ export function releaseEngineMemory(): Promise<EngineMemoryReleaseReport> {
 }
 
 async function release(): Promise<EngineMemoryReleaseReport> {
+  const owner = engineGeneration();
   // The memory family moves each store's state to the replacement.
   await loadEngineFamilies(["memory"]);
   // Instantiation yields: a caller inside a synchronous transaction cannot cut
@@ -107,11 +109,10 @@ async function release(): Promise<EngineMemoryReleaseReport> {
   }
 
   const started = performance.now();
-  const owner = engineGeneration();
-  if (!isEngineLoaded()) {
-    // The engine stopped during the wait for page loads. Free the replacement;
-    // `getEngine` below then throws `engine-failed`.
+  if (owner !== engineGeneration()) {
+    // The engine stopped during the wait for page loads.
     replacement.retire();
+    throw engineFailedError();
   }
 
   const previous = getEngine();
