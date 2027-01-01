@@ -413,8 +413,10 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
         return Err(FormulaError::Num);
     }
     let first_date = list_number(&dates[0])?.trunc();
-    let mut has_positive = false;
-    let mut has_negative = false;
+    let mut received = DateSpan::EMPTY;
+    let mut paid = DateSpan::EMPTY;
+    let mut is_first_paid = None;
+    let mut total = 0.0;
     let mut cash_scale = 0.0;
     let mut last_date = first_date;
     let mut starts_first = true;
@@ -431,8 +433,12 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
             }
             starts_first = false;
         }
-        has_positive |= cash > 0.0;
-        has_negative |= cash < 0.0;
+        if cash != 0.0 {
+            let span = if cash < 0.0 { &mut paid } else { &mut received };
+            span.include(date);
+            is_first_paid.get_or_insert(cash < 0.0);
+        }
+        total += cash;
         cash_scale += cash.abs();
         last_date = last_date.max(date);
     }
@@ -470,24 +476,135 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
         if (1.0 + rate).powf(longest).is_infinite() {
             return Err(FormulaError::Num);
         }
-        return Ok(discount(rate).0);
+        return Ok(discount(rate).present);
     }
     // Dates before the first one are fine as long as one follows it.
-    if !has_positive || !has_negative || last_date == first_date {
+    if received.is_empty() || paid.is_empty() || last_date == first_date {
         return Err(FormulaError::Num);
     }
-    internal_rate(rate, cash_scale, discount)
+
+    // The first amount counts as a payment, so a series with all signs turned has the same rate.
+    let sign = if is_first_paid == Some(true) {
+        1.0
+    } else {
+        -1.0
+    };
+    let gain = sign * total;
+    // Excel refuses these guesses, also when only one rate fits.
+    if (gain > 0.0 && rate < 0.0) || (gain < 0.0 && rate >= 1.0) {
+        return Err(FormulaError::Num);
+    }
+    if paid.ends_before(received) || received.ends_before(paid) {
+        return internal_rate(rate, cash_scale, discount);
+    }
+    rate_between_places(gain, rate, |place| {
+        let value = discount(place);
+        DatedValue {
+            present: sign * value.present,
+            derivative: sign * value.derivative,
+            scale: value.scale,
+        }
+    })
+}
+
+/// The dates of the payments, or of what comes back.
+#[derive(Clone, Copy)]
+struct DateSpan {
+    first: f64,
+    last: f64,
+}
+
+impl DateSpan {
+    const EMPTY: Self = Self {
+        first: f64::INFINITY,
+        last: f64::NEG_INFINITY,
+    };
+
+    const fn include(&mut self, date: f64) {
+        self.first = self.first.min(date);
+        self.last = self.last.max(date);
+    }
+
+    const fn is_empty(self) -> bool {
+        self.first > self.last
+    }
+
+    const fn ends_before(self, other: Self) -> bool {
+        self.last <= other.first
+    }
+}
+
+/// When payments come after money has come back, several rates can fit. Excel looks at one place
+/// after the other until the present value changes its sign, and then halves the interval between
+/// the last two. After a gain or a total of 0, the places are the guess, twice the guess and so
+/// on. After a loss, they are minus the guess, and from there always halfway to -100%. So
+/// `XIRR({-100,250,-140},…)` is 65%, not -15%, and a loss is #NUM! when both of its rates lie
+/// between the same two places.
+fn rate_between_places(
+    gain: f64,
+    guess: f64,
+    mut discount: impl FnMut(f64) -> DatedValue,
+) -> FormulaResult<f64> {
+    /// Enough to leave a single rate in the interval, for Newton's method to end at.
+    const HALVINGS: usize = 26;
+    const NEWTON_STEPS: usize = 3;
+
+    let starts_above_zero = gain >= 0.0;
+    let mut before = 0.0;
+    let mut after = if !starts_above_zero {
+        -guess.abs()
+    } else if guess == 0.0 {
+        XIRR_DEFAULT_GUESS
+    } else {
+        guess.abs()
+    };
+    while discount(after).is_above_zero()? == starts_above_zero {
+        before = after;
+        after = if starts_above_zero {
+            after * 2.0
+        } else {
+            (after - 1.0) / 2.0
+        };
+        if after <= -1.0 || after.is_infinite() {
+            return Err(FormulaError::Num);
+        }
+    }
+
+    for _ in 0..HALVINGS {
+        let middle = f64::midpoint(before, after);
+        if discount(middle).is_above_zero()? == starts_above_zero {
+            before = middle;
+        } else {
+            after = middle;
+        }
+    }
+
+    let interval = before.min(after)..=before.max(after);
+    let mut rate = f64::midpoint(before, after);
+    for _ in 0..NEWTON_STEPS {
+        let value = discount(rate);
+        let next = rate - value.present / value.derivative;
+        if !interval.contains(&next) {
+            break;
+        }
+        rate = next;
+    }
+    Ok(rate)
 }
 
 /// Newton's method over `discount`, which gives the present value at a rate and its derivative.
 fn internal_rate(
     guess: f64,
     cash_scale: f64,
-    mut discount: impl FnMut(f64) -> (f64, f64),
+    mut discount: impl FnMut(f64) -> DatedValue,
 ) -> FormulaResult<f64> {
     let mut rate = guess;
     for _ in 0..XIRR_MAX_ITERATIONS {
-        let (present, derivative) = discount(rate);
+        let DatedValue {
+            present,
+            derivative,
+            ..
+        } = discount(rate);
         if !present.is_finite() || !derivative.is_finite() || derivative == 0.0 {
             return Err(FormulaError::Num);
         }
@@ -510,6 +627,34 @@ fn internal_rate(
     Err(FormulaError::Num)
 }
 
+/// The present value at a rate, how it changes with the rate, and the sum of its amounts without
+/// their signs.
+#[derive(Default)]
+struct DatedValue {
+    present: f64,
+    derivative: f64,
+    scale: f64,
+}
+
+impl DatedValue {
+    /// Whether the value is above 0 by more than rounding.
+    fn is_above_zero(&self) -> FormulaResult<bool> {
+        const ROUNDING_SHARE: f64 = 1e-13;
+
+        if self.present.is_finite() {
+            Ok(self.present > ROUNDING_SHARE * self.scale)
+        } else {
+            Err(FormulaError::Num)
+        }
+    }
+
+    fn add(&mut self, discounted_cash: f64, years: f64, rate: f64) {
+        self.present += discounted_cash;
+        self.derivative -= years * discounted_cash / (1.0 + rate);
+        self.scale += discounted_cash.abs();
+    }
+}
+
 #[derive(Clone, Copy)]
 struct DatedFlows<'a> {
     cash_flows: &'a [FuncValue],
@@ -517,14 +662,13 @@ struct DatedFlows<'a> {
     first_date: f64,
 }
 
-fn discounted(flows: DatedFlows<'_>, rate: f64) -> (f64, f64) {
+fn discounted(flows: DatedFlows<'_>, rate: f64) -> DatedValue {
     let DatedFlows {
         cash_flows,
         dates,
         first_date,
     } = flows;
-    let mut present = 0.0;
-    let mut derivative = 0.0;
+    let mut value = DatedValue::default();
     for (cash_cell, date_cell) in cash_flows.iter().zip(dates) {
         // `dated_return` checked both slices with `list_number`: only numbers and blanks
         // remain, and a blank counts as 0.
@@ -537,11 +681,9 @@ fn discounted(flows: DatedFlows<'_>, rate: f64) -> (f64, f64) {
             Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0.0,
         };
         let years = (date - first_date) / DAYS_PER_YEAR;
-        let discounted_cash = cash / (1.0 + rate).powf(years);
-        present += discounted_cash;
-        derivative -= years * discounted_cash / (1.0 + rate);
+        value.add(cash / (1.0 + rate).powf(years), years, rate);
     }
-    (present, derivative)
+    value
 }
 
 fn discounted_cached(
@@ -549,7 +691,7 @@ fn discounted_cached(
     years: &[f64],
     powers: &mut [f64],
     rate: f64,
-) -> (f64, f64) {
+) -> DatedValue {
     let DatedFlows {
         cash_flows,
         dates,
@@ -559,8 +701,7 @@ fn discounted_cached(
     for (power, &year) in powers.iter_mut().zip(years) {
         *power = (1.0 + rate).powf(year);
     }
-    let mut present = 0.0;
-    let mut derivative = 0.0;
+    let mut value = DatedValue::default();
     for (cash_cell, date_cell) in cash_flows.iter().zip(dates) {
         let cash = match &cash_cell.value {
             Value::Number(number) => *number,
@@ -571,9 +712,7 @@ fn discounted_cached(
             Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0.0,
         };
         let year_index = (date - first_date) as usize;
-        let discounted_cash = cash / powers[year_index];
-        present += discounted_cash;
-        derivative -= years[year_index] * discounted_cash / (1.0 + rate);
+        value.add(cash / powers[year_index], years[year_index], rate);
     }
-    (present, derivative)
+    value
 }

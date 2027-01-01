@@ -5,7 +5,10 @@ use super::functions::{number_arg, require_arity, FuncAccumulator, FuncValue};
 use super::math::excel_power_of;
 use super::value::aggregate_number;
 
-const ROOT_BRACKET_STEPS: usize = 14;
+/// The walk from the guess to a root: its longest first step in log growth, which doubles with
+/// each step, and how many steps it takes.
+const ROOT_FIRST_STEP: f64 = 0.125;
+const ROOT_WALK_STEPS: usize = 64;
 const ROOT_SOLVE_STEPS: usize = 100;
 /// A root is accepted once the cashflows cancel to a few roundings of their
 /// size, so the rate is right to its last digits, as Excel's usually is.
@@ -425,16 +428,34 @@ const fn finite(value: f64) -> Result<f64, FormulaError> {
 #[derive(Clone, Copy)]
 struct RootSample {
     value: f64,
+    /// How the value changes with the discount factor, 1 / (1 + rate).
+    slope: f64,
     scale: f64,
 }
 
 impl RootSample {
-    const fn new(value: f64, scale: f64) -> Result<Self, FormulaError> {
-        if value.is_nan() || scale.is_nan() {
+    const fn new(value: f64, slope: f64, scale: f64) -> Result<Self, FormulaError> {
+        if value.is_nan() || slope.is_nan() || scale.is_nan() {
             Err(FormulaError::Num)
         } else {
-            Ok(Self { value, scale })
+            Ok(Self {
+                value,
+                slope,
+                scale,
+            })
         }
+    }
+
+    /// Whether the value comes closer to 0 as the rate grows.
+    fn falls_with_rate(self) -> bool {
+        (self.value > 0.0) == (self.slope > 0.0)
+    }
+
+    /// Newton's step in log growth; `None` where the discount factor has no such step.
+    fn newton_step(self, log_growth: f64) -> Option<f64> {
+        let factor = (-log_growth).exp() - self.value / self.slope;
+        let step = -factor.ln() - log_growth;
+        step.is_finite().then_some(step)
     }
 
     fn converged(self) -> bool {
@@ -452,12 +473,14 @@ impl RootSample {
 fn irr_sample(cashflows: &[f64], log_growth: f64) -> Result<RootSample, FormulaError> {
     let inverse_growth = (-log_growth).exp();
     let mut value = 0.0;
+    let mut slope = 0.0;
     let mut scale = 0.0;
     for &cashflow in cashflows.iter().rev() {
+        slope = slope * inverse_growth + value;
         value = value * inverse_growth + cashflow;
         scale = scale * inverse_growth + cashflow.abs();
     }
-    RootSample::new(value, scale)
+    RootSample::new(value, slope, scale)
 }
 
 #[derive(Clone, Copy)]
@@ -468,6 +491,9 @@ struct RootBracket {
     high: RootSample,
 }
 
+/// With several roots, Excel's is the first one on the side where the value falls toward 0 from
+/// the guess: `IRR({-100,230,-132},0.15)` is 20%, not 10%. The other side counts only when that
+/// one has none.
 fn solve_root(
     guess: f64,
     mut sample: impl FnMut(f64) -> Result<RootSample, FormulaError>,
@@ -485,82 +511,61 @@ fn solve_root(
         return rate_from_x(initial_x);
     }
 
-    let mut left_x = initial_x;
-    let mut left = initial;
-    let mut right_x = initial_x;
-    let mut right = initial;
-    let mut step = 0.125;
-    for _ in 0..ROOT_BRACKET_STEPS {
-        let mut left_bracket = None;
-        let next_left_x = (left_x - step).max(ROOT_X_MIN);
-        if next_left_x < left_x {
-            let next_left = sample(next_left_x)?;
-            if next_left.converged() {
-                return rate_from_x(next_left_x);
-            }
-            if opposite_signs(next_left, left) {
-                left_bracket = Some(RootBracket {
-                    low_x: next_left_x,
-                    low: next_left,
-                    high_x: left_x,
-                    high: left,
-                });
-            }
-            left_x = next_left_x;
-            left = next_left;
-        }
-
-        let mut right_bracket = None;
-        let next_right_x = (right_x + step).min(ROOT_X_MAX);
-        if next_right_x > right_x {
-            let next_right = sample(next_right_x)?;
-            if next_right.converged() {
-                return rate_from_x(next_right_x);
-            }
-            if opposite_signs(right, next_right) {
-                right_bracket = Some(RootBracket {
-                    low_x: right_x,
-                    low: right,
-                    high_x: next_right_x,
-                    high: next_right,
-                });
-            }
-            right_x = next_right_x;
-            right = next_right;
-        }
-
-        if let Some(bracket) = choose_bracket(left_bracket, right_bracket, initial_x) {
-            return solve_bracket(bracket, &mut sample);
-        }
-        if left_x == ROOT_X_MIN && right_x == ROOT_X_MAX {
-            break;
-        }
-        step *= 2.0;
-    }
-    Err(FormulaError::Num)
+    let toward_zero = if initial.falls_with_rate() { 1.0 } else { -1.0 };
+    walk_to_root(initial_x, initial, toward_zero, &mut sample)
+        .or_else(|| walk_to_root(initial_x, initial, -toward_zero, &mut sample))
+        .ok_or(FormulaError::Num)
 }
 
-fn choose_bracket(
-    left_bracket: Option<RootBracket>,
-    right_bracket: Option<RootBracket>,
-    initial_x: f64,
-) -> Option<RootBracket> {
-    match (left_bracket, right_bracket) {
-        (Some(left), Some(right)) => {
-            if bracket_distance(left, initial_x) <= bracket_distance(right, initial_x) {
-                Some(left)
+/// The first root from `start_x` in `direction`, 1 for higher rates and -1 for lower ones. Newton's
+/// step limits each step, so that two roots close to each other aren't passed in one.
+fn walk_to_root(
+    start_x: f64,
+    mut current: RootSample,
+    direction: f64,
+    sample: &mut impl FnMut(f64) -> Result<RootSample, FormulaError>,
+) -> Option<f64> {
+    let mut current_x = start_x;
+    let mut longest = ROOT_FIRST_STEP;
+    for _ in 0..ROOT_WALK_STEPS {
+        let newton = current.newton_step(current_x).map(|step| step * direction);
+        let step = newton
+            .filter(|&step| step > 0.0)
+            .map_or(longest, |step| step.min(longest));
+        let next_x = (current_x + direction * step).clamp(ROOT_X_MIN, ROOT_X_MAX);
+        if next_x == current_x {
+            return current
+                .within(ROOT_VALUE_ACCEPTED_TOLERANCE)
+                .then(|| rate_from_x(current_x).ok())?;
+        }
+
+        let next = sample(next_x).ok()?;
+        if next.converged() {
+            return rate_from_x(next_x).ok();
+        }
+        if opposite_signs(current, next) {
+            let bracket = if next_x < current_x {
+                RootBracket {
+                    low_x: next_x,
+                    low: next,
+                    high_x: current_x,
+                    high: current,
+                }
             } else {
-                Some(right)
-            }
+                RootBracket {
+                    low_x: current_x,
+                    low: current,
+                    high_x: next_x,
+                    high: next,
+                }
+            };
+            return solve_bracket(bracket, sample).ok();
         }
-        (Some(bracket), None) | (None, Some(bracket)) => Some(bracket),
-        (None, None) => None,
+        current_x = next_x;
+        current = next;
+        longest *= 2.0;
     }
-}
-
-fn bracket_distance(bracket: RootBracket, initial_x: f64) -> f64 {
-    let estimate = secant_candidate(bracket).unwrap_or((bracket.low_x + bracket.high_x) * 0.5);
-    (estimate - initial_x).abs()
+    None
 }
 
 fn solve_bracket(
