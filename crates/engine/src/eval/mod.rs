@@ -104,9 +104,9 @@ use crate::spill::SpillRange;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
-    cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, FormulaResult,
-    StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
-    KIND_NUMBER, KIND_STRING, RANGE_CELL_LIMIT,
+    cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaEntry, FormulaError,
+    FormulaResult, StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
+    KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, RANGE_CELL_LIMIT,
 };
 
 use areas::has_areas;
@@ -460,21 +460,30 @@ impl CellStore {
 
     /// Evaluates a formula without consulting or filling its pass result.
     fn eval_formula_body(&self, id: FormulaId, pass: &mut EvalPass<'_>) -> EvalResult {
-        #[cfg(test)]
-        FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
         let Some(key) = self.formula_slots.location(id) else {
             return Value::Error(FormulaError::Ref);
         };
-
-        let sheet = key.sheet;
-        let local = key.local();
         let Some(entry) = self.formula_slots.get(id) else {
             return Value::Number(0.0);
         };
+        self.eval_entry(id, key, entry, pass)
+    }
+
+    /// As [`Self::eval_formula_body`], for a caller that has already found the formula.
+    fn eval_entry(
+        &self,
+        id: FormulaId,
+        key: AbsCellKey,
+        entry: &FormulaEntry,
+        pass: &mut EvalPass<'_>,
+    ) -> EvalResult {
+        #[cfg(test)]
+        FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
+        let sheet = key.sheet;
         let Some(ast) = &entry.ast else {
             return Value::Error(entry.source_error().unwrap_or(FormulaError::Value));
         };
-        let _origin = place::FormulaOriginGuard::push(local);
+        let _origin = place::FormulaOriginGuard::push(key.local());
         let calculation = not_loaded::Calculation::start();
         debug_assert!(!pass.results.unfinished.met_loop, "each run clears it");
         let recorded = match pass.results.spill_pass.as_deref_mut() {

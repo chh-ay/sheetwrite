@@ -332,17 +332,21 @@ impl CellStore {
             self.forget_circular_formulas_in(affected);
         }
         for id in affected.ids() {
+            let slots = &self.formula_slots;
+            let (Some(key), Some(entry)) = (slots.location(id), slots.get(id)) else {
+                continue;
+            };
             let mut pass = EvalPass {
                 affected,
                 results: memo,
             };
-            let result = self.eval_formula_body(id, &mut pass);
+            let result = self.eval_entry(id, key, entry, &mut pass);
             memo.unfinished.forget_host_calls();
             debug_assert!(
                 !matches!(result, Value::Error(FormulaError::Circular)),
                 "a formula that reads no formula shows no circular reference"
             );
-            self.store_formula_result(id, result);
+            self.store_result_at(key, result);
         }
     }
 
@@ -444,10 +448,12 @@ impl CellStore {
             return;
         }
 
-        let Some(key) = self.formula_slots.location(id) else {
-            return;
-        };
+        if let Some(key) = self.formula_slots.location(id) {
+            self.store_result_at(key, result);
+        }
+    }
 
+    fn store_result_at(&mut self, key: AbsCellKey, result: EvalResult) {
         let interned = match &result {
             Value::Text(text) => Some(self.intern(text)),
             Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
