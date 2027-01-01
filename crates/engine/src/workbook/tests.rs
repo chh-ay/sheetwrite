@@ -1,4 +1,10 @@
 mod beside_others;
+mod challenge_column;
+mod challenge_redo;
+mod challenge_tables;
+mod challenge_their_cell;
+mod challenge_their_change;
+mod challenge_this_row;
 mod copies;
 mod locked_by_status;
 mod opened_locks;

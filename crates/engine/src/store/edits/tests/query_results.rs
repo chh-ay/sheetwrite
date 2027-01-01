@@ -10,6 +10,7 @@ use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 use crate::tests::support::shown;
 
+mod challenge_lists;
 mod columns_of_query;
 mod first_result;
 mod numbers_left;
