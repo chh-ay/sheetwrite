@@ -118,7 +118,8 @@ impl LocksOfUndo {
         if let Some(kept) = &mut self.kept {
             kept.forget(&closed);
         }
-        self.own.extend(closed);
+        let own = std::mem::take(&mut self.own).into_iter();
+        self.own = in_order(own.chain(closed));
     }
 
     /// Says when the moves before this part have opened a cell. Then the workbook has to be
@@ -137,10 +138,13 @@ impl LocksOfUndo {
                 kept.forget(&self.own);
                 self.kept = Some(kept);
             }
+            let own_after = places_after(&moves, self.own.clone());
             if let Some(kept) = &mut self.kept {
                 kept.follow(&moves);
+                // They are closed, too, whoever did it.
+                kept.has_moved |= own_after != self.own;
             }
-            self.own = places_after(&moves, std::mem::take(&mut self.own));
+            self.own = own_after;
         } else if let Some(problem) = self.finish(workbook, given) {
             return Ok(Some(problem));
         }
