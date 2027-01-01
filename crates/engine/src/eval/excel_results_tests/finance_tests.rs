@@ -746,7 +746,9 @@ fn irr_of_plans_over_many_months() {
 /// series of `XIRR` at seven sizes.
 #[test]
 fn rates_do_not_depend_on_the_size_of_the_amounts() {
-    const DATED_PLANS: [(&str, &str); 4] = [
+    const MORE_PLANS: [(&str, &str); 5] = [
+        // 24 payments at 2%, calculated and not recorded.
+        ("=IRR(VSTACK(SEQUENCE(24,,-100,0),3103.03))", "0.02±2E-7"),
         (
             "=XIRR({-10000000,3000000,-8000000,2000000,19000000},{40000,40700,41500,43000,44000})",
             "0.038221582770347595±2E-8",
@@ -768,7 +770,7 @@ fn rates_do_not_depend_on_the_size_of_the_amounts() {
         let scaled: Vec<_> = include_str!("recorded_irr_plans.tsv")
             .lines()
             .filter_map(|line| line.split_once('\t'))
-            .chain(DATED_PLANS)
+            .chain(MORE_PLANS)
             .map(|(formula, expected)| {
                 // The amounts are the first argument of both functions.
                 let multiplied = formula.replacen("IRR(", &format!("IRR({factor}*"), 1);
