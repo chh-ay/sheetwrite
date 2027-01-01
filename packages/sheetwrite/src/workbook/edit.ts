@@ -1,9 +1,13 @@
-/** What an edit writes to one cell. A text that starts with `=` stays a text. */
+/**
+ * What an edit writes to one cell. A text that starts with `=` stays a text, and
+ * `{ text }` is one that `parseTexts` leaves as it is.
+ */
 export type CellInput =
   | number
   | string
   | boolean
   | null
+  | { readonly text: string }
   | { readonly formula: string }
   | { readonly error: string };
 
@@ -27,6 +31,11 @@ export type Edit =
       readonly action: "writeCells";
       readonly target: string;
       readonly values: CellInput | readonly (readonly CellInput[])[] | CellBlock;
+      /**
+       * Reads each string as Excel reads plain text from the clipboard, for the cell where it
+       * lands. The values have to be rows or a block. Formulas run only with `runFormulas`.
+       */
+      readonly parseTexts?: boolean | { readonly runFormulas?: boolean };
     }
   | {
       readonly action: "clearCells";
