@@ -9,6 +9,7 @@ import {
   KIND_BOOLEAN,
   KIND_ERROR,
   KIND_NUMBER,
+  KIND_TEXT,
   KIND_WAITING,
   ShownCells,
 } from "./paint/shown-cells.js";
@@ -196,7 +197,9 @@ export class Painter {
     for (const { box: cellBox, look, kind, text } of cells) {
       if (!hasRoomIn(box, cellBox)) continue;
       if (kind === KIND_WAITING) this.#drawWaiting(cellBox);
-      else if (text !== "") this.#pen.text(text, cellBox, look, alignOf(kind));
+      else if (look.isWrapped && kind === KIND_TEXT) {
+        this.#pen.wrappedText(text, cellBox, look, alignOf(kind));
+      } else if (text !== "") this.#pen.text(text, cellBox, look, alignOf(kind));
     }
   }
 

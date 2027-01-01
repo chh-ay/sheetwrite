@@ -442,6 +442,27 @@ test("a number that is wider than its cell is shortened or shows #, and never lo
   expect(isIn(formatted, /^#{3,}$/)).toBe(true);
 });
 
+test("a wrapped text breaks behind a blank, and its first line can be read", async ({ page }) => {
+  await openStory(page);
+  const drawn = await page.evaluate(async () => {
+    const drawn: string[] = [];
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...call) {
+      drawn.push(call[0]);
+      fillText.apply(this, call);
+    };
+    const { status } = await firstLook!.workbook.edit([
+      { action: "enterText", target: "Data!C5", text: "Delivered by the morning train" },
+      { action: "setCellStyle", target: "Data!C5", style: { alignment: { wrapText: true } } },
+    ]);
+    await firstLook!.nextFrame();
+    return [status, ...drawn];
+  });
+  expect(drawn[0]).toBe("changed");
+  expect(drawn.some((text) => /^Delivered( by)? $/.test(text))).toBe(true);
+  expect(drawn).not.toContain("Delivered by the morning train");
+});
+
 for (const pixelRatio of [1, 1.5, 2]) {
   for (const search of ["", "?frozen"]) {
     test(`a scrolled picture equals a fresh one, at ${pixelRatio} pixels${search}`, async ({

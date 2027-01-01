@@ -30,6 +30,7 @@ export interface Look {
   readonly indent: number;
   readonly underlines: 0 | 1 | 2;
   readonly isStruck: boolean;
+  readonly isWrapped: boolean;
   readonly border: PaintedBorder | null;
 }
 
@@ -61,6 +62,7 @@ export interface PaintedStyle {
   readonly align?: string;
   readonly verticalAlign?: string;
   readonly indent?: number;
+  readonly wrap?: boolean;
   readonly border?: PaintedBorder;
 }
 
@@ -126,6 +128,7 @@ export class Looks {
       indent: (style.indent ?? 0) * INDENT_WIDTH,
       underlines: underlinesOf(style.underline),
       isStruck: style.strikethrough === true,
+      isWrapped: style.wrap === true,
       border: style.border ?? null,
     };
   }
