@@ -81,6 +81,22 @@ impl Record for Color {
 
         object.close();
     }
+
+    #[cfg(test)]
+    fn typescript(types: &mut crate::record::TypeScript) -> String {
+        types.union("Color", |own| {
+            let tinted = |name: &str, color: &str| {
+                format!("{{ readonly {name}: {color}; readonly tint?: number }}")
+            };
+            vec![
+                Rgb::typescript(own),
+                "{ readonly automatic: true }".to_owned(),
+                tinted("indexed", &PaletteIndex::typescript(own)),
+                tinted("rgb", &Rgb::typescript(own)),
+                tinted("theme", &ThemeColor::typescript(own)),
+            ]
+        })
+    }
 }
 
 whole_number! {
@@ -142,6 +158,11 @@ impl Record for Rgb {
     fn write(&self, out: &mut String) {
         let Self { red, green, blue } = self;
         write_string(out, &format!("#{red:02x}{green:02x}{blue:02x}"));
+    }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "`#${string}`".to_owned()
     }
 }
 

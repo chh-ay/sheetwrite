@@ -1,8 +1,10 @@
 import { packCellBlock } from "@sheetwrite/wasm";
 
+import { cellName, areasName } from "#grid/address";
 import { Grid } from "#grid/grid";
 import { KIND_NUMBER, KIND_TEXT, ShownCells } from "#grid/paint/shown-cells";
-import type { GridState } from "#grid/state";
+import type { PaintedStyle } from "#grid/paint/theme";
+import { type GridState, typingIn } from "#grid/state";
 import type { Edit } from "#workbook/edit";
 import { Engine, type GridReader } from "#workbook/engine";
 import type { Sheet } from "#workbook/sheet";
@@ -145,8 +147,11 @@ export interface FirstLook {
   /** Another workbook, which no grid shows yet. */
   readonly other: StoryWorkbook;
   readonly state: GridState;
+  /** The selected cells of the first grid, and the active one. */
+  readonly selected: readonly [string, string];
   countFromZero(): void;
   textAt(row: number, column: number): string;
+  lookAt(row: number, column: number): PaintedStyle;
   nextFrame(): Promise<void>;
 }
 
@@ -154,13 +159,13 @@ declare global {
   var firstLook: FirstLook | undefined;
 }
 
-function textAt(workbook: Workbook, row: number, column: number): string {
+function shownAt(workbook: Workbook, row: number, column: number): ShownCells | undefined {
   const reader = workbook.openReader();
   const [cells] = ShownCells.read(
     workbook.view(reader, SHEET.id, Uint32Array.of(1, 1, row, column)),
   );
   reader.free();
-  return cells?.textAt(0) ?? "";
+  return cells;
 }
 
 /** After this, whatever was ordered before has been drawn. */
@@ -190,10 +195,15 @@ async function start(): Promise<FirstLook> {
     get state() {
       return first.state;
     },
+    get selected() {
+      const { selection } = typingIn(first.state);
+      return [areasName(selection.areas), cellName(selection.activeCell)] as const;
+    },
     countFromZero: () => {
       workbook.counts = { ...NOTHING };
     },
-    textAt: (row, column) => textAt(workbook, row, column),
+    textAt: (row, column) => shownAt(workbook, row, column)?.textAt(0) ?? "",
+    lookAt: (row, column) => JSON.parse(shownAt(workbook, row, column)?.lookAt(0) ?? "{}"),
     nextFrame,
   };
 }
