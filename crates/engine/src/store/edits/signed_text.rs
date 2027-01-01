@@ -21,6 +21,14 @@ fn begins_with_call(text: &str) -> bool {
     after_name.len() < text.len() && after_name.starts_with('(')
 }
 
+/// `+1:30`, which Excel refuses, unlike `-1:30`, `+$1:$30` and `+(1:30)`.
+fn has_plus_before_row(text: &str) -> bool {
+    text.strip_prefix('+').is_some_and(|rows| {
+        let after_row = rows.trim_start_matches(|sign: char| sign.is_ascii_digit());
+        after_row.len() < rows.len() && after_row.starts_with(':')
+    })
+}
+
 /// `+49-170-1234567`.
 fn looks_like_phone_number(text: &str) -> bool {
     let Some(number) = text.strip_prefix('+') else {
@@ -52,20 +60,6 @@ const fn is_number_or_operator(ast: &Ast) -> bool {
     )
 }
 
-/// A cell, a name, a table or a function.
-const fn is_word(ast: &Ast) -> bool {
-    !is_number_or_operator(ast)
-        && !matches!(
-            ast,
-            Ast::Str(_)
-                | Ast::Bool(_)
-                | Ast::Error(_)
-                | Ast::Missing
-                | Ast::InvalidRef
-                | Ast::Array(_)
-        )
-}
-
 /// A cell of a linked workbook that isn't there, or a table or column that isn't.
 fn is_unknown_reference(ast: &Ast) -> bool {
     if let Ast::Detached(reference) = ast {
@@ -91,6 +85,9 @@ impl CellStore {
             _ => return None,
         };
 
+        if has_plus_before_row(body) {
+            return None;
+        }
         // A pasted list with dashes is long, and reading it as formulas costs most of the edit.
         if !runs_words && has_word(body) {
             return None;
@@ -111,7 +108,7 @@ impl CellStore {
         })
     }
 
-    /// False also without any word, as in `+TRUE`.
+    /// True also without any word, as in `+TRUE`.
     fn knows_all_words(&self, ast: Ast, sheet_id: &SheetId, at: CellPos) -> bool {
         let Some(sheet) = self.tabs.with_id(sheet_id) else {
             return false;
@@ -133,7 +130,7 @@ impl CellStore {
             is_known &= self.knows_name(&written, sheet);
             None
         });
-        is_known && has_node(&bound, &is_word) && !has_node(&bound, &is_unknown_reference)
+        is_known && !has_node(&bound, &is_unknown_reference)
     }
 
     fn knows_name(&self, written: &WrittenName<'_>, sheet: SheetHandle) -> bool {
