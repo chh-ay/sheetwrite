@@ -5,9 +5,10 @@ export const TEXTS = {
   notices: {
     label: "Messages",
     notEntered: "“{text}” was not entered.",
-    cellsMoved: "“{text}” was not entered, because the cells have moved since you began to type.",
+    cellsMoved:
+      "“{text}” was not entered, because the cells have moved or been merged since you began to type.",
     selectionMoved:
-      "Nothing was changed, because the cells have moved since you selected them. Select them again.",
+      "Nothing was changed, because the cells have moved or been merged since you selected them. Select them again.",
     afterRefused: "“{text}” was not entered, because the formula before it was refused.",
     didNotFinish: "The change did not finish.",
     editAgain: "Edit again",

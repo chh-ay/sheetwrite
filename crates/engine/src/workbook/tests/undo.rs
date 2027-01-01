@@ -18,7 +18,7 @@ fn paged() -> Workbook {
         }
     }
     store.commit_sources();
-    Workbook::new(store, NewIds::new(1))
+    Workbook::new(store, Opening::new(1))
 }
 
 fn unsaved(workbook: &Workbook) -> usize {
@@ -72,7 +72,7 @@ fn a_joined_edit_leaves_somebody_elses_value() {
     let first = write(&mut workbook, "Data!A2", "[[1]]");
     write_as_other(&mut workbook, (1, 0), Content::Number(9.0));
     let options = EditOptions {
-        completes: Some(first.local_revision),
+        completes: Some(first.version),
         ..EditOptions::default()
     };
     let insert = edits_from_json(&format!("[{INSERT_ROW_1}]")).unwrap();
@@ -91,7 +91,7 @@ fn two_sheets() -> Workbook {
         let sheet = store.add_sheet(6, 12);
         store.set_sheet_name(sheet, id, name);
     }
-    let mut workbook = Workbook::new(store, NewIds::new(1));
+    let mut workbook = Workbook::new(store, Opening::new(1));
     write(&mut workbook, "Data!A1:B3", "[[1,2],[3,4],[5,6]]");
     write(&mut workbook, "Data!D5:E7", "[[1,2],[3,4],[5,6]]");
     workbook
@@ -287,7 +287,7 @@ fn a_check_says_what_the_edit_does() {
     let first = write(&mut workbook, "Data!A1", "[[1]]");
     workbook.undo(&UndoOptions::default());
     let options = EditOptions {
-        completes: Some(first.local_revision),
+        completes: Some(first.version),
         ..EditOptions::default()
     };
     let edits = || {
@@ -577,7 +577,7 @@ fn their_value_comes_back_with_the_row_that_i_deleted() {
     let first = write(&mut workbook, "Data!A2", "[[1]]");
     write_as_other(&mut workbook, (1, 0), Content::Number(9.0));
     let options = EditOptions {
-        completes: Some(first.local_revision),
+        completes: Some(first.version),
         ..EditOptions::default()
     };
     let delete = edits_from_json(r#"[{"action":"deleteCells","target":"Data!2:2"}]"#).unwrap();

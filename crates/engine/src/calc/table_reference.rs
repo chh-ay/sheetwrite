@@ -319,11 +319,8 @@ impl CellRange {
         let blank = [self, other]
             .into_iter()
             .find(|range| range.is_row_of_emptied_table());
-        let (row_start, row_end) =
-            blank.map_or((row_start, row_end), |row| (row.row_start, row.row_end));
-        Ok(Some(Self::new(
-            self.sheet, row_start, col_start, row_end, col_end,
-        )))
+        let (first, last) = blank.map_or((row_start, row_end), |row| (row.row_start, row.row_end));
+        Ok(Some(Self::new(self.sheet, first, col_start, last, col_end)))
     }
 }
 

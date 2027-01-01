@@ -33,11 +33,23 @@ class StoryWorkbook extends Workbook {
   readers = 0;
   listeners = 0;
   readonly #stop: () => void;
+  readonly #merge: (area: string) => void;
   #answers = Promise.withResolvers<void>();
 
   constructor(engine: Engine, sheets: readonly Sheet[]) {
     super(engine, sheets);
     this.#stop = () => engine.store.free();
+    this.#merge = (area) => {
+      const put = { id: `merge-${area}`, area };
+      const change = { type: "merge", sheetId: SHEET.id, put };
+      const answer = engine.store.changeObjects(JSON.stringify([change]), false);
+      if (JSON.parse(answer).refused) throw new Error(answer);
+    };
+  }
+
+  /** Until an edit can do it. One sees it after the next change. */
+  merge(area: string): void {
+    this.#merge(area);
   }
 
   /** As after a fault in Rust: every call throws from now on. */

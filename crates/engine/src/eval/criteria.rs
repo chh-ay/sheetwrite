@@ -276,14 +276,15 @@ fn criteria_number(text: &str) -> Option<f64> {
 pub(crate) fn sum_range_extent(sum: CellRange, rows: u32, columns: u32) -> CellRange {
     // An emptied table reads as one blank row. More rows are those of the sheet from there on,
     // or still that one if the table has no place for it.
-    let sum = match sum.in_place() {
+    let start = match sum.in_place() {
         Ok(placed) if rows > 1 => placed,
         _ => sum,
     };
-    let row_end = if sum.is_row_of_emptied_table() {
-        sum.row_start
+    let row_end = if start.is_row_of_emptied_table() {
+        start.row_start
     } else {
-        sum.row_start
+        start
+            .row_start
             .saturating_add(rows.saturating_sub(1))
             .min(SHEET_ROWS - 1)
     };
@@ -291,7 +292,7 @@ pub(crate) fn sum_range_extent(sum: CellRange, rows: u32, columns: u32) -> CellR
         .col_start
         .saturating_add(columns.saturating_sub(1))
         .min(SHEET_COLS - 1);
-    CellRange::new(sum.sheet, sum.row_start, sum.col_start, row_end, col_end)
+    CellRange::new(sum.sheet, start.row_start, sum.col_start, row_end, col_end)
 }
 
 /// A wildcard lookup key, parsed once and matched against many candidates. A key without wildcards

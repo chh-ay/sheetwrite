@@ -3,7 +3,8 @@
 use std::collections::VecDeque;
 
 use sheetwrite_document::{
-    ChangeRefusal, Direction, FormulaReferences, OthersChange, PassingChanges, StepLimits, UndoStep,
+    ChangeRefusal, Direction, FormulaReferences, OthersChange, PassingChanges, StepLimits,
+    UndoStep, Version,
 };
 
 /// The newest step is the last one of each list.
@@ -69,8 +70,8 @@ impl Steps {
         }
     }
 
-    pub(super) fn place_of(&self, revision: u32) -> StepPlace {
-        let is_it = |step: &UndoStep| step.revision() == revision;
+    pub(super) fn place_of(&self, version: Version) -> StepPlace {
+        let is_it = |step: &UndoStep| step.version() == version;
         if self.undo.back().is_some_and(is_it) {
             StepPlace::Newest
         } else if self.redo.iter().any(is_it) {

@@ -385,12 +385,7 @@ impl SafetyWalk<'_> {
     /// A call the formula left unbound can be a defined name's LAMBDA, whose formula is walked
     /// once.
     fn unknown_call_refused(&mut self, name: &str, depth: usize) -> bool {
-        if self
-            .store
-            .custom_functions
-            .as_deref()
-            .is_some_and(|functions| functions.contains_key(&name.to_ascii_uppercase()))
-        {
+        if self.store.has_custom_function(name) {
             return self.refuse(FormulaPreviewStatus::UnsafeFunction);
         }
 

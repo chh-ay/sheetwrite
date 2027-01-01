@@ -127,8 +127,10 @@ impl CellRange {
             row_end,
             col_end,
         };
-        // Whoever computes another area from this one has to ask for its place first.
-        debug_assert!(!range.is_row_of_emptied_table() || row_end == row_start);
+        debug_assert!(
+            !range.is_row_of_emptied_table() || row_end == row_start,
+            "an area computed from an emptied table begins at its place, see `in_place`"
+        );
         range
     }
 

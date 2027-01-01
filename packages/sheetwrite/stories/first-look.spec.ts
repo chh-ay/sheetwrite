@@ -88,16 +88,18 @@ for (const [what, move] of Object.entries(moves)) {
 test("a formula whose answer comes late is made once", async ({ page }) => {
   await openStory(page);
   await press(page, first, 5, 3);
-  const revision = await page.evaluate(() => {
-    firstLook!.workbook.holdAnswers();
-    return firstLook!.workbook.revision;
+  await page.evaluate(() => {
+    const { workbook } = firstLook!;
+    workbook.holdAnswers();
+    let changeCount = 0;
+    workbook.subscribe(() => Object.assign(globalThis, { changeCount: ++changeCount }));
   });
   await page.keyboard.type("=1+1");
   await page.keyboard.press("Enter");
   await expect.poll(() => textAt(page, 5, 3)).toBe("2");
   await page.evaluate(() => firstLook!.workbook.releaseAnswers());
   await expect.poll(() => page.evaluate(() => firstLook!.state.draft)).toBeNull();
-  expect(await page.evaluate(() => firstLook!.workbook.revision)).toBe(revision + 1);
+  expect(await page.evaluate(() => Reflect.get(globalThis, "changeCount"))).toBe(1);
 });
 
 test("what is typed in any way while a formula waits goes into the next cells", async ({
@@ -442,6 +444,58 @@ test("a number that is wider than its cell is shortened or shows #, and never lo
   expect(isIn(formatted, /^#{3,}$/)).toBe(true);
 });
 
+test("a merged cell is drawn as one, with the borders of the cells at its edges", async ({
+  page,
+}) => {
+  await openStory(page);
+  const colors = await page.evaluate(async () => {
+    const { workbook, nextFrame } = firstLook!;
+    const border = { style: "thick", color: "#cf222e" } as const;
+    workbook.merge("D5:E6");
+    await workbook.edit([
+      { action: "setCellStyle", target: "Data!D5", style: { fill: { solid: "#fff8c5" } } },
+      { action: "setCellStyle", target: "Data!E6", style: { borders: { left: border } } },
+      { action: "setCellStyle", target: "Data!D6:E6", style: { borders: { bottom: border } } },
+    ]);
+    await nextFrame();
+    const canvas = document.querySelector<HTMLCanvasElement>("#first canvas")!;
+    const colorAt = (x: number, y: number): string => {
+      const at = [x * devicePixelRatio, y * devicePixelRatio] as const;
+      const { data } = canvas.getContext("2d")!.getImageData(...at, 1, 1);
+      return [...data.subarray(0, 3)].join();
+    };
+    const [left, top] = [48 + 3 * 92, 24 + 4 * 21];
+    return {
+      betweenColumns: colorAt(left + 91, top + 30),
+      betweenRows: colorAt(left + 130, top + 20),
+      below: colorAt(left + 130, top + 41),
+    };
+  });
+  const fill = "255,248,197";
+  expect(colors).toEqual({ betweenColumns: fill, betweenRows: fill, below: "207,34,46" });
+});
+
+test("a wrapped text breaks behind a blank, and its first line can be read", async ({ page }) => {
+  await openStory(page);
+  const drawn = await page.evaluate(async () => {
+    const drawn: string[] = [];
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...call) {
+      drawn.push(call[0]);
+      fillText.apply(this, call);
+    };
+    const { status } = await firstLook!.workbook.edit([
+      { action: "enterText", target: "Data!C5", text: "Delivered by the morning train" },
+      { action: "setCellStyle", target: "Data!C5", style: { alignment: { wrapText: true } } },
+    ]);
+    await firstLook!.nextFrame();
+    return [status, ...drawn];
+  });
+  expect(drawn[0]).toBe("changed");
+  expect(drawn.some((text) => /^Delivered( by)? $/.test(text))).toBe(true);
+  expect(drawn).not.toContain("Delivered by the morning train");
+});
+
 for (const pixelRatio of [1, 1.5, 2]) {
   for (const search of ["", "?frozen"]) {
     test(`a scrolled picture equals a fresh one, at ${pixelRatio} pixels${search}`, async ({
@@ -454,6 +508,7 @@ for (const pixelRatio of [1, 1.5, 2]) {
       const styled = await page.evaluate(async () => {
         const line = { style: "medium", color: "#cf222e" } as const;
         const dashed = { style: "dashed" } as const;
+        for (const area of ["C8:E11", "B13:B60", "G20:T21"]) firstLook!.workbook.merge(area);
         const { status } = await firstLook!.workbook.edit([
           {
             action: "setCellStyle",

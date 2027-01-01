@@ -1,6 +1,6 @@
 import type { Pen } from "#grid/paint/pen";
 import type { Look, Looks } from "#grid/paint/theme";
-import { type Area, areaBetween, contains, isOneCell } from "#grid/selection";
+import { type Area, contains, isOneCell } from "#grid/selection";
 import { type Cell, type GridState, typingIn } from "#grid/state";
 import type { Box, Region, Viewport } from "#grid/viewport";
 
@@ -13,6 +13,8 @@ export interface WaitingText {
   readonly cell: Cell;
   readonly text: string;
   readonly look: Look;
+  /** The cell with all that is merged with it. */
+  readonly block: Area;
 }
 
 /** What lies over the cells: texts that wait for their answer, and the selection. */
@@ -33,19 +35,21 @@ export class OverPainter {
     this.#drawSelection(state);
   }
 
-  /** What somebody has entered is seen at once, also when its answer takes longer. */
-  #drawWaiting({ cell, text, look }: WaitingText): void {
-    // A cell under a header or a frozen pane must not shine through.
-    const pane = this.#viewport.paneOf(cell);
-    if (!pane) return;
-
+  /**
+   * What somebody has entered is seen at once, also when its answer takes longer. As the cells, it's
+   * drawn in each pane for itself, because frozen lines can cut through a merged cell.
+   */
+  #drawWaiting({ text, look, block }: WaitingText): void {
     const { background } = this.#looks.theme;
-    const box = this.#viewport.boxOf(cell);
-    this.#pen.clipped(pane, () => {
-      const inside = { ...box, width: box.width - 1, height: box.height - 1 };
-      this.#pen.fill(inside, look.fill ?? background);
-      this.#pen.text(text, box, look, "left");
-    });
+    for (const region of this.#viewport.regions()) {
+      if (region.holds !== "cells") continue;
+      const box = this.#viewport.boxIn(region, block);
+      this.#pen.clipped(region.box, () => {
+        const inside = { ...box, width: box.width - 1, height: box.height - 1 };
+        this.#pen.fill(inside, look.fill ?? background);
+        this.#pen.text(text, box, look, "left");
+      });
+    }
   }
 
   #drawSelection(state: GridState): void {
@@ -61,21 +65,21 @@ export class OverPainter {
         for (const area of areas) {
           if (region.holds !== "cells") this.#markHeader(region, area);
           else if (isOne) this.#drawOutline(region, area);
-          else this.#drawArea(region, area, selection.activeCell);
+          else this.#drawArea(region, area, selection.activeBlock);
         }
       });
     }
   }
 
   /** The active cell stays without a fill, so that one sees where typing goes. */
-  #drawArea(region: Region, area: Area, activeCell: Cell): void {
+  #drawArea(region: Region, area: Area, activeBlock: Area): void {
     const { paint } = this.#pen;
     const { x, y, width, height } = this.#inSight(region, area);
     paint.fillStyle = this.#looks.theme.selectionFill;
     paint.beginPath();
     paint.rect(x, y, width, height);
-    if (contains(area, activeCell)) {
-      const cell = this.#inSight(region, areaBetween(activeCell, activeCell, null));
+    if (contains(area, activeBlock.first)) {
+      const cell = this.#inSight(region, activeBlock);
       paint.rect(cell.x, cell.y, cell.width, cell.height);
     }
     paint.fill("evenodd");

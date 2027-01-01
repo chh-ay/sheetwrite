@@ -68,6 +68,11 @@ export class Viewport {
     this.scrollLeft = 0;
   }
 
+  /** The shown sheet may have got more or fewer rows. One stays where one is. */
+  updateSheet(sheet: Sheet): void {
+    this.#sheet = sheet;
+  }
+
   withWholeLines(area: Area): Area {
     return withWholeLines(area, this.#sheet);
   }
@@ -157,6 +162,19 @@ export class Viewport {
     };
   }
 
+  /** Of a merged cell, from its first to its last one. Its frozen part always stays in sight. */
+  boxOfBlock({ first, last }: Area): Box {
+    const { x, y } = this.boxOf(first);
+    const end = this.boxOf(last);
+    const { rows, columns } = this.frozen;
+    const { x: frozenRight, y: frozenBottom } = this.#frozenEnd;
+    const isCutDown = first.column < columns && last.column >= columns;
+    const isCutAcross = first.row < rows && last.row >= rows;
+    const right = Math.max(end.x + end.width, isCutDown ? frozenRight : 0);
+    const bottom = Math.max(end.y + end.height, isCutAcross ? frozenBottom : 0);
+    return { x, y, width: right - x, height: bottom - y };
+  }
+
   /** Where an area lies in a pane, also as far as it isn't in sight there. */
   boxIn({ scrollsRows, scrollsColumns }: Region, { first, last }: Area): Box {
     return {
@@ -191,10 +209,22 @@ export class Viewport {
 
     const isCorner = isRowNumber && isColumnTitle;
     const line = isRowNumber ? "rows" : "columns";
+    const inSight = this.#firstInSight;
     return {
-      cell: { row: isColumnTitle ? 0 : row, column: isRowNumber ? 0 : column },
+      cell: {
+        row: isColumnTitle ? inSight.row : row,
+        column: isRowNumber ? inSight.column : column,
+      },
       whole: isRowNumber || isColumnTitle ? line : null,
       isCorner,
+    };
+  }
+
+  /** The first that isn't cut off. In a pressed line, typing goes there, as in Excel. */
+  get #firstInSight(): Cell {
+    return {
+      row: this.frozen.rows > 0 ? 0 : Math.ceil(this.scrollTop / ROW_HEIGHT),
+      column: this.frozen.columns > 0 ? 0 : Math.ceil(this.scrollLeft / COLUMN_WIDTH),
     };
   }
 

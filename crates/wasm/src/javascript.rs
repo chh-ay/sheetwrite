@@ -1,9 +1,16 @@
-//! What JavaScript gives the engine: the time, a random seed and bytes; and
+//! What JavaScript gives the engine: the time, random numbers and bytes; and
 //! what the engine's errors become there.
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_document::Opening;
 use sheetwrite_engine::{ChosenClock, Clock, TransferSource};
-use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = crypto, js_name = getRandomValues, catch)]
+    fn fill_with_random(bytes: &mut [u8]) -> Result<(), JsValue>;
+}
 
 const MILLISECONDS_PER_MINUTE: f64 = 60_000.0;
 
@@ -32,6 +39,15 @@ pub(crate) fn chosen_clock() -> Result<ChosenClock, JsError> {
 )]
 pub(crate) fn random_seed() -> u64 {
     (js_sys::Math::random() * (1u64 << MATH_RANDOM_BITS) as f64) as u64
+}
+
+/// `Math.random` has too few bits for a number that must never come twice.
+pub(crate) fn new_opening() -> Result<Opening, JsError> {
+    let mut bytes = [0; size_of::<u64>()];
+    fill_with_random(&mut bytes).map_err(|_| {
+        JsError::new("Sheetwrite: a workbook needs crypto.getRandomValues, which is missing here")
+    })?;
+    Ok(Opening::new(u64::from_le_bytes(bytes)))
 }
 
 /// An engine error for an export to return. wasm-bindgen throws it once the

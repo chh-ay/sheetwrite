@@ -3,7 +3,7 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     apply_edits, check_edits, edits_from_json, Change, EditOptions, EditStatus, MoveChange, NewIds,
-    OnRefusedCell, ProblemCode, SheetId, Undo,
+    OnRefusedCell, Opening, ProblemCode, SheetId, Undo,
 };
 
 use super::{apply, codes, open, paged_store, put, size, store, without_numbers, write};
@@ -686,7 +686,7 @@ fn a_locked_cell_keeps_the_whole_result_out() {
     ] {
         for options in [&EditOptions::default(), &skipping] {
             let list = edits_from_json(&changed).unwrap();
-            let refused = open(&mut store, &NewIds::new(1), |workbook| {
+            let refused = open(&mut store, &NewIds::new(Opening::new(1)), |workbook| {
                 apply_edits(list, workbook, options)
             });
             assert_eq!(refused.0.status, EditStatus::Refused, "{changed}");

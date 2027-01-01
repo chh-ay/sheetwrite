@@ -873,7 +873,6 @@ impl CellStore {
 
     #[inline(never)]
     pub fn commit_sources(&mut self) -> i32 {
-        self.edit.commit_count = self.edit.commit_count.wrapping_add(1);
         if self.edit.is_in_last_load() {
             self.name_columns_after_load();
         }
