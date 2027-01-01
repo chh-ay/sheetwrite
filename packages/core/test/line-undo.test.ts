@@ -322,7 +322,10 @@ test("redone edits find the columns that a redone insert gave a table", () => {
   const { store, controller, edit, text } = openDocument();
   expect(edit(...AROUND_THE_CELLS)).toBe("applied");
   const sales = () =>
-    store.getWorkbook().sheets.find(({ id }) => id === "c")!.tables!.find(({ id }) => id === "sales")!;
+    store
+      .getWorkbook()
+      .sheets.find(({ id }) => id === "c")!
+      .tables!.find(({ id }) => id === "sales")!;
   const edits: (() => DocumentOp)[] = [
     () => column("n1"),
     () => column("n2"),

@@ -557,6 +557,7 @@ describe("native XLSX workbook tables", () => {
     );
   });
 
+  // The engine leaves such a table out. Only the grid of 0.8 still reads tables by itself.
   it("refuses a table that has the name of a defined name, as Excel does", async () => {
     const imported = backend.fromXlsxWorkbook(
       native_table_package(
@@ -568,6 +569,6 @@ describe("native XLSX workbook tables", () => {
       ),
     );
 
-    await expect(imported).rejects.toThrow("its name is taken in xl/tables/table1.xml");
+    await expect(imported).rejects.toThrow("Sales, because a table has the same name");
   });
 });

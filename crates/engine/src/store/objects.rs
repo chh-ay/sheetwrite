@@ -10,7 +10,7 @@ use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_from};
 use crate::formula_slots::FormulaBits;
-use crate::store::new_names::{write_cells_of_tables, write_new_names};
+use crate::store::new_names::{write_cells_of_tables, write_lost_names, write_new_names};
 use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
@@ -366,6 +366,27 @@ impl CellStore {
             }
             WithoutTable::Nothing => Ok(()),
         }
+    }
+
+    /// After a move: `#REF!` for the tables and columns that it took away, where the formulas
+    /// of objects name them. `before` has what moving the cells back doesn't restore. Returns
+    /// what undoes it, if there was anything to write.
+    pub(crate) fn write_lost_references(
+        &mut self,
+        before: &ObjectChanges,
+    ) -> Result<Option<DocumentChanges>, DocumentRefusal> {
+        let document = &mut self.objects.document;
+        let patches = write_lost_names(document, before, &self.bindings.tables)?;
+        if patches.is_empty() {
+            return Ok(None);
+        }
+
+        let undo = DocumentChanges {
+            patches,
+            ..DocumentChanges::default()
+        };
+        self.objects_changed(&undo.objects_before(), WithoutTable::Nothing);
+        Ok(Some(undo))
     }
 
     /// Changes objects and settings together, or none of them.

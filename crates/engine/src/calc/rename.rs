@@ -77,12 +77,20 @@ pub(crate) fn refresh_table_refs(ast: &mut Ast, table: u16, refresh: &TableRefre
     ast.fold_children_mut(&mut |child| refresh_table_refs(child, table, refresh))
 }
 
-/// The new name of a table. `None` when it stays.
-pub(crate) type NewTableName<'f, 'n> = dyn Fn(&str) -> Option<&'n str> + 'f;
+/// What became of a table or a column that a formula names.
+#[derive(Clone, Copy)]
+pub(crate) enum NameAfter<'n> {
+    Called(&'n str),
+    /// Every reference with it is `#REF!`.
+    Gone,
+}
 
-/// The new name of a column, asked with the old name of its table, which is empty for
-/// brackets without one. `None` when it stays.
-pub(crate) type NewColumnName<'f, 'n> = dyn Fn(&str, &str) -> Option<&'n str> + 'f;
+/// Asked with the old name of a table. `None` when it stays.
+pub(crate) type NewTableName<'f, 'n> = dyn Fn(&str) -> Option<NameAfter<'n>> + 'f;
+
+/// Asked with the old names of a table, which is empty for brackets without one, and of a
+/// column. `None` when it stays.
+pub(crate) type NewColumnName<'f, 'n> = dyn Fn(&str, &str) -> Option<NameAfter<'n>> + 'f;
 
 /// All tables and columns get their new names at once, so two can trade theirs. For a tree
 /// whose table references no table binds. Returns whether it changed.
@@ -99,9 +107,15 @@ pub(crate) fn rename_tables_in(
         if used.is_called || used.on_sheet.is_some() {
             return None;
         }
-        let whole = WrittenTableRef::whole(Cow::Borrowed(new_table(used.name)?));
+        let after = new_table(used.name)?;
         is_changed = true;
-        Some(Ast::UnresolvedStructured(Box::new(whole.into_owned())))
+        Some(match after {
+            NameAfter::Called(name) => {
+                let whole = WrittenTableRef::whole(Cow::Borrowed(name));
+                Ast::UnresolvedStructured(Box::new(whole.into_owned()))
+            }
+            NameAfter::Gone => Ast::InvalidRef,
+        })
     });
 
     is_changed
@@ -115,25 +129,41 @@ fn rename_table_refs(
     let Ast::UnresolvedStructured(reference) = ast else {
         return ast.fold_children_mut(&mut |child| rename_table_refs(child, new_table, new_column));
     };
-    let table = reference.table.as_deref();
-    let owner = table.unwrap_or("");
-    let current_names = reference.brackets.columns.as_ref().try_map(|written| {
-        let current = new_column(owner, written).unwrap_or(written);
-        Some(Cow::Owned(current.to_owned()))
-    });
-    let Some(columns) = current_names else {
-        return false;
-    };
-    let renamed = WrittenTableRef {
-        table: table.map(|name| Cow::Owned(new_table(name).unwrap_or(name).to_owned())),
-        brackets: TableBrackets {
-            rows: reference.brackets.rows,
-            columns,
-        },
+    let Some(renamed) = renamed_table_ref(reference, new_table, new_column) else {
+        *ast = Ast::InvalidRef;
+        return true;
     };
     let is_changed = renamed != **reference;
     **reference = renamed;
     is_changed
+}
+
+/// `None` when the table or a column of it is gone.
+fn renamed_table_ref(
+    reference: &WrittenTableRef<'_>,
+    new_table: &NewTableName<'_, '_>,
+    new_column: &NewColumnName<'_, '_>,
+) -> Option<WrittenTableRef<'static>> {
+    let current = |written: &str, after: Option<NameAfter<'_>>| match after {
+        Some(NameAfter::Called(name)) => Some(Cow::Owned(name.to_owned())),
+        Some(NameAfter::Gone) => None,
+        None => Some(Cow::Owned(written.to_owned())),
+    };
+
+    let owner = reference.table.as_deref().unwrap_or("");
+    let written_columns = reference.brackets.columns.as_ref();
+    let columns = written_columns.try_map(|name| current(name, new_column(owner, name)))?;
+    let table = match reference.table.as_deref() {
+        Some(name) => Some(current(name, new_table(name))?),
+        None => None,
+    };
+    Some(WrittenTableRef {
+        table,
+        brackets: TableBrackets {
+            rows: reference.brackets.rows,
+            columns,
+        },
+    })
 }
 
 type TableRefVisit<'a> = dyn FnMut(Option<&StructuredRef>) + 'a;

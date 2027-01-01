@@ -16,6 +16,7 @@ use sheetwrite_document::{
     TypedHeaders,
 };
 
+use crate::calc::NameAfter;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::rename_columns;
 use crate::store::tables::header_text;
@@ -389,7 +390,7 @@ fn with_new_names(
         } else {
             renamed.iter().find(|table| same_name(&table.name, owner))
         };
-        table?.name_after(column)
+        table?.name_after(column).map(NameAfter::Called)
     })
 }
 

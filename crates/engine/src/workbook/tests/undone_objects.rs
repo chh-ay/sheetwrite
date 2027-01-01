@@ -1,5 +1,7 @@
+use sheetwrite_base::Area;
 use sheetwrite_document::{
-    Change, DocumentObject, EditStatus, ObjectScope, ObjectType, ProblemCode, SheetId, UndoOptions,
+    Change, DocumentObject, EditStatus, ObjectScope, ObjectType, ProblemCode, SheetId,
+    TableColumns, UndoOptions,
 };
 
 use super::undo::protect_sheet;
@@ -479,34 +481,6 @@ fn add_objects(workbook: &mut Workbook, objects: &[&str]) {
 /// Undoes the edits and redoes them twice. Compares texts, results, names, and the areas and
 /// columns of tables, because a shorter range gives a wrong total without any sign.
 fn check_undo_and_redo(workbook: &mut Workbook, edits: &[String]) {
-    let seen = |workbook: &Workbook| {
-        let store = workbook.store();
-        let places = (0..16).flat_map(|row| (0..6).map(move |column| (row, column)));
-        let cells = places.map(|(row, column)| {
-            let cell = store.get_cell(0, row, column);
-            (
-                formula_text(store, 0, row, column),
-                cell.string(),
-                cell.num(),
-            )
-        });
-        let sheet = ObjectScope::Sheet(SheetId::new("s1").unwrap());
-        let objects = store.document().objects();
-        let tables: Vec<_> = objects
-            .iter(&sheet, ObjectType::Table)
-            .map(|object| {
-                let DocumentObject::Table(table) = object else {
-                    unreachable!("only tables were asked for");
-                };
-                (table.area, table.columns.clone())
-            })
-            .collect();
-        (
-            cells.collect::<Vec<_>>(),
-            store.sheet_objects(0, "name"),
-            tables,
-        )
-    };
     let before = seen(workbook);
 
     make(workbook, &edits.join(","));
@@ -517,6 +491,57 @@ fn check_undo_and_redo(workbook: &mut Workbook, edits: &[String]) {
         workbook.redo(&UndoOptions::default());
         assert_eq!(seen(workbook), edited, "{edits:?}");
     }
+}
+
+/// As [`check_undo_and_redo`], with a step for each edit.
+fn check_undo_and_redo_one_by_one(workbook: &mut Workbook, edits: &[String]) {
+    let mut states = vec![seen(workbook)];
+    for edit in edits {
+        make(workbook, edit);
+        states.push(seen(workbook));
+    }
+
+    for _ in 0..2 {
+        for state in states.iter().rev().skip(1) {
+            workbook.undo(&UndoOptions::default());
+            assert_eq!(seen(workbook), *state, "undo in {edits:?}");
+        }
+        for state in states.iter().skip(1) {
+            workbook.redo(&UndoOptions::default());
+            assert_eq!(seen(workbook), *state, "redo in {edits:?}");
+        }
+    }
+}
+
+/// Of each cell its formula, text and number; then names and rules, and the area and the
+/// columns of each table.
+type Seen = (
+    Vec<(String, Option<String>, f64)>,
+    [Option<String>; 2],
+    Vec<(Area, TableColumns)>,
+);
+
+fn seen(workbook: &Workbook) -> Seen {
+    let store = workbook.store();
+    let places = (0..16).flat_map(|row| (0..6).map(move |column| (row, column)));
+    let cells = places.map(|(row, column)| {
+        let cell = store.get_cell(0, row, column);
+        (
+            formula_text(store, 0, row, column),
+            cell.string(),
+            cell.num(),
+        )
+    });
+    let sheet = ObjectScope::Sheet(SheetId::new("s1").unwrap());
+    let objects = store.document().objects();
+    let tables = objects.iter(&sheet, ObjectType::Table).map(|object| {
+        let DocumentObject::Table(table) = object else {
+            unreachable!("only tables were asked for");
+        };
+        (table.area, table.columns.clone())
+    });
+    let texts = ["name", "conditionalFormat"].map(|own| store.sheet_objects(0, own));
+    (cells.collect(), texts, tables.collect())
 }
 
 /// #2456: 10 to 50 under a header in B and C, as plain cells and as the table `Sales`. In 0.8.1,
@@ -604,21 +629,68 @@ fn formulas_read_a_deleted_table_column_again_after_the_undo() {
         ],
         vec![name_b1("Count"), pull("B1:B3", "left")],
         vec![pull("B1:B3", "left"), name_b1("Units")],
+        // Another column or table takes the name of one that is gone.
+        vec![delete("B:B"), name_b1("Units")],
+        vec![
+            delete("1:3"),
+            r#"{"action":"writeCells","target":"Data!A4:B5","values":[["Units","Item"],[7,8]]}"#
+                .to_owned(),
+            r#"{"action":"createTable","target":"Data!A4:B5","hasHeaderRow":true,"name":"Sales"}"#
+                .to_owned(),
+        ],
     ] {
-        let mut workbook = empty();
-        let values = r#"[["Item","Units","Price"],[1,2,3],[10,20,30]]"#;
-        write(&mut workbook, "Data!A1:C3", values);
-        let table = r#"{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A1:C3","columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Units"},{"id":"c3","name":"Price"}]}}"#;
-        let name = r#"{"type":"name","sheetId":"s1","put":{"id":"n1","name":"Total","target":{"formula":"=SUM(Sales[Item])"}}}"#;
-        add_objects(&mut workbook, &[table, name]);
-        let formulas = r#"[[{"formula":"=SUM(Sales[Item])"}],[{"formula":"=SUM(Sales[Units])"}],[{"formula":"=SUM(Sales[Price])"}],[{"formula":"=SUM(B2:B3)"}],[{"formula":"=IFERROR(SUM(Sales[#Totals]),7)"}],[{"formula":"=Total"}]]"#;
-        write(&mut workbook, "Data!E1:E6", formulas);
-        write(
-            &mut workbook,
-            "Data!B5",
-            r#"{"formula":"=SUM(Sales[Units])"}"#,
-        );
-
+        let mut workbook = with_readers_of_sales();
         check_undo_and_redo(&mut workbook, &edits);
+
+        let mut workbook = with_readers_of_sales();
+        check_undo_and_redo_one_by_one(&mut workbook, &edits);
     }
+}
+
+/// A name would read the wrong cells without a sign, where a cell shows `#REF!`.
+#[test]
+fn a_name_and_a_rule_say_what_a_cell_says_about_a_lost_column() {
+    for (edit, rule) in [
+        (delete("B:B"), "=SUM(#REF!)>#REF!"),
+        (pull("B1:B3", "left"), "=SUM(#REF!)>B9"),
+        (delete("1:3"), "=SUM(#REF!)>B6"),
+        (pull("A1:C3", "up"), "=SUM(#REF!)>B6"),
+        (
+            r#"{"action":"resizeTable","name":"Sales","target":"Data!A1:A3"}"#.to_owned(),
+            "=SUM(#REF!)>B9",
+        ),
+    ] {
+        let mut workbook = with_readers_of_sales();
+
+        make(&mut workbook, &edit);
+
+        let store = workbook.store();
+        let names = store.sheet_objects(0, "name").unwrap();
+        assert!(
+            names.contains(r#""formula":"=SUM(#REF!)""#),
+            "{edit}: {names}"
+        );
+        let rules = store.sheet_objects(0, "conditionalFormat").unwrap();
+        assert!(rules.contains(rule), "{edit}: {rules}");
+    }
+}
+
+fn with_readers_of_sales() -> Workbook {
+    let mut workbook = empty();
+    let values = r#"[["Item","Units","Price"],[1,2,3],[10,20,30]]"#;
+    write(&mut workbook, "Data!A1:C3", values);
+    let table = r#"{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A1:C3","columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Units"},{"id":"c3","name":"Price"}]}}"#;
+    let name = r#"{"type":"name","sheetId":"s1","put":{"id":"n1","name":"Total","target":{"formula":"=SUM(Sales[Item])"}}}"#;
+    let units = r#"{"type":"name","sheetId":"s1","put":{"id":"n2","name":"Pieces","target":{"formula":"=SUM(Sales[Units])"}}}"#;
+    let rule = r#"{"type":"conditionalFormat","sheetId":"s1","put":{"id":"f1","priority":1,"areas":["C9:C12"],"condition":{"formula":"=SUM(Sales[Units])>B9"},"style":{"font":{"bold":true}}}}"#;
+    add_objects(&mut workbook, &[table, name, units, rule]);
+    let formulas = r#"[[{"formula":"=SUM(Sales[Item])"}],[{"formula":"=SUM(Sales[Units])"}],[{"formula":"=SUM(Sales[Price])"}],[{"formula":"=SUM(B2:B3)"}],[{"formula":"=IFERROR(SUM(Sales[#Totals]),7)"}],[{"formula":"=Total"}]]"#;
+    write(&mut workbook, "Data!E1:E6", formulas);
+    write(
+        &mut workbook,
+        "Data!B5",
+        r#"{"formula":"=SUM(Sales[Units])"}"#,
+    );
+    write(&mut workbook, "Data!F1", r#"{"formula":"=Pieces"}"#);
+    workbook
 }

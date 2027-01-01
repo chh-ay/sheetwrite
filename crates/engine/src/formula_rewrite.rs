@@ -13,8 +13,8 @@ use crate::calc::{
     area, bind_defined_names, lex_token, parse, parse_a1, refresh_table_refs, rename_tables_in,
     resolve_structured_refs, sheet_name_key, sheet_name_needs_quotes, translate_relative_refs,
     write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func,
-    NewColumnName, NewTableName, NodeVisit, StructuredRef, TableBinder, Tok, WrittenNames,
-    WrittenTableRef, LAMBDA_CALL,
+    NameAfter, NewColumnName, NewTableName, NodeVisit, StructuredRef, TableBinder, Tok,
+    WrittenNames, WrittenTableRef, LAMBDA_CALL,
 };
 use crate::cell_area::{area_at, area_between};
 use crate::cell_move::{shifted_cells, CellMove, Fate};
@@ -223,7 +223,7 @@ pub fn rename_structured_reference(
     let name_after = |name: &str| {
         let mut names = before.iter().zip(after);
         let (_, now) = names.find(|(old, _)| same_name(old, name))?;
-        Some(now.as_str())
+        Some(NameAfter::Called(now))
     };
     let table_after = name_after("");
     let new_column = |owner: &str, name: &str| {

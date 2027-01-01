@@ -34,14 +34,6 @@ const ACTIONS: [&str; 24] = [
     r#"{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{"name":"Orders","area":"A1:C4","columns":[{"id":"a","name":"Item"},{"id":"b","name":"Units"},{"id":"c","name":"Price"}]}}"#,
 ];
 
-/// A known fault. The name `Total` keeps the text `Sales[Units]` when that column goes. So it
-/// reads the next column that gets the name `Units`, and follows it when an undo takes the
-/// name away again.
-const NAME_OF_A_REMOVED_COLUMN: (&str, &str) = (
-    r#"{"action":"deleteCells","target":"Data!B:B"}"#,
-    r#"{"action":"writeCells","target":"Data!A1:B2","values":[["Units","Item"],[1,2]]}"#,
-);
-
 /// `Sales` in A1:C4 and `Other` in E1:F3, values for a new table in A8:B10, and formulas
 /// and a name that read both tables.
 fn workbook() -> CellStore {
@@ -154,7 +146,7 @@ fn two_changes_do_the_same_in_one_edit_and_in_two() {
     let all = ACTIONS
         .iter()
         .flat_map(|first| ACTIONS.map(|second| (*first, second)));
-    for (first, second) in all.filter(|pair| *pair != NAME_OF_A_REMOVED_COLUMN) {
+    for (first, second) in all {
         if let Some(wrong) = differences_of_pair(&start, first, second) {
             assert!(wrong.is_empty(), "{first}\n{second}\n{}", wrong.join("\n"));
             compared += 1;
