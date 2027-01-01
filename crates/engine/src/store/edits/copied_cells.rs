@@ -1,7 +1,7 @@
 //! What a copy of cells takes along, and what a paste makes of the formats.
 
 use sheetwrite_document::{
-    CopiedCells, CopiedStyles, SheetArea, SheetId, Style, StyleId, StyleRuns,
+    ChangeRefusal, CopiedCells, CopiedStyles, SheetArea, SheetId, Style, StyleId, StyleRuns,
 };
 
 use super::held_cells::cells_of;
@@ -13,10 +13,14 @@ impl CellStore {
         &mut self,
         cells: &SheetArea,
         is_values: bool,
-    ) -> Option<CopiedCells> {
-        let sheet = self.tabs.with_id(&cells.sheet_id)?;
+    ) -> Result<CopiedCells, ChangeRefusal> {
+        let sheet_id = &cells.sheet_id;
+        let sheet = self
+            .tabs
+            .with_id(sheet_id)
+            .ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
         let area = cells.area;
-        let content = self.copied_content(sheet, area, is_values).ok()?;
+        let content = self.copied_content(sheet, area, is_values)?;
 
         let mut shown = Vec::new();
         for column in columns_of(area) {
@@ -25,11 +29,12 @@ impl CellStore {
                 shown.extend(cells_of(alike.area).map(|_| number));
             }
         }
-        let styles = StyleRuns::new(area, shown)?;
+        let styles =
+            StyleRuns::new(area, shown).ok_or(ChangeRefusal::Fault("the styles of a copy"))?;
         let column_styles = columns_of(area)
-            .map(|column| self.style_of_column(&cells.sheet_id, column).number())
+            .map(|column| self.style_of_column(sheet_id, column).number())
             .collect();
-        Some(CopiedCells {
+        Ok(CopiedCells {
             content,
             styles,
             column_styles,
@@ -43,7 +48,7 @@ impl CellStore {
         pasted: &StyleRuns,
         parts: CopiedStyles,
         keeps_locks: bool,
-    ) -> Option<StyleRuns> {
+    ) -> Result<StyleRuns, ChangeRefusal> {
         let cells = SheetArea {
             sheet_id: sheet_id.clone(),
             area: pasted.area(),
@@ -64,7 +69,9 @@ impl CellStore {
                 (_, (_, None)) => None,
                 (_, (shown, Some(number))) => {
                     let new = StyleId::from_number(number);
-                    let style = self.pasted_style(new, shown, parts, keeps_locks)?;
+                    let style = self
+                        .pasted_style(new, shown, parts, keeps_locks)
+                        .ok_or(ChangeRefusal::Fault("the number of a pasted style"))?;
                     (style != shown).then(|| style.number())
                 }
             };
@@ -72,7 +79,7 @@ impl CellStore {
             after.push(style);
         }
 
-        StyleRuns::new(pasted.area(), after)
+        StyleRuns::new(pasted.area(), after).ok_or(ChangeRefusal::Fault("the styles after a paste"))
     }
 
     /// `None` for a number that this workbook hasn't given.

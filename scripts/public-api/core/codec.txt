@@ -522,6 +522,9 @@ function colToA1
 function columnsLookAlike
   (left: Column, right: Column): boolean
 
+function columnsThatFit
+  (rows: number): number
+
 function conditionalPredicateProblem
   (value: Fields): string
     | undefined
@@ -615,6 +618,9 @@ function rangeGroupItems
 function readImageHeader
   (bytes: Uint8Array): ImageHeader
     | null
+
+function rowsThatFit
+  (columns: number, limits: Pick<SnapshotResourceLimits, "maxRowsPerSheet">): number
 
 function ruleAreas
   (rule: ConditionalFormatRule): Range[]

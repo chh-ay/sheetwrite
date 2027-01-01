@@ -43,7 +43,10 @@ const STRING_STORE_END = 0xabcdabcd | 0;
 const SINGLE_CHARACTER_SET = 0xaba91;
 /** 2.7.4: the code lengths of the 256 byte symbols, two to a byte. */
 const CODE_LENGTH_BYTES = 128;
-/** A primary segment entry whose value is this takes its rows from the bit-packed subsegment. */
+/**
+ * The value of the first primary segment entry that takes its rows from the bit-packed
+ * subsegment. A later one has this less the number of packed rows before it.
+ */
 const FROM_SUBSEGMENT = -1;
 const BITS_PER_WORD = 64;
 const ROW_NUMBER_COLUMN = "__XL_RowNumber";
@@ -408,11 +411,12 @@ function data_ids(bytes: Uint8Array, segments: readonly Segment[]): Int32Array {
       const value = view.getInt32(primary + entry * 8, true);
       const count = view.getInt32(primary + entry * 8 + 4, true);
       check(count >= 0 && row + count <= segment_end, "a run passes its segment");
-      if (value !== FROM_SUBSEGMENT) {
+      if (value >= 0) {
         ids.fill(value, row, row + count);
         row += count;
         continue;
       }
+      check(value === FROM_SUBSEGMENT - packed, "a run of packed rows is out of place");
       check(Math.ceil((packed + count) / per_word) <= sub_units, "a run passes its subsegment");
       for (let repeat = 0; repeat < count; repeat += 1) {
         const word = sub + Math.floor(packed / per_word) * 8;
@@ -452,6 +456,12 @@ function store_files(part: Uint8Array, max_bytes: number): Map<string, Uint8Arra
   return new Map(names.map((name, index) => [name, contents[index] ?? new Uint8Array()]));
 }
 
+function store_file(files: ReadonlyMap<string, Uint8Array>, name: string): Uint8Array {
+  const bytes = files.get(name);
+  check(bytes !== undefined, `the model has no file ${name}`);
+  return bytes;
+}
+
 /**
  * The table store of Excel's model table `id`, parsed. Its file name carries
  * a version, `<id>.<version>.tbl.xml`, that each change of the table counts up.
@@ -483,6 +493,8 @@ export function readStoredTables(
   const files = store_files(part, maxBytes);
   return tables.map((table) => {
     const columns = table_columns(files, table.id);
+    // Rows that can't be read are found now, while the model can still be kept as written.
+    for (const column of columns) data_ids(store_file(files, column.dataFile), column.segments);
     const rows = columns[0]?.segments.reduce((sum, segment) => sum + segment.rows, 0) ?? 0;
     return {
       id: STORED_TABLE_PREFIX + table.id,
@@ -522,11 +534,6 @@ export function* decodeStoredTableSteps(
   maxBytes: number,
 ): Generator<void, DecodedStoredTable[]> {
   const files = store_files(part, maxBytes);
-  const file = (name: string) => {
-    const bytes = files.get(name);
-    check(bytes !== undefined, `the model has no file ${name}`);
-    return bytes;
-  };
   const decoded: DecodedStoredTable[] = [];
   for (const table of tables) {
     yield;
@@ -538,7 +545,7 @@ export function* decodeStoredTableSteps(
       yield;
       const store = stores.get(column.id);
       check(store !== undefined, `table ${table.name} has no column ${column.id}`);
-      const ids = data_ids(file(store.dataFile), store.segments);
+      const ids = data_ids(store_file(files, store.dataFile), store.segments);
       check(
         ids.length === table.rows,
         `column ${column.id} of ${table.name} has ${ids.length} rows`,
@@ -547,7 +554,7 @@ export function* decodeStoredTableSteps(
       if (store.encoding !== undefined) values = { encoding: "arithmetic", ...store.encoding };
       else if (store.dictionaryFile === undefined)
         values = { encoding: "numbers", numbers: new Float64Array() };
-      else values = dictionary_values(file(store.dictionaryFile));
+      else values = dictionary_values(store_file(files, store.dictionaryFile));
       columns.push({ id: column.id, ids, values });
     }
     decoded.push({ id: table.id, rows: table.rows, columns });

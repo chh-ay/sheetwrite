@@ -14,13 +14,22 @@ import { pivotValueCaptions } from "./panels/chart-model.js";
 import { engineFieldItems } from "./panels/pivot-items.js";
 import { setSortOrder } from "./panels/pivot-model.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
+import {
+  chosenItems,
+  everyItem,
+  itemChoice,
+  LISTED_ITEMS_MAX,
+  takesAll,
+  withItemChoice,
+  withTickedItems,
+} from "./pivot-item-choice.js";
 import { sourceDataRange } from "./pivot-source-cells.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { PivotDefinition } from "./types/pivot.js";
 
-/** Most items a dropdown lists, as Excel's list shows at most 10,000. */
-const PIVOT_ITEM_LIMIT = 10_000;
+/** One more than a dropdown lists, so an overflow is visible. */
+const PIVOT_ITEM_LIMIT = LISTED_ITEMS_MAX + 1;
 
 /** Where a dropdown opens, in client coordinates: under `bottom`, from `left`. */
 interface DropdownAnchor {
@@ -77,11 +86,10 @@ function field_items(
   return engine.distinctEntries(range.sheet, range.start.col + offset, PIVOT_ITEM_LIMIT, rows);
 }
 
-/** `pivot` without the item list, date, label or value filter of `field`, as Clear Filter From leaves it. */
-function cleared(pivot: PivotDefinition, field: number): PivotDefinition {
+/** `pivot` without the date, label or value filter of `field`. */
+function without_conditions(pivot: PivotDefinition, field: number): PivotDefinition {
   return {
     ...pivot,
-    filters: (pivot.filters ?? []).filter((filter) => filter.field !== field),
     labelFilters: (pivot.labelFilters ?? []).filter((filter) => filter.field !== field),
     dateFilters: (pivot.dateFilters ?? []).filter((filter) => filter.field !== field),
     valueFilters: (pivot.valueFilters ?? []).filter((filter) => filter.field !== field),
@@ -124,15 +132,18 @@ function pivot_request(
     if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
     return value ?? "";
   };
-  const keep = pivot.filters?.find((filter) => filter.field === field);
-  const named = keep ? new Set(keep.values) : null;
+  const chosen = itemChoice(pivot, field);
+  const kept = chosen ? chosenItems(chosen, values) : null;
 
   // Every choice is one setPivot: one transaction, one undo, synced.
-  const change = (next: PivotDefinition): void => {
+  const change = (next: PivotDefinition | string): void => {
+    if (typeof next === "string") return host.alert("PivotTable", next);
     const result = grid.setPivot(next, sheet.id);
     if (result.status === "rejected") host.alert("PivotTable", result.issues[0]?.message ?? "");
   };
-  const others = cleared(pivot, field);
+  const others = without_conditions(pivot, field);
+  const ticked = (kept_items: readonly CellScalar[]) =>
+    withTickedItems(others, field, values, kept_items);
   if (button.axis === "filters") {
     // A report filter keeps its field in the Filters area: its list always
     // stays, and it has no sort, label or value filters, as Excel's.
@@ -141,24 +152,18 @@ function pivot_request(
       header: caption(field),
       kind,
       values,
-      kept: named ? values.filter((value) => named.has(value)) : null,
+      kept,
       filter: undefined,
       format,
       isDate: () => kind === "date",
       parse: (text) => text,
       canSort: false,
       sort: () => {},
-      apply: (filter) =>
-        change({
-          ...others,
-          filters: [
-            ...(others.filters ?? []),
-            { field, values: filter?.kind === "values" ? [...filter.values] : values.slice() },
-          ],
-        }),
+      apply: (filter) => change(ticked(filter?.kind === "values" ? filter.values : values)),
       closed: () => host.host.focus({ preventScroll: true }),
     };
   }
+  const bare = withItemChoice(others, field, everyItem(chosen));
   const label_filter = pivot.labelFilters?.find((filter) => filter.field === field);
   const value_filter = pivot.valueFilters?.find((filter) => filter.field === field);
   return {
@@ -166,7 +171,7 @@ function pivot_request(
     header: caption(field),
     kind,
     values,
-    kept: named ? values.filter((value) => named.has(value)) : null,
+    kept,
     filter: undefined,
     format,
     isDate: () => kind === "date",
@@ -182,11 +187,8 @@ function pivot_request(
     apply: (filter) =>
       change(
         filter?.kind === "values"
-          ? {
-              ...others,
-              filters: [...(others.filters ?? []), { field, values: [...filter.values] }],
-            }
-          : { ...pivot, filters: others.filters ?? [] },
+          ? ticked(filter.values)
+          : withItemChoice(pivot, field, everyItem(chosen)),
       ),
     pivot: {
       fields: button.fields.map(caption),
@@ -200,12 +202,12 @@ function pivot_request(
       ),
       labelFilter: label_filter,
       valueFilter: value_filter,
-      filtered: keep !== undefined || label_filter !== undefined || value_filter !== undefined,
-      clear: () => change(others),
+      filtered: !takesAll(chosen) || label_filter !== undefined || value_filter !== undefined,
+      clear: () => change(bare),
       applyLabel: (filter) =>
-        change({ ...others, labelFilters: [...(others.labelFilters ?? []), filter] }),
+        change({ ...bare, labelFilters: [...(bare.labelFilters ?? []), filter] }),
       applyValue: (filter) =>
-        change({ ...others, valueFilters: [...(others.valueFilters ?? []), filter] }),
+        change({ ...bare, valueFilters: [...(bare.valueFilters ?? []), filter] }),
     },
     closed: () => host.host.focus({ preventScroll: true }),
   };

@@ -24,10 +24,6 @@ impl CellStore {
     /// and `shown` holds the positions of those that are always shown, in order.
     /// Returns `false`, adding none, when one can't be there.
     #[wasm_bindgen(js_name = openNotes)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the lists as they are, without building an object per call"
-    )]
     pub fn open_notes(
         &mut self,
         sheet: u32,

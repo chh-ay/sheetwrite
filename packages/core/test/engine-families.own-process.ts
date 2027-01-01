@@ -113,6 +113,19 @@ describe("engine families", () => {
     expect(isEngineFamilyLoaded("engineering")).toBe(true);
   });
 
+  it("tells nobody of a change when the code that keeps the document arrives", () => {
+    const store = new SheetwriteStore(makeWorkbook(5));
+    const events: ChangeEvent[] = [];
+    store.on("change", (event) => events.push(event));
+
+    expect(isEngineFamilyLoaded("memory")).toBe(false);
+    load_now("memory");
+
+    expect(isEngineFamilyLoaded("memory")).toBe(true);
+    expect(events).toEqual([]);
+    store.dispose();
+  });
+
   it("loads an add-on's engine families before its setup runs", async () => {
     let loaded_at_setup: boolean | undefined;
     const addon: SheetwriteAddon = {
@@ -342,6 +355,26 @@ describe("engine families", () => {
         { index: 0, header: "Region", type: "text", automaticDateGroups: [] },
         { index: 1, header: "Amount", type: "number", automaticDateGroups: [] },
       ]);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it("loads what a saved document needs when it opens, before anybody edits", async () => {
+    expect(isEngineFamilyLoaded("array")).toBe(false);
+    const blank = new SheetwriteStore(makeWorkbook(2));
+    const addr = { sheet: "s1", row: 0, col: 0 };
+    blank.applyTransaction({
+      patches: [{ op: "set", addr, value: { kind: "formula", src: "=LATER" } }],
+    });
+    const saved = JSON.stringify(blank.exportSnapshot()).replace("=LATER", "=SUM(SEQUENCE(4))");
+    blank.dispose();
+
+    const store = SheetwriteStore.fromSnapshot(JSON.parse(saved));
+    try {
+      expect(store.getCell(addr).resolved).toBe(LOADING);
+      await family_arrival(store);
+      expect(store.getCell(addr).resolved).toBe(10);
     } finally {
       store.dispose();
     }

@@ -125,9 +125,14 @@ fn a_whole_column_is_copied_whole_whatever_the_sheets_store() {
         }
     }
 
-    // A shorter sheet can't lose the rest without a word.
-    let refused = apply(&mut store, &across("Long!C:C", "Data!C:C")).0;
-    assert_eq!(codes(&refused)[0].0, ProblemCode::OutsideSheet);
+    // A shorter sheet makes room for all of it.
+    assert_eq!(
+        codes(&apply(&mut store, &across("Long!C:C", "Data!C:C")).0),
+        []
+    );
+    for row in [0, 11, 35] {
+        assert_eq!(store.get_cell(0, row, 2).num(), 9.0, "{row}");
+    }
 }
 
 #[test]
@@ -322,7 +327,7 @@ fn a_copy_names_the_objects_that_stay_behind() {
     put(&mut store, &[("merge", r#"{"id":"m1","area":"A1:B1"}"#)]);
     let named = |store: &mut CellStore, source: &str, more: &str| {
         let result = apply(store, &copy(source, "D5", more)).0;
-        let problems = result.problems.as_slice().iter();
+        let problems = result.problems.iter();
         let left_out = problems.filter(|problem| problem.code == ProblemCode::EditNotSupported);
         left_out
             .map(|problem| problem.message.clone())

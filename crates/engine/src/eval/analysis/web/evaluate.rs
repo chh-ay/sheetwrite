@@ -4,7 +4,7 @@
 
 use super::xml::{is_xml_space, Document, Kind};
 use super::xpath::{Arithmetic, Axis, Compare, Expr, Function, NodeTest, Start, Step};
-use crate::convert::{div_floor, f64_from_usize, u32_from_usize, usize_from_u32};
+use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32};
 use crate::float_text::NumberText;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -221,7 +221,7 @@ impl<'a> Evaluator<'a> {
             Object::Text(text) => text.len(),
             Object::Nodes(_) | Object::Boolean(_) | Object::Number(_) => 0,
         };
-        self.charge(1 + div_floor(text_bytes, TEXT_BYTES_PER_UNIT))?;
+        self.charge(1 + (text_bytes / TEXT_BYTES_PER_UNIT))?;
         Ok(object)
     }
 
@@ -238,7 +238,7 @@ impl<'a> Evaluator<'a> {
     fn value_of(&mut self, node: u32) -> Evaluated<String> {
         let text = self.document.string_value(node);
         let visited = usize_from_u32(self.document.node(node).end - node);
-        self.charge(visited + div_floor(text.len(), TEXT_BYTES_PER_UNIT))?;
+        self.charge(visited + (text.len() / TEXT_BYTES_PER_UNIT))?;
         Ok(text)
     }
 

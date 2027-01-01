@@ -203,6 +203,8 @@ async function run_benchmark(args: readonly string[]): Promise<void> {
         Bun.file(resolve(REPOSITORY_ROOT, "packages/wasm/pkg/sheetwrite_wasm_bg.wasm")),
         { headers: { "content-type": "application/wasm" } },
       ),
+      "/families/:file": ({ params }) =>
+        new Response(Bun.file(resolve(REPOSITORY_ROOT, "packages/wasm/pkg/families", params.file))),
     },
   });
 

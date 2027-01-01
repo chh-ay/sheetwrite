@@ -1,7 +1,7 @@
 //! The layout: tag, version, size, then each part the block holds. A list with
 //! one entry per cell is written in runs, so blank stretches cost 4 bytes.
 
-use sheetwrite_base::number_conversion::{div_floor, u32_from_usize, usize_from_u32};
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 
 use super::texts::Texts;
 use super::{BlockData, BlockKind, BlockSize, CellBlock, Content, FormulaCell, Stored};
@@ -30,7 +30,7 @@ trait Entry: Copy + PartialEq {
     const ZERO: Self;
     const BYTES: usize;
     /// A run of zeros must save more than two headers, its own and the next's.
-    const ZEROS_MIN: usize = div_floor(2 * RUN_HEADER_BYTES, Self::BYTES) + 1;
+    const ZEROS_MIN: usize = 2 * RUN_HEADER_BYTES / Self::BYTES + 1;
 
     fn write(entries: &[Self], out: &mut Vec<u8>);
     /// `None` for bytes that are no entry.
@@ -278,8 +278,7 @@ impl<'a> Input<'a> {
         let mut entries = Vec::new();
         entries
             .try_reserve_exact(entry_count)
-            .ok()
-            .ok_or(ReadError::TooLarge)?;
+            .map_err(|_| ReadError::TooLarge)?;
 
         while entries.len() < entry_count {
             let header = self.u32()?;
@@ -306,8 +305,7 @@ impl<'a> Input<'a> {
         }
 
         let joined = std::str::from_utf8(self.take(usize_from_u32(byte_count))?)
-            .ok()
-            .ok_or(ReadError::Damaged)?;
+            .map_err(|_| ReadError::Damaged)?;
 
         let end_bytes = usize_from_u32(self.u32()?)
             .checked_mul(u32::BYTES)

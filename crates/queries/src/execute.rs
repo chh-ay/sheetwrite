@@ -4,19 +4,19 @@ use sheetwrite_document::{
 };
 
 use crate::budget::OutputBudget;
-use crate::buffers::{at, at_mut, flat_index, row_index};
+use crate::buffers::{at, at_mut, row_index};
 use crate::calendar::{date_from_text, datetime_from_text};
-use crate::column::{formatted, validate_renamed, Batch, Column, Value};
+use crate::column::{
+    formatted, validate_renamed, Batch, Column, SelectedBatch, Value, CONVERSION_ERROR,
+};
 use crate::condition::{compile_condition, test_condition};
 use crate::keys::indexes;
 use crate::limits::{Diagnostic, Limits};
 
-const CONVERSION_ERROR: Value<'static> = Value::Error("conversion");
-
 /// Runs the steps in order. A failure inside a step carries the index of that step. `inputs`
 /// are the results of the queries that the steps join.
 pub fn execute(
-    mut batch: Batch,
+    source: Batch,
     steps: &QuerySteps,
     inputs: &[(ObjectId, Batch)],
     limits: &Limits,
@@ -26,10 +26,11 @@ pub fn execute(
     }
 
     // Not every batch comes from `parse_source`, so the input shape is checked here too.
-    limits.shape(batch.row_count(), batch.columns.len())?;
+    limits.shape(source.row_count(), source.columns.len())?;
 
     // Join, group and unpivot check the shape limit inside the step, so a failure carries its
     // index; the other steps keep or shrink the shape.
+    let mut batch = SelectedBatch::from(source);
     for (step_index, step) in steps.as_slice().iter().enumerate() {
         batch = apply_step(batch, step, inputs, limits).map_err(|mut issue| {
             issue.step = Some(step_index);
@@ -37,18 +38,16 @@ pub fn execute(
         })?;
     }
 
-    batch.validate_budget(limits)?;
-
-    batch.materialize(limits)
+    batch.into_result(limits)
 }
 
 /// The output columns depend on the input columns alone, so a batch without rows gives them too.
-pub(crate) fn apply_step(
-    batch: Batch,
+fn apply_step(
+    batch: SelectedBatch,
     step: &QueryStep,
     inputs: &[(ObjectId, Batch)],
     limits: &Limits,
-) -> Result<Batch, Diagnostic> {
+) -> Result<SelectedBatch, Diagnostic> {
     match step {
         QueryStep::Filter(condition) => filter(batch, condition),
         QueryStep::Select(ids) => select(batch, ids),
@@ -61,35 +60,41 @@ pub(crate) fn apply_step(
                 .map(|entry| &entry.1)
                 .ok_or_else(|| Diagnostic::new("input"))?;
 
-            crate::join::join(&batch, right, &join.keys, join.kind, limits)
+            let sides = (batch.rows(), right.all_rows());
+            crate::join::join(sides, &join.keys, join.kind, limits).map(SelectedBatch::from)
         }
-        QueryStep::Group(grouping) => crate::group::group(&batch, grouping, limits),
-        QueryStep::Unpivot(unpivot) => crate::unpivot::unpivot(&batch, unpivot, limits),
+        QueryStep::Group(grouping) => {
+            crate::group::group(&batch.rows(), grouping, limits).map(SelectedBatch::from)
+        }
+        QueryStep::Unpivot(unpivot) => {
+            crate::unpivot::unpivot(&batch.rows(), unpivot, limits).map(SelectedBatch::from)
+        }
     }
 }
 
-fn filter(mut batch: Batch, condition: &QueryCondition) -> Result<Batch, Diagnostic> {
-    let compiled = compile_condition(&batch, condition)?;
-    let mut selected = Vec::new();
+/// [`apply_step`] on a table without rows, for the columns that the step gives.
+pub(crate) fn columns_after(
+    table: Batch,
+    step: &QueryStep,
+    inputs: &[(ObjectId, Batch)],
+    limits: &Limits,
+) -> Result<Batch, Diagnostic> {
+    apply_step(table.into(), step, inputs, limits)?.into_batch(limits)
+}
 
-    for row in 0..batch.row_count() {
-        if test_condition(&batch, row, &compiled)? == Some(true) {
-            let physical = if let Some(rows) = &batch.selection {
-                *at(rows, row)?
-            } else {
-                flat_index(row)?
-            };
-            selected.push(physical);
-        }
-    }
+fn filter(
+    mut batch: SelectedBatch,
+    condition: &QueryCondition,
+) -> Result<SelectedBatch, Diagnostic> {
+    let compiled = compile_condition(&batch.rows(), condition)?;
+    batch.keep(|rows, row| Ok(test_condition(rows, row, &compiled)? == Some(true)))?;
 
-    batch.selection = Some(selected);
     Ok(batch)
 }
 
-fn select(mut batch: Batch, ids: &QueryColumnIds) -> Result<Batch, Diagnostic> {
-    let selected = indexes(&batch, ids)?;
-    let mut owned: Vec<Option<Column>> = batch.columns.into_iter().map(Some).collect();
+fn select(mut batch: SelectedBatch, ids: &QueryColumnIds) -> Result<SelectedBatch, Diagnostic> {
+    let selected = indexes(&batch.rows(), ids)?;
+    let mut owned: Vec<Option<Column>> = batch.columns_mut().drain(..).map(Some).collect();
     let mut columns = Vec::with_capacity(selected.len());
 
     for index in selected {
@@ -99,50 +104,50 @@ fn select(mut batch: Batch, ids: &QueryColumnIds) -> Result<Batch, Diagnostic> {
         columns.push(column);
     }
 
-    batch.columns = columns;
+    *batch.columns_mut() = columns;
     Ok(batch)
 }
 
-fn rename(mut batch: Batch, renames: &QueryRenames) -> Result<Batch, Diagnostic> {
+fn rename(mut batch: SelectedBatch, renames: &QueryRenames) -> Result<SelectedBatch, Diagnostic> {
     let mut renamed = Vec::with_capacity(renames.as_slice().len());
     for QueryRename { column_id, name } in renames.as_slice() {
-        let column = batch.column_index(column_id)?;
+        let column = batch.rows().column_index(column_id)?;
         if renamed.contains(&column) {
             return Err(Diagnostic::new("duplicate-column"));
         }
 
-        at_mut(&mut batch.columns, column)?
+        at_mut(batch.columns_mut(), column)?
             .spec
             .name
             .clone_from(name);
         renamed.push(column);
     }
 
-    validate_renamed(&batch.columns, &renamed)?;
+    validate_renamed(batch.columns(), &renamed)?;
     Ok(batch)
 }
 
 fn change_type(
-    batch: Batch,
+    batch: SelectedBatch,
     change: &QueryTypeChange,
     limits: &Limits,
-) -> Result<Batch, Diagnostic> {
-    let index = batch.column_index(&change.column_id)?;
+) -> Result<SelectedBatch, Diagnostic> {
+    let index = batch.rows().column_index(&change.column_id)?;
     // A column that keeps its type can still lose its errors.
-    let keeps_type = at(&batch.columns, index)?.column_type() == change.column_type;
+    let keeps_type = at(batch.columns(), index)?.column_type() == change.column_type;
     if keeps_type && !change.turns_errors_into_null {
         return Ok(batch);
     }
 
-    let mut materialized = batch.materialize(limits)?;
-    let source = at(&materialized.columns, index)?;
+    let mut changed = batch.into_batch(limits)?;
+    let source = at(&changed.columns, index)?;
     let mut converted = Column::new(QueryColumn {
         column_type: change.column_type,
         ..source.spec.clone()
     });
 
     let mut budget = OutputBudget::new(limits);
-    for row in 0..materialized.rows {
+    for row in 0..changed.rows {
         let value = source.value(row)?;
         if !change.turns_errors_into_null {
             push_converted(&mut converted, value, &mut budget)?;
@@ -153,8 +158,8 @@ fn change_type(
         }
     }
 
-    *at_mut(&mut materialized.columns, index)? = converted;
-    Ok(materialized)
+    *at_mut(&mut changed.columns, index)? = converted;
+    Ok(changed.into())
 }
 
 /// Converts to the type of the column. A value without a conversion becomes an error.

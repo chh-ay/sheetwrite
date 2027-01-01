@@ -5,7 +5,7 @@ use sheetwrite_base::{LineShift, Shift};
 
 use super::after_earlier_lines::{AfterEarlier, EarlierLines};
 use super::line_order::{InsertedBy, LineOrder};
-use super::Change;
+use super::{Change, MoveChange};
 use crate::cell_block::builder::BlockError;
 use crate::formula::FormulaReferences;
 use crate::ids::SheetId;
@@ -22,8 +22,8 @@ pub struct PassedEdit {
 }
 
 impl PassedEdit {
-    /// `changes` were made without knowing of `earlier`. An edit with a cut or a sort is made
-    /// whole or not at all: half of it is nothing that anybody asked for.
+    /// `changes` were made without knowing of `earlier`. An edit that moves cells out of
+    /// their lines is made whole or not at all: half of it is nothing that anybody asked for.
     ///
     /// # Errors
     ///
@@ -33,24 +33,28 @@ impl PassedEdit {
         earlier: Vec<Change>,
         formulas: &dyn FormulaReferences,
     ) -> Result<Self, BlockError> {
-        let must_be_whole = changes.iter().any(is_cut_or_sort);
+        let must_be_whole = changes.iter().any(is_out_of_lines);
         let earlier_without_mine = must_be_whole.then(|| earlier.clone());
-        let mut passed = Self {
-            left: Vec::with_capacity(changes.len()),
-            earlier,
-            is_shortened: false,
-        };
+        let mut passing = Passing::new(earlier);
+        let mut left = Vec::with_capacity(changes.len());
         for change in changes {
-            passed.add(change.clone(), formulas)?;
-            if let (true, Some(before)) = (passed.is_shortened, &earlier_without_mine) {
-                passed.left.clear();
-                passed.earlier = Self::taking_back(changes);
-                passed.earlier.extend(before.iter().cloned());
-                return Ok(passed);
+            left.extend(passing.pass(change.clone(), formulas)?);
+            if let (true, Some(before)) = (passing.is_shortened, &earlier_without_mine) {
+                let mut earlier = Self::taking_back(changes);
+                earlier.extend(before.iter().cloned());
+                return Ok(Self {
+                    left: Vec::new(),
+                    earlier,
+                    is_shortened: true,
+                });
             }
         }
 
-        Ok(passed)
+        Ok(Self {
+            left,
+            earlier: passing.earlier,
+            is_shortened: passing.is_shortened,
+        })
     }
 
     /// The earlier changes for the edits after one that isn't made at all.
@@ -62,8 +66,30 @@ impl PassedEdit {
         });
         lines.collect()
     }
+}
 
-    fn add(&mut self, change: Change, formulas: &dyn FormulaReferences) -> Result<(), BlockError> {
+/// The changes of an edit go past the earlier ones, one after the other.
+pub(crate) struct Passing {
+    /// For the change that goes past them next.
+    pub earlier: Vec<Change>,
+    /// Some cells, lines or objects of the changes so far are gone.
+    pub is_shortened: bool,
+}
+
+impl Passing {
+    pub(crate) const fn new(earlier: Vec<Change>) -> Self {
+        Self {
+            earlier,
+            is_shortened: false,
+        }
+    }
+
+    /// What is left of the change.
+    pub(crate) fn pass(
+        &mut self,
+        change: Change,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<Vec<Change>, BlockError> {
         let mut mine = vec![change];
         let mut earlier = Vec::with_capacity(self.earlier.len());
 
@@ -80,9 +106,8 @@ impl PassedEdit {
             earlier.extend(others);
         }
 
-        self.left.append(&mut mine);
         self.earlier = earlier;
-        Ok(())
+        Ok(mine)
     }
 }
 
@@ -174,23 +199,31 @@ fn lines_after_mine(mine: LineShift, theirs: LineShift, left: &[Change]) -> Opti
     with_mine.edits_to(&with_both)
 }
 
-const fn is_cut_or_sort(change: &Change) -> bool {
-    matches!(
-        change,
-        Change::Permute(_)
-            | Change::CutToSheet { .. }
-            | Change::Shift {
-                shift: Shift::Cut(_),
-                ..
-            }
-    )
+const fn is_out_of_lines(change: &Change) -> bool {
+    matches!(change, Change::Move(moved) if moves_cells_out_of_lines(moved))
 }
 
-const fn lines_of(change: &Change) -> Option<(&SheetId, LineShift)> {
-    if let Change::Shift {
+/// A sort, a cut, or cells that are pushed aside.
+pub(crate) const fn moves_cells_out_of_lines(moved: &MoveChange) -> bool {
+    match moved {
+        MoveChange::Permute(_)
+        | MoveChange::CutToSheet { .. }
+        | MoveChange::Shift {
+            shift: Shift::Cut(_) | Shift::Part(_),
+            ..
+        } => true,
+        MoveChange::Shift {
+            shift: Shift::Lines(_),
+            ..
+        } => false,
+    }
+}
+
+pub(crate) const fn lines_of(change: &Change) -> Option<(&SheetId, LineShift)> {
+    if let Change::Move(MoveChange::Shift {
         sheet,
         shift: Shift::Lines(edit),
-    } = change
+    }) = change
     {
         Some((sheet, *edit))
     } else {
@@ -199,8 +232,8 @@ const fn lines_of(change: &Change) -> Option<(&SheetId, LineShift)> {
 }
 
 fn on_sheet(sheet: &SheetId, edit: LineShift) -> Change {
-    Change::Shift {
+    Change::Move(MoveChange::Shift {
         sheet: sheet.clone(),
         shift: Shift::Lines(edit),
-    }
+    })
 }

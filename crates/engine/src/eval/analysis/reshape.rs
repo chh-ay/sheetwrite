@@ -1,3 +1,4 @@
+use super::super::argument::Argument;
 use super::super::array::sort_keys::order_by_keys;
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::calc_reason::CalcReason;
@@ -295,6 +296,12 @@ impl Evaluation<'_, '_> {
         )
     }
 
+    fn is_reference(&mut self, index: usize) -> bool {
+        let at = EvalAt::new(self.sheet, self.depth + 1);
+        let argument = self.store.eval_argument(&self.args[index], at, self.pass);
+        matches!(argument, Argument::Reference(_))
+    }
+
     /// A computed error is the result; an error in a cell or an array, and the
     /// `#CALC!` of a LAMBDA, is an element.
     fn source(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
@@ -305,16 +312,19 @@ impl Evaluation<'_, '_> {
             let value = self
                 .store
                 .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
-            let is_lambda = matches!(
-                self.store.name_scope(self.sheet).bound_value(ast),
-                Ast::Lambda(_)
-            );
-            if let (Value::Error(error), false) = (&value, is_lambda) {
+            if let (Value::Error(error), false) = (&value, self.is_lambda(ast)) {
                 return Err(*error);
             }
 
             Ok(EvalMatrix::new(1, 1, vec![value]))
         }
+    }
+
+    fn is_lambda(&self, ast: &Ast) -> bool {
+        matches!(
+            self.store.name_scope(self.sheet).bound_value(ast),
+            Ast::Lambda(_)
+        )
     }
 
     /// The pad value; a blank stays blank, as a blank source cell does, and
@@ -375,7 +385,7 @@ impl Inputs {
     }
 
     /// Refuses a result that is too large together with its sources.
-    fn result(&self, cells: Cells<'static>) -> FormulaResult<EvalMatrix> {
+    fn result(&self, cells: Cells) -> FormulaResult<EvalMatrix> {
         let matrix = EvalMatrix::from(cells);
         if self.bytes + matrix.bytes() > SPILL_MAX_BYTES {
             return Err(FormulaError::Num);
@@ -673,12 +683,17 @@ fn wrap(
     Ok(EvalMatrix::new(rows, columns, values.values))
 }
 
-/// Returns the source size when omitted or blank, and `#VALUE!` below it.
-fn expand_size(value: Option<Value>, source: usize) -> Result<usize, FormulaError> {
-    let Some(given) = value else {
+/// Returns the source size when omitted, and `#VALUE!` below it. An empty cell is 0, but an empty
+/// value counts as omitted: `EXPAND(A1:B3,IF(TRUE,),2)` is `A1:B3`.
+fn expand_size(
+    evaluation: &mut Evaluation<'_, '_>,
+    index: usize,
+    source: usize,
+) -> Result<usize, FormulaError> {
+    let Some(given) = evaluation.scalar(index) else {
         return Ok(source);
     };
-    if matches!(given, Value::Blank) {
+    if matches!(given, Value::Blank) && !evaluation.is_reference(index) {
         return Ok(source);
     }
     let requested = number_from_value(&given)?.trunc();
@@ -697,8 +712,17 @@ fn expand(
     inputs: &Inputs,
 ) -> Result<EvalMatrix, FormulaError> {
     let source = &inputs.matrices[0];
-    let rows = expand_size(evaluation.scalar(1), source.rows)?;
-    let columns = expand_size(evaluation.scalar(2), source.columns)?;
+    // One cell with an error is that error, and VSTACK keeps it as an element.
+    // A LAMBDA that nobody calls stays an element here too.
+    if let (false, Some(error)) = (
+        evaluation.is_lambda(&evaluation.args[0]),
+        source.lone_error(),
+    ) {
+        return Err(error);
+    }
+
+    let rows = expand_size(evaluation, 1, source.rows)?;
+    let columns = expand_size(evaluation, 2, source.columns)?;
     EvalMatrix::validate_shape(rows, columns, 1, inputs.bytes)?;
     // Unlike the pad of WRAPROWS, one left empty is an empty value.
     let pad = match evaluation.args.get(3) {
@@ -722,7 +746,7 @@ fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError
     }
 
     let pad = Value::Error(FormulaError::Na);
-    let arrays: Vec<&Cells<'static>> = inputs.matrices.iter().map(EvalMatrix::cells).collect();
+    let arrays: Vec<&Cells> = inputs.matrices.iter().map(EvalMatrix::cells).collect();
     inputs.result(if function == Function::HSTACK {
         Cells::side_by_side(&arrays, size, &pad)
     } else {

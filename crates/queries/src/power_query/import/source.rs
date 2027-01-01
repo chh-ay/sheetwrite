@@ -5,7 +5,7 @@ use sheetwrite_document::{
 };
 
 use super::arguments::{conversions, identifier, name_or_names, names, text, Conversion};
-use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS};
+use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX};
 use crate::name_index::NameIndex;
 use crate::power_query::syntax::{Expr, Kind};
 use crate::power_query::{HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, UTF8_CODE_PAGE};
@@ -478,10 +478,7 @@ impl<'a> Table<'a> {
         binding_count: usize,
     ) -> Outcome<TypedSource<'a>> {
         let listed: Vec<&str> = conversions.iter().map(|entry| entry.0).collect();
-        let loss = conversions
-            .iter()
-            .any(|entry| !entry.1.is_exact)
-            .then_some(NUMBER_TYPE_LOSS);
+        let loss = conversions.iter().find_map(|entry| entry.1.loss);
         let (names, origin) = match self {
             Table::Csv(table) => {
                 let names = table.column_names(&listed)?;

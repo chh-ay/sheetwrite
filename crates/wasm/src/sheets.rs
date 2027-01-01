@@ -109,10 +109,6 @@ impl CellStore {
 
     /// Allocate a logical sheet whose cell chunks materialize on page load or edit.
     #[wasm_bindgen(js_name = addPagedSheet)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet's shape and budgets as numbers, without building an object per call"
-    )]
     pub fn add_paged_sheet(
         &mut self,
         n_cols: usize,

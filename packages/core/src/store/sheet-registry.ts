@@ -2,6 +2,11 @@ import { unknownSheetError } from "../errors.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { Sheet, Workbook } from "../types/document.js";
 
+export interface SheetHandles {
+  readonly live: readonly (readonly [SheetId, number])[];
+  readonly retired: readonly (readonly [SheetId, number])[];
+}
+
 /**
  * The workbook's sheets and their engine handles. The store parts share one
  * registry, so a lookup of a sheet the workbook lacks fails the same way in
@@ -59,6 +64,20 @@ export class SheetRegistry {
   /** The IDs of the removed sheets that have not come back. */
   retiredIds(): IterableIterator<SheetId> {
     return this.retired.keys();
+  }
+
+  /** Where the engine holds each sheet now, removed ones included. */
+  copyHandles(): SheetHandles {
+    return { live: [...this.handles], retired: [...this.retired] };
+  }
+
+  /** For an engine that took the state from which `handles` were copied. */
+  takeHandles({ live, retired }: SheetHandles): void {
+    this.handles.clear();
+    this.idsByHandle.length = 0;
+    this.retired.clear();
+    for (const [sheet, handle] of live) this.bind(sheet, handle);
+    for (const [sheet, handle] of retired) this.retired.set(sheet, handle);
   }
 
   /** Metadata of `sheet`, or undefined when the workbook has no such sheet. */

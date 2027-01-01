@@ -121,11 +121,7 @@ impl CellStore {
             return Err(NameRefusal::Sheet);
         }
         let cells = &self.sheets[sheet].cells;
-        if row_start > row_end
-            || col_start > col_end
-            || row_end >= cells.row_count()
-            || col_end >= cells.n_cols()
-        {
+        if row_start > row_end || col_start > col_end || !cells.is_inside(row_end, col_end) {
             return Err(NameRefusal::Range);
         }
 

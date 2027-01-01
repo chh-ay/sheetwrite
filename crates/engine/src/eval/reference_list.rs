@@ -339,7 +339,7 @@ impl CellStore {
             let one = Ast::call(func, element.clone());
             self.eval_argument(&one, at.deeper(), pass)
         };
-        if operands.iter().flatten().all(LiftedOperand::is_scalar) {
+        if operands.iter().flatten().all(LiftedOperand::is_one_value) {
             return Ok(entry(0, 0));
         }
 

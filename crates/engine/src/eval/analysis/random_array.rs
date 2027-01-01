@@ -10,8 +10,7 @@ use super::super::calc_reason::CalcReason;
 use super::super::matrix::{optional_ast, EvalMatrix};
 use super::super::random::draw_between;
 use super::super::value::{bool_from_value, number_from_value};
-use super::super::Shapes;
-use super::super::{EvalAt, EvalPass};
+use super::super::{EvalAt, EvalPass, Shapes};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]

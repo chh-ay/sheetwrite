@@ -33,6 +33,7 @@ struct Hop {
 #[derive(Debug)]
 pub(super) enum FieldColumn {
     Cells(KeyColumn),
+    /// One value per row of the field's table.
     Calculated(Rc<[Value]>),
 }
 
@@ -40,10 +41,7 @@ impl FieldColumn {
     pub(super) fn value(&self, store: &CellStore, row: u32) -> Value {
         match self {
             Self::Cells(column) => store.key_value(*column, row),
-            Self::Calculated(values) => values
-                .get(usize_from_u32(row))
-                .cloned()
-                .unwrap_or(Value::Blank),
+            Self::Calculated(values) => values[usize_from_u32(row)].clone(),
         }
     }
 }

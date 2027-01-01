@@ -77,6 +77,9 @@ record! {
 }
 
 impl SavedQuery {
+    /// The most that one workbook holds.
+    pub const COUNT_MAX: usize = 1_024;
+
     pub fn joined_query_ids(&self) -> impl Iterator<Item = &ObjectId> {
         self.steps.as_slice().iter().filter_map(|step| match step {
             QueryStep::Join(join) => Some(&join.query_id),

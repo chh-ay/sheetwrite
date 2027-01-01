@@ -52,17 +52,14 @@ pub(super) struct ModelItems {
 
 impl ModelItems {
     pub(super) fn rows(&self) -> usize {
-        crate::convert::div_floor(self.values.len(), self.width.max(1))
+        self.values.len() / self.width.max(1)
     }
 
     pub(super) fn value(&self, row: usize, field: usize) -> Value {
-        self.positions
-            .get(field)
-            .copied()
-            .flatten()
-            .and_then(|position| self.values.get(row * self.width + position))
-            .cloned()
-            .unwrap_or(Value::Blank)
+        match self.positions.get(field) {
+            Some(&Some(position)) => self.values[row * self.width + position].clone(),
+            Some(None) | None => Value::Blank,
+        }
     }
 }
 
@@ -121,7 +118,7 @@ pub(super) fn model_items(
     let mut combinations = 1_usize;
     for items in &mut tables {
         items.tuples = table_tuples(source, &items.fields, items.table, definition)?;
-        let count = crate::convert::div_floor(items.tuples.len(), items.fields.len());
+        let count = items.tuples.len() / items.fields.len();
         combinations = combinations.checked_mul(count)?;
         if combinations > MAX_ITEM_COMBINATIONS {
             return None;
@@ -213,9 +210,9 @@ fn cross_join(tables: &[TableItems<'_>], field_count: usize, combinations: usize
         let mut row = Vec::with_capacity(width);
         for items in tables.iter().rev() {
             let span = items.fields.len();
-            let count = crate::convert::div_floor(items.tuples.len(), span);
-            let tuple = crate::convert::rem_floor(rest, count);
-            rest = crate::convert::div_floor(rest, count);
+            let count = items.tuples.len() / span;
+            let tuple = rest % count;
+            rest /= count;
             row.push(&items.tuples[tuple * span..(tuple + 1) * span]);
         }
         values.extend(row.iter().rev().flat_map(|tuple| tuple.iter().cloned()));

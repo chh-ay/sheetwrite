@@ -235,7 +235,7 @@ changes while the version is read. A restore commit is never rebased; see
 `archive.diffVersions({ from, to })` returns one page of the changes from an earlier
 version to a later one. Both versions are rebuilt in private engine instances and
 compared in windows of at most 65,536 cells by a small, history-only WASM kernel
-(`@sheetwrite/wasm/history`, about 17 KB gzip). The kernel has no formula engine. It
+(`@sheetwrite/wasm/history`, about 28 KB gzip). The kernel has no formula engine. It
 loads the first time a diff runs, so a grid that never compares versions downloads
 nothing for it. Pass `kernel` to load its WASM from a URL your bundler emitted for
 `@sheetwrite/wasm/history.wasm`.
@@ -256,6 +256,8 @@ instead of all of them.
 | --- | --- |
 | `cells` | Changed cells as typed columns: `sheet` (index into `sheetIds`), `row`, `col`, `beforeRow`, `beforeCol`, `flags` and `author` (index into `authors`). |
 | `details` | Before and after of each changed cell (value, formula source, style) and every person who wrote it between the versions. |
+| `lines` | Rows and columns that were added, removed or moved, with the sheet, the position, how many, and who did it. The same on every page. |
+| `removedCells`, `removedDetails` | The filled and formatted cells of removed rows and columns, with their positions in the earlier version, and what each one held. |
 | `sheets` | Sheets that were added, removed, or changed outside their cells, with the changed fields (for example `name`, `rowCount` or `merges`) and the last person who changed them. |
 | `workbook` | Workbook fields that changed, such as `namedRanges` or `calculation`. |
 | `cursor` | Present when more changes follow. Pass it back to read the next page. |
@@ -267,15 +269,21 @@ but whose source did not is not a change. Styles are compared by content.
 Rows and columns are aligned through the structural operations of the log, so an
 inserted, removed or moved row does not make the rows below it changed. `beforeRow` and
 `beforeCol` give the position of a cell in the earlier version, or `HISTORY_DIFF_NONE`
-on a row or column that was added. A sorted range (`permuteRows`) is compared by
+on a row or column that was added. A removed row or column has no cell in the later
+version, so its cells are in `removedCells`, not in `cells`. A sorted range (`permuteRows`) is compared by
 position, so its moved cells show as changed, and so are the cells that a cut and paste
 (`moveCells`) leaves and lands on, and every cell an Insert or Delete with Shift cells
 (`moveCells` with `shift`) moves. Each change names the last person whose
 logged write reached the cell; the write follows the cell through inserted and removed
 rows. When a change is older than the retained log, or a version between the two was
-deleted, `author` is `HISTORY_DIFF_NONE` and `logComplete` is `false`.
+deleted, `author` is `HISTORY_DIFF_NONE` and `logComplete` is `false`. Rows and columns
+are then compared by position before the retained part of the log.
 
-A page holds at most 1,000 changes (`maxEntries`). A diff keeps nothing between pages:
+Two versions are equal when `sheets`, `workbook`, `lines`, `cells` and `removedCells` are
+all empty and there is no `cursor`. If any part can't be compared, `diffVersions` rejects
+with a `HistoryError` whose `code` is `integrity`; it never returns a page without that part.
+
+A page holds at most 1,000 changed and removed cells together (`maxEntries`). A diff keeps nothing between pages:
 each request continues from `cursor` and rebuilds the versions that the archive does not
 keep (see `releaseMemory`), so a closed or aborted diff holds no memory of its own.
 

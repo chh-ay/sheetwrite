@@ -5,8 +5,7 @@ use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::cell_styles::CellStyles;
 use crate::edits::copied_parts::CopiedParts;
-use crate::edits::result::Problems;
-use crate::problem::{Problem, ProblemCode};
+use crate::problem::{Problem, ProblemCode, Problems};
 use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
 use crate::sort_keys::{CustomList, SortKeys};
 use crate::style::{place_in_style, Style};
@@ -48,7 +47,8 @@ checked_list! {
 }
 
 impl ClearedParts {
-    pub(super) fn has(&self, part: ClearedPart) -> bool {
+    #[must_use]
+    pub fn has(&self, part: ClearedPart) -> bool {
         self.0.contains(&part)
     }
 }
@@ -312,10 +312,10 @@ fn read_copied_parts(fields: &Fields<'_, '_>) -> Option<CopiedParts> {
 ///
 /// # Errors
 ///
-/// One problem for each edit that can't be read.
+/// Says why, for each edit that can't be read.
 pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     let entries = entries_from_json(text, Edit::COUNT_MAX, Edit::read)
-        .map_err(|error| Problems::first_of(vec![unreadable("edits", &error)]))?;
+        .map_err(|error| vec![unreadable("edits", &error)])?;
 
     let mut edits = Vec::with_capacity(entries.len());
     let mut problems = Vec::new();
@@ -335,7 +335,7 @@ pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     if problems.is_empty() {
         Ok(edits)
     } else {
-        Err(Problems::first_of(problems))
+        Err(problems)
     }
 }
 

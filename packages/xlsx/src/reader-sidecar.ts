@@ -3,6 +3,7 @@ import type {
   Column,
   ConditionalFormatPredicate,
   ConditionalFormatRule,
+  PivotDefinition,
   SheetSnapshot,
   Style,
   WorkbookSnapshot,
@@ -10,15 +11,12 @@ import type {
 import { sheetNameKey } from "@sheetwrite/core/codec";
 
 import { META_MARKER, META_STEM } from "./format.js";
+import { type SavedMarks, slop_read_marks } from "./marks.slop.js";
 import { columnsWithNewFormat } from "./reader-columns.js";
 import type { ParsedSheet } from "./reader-types.js";
-import {
-  boundedErrorText,
-  emitWarning,
-  validateCodecSnapshot,
-  type XlsxCodecContext,
-} from "./resources.js";
-import { sidecarFromVersion1 } from "./sidecar-from-version-1.js";
+import { boundedErrorText, emitWarning, type XlsxCodecContext } from "./resources.js";
+import { pivotsLeftOutByVersion1, sidecarFromVersion1 } from "./sidecar-from-version-1.js";
+import { readableMetadata } from "./sidecar-repair.js";
 
 export function uniqueSheetId(name: string, order: number, used: Set<string>): string {
   const stem =
@@ -87,6 +85,12 @@ export interface SheetwriteMetadata {
    * 0.8. That version wrote a `text` column as General, so General in the file isn't an edit there.
    */
   readonly formatsFromType: ReadonlySet<Column>;
+  /** The pivots of `snapshot` that 0.8 left out of the file, though it could have them now. */
+  readonly pivotsLeftOut: ReadonlySet<PivotDefinition>;
+  /** Another program has saved the file since. It may have moved cells, and deleted things on purpose. */
+  readonly savedByOthers: boolean;
+  /** What the areas of the hidden names are, which moved along with the cells. */
+  readonly marks: SavedMarks;
 }
 
 export function metadataFromSheet(
@@ -104,23 +108,26 @@ export function metadataFromSheet(
   }
   let reason = "";
   try {
-    const saved = JSON.parse(json);
-    const today = sidecarFromVersion1(saved, (lost_in, headers) =>
+    const { marks, ...saved } = { ...JSON.parse(json) };
+    const today = sidecarFromVersion1(saved, (lost_in, message) =>
       emitWarning(context, {
         code: "format-loss",
-        message: boundedErrorText(
-          `The format of these column headers, saved by Sheetwrite 0.8, was dropped: ${headers.join(", ")}`,
-        ),
+        message: boundedErrorText(message),
         sheet: lost_in,
       }),
     );
-    const checked = validateCodecSnapshot(today, context);
-    if (checked.ok) {
-      const formats_from_type = columnsWithNewFormat(saved, checked.value);
-      return { snapshot: checked.value, formatsFromType: formats_from_type };
+    const read = readableMetadata(today, context);
+    if ("snapshot" in read) {
+      const formats_from_type = columnsWithNewFormat(saved, read.snapshot);
+      return {
+        snapshot: read.snapshot,
+        formatsFromType: formats_from_type,
+        pivotsLeftOut: pivotsLeftOutByVersion1(saved, read.snapshot),
+        savedByOthers: !sheet.beginsAsMetadata,
+        marks: slop_read_marks(marks),
+      };
     }
-    const [first] = checked.errors;
-    if (first) reason = `: ${first.path}: ${first.message}`;
+    reason = read.fault;
   } catch (error) {
     // Malformed or too deeply nested JSON gets the same warning as an invalid
     // snapshot; any other error is a bug and fails the import.
@@ -130,6 +137,7 @@ export function metadataFromSheet(
     code: "invalid-metadata",
     message: boundedErrorText(`Ignored unreadable or invalid Sheetwrite metadata${reason}`),
     sheet: sheet.name,
+    lost: "All protected ranges",
   });
   return null;
 }

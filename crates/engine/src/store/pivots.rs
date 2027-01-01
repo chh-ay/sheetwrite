@@ -33,16 +33,15 @@ use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
+use answers::AnswersOnDemand;
+use shown::{note_pivot, PivotsBeforeEdit};
+use source::{SourceRect, StoreSource};
 
 mod answers;
 mod moved;
 mod payload;
 pub(super) mod shown;
 pub(super) mod source;
-
-use answers::AnswersOnDemand;
-use shown::{note_pivot, PivotsBeforeEdit};
-use source::{SourceRect, StoreSource};
 
 /// Its field slot names a measure ID in the string payload.
 const MEASURE_VALUE_CODE: u32 = 7;
@@ -74,6 +73,11 @@ const FILTER_NUMBER: u32 = 1;
 const FILTER_TEXT: u32 = 2;
 const FILTER_BOOL: u32 = 3;
 
+/// Twins of `CHOICE_ALL`, `CHOICE_ONLY` and `CHOICE_ALL_BUT` in `packages/core/src/pivot.ts`.
+const CHOICE_ALL: u32 = 0;
+const CHOICE_ONLY: u32 = 1;
+const CHOICE_ALL_BUT: u32 = 2;
+
 const SORT_ROWS: u32 = 0;
 const SORT_COLUMNS: u32 = 1;
 
@@ -85,7 +89,7 @@ const OUTPUT_FIELD_HEADERS: u32 = 1 << 1;
 const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
 
 const VALUE_NUMBERS: usize = 3;
-const FILTER_NUMBERS: usize = 2;
+const FILTER_NUMBERS: usize = 3;
 const FILTER_VALUE_NUMBERS: usize = 2;
 const SORT_NUMBERS: usize = 3;
 const LABEL_FILTER_NUMBERS: usize = 6;
@@ -232,7 +236,7 @@ struct Pivot {
 // The registry's `Vec<Pivot>` keeps spare slots, so every byte here is retained several times over.
 // Native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 1104);
+assert_size!(Pivot, 1092);
 
 impl Pivot {
     fn refilters_to(&self, next: &SheetPivot) -> bool {
@@ -931,10 +935,17 @@ impl CellStore {
         }
     }
 
+    /// Whether a pivot has changes that its output doesn't show yet.
+    pub(crate) fn has_waiting_pivots(&self) -> bool {
+        self.pivots
+            .as_deref()
+            .is_some_and(|registry| !registry.is_idle())
+    }
+
     /// Works round by round, until nothing changes. Pending changes wait, recorded, while the pivot
     /// family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
-        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle)
+        if !self.has_waiting_pivots()
             || !crate::families::is_resident(crate::families::Module::Pivot)
         {
             return;
@@ -1024,7 +1035,7 @@ impl CellStore {
     fn update_pivots(&mut self) -> Vec<SheetHandle> {
         // Every change that needs output work marks a pivot pending, also a structural edit that
         // moves anchors.
-        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle) {
+        if !self.has_waiting_pivots() {
             return Vec::new();
         }
         let Some(mut registry) = self.pivots.take() else {
@@ -1138,7 +1149,8 @@ impl CellStore {
         // A dashboard has no columns, and core anchors a chart's copy of a worksheet pivot right of
         // the last column. Such a pivot keeps its layout and `pivotOutput` reads the cells from the
         // cache. No cell changes, so no sheet is dirty.
-        if anchor.1 as usize >= self.sheets[owner].cells.n_cols() {
+        let cells = &self.sheets[owner].cells;
+        if cells.n_cols() == 0 || !cells.is_inside(0, usize_from_u32(anchor.1)) {
             footprints[index].attempt = None;
             pivot.attempt = None;
             pivot.error = None;

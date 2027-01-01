@@ -92,7 +92,6 @@ import {
   isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,
   isEngineTrap,
-  requestEngineFamilies,
   requestEngineFamily,
 } from "../engine.js";
 import { errorMessage } from "../error-text.js";
@@ -256,6 +255,7 @@ import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
 import { expectedFilledCells, FilledCells, filledCellsOf } from "./filled-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
+import type { KeptDocument } from "./kept-document.js";
 import { followLines, lineMove, type MoveLinesOperation } from "./line-items.js";
 import { ListDrafts } from "./list-drafts.js";
 import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
@@ -266,7 +266,7 @@ import {
   pushesOffSheet,
 } from "./move-cells.js";
 import { listOf, shownObject } from "./object-lists.js";
-import { hostValue, readPageCells } from "./page-cells.js";
+import { hostValue, type PageCell, readPageCells } from "./page-cells.js";
 import {
   MERGED_CELLS_SORT_MESSAGE,
   type SortRangePlan,
@@ -750,12 +750,7 @@ export class StoreDataEngine {
           : null,
       );
       this.view = new StoreViewState(this.wasm, this.sheets);
-      this.window_reader = new StoreWindowReader(
-        this.wasm,
-        this.sheets,
-        this.styles,
-        requestEngineFamilies,
-      );
+      this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
 
       for (const sheet of workbook.sheets) {
@@ -5257,6 +5252,11 @@ export class StoreDataEngine {
     return formula == null && Object.is(current.resolved, literal);
   }
 
+  /** The next edit gets `revision`; it needs the engine family `memory`. */
+  repeatRevision(revision: bigint): void {
+    this.wasm.repeatRevision(revision);
+  }
+
   acknowledgeOperations(operations: readonly DocumentOp[], storageRevision?: bigint): void {
     if (storageRevision !== undefined && storageRevision !== 0n) {
       this.wasm.acknowledgeRevision(storageRevision);
@@ -5525,6 +5525,7 @@ export class StoreDataEngine {
       (col, unread) => this.loadProblems.columnLoaded(meta, col, unread),
     );
 
+    this.keep_edited_values(sheet, start, block_start, block_end - block_start, cells);
     this.loads.pageLoaded(sheet, columns, start, start + row_count, skipped);
     if (cells.length === 0) return;
     const bounds: Range = {
@@ -5542,6 +5543,25 @@ export class StoreDataEngine {
     }
 
     if (!accepted) throw new Error("datasource page contains invalid persisted sources");
+  }
+
+  /** The source doesn't have to know an edit yet, so a page brings only the format of its cell. */
+  private keep_edited_values(
+    sheet: SheetId,
+    first_row: number,
+    first_col: number,
+    width: number,
+    cells: readonly PageCell[],
+  ): void {
+    for (const cell of cells) {
+      const row = first_row + Math.floor(cell.offset / width);
+      const col = first_col + (cell.offset % width);
+      if (!this.loads.needsFormatOnly(sheet, row, col)) continue;
+      const formula = this.getFormula({ sheet, row, col });
+      cell.value = formula
+        ? { kind: "formula", src: formula }
+        : literal_value(this.getCell({ sheet, row, col }));
+    }
   }
 
   hydrateSnapshot(snapshot: WorkbookSnapshot, cells?: SnapshotCells): void {
@@ -5695,9 +5715,45 @@ export class StoreDataEngine {
 
   /** Build everything before any live store is changed. Commit is synchronous and non-allocating. */
   prepareMemoryRelease(instance: EngineInstance): PreparedEngineMemoryRelease | null {
-    if (this.disposed) return null;
+    return this.disposed ? null : this.prepare_state(instance, this.wasm.exportMemoryState());
+  }
 
-    const replacement = instance.CellStore.importMemoryState(this.wasm.exportMemoryState());
+  /** Everything that a document holds but its cells; {@link cellsPiece} has those. */
+  documentWithoutCells(id: string | undefined, version: number | undefined): WorkbookSnapshot {
+    return this.withoutCells(
+      () => false,
+      () => this.snapshot_codec.encode(id, version),
+    );
+  }
+
+  /**
+   * The cells and what the engine knows of them, in pieces of a few
+   * milliseconds; undefined after the last. They need the engine family
+   * `memory`, and fit together only when nothing changes in between.
+   */
+  cellsPiece(position: number): Uint8Array<ArrayBuffer> | undefined {
+    return this.wasm.exportMemoryPiece(position) as Uint8Array<ArrayBuffer> | undefined;
+  }
+
+  /**
+   * Takes all pieces of {@link cellsPiece} into a store made for their document.
+   * `stopped` wrote them, when its sheets had these `handles` and it knew these cells.
+   */
+  restoreCells(
+    cells: Uint8Array,
+    { handles, known }: Pick<KeptDocument<never>, "handles" | "known">,
+    stopped: StoreDataEngine,
+  ): void {
+    this.sheets.takeHandles(handles);
+    this.styles.clear();
+    this.prepare_state(getEngine(), cells).commit();
+    this.loads.takeKnown(known);
+    this.objects.continueAfter(stopped.objects);
+    this.snapshot_authoritative = true;
+  }
+
+  private prepare_state(instance: EngineInstance, state: Uint8Array): PreparedEngineMemoryRelease {
+    const replacement = instance.CellStore.importMemoryState(state);
     const history: Array<{
       replacement: RangeSnapshot;
       replace(resource: RangeSnapshot): void;

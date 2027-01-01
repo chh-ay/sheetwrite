@@ -249,7 +249,7 @@ impl NumberFormat {
 
 impl BuiltInFormat {
     /// As Excel shows it in English (US), recorded there. The file format's standard names other
-    /// codes for some. `None` for a number that has a format in other languages only.
+    /// codes for some. `None` for a number without a format, which Excel shows as General.
     #[must_use]
     pub const fn code(self) -> Option<&'static str> {
         Some(match self.get() {
@@ -267,14 +267,15 @@ impl BuiltInFormat {
             11 => "0.00E+00",
             12 => "# ?/?",
             13 => "# ??/??",
-            14 => "m/d/yyyy",
+            // From 27 on, those of the East Asian versions, where the code depends on the language.
+            14 | 27..=31 | 36 | 50..=58 => "m/d/yyyy",
             15 => "d-mmm-yy",
             16 => "d-mmm",
             17 => "mmm-yy",
             18 => "h:mm AM/PM",
             19 => "h:mm:ss AM/PM",
             20 => "h:mm",
-            21 => "h:mm:ss",
+            21 | 32..=35 => "h:mm:ss",
             22 => "m/d/yyyy h:mm",
             37 => "#,##0_);(#,##0)",
             38 => "#,##0_);[Red](#,##0)",

@@ -35,6 +35,15 @@ test.each<[number: number, code: string, date: string, negative: string | null]>
   [20, "h:mm", "14:30", null],
   [21, "h:mm:ss", "14:30:14", null],
   [22, "m/d/yyyy h:mm", "12/24/2026 14:30", null],
+  ...[27, 28, 29, 30, 31, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58].map(
+    (number): [number, string, string, null] => [number, "m/d/yyyy", "12/24/2026", null],
+  ),
+  ...[32, 33, 34, 35].map((number): [number, string, string, null] => [
+    number,
+    "h:mm:ss",
+    "14:30:14",
+    null,
+  ]),
   [37, "#,##0_);(#,##0)", "46,381 ", "(1,235)"],
   [38, "#,##0_);[Red](#,##0)", "46,381 ", "(1,235)"],
   [39, "#,##0.00_);(#,##0.00)", "46,380.60 ", "(1,234.57)"],

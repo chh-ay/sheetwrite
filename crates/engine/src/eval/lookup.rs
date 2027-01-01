@@ -11,18 +11,24 @@ use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{
-    string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
-    KIND_NUMBER, KIND_STRING,
+    string_from_pool_ref, CellRange, EvalResult, FormulaError, FormulaResult, StringStorage, Value,
+    FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
 use super::almost_whole::position_from;
 use super::analysis::{lookup_pattern_end_family, lookup_pattern_family, LookupPattern};
 use super::argument::{Argument, Reference};
+use super::clipped_range::ClippedRange;
 use super::criteria::{sum_range_extent, WildcardPattern};
 use super::info::error_number;
 use super::lift::LiftedCall;
+use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
 use super::settled_columns::SettledRange;
 use super::value::{case_hash, differ_only_in_case, number_from_value};
+use super::{bool_from_value, EvalAt, EvalPass};
+use crate::calc::{Ast, Func};
+use crate::store::CellStore;
+use search::{find_match, find_stored_number, Fallback, Occurrence, PagedList, Search};
 use sheetwrite_base::compare_texts;
 
 mod search;
@@ -33,11 +39,7 @@ pub(super) use search::ENTRIES_INDEXED;
 mod search_tests;
 
 pub(crate) use search::SearchState;
-use search::{find_match, find_stored_number, Fallback, Occurrence, PagedList, Search};
-pub(crate) use states::KnownList;
-pub(crate) use states::LookupRangeState;
-pub(crate) use states::LookupStates;
-pub(crate) use states::RememberedLists;
+pub(crate) use states::{KnownList, LookupRangeState, LookupStates, RememberedLists};
 
 /// A position, a count or a mode. Excel rounds it down, so `CHOOSE(1.5,…)`
 /// picks the first choice and a row of -0.1 is as wrong as one of -1.
@@ -306,36 +308,29 @@ impl SearchList for ListView<'_> {
     }
 }
 
-/// A clamped range of literal sources, which lookups read in place. `first` is the slot of its
-/// top-left cell.
+/// A clamped range of literal sources, which lookups read in place. It is kept for a whole
+/// calculation, in which a spill can move the cells of its sheet. So it holds no slot.
 #[derive(Clone, Copy)]
 pub(crate) struct StorageRange {
     pub(super) sheet: SheetHandle,
-    pub(super) first: usize,
+    pub(super) row: usize,
+    pub(super) column: usize,
     pub(super) rows: usize,
     pub(super) columns: usize,
-    pub(super) row_count: usize,
 }
 
 impl StorageRange {
-    /// Returns the first entry, the distance between two, and their number.
-    const fn entries(&self, part: ListPart) -> (usize, usize, usize) {
+    /// Returns the slot of the first entry, the distance between two, and their number.
+    const fn entries(&self, cells: &CellStorage, part: ListPart) -> (usize, usize, usize) {
+        let next_column = cells.column_start(1);
         let (step, count) = match part {
-            ListPart::FirstColumn => (1, self.rows),
-            ListPart::FirstRow => (self.row_count, self.columns),
-            ListPart::Whole if self.rows == 1 => (self.row_count, self.columns),
-            ListPart::Whole => (1, self.rows * self.columns),
+            ListPart::FirstRow => (next_column, self.columns),
+            ListPart::Whole if self.rows == 1 => (next_column, self.columns),
+            ListPart::FirstColumn | ListPart::Whole => (1, self.rows),
         };
-        (self.first, step, count)
+        (cells.index(self.row, self.column), step, count)
     }
 }
-
-use super::clipped_range::ClippedRange;
-use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
-use super::{bool_from_value, EvalAt, EvalPass};
-use crate::calc::{Ast, Func};
-use crate::store::CellStore;
-use crate::types::{CellRange, EvalResult, FORMULA_RECURSION_LIMIT, LITERAL_KIND_BITS};
 
 enum LookupArg {
     Storage {
@@ -424,7 +419,7 @@ impl LookupArg {
         match self {
             Self::Storage { range, .. } => {
                 let cells = &store.sheets[range.sheet].cells;
-                let index = range.first + column * range.row_count + row;
+                let index = cells.index(range.row + row, range.column + column);
                 let (kind, payload) = match cells.dense_sources() {
                     Some(sources) => {
                         let RawCells { kinds, payloads } = sources.raw();
@@ -688,7 +683,7 @@ impl CellStore {
             .written_out()
             .into_iter()
             .map(|number| {
-                let whole = position_from(&number).ok().ok_or(FormulaError::Ref)?;
+                let whole = position_from(&number).map_err(|_| FormulaError::Ref)?;
                 lookup.value(self, whole)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -766,9 +761,17 @@ impl CellStore {
         let source = self.argument_matrix(computed, at, pass)?;
         let Some(block) = found.block(source.rows, source.columns)? else {
             let fallback = optional_ast(arguments, 3).ok_or(FormulaError::Na)?;
-            let cells = self.eval_argument(fallback, at.deeper(), pass);
-            return self.argument_matrix(cells, at, pass);
+            return match self.eval_argument(fallback, at.deeper(), pass) {
+                Argument::Value(value) => Ok(EvalMatrix::one_value(value)),
+                cells @ (Argument::Reference(_) | Argument::References(_) | Argument::Array(_)) => {
+                    self.argument_matrix(cells, at, pass)
+                }
+            };
         };
+        if (block.rows.len(), block.columns.len()) == (1, 1) {
+            let value = source.value(block.rows.start, block.columns.start);
+            return Ok(EvalMatrix::one_value(value));
+        }
 
         let values = block
             .rows
@@ -853,7 +856,7 @@ impl CellStore {
                 written,
             } => {
                 let cells = &self.sheets[range.sheet].cells;
-                let entries = range.entries(part);
+                let entries = range.entries(cells, part);
                 let state = pass.results.list_index((*known, part), None);
                 let Some(sources) = cells.dense_sources() else {
                     let list = PagedList {
@@ -1068,10 +1071,10 @@ impl CellStore {
 
         Ok(Some(StorageRange {
             sheet,
-            first: data.cells.index(row_start, col_start),
+            row: row_start,
+            column: col_start,
             rows,
             columns,
-            row_count: data.cells.row_count(),
         }))
     }
 }
@@ -1118,10 +1121,10 @@ impl CellStore {
 
         Ok(Some(StorageRange {
             sheet,
-            first: cells.index(row_start, col_start),
+            row: row_start,
+            column: col_start,
             rows,
             columns,
-            row_count: cells.row_count(),
         }))
     }
 }

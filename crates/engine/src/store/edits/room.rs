@@ -2,7 +2,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::Area;
-use sheetwrite_document::{BlockParts, CellBlock, NoRoom, SheetId};
+use sheetwrite_document::{CellBlock, NoRoom, SheetId};
 
 use super::held_cells::Place;
 use crate::cell_area::area_between;
@@ -11,6 +11,9 @@ use crate::graph::DirtyRect;
 use crate::sheet_handle::SheetHandle;
 use crate::store::edit_state::WriteMode;
 use crate::store::CellStore;
+
+/// The last row and the last column that a list writes to.
+type LastLines = (usize, usize);
 
 /// When the limit of unsaved cells is asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +26,7 @@ pub(super) enum UnsavedLimit {
 /// A cell counts once, however often the list writes it.
 pub(super) struct NeededRoom<'s> {
     unsaved: FxHashMap<&'s SheetId, UnsavedCells>,
+    last_lines: FxHashMap<SheetHandle, LastLines>,
     limit: UnsavedLimit,
     formula_count: usize,
 }
@@ -31,8 +35,19 @@ impl NeededRoom<'_> {
     pub(super) fn new(limit: UnsavedLimit) -> Self {
         Self {
             unsaved: FxHashMap::default(),
+            last_lines: FxHashMap::default(),
             limit,
             formula_count: 0,
+        }
+    }
+
+    pub(super) fn reach(&mut self, sheet: SheetHandle, written: impl IntoIterator<Item = Area>) {
+        let (last_row, last_column) = self.last_lines.entry(sheet).or_default();
+
+        for area in written {
+            let [_, _, row, column] = corners(area);
+            *last_row = row.max(*last_row);
+            *last_column = column.max(*last_column);
         }
     }
 }
@@ -101,6 +116,23 @@ impl CellStore {
         Ok(())
     }
 
+    pub(super) fn check_sizes(&self, room: &NeededRoom<'_>) -> Result<(), NoRoom> {
+        for (&sheet, &last) in &room.last_lines {
+            self.size_to_hold(sheet, last)?;
+        }
+
+        Ok(())
+    }
+
+    /// Before anything reads or writes the cells of a list whose sizes are checked.
+    pub(super) fn grow_sheets(&mut self, room: &NeededRoom<'_>) -> Result<(), NoRoom> {
+        for (&sheet, &last) in &room.last_lines {
+            self.grow_to_hold(sheet, last)?;
+        }
+
+        Ok(())
+    }
+
     /// Once this succeeds, no write of the list can fail. It fails only without
     /// memory.
     pub(super) fn reserve_room(&mut self, room: &NeededRoom<'_>, revision: u64) -> bool {
@@ -121,7 +153,7 @@ impl CellStore {
 pub(in crate::store) enum EditedCells<'p> {
     Area(Area),
     Places(&'p [(usize, usize)]),
-    /// All that are loaded. Those that hold nothing need no undo.
+    /// Only those that are loaded.
     Cleared(Area),
 }
 
@@ -141,13 +173,11 @@ pub(in crate::store) fn block_cells<'p>(
 }
 
 impl CellStore {
-    /// Makes room for an edit and records its undo. After it, none of the writes can
-    /// fail. `parts` are those that the edit writes.
+    /// Makes room for an edit. After it, none of the writes can fail.
     pub(in crate::store) fn prepare_edit(
         &mut self,
         sheet: SheetHandle,
         cells: EditedCells<'_>,
-        parts: BlockParts,
         mode: WriteMode,
     ) -> Result<(), NoRoom> {
         if let WriteMode::Edit {
@@ -160,7 +190,9 @@ impl CellStore {
             let storage = &mut self.sheets[sheet].cells;
             let has_room = match cells {
                 EditedCells::Places(places) => storage.prepare_dirty_cells(places, revision),
-                EditedCells::Area(area) => storage.prepare_dirty_rect(rect_of(area), revision),
+                EditedCells::Area(area) => {
+                    storage.prepare_dirty_rects(&[DirtyRect::of(area)], revision)
+                }
                 EditedCells::Cleared(area) => {
                     let [r0, c0, r1, c1] = corners(area);
                     storage.prepare_dirty_writes(
@@ -179,11 +211,7 @@ impl CellStore {
             }
         }
 
-        if mode == WriteMode::Load {
-            Ok(())
-        } else {
-            self.record_before(sheet, cells, parts)
-        }
+        Ok(())
     }
 }
 
@@ -196,14 +224,4 @@ pub(super) fn corners(area: Area) -> [usize; 4] {
         last.col.index(),
     ]
     .map(usize_from_u32)
-}
-
-pub(super) const fn rect_of(area: Area) -> DirtyRect {
-    let (first, last) = (area.first(), area.last());
-    DirtyRect {
-        row_start: first.row.index(),
-        col_start: first.col.index(),
-        row_end: last.row.index(),
-        col_end: last.col.index(),
-    }
 }

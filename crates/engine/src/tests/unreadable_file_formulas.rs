@@ -2,10 +2,7 @@
 
 use super::support::xorshift;
 use crate::calc::parse;
-use crate::formula_xlsx::{
-    convert_xlsx_formulas, export_xlsx_formulas, formula_from_file, old_formula_from_file,
-    renamed_workbooks, xlsx_array_formulas,
-};
+use crate::formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, formula_from_file, old_formula_from_file, renamed_workbooks, xlsx_array_formulas};
 
 /// What formulas are made of, many of them parts that need another one beside them.
 const PIECES: [&str; 57] = [

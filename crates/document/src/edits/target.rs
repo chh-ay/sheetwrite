@@ -1,7 +1,7 @@
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::edits::workbook::{EditedSheet, EditedWorkbook};
+use crate::edits::workbook::{EditedSheet, EditedWorkbook, NoCells};
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 
@@ -18,9 +18,19 @@ pub(super) fn sheet_of(
             .at(address.clone())
     })?;
 
-    workbook.sheet(name).ok_or_else(|| {
-        let message = format!("There is no sheet called {name}.");
-        Box::new(Problem::new(ProblemCode::SheetNotFound, message).at(address.clone()))
+    workbook.sheet(name).map_err(|reason| {
+        let problem = match reason {
+            NoCells::NoSuchSheet => {
+                let message = format!("There is no sheet called {name}.");
+                Problem::new(ProblemCode::SheetNotFound, message)
+            }
+            NoCells::EmptySheet => {
+                let message = format!("The sheet {name} has no cells to edit.");
+                Problem::new(ProblemCode::OutsideSheet, message)
+                    .with_hint("Add rows to its data source first.")
+            }
+        };
+        Box::new(problem.at(address.clone()))
     })
 }
 
@@ -41,16 +51,4 @@ impl Target<'_> {
             area,
         }
     }
-}
-
-/// Down each column, as the engine keeps its cells.
-pub(super) fn cells_of(area: Area) -> impl Iterator<Item = CellPos> {
-    let columns = area.first().col.index()..=area.last().col.index();
-    let rows = area.first().row.index()..=area.last().row.index();
-
-    columns.filter_map(Col::new).flat_map(move |column| {
-        rows.clone()
-            .filter_map(Row::new)
-            .map(move |row| CellPos { row, col: column })
-    })
 }

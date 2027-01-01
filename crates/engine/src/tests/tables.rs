@@ -403,3 +403,39 @@ fn references_follow_deleted_table_columns() {
         assert_eq!(read, expected, "column {deleted}");
     }
 }
+
+#[test]
+fn a_table_and_a_name_can_end_past_the_stored_cells() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, 3);
+    store.set_sheet_name(sheet, "data", "Data");
+    store.set_number(sheet, 1, 0, 10.0, 0);
+    let columns = [("a", "Amount"), ("b", "Note")];
+    let past_excel = [0, 0, 1_048_576, 1];
+    assert!(!set_header_table(
+        &mut store,
+        ("t", "Sales"),
+        sheet,
+        past_excel,
+        &columns
+    ));
+    assert!(set_header_table(
+        &mut store,
+        ("t", "Sales"),
+        sheet,
+        [0, 0, 299, 1],
+        &columns
+    ));
+    assert!(store.set_named_range("Amounts", -1, sheet, 0, 0, 299, 0));
+    store.set_formula(sheet, 0, 2, "=SUM(Sales[Amount])", 0);
+    store.set_formula(sheet, 0, 3, "=SUM(Amounts)+ROWS(Amounts)", 0);
+    store.recompute(sheet);
+    assert_close(number(&store, sheet, 0, 2), 10.0);
+    assert_close(number(&store, sheet, 0, 3), 310.0);
+
+    assert!(store.resize_rows(sheet, 300));
+    store.set_number(sheet, 299, 0, 7.0, 0);
+    store.recompute(sheet);
+    assert_close(number(&store, sheet, 0, 2), 17.0);
+    assert_close(number(&store, sheet, 0, 3), 317.0);
+}

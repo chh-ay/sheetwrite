@@ -2269,7 +2269,7 @@ interface Grid
     getSlicers(sheet?: SheetId): readonly SheetSlicer[];
     setSlicer(slicer: SheetSlicer, sheet?: SheetId): ApplyTransactionResult;
     removeSlicer(id: string): ApplyTransactionResult;
-    setSlicerSelection( id: string, selection: readonly CellScalar[] | {
+    setSlicerSelection( id: string, selection: PivotItemChoice | {
       start: number;
       end: number
     } | null, ): ApplyTransactionResult;
@@ -2525,8 +2525,9 @@ interface GridEvents
     "chart-select": ChartRef | null;
     "chart-activate": ChartRef;
     "picture-select": PictureRef | null;
-    "engine-failed": {
-      error: SheetwriteError
+    "engine-failed": EngineFailedEvent;
+    "engine-restarted": {
+      notMade: readonly Transaction[]
     };
     "engine-family-error": {
       families: readonly EngineFamily[];
@@ -3640,11 +3641,23 @@ type PivotFieldType
     | "mixed"
     | "blank";
 
-interface PivotFilter
-  export interface PivotFilter {
+type PivotFilter
+  export type PivotFilter = {
     field: number;
-    values: CellScalar[];
+  } & (PivotItemChoice | {
+    only?: never;
+    allBut?: never
+  });
+
+type PivotItemChoice
+  export type PivotItemChoice = {
+    only: CellScalar[];
+    allBut?: never
   }
+    | {
+    allBut: CellScalar[];
+    only?: never
+  };
 
 interface PivotItemName
   export interface PivotItemName {
@@ -5018,9 +5031,11 @@ class SheetwriteStore
       readonly col: number;
       readonly value: CellScalar;
     }, undefined>;
+    changesSinceKept: readonly Transaction[];
     circularReferences: () => readonly (readonly CellAddress[])[];
     clearView: (sheet: SheetId) => ApplyTransactionResult;
     columnFilters: (sheet: SheetId) => ReadonlyMap<number, ColumnFilter>;
+    currentEpoch: number;
     dataEdge: (sheet: SheetId, row: number, col: number, dRow: number, dCol: number) => number;
     dataRowAt: (sheet: SheetId, viewRow: number) => number;
     dispose: () => void;
@@ -5065,8 +5080,11 @@ class SheetwriteStore
     hasView: (sheet: SheetId) => boolean;
     hiddenRows: (sheet: SheetId) => number[];
     hideRows: (sheet: SheetId, rows: readonly number[]) => ApplyTransactionResult;
+    isKept: boolean;
+    isKeptOutdated: boolean;
     isPaged: (sheet: SheetId) => boolean;
     isRangeFullyLoaded: (input: Range) => boolean;
+    keepDocument: () => Promise<void>;
     loadPage: (sheet: SheetId, page: DataSourcePage, protect?: (addr: CellAddress) => boolean, columnTypes?: DataColumnTypes) => void;
     on: (_evt: "change", fn: ChangeListener) => () => void;
     queryCapability: (sheet: SheetId) => QueryCapability;
@@ -5083,6 +5101,7 @@ class SheetwriteStore
     replaceSnapshot: (snapshot: WorkbookSnapshot) => void;
     resetFormulaMatrixResourcePeak: () => void;
     resetRangeMutationAllocationStats: () => void;
+    restart: (stopped_at: number) => Promise<readonly Transaction[]>;
     rowGroups: (sheet: SheetId) => readonly RowGroup[];
     searchCells: (sheet: SheetId, query: string, opts?: {
       matchCase?: boolean;
@@ -5114,6 +5133,7 @@ class SheetwriteStore
     sortRange: (range: Range, keys: readonly SortKey[], options?: {
       hasHeader?: boolean;
     }) => ApplyTransactionResult;
+    stoppedChange: Transaction | null;
     takeOver: (filled: SheetwriteStore) => void;
     ungroupRows: (sheet: SheetId, start: number, end: number) => ApplyTransactionResult;
     viewRowCount: (sheet: SheetId) => number;
@@ -5818,16 +5838,25 @@ interface XlsxResourceLimits
 interface XlsxSourceDataModel
   export interface XlsxSourceDataModel {
     readonly digest: string;
-    readonly sheets: readonly XlsxSourceDependency[];
     readonly tables: readonly XlsxSourceModelTable[];
     readonly relationships: readonly XlsxSourceModelRelationship[];
     readonly names: readonly XlsxSourceDefinedName[];
+    readonly needs: readonly {
+      readonly table: string;
+      readonly column: string;
+      readonly name?: string;
+      readonly summary?: string;
+    }[];
+    readonly pivots: readonly {
+      readonly id: string
+    }[];
   }
 
 interface XlsxSourceDefinedName
   export interface XlsxSourceDefinedName {
     readonly name: string;
     readonly formula: string;
+    readonly worksheetTable?: string;
   }
 
 interface XlsxSourceDependency
@@ -5878,6 +5907,8 @@ interface XlsxSourceModelTable
     readonly name: string;
     readonly connection: string;
     readonly modelOnly?: boolean;
+    readonly worksheetTable?: string;
+    readonly worksheetTableName?: string;
   }
 
 interface XlsxSourcePart

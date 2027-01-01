@@ -31,7 +31,13 @@ impl CellStore {
             col: column,
             ..corner
         });
-        let mut looks: Vec<_> = (first.row.index()..=last.row.index())
+        let is_stored = usize_from_u32(column.index()) < self.col_count(sheet.raw());
+        let row_count = if is_stored {
+            u32_from_usize(self.row_count(sheet.raw()))
+        } else {
+            0
+        };
+        let mut looks: Vec<_> = (first.row.index()..row_count.min(last.row.index() + 1))
             .map(|row| {
                 let place = (usize_from_u32(row), usize_from_u32(column.index()));
                 let cell = self.get_cell(sheet.raw(), place.0, place.1);
@@ -47,13 +53,18 @@ impl CellStore {
 
         let asked = Area::new(first, last);
         let linked = self.linked_areas(&cells.sheet_id, asked);
+        let mut of_link = of_column;
         if !linked.is_empty() {
-            let of_link = self.styles.changed(of_column, &link_style());
-            for area in linked {
+            of_link = self.styles.changed(of_column, &link_style());
+            for &area in &linked {
                 show_as_link(&mut looks, asked, area, of_link);
             }
         }
-        alike_cells(&looks, asked)
+
+        let mut alike = alike_cells(&looks, asked);
+        let below = first.row.index() + u32_from_usize(looks.len());
+        alike.extend(blank_cells(asked, below, &linked, [of_column, of_link]));
+        alike
     }
 
     /// What a cell without a format of its own shows there.
@@ -157,6 +168,41 @@ fn alike_cells(looks: &[Look], asked: Area) -> Vec<AlikeCells> {
             })
         })
         .collect()
+}
+
+/// The rows of `asked` from `start` on, which the sheet doesn't store. There can be a million
+/// of them, so they are not looked up one by one.
+fn blank_cells(
+    asked: Area,
+    start: u32,
+    links: &[Area],
+    [of_column, of_link]: [StyleId; 2],
+) -> Vec<AlikeCells> {
+    let part = |from: u32, end: u32, shown: StyleId| {
+        let rows = Lines::new(Axis::Row, from, end.checked_sub(from)?)?;
+        let own = StyleId::NOT_LISTED;
+        Some(AlikeCells {
+            area: asked.with_lines(rows),
+            look: Look { own, shown },
+        })
+    };
+    let mut linked: Vec<_> = links.iter().map(|area| area.lines(Axis::Row)).collect();
+    linked.sort_unstable_by_key(|rows| rows.first());
+
+    let mut cells = Vec::new();
+    let mut next = start;
+    for rows in linked {
+        let from = rows.first().max(next);
+        let end = rows.last() + 1;
+        if from < end {
+            cells.extend(part(next, from, of_column));
+            cells.extend(part(from, end, of_link));
+            next = end;
+        }
+    }
+
+    cells.extend(part(next, asked.last().row.index() + 1, of_column));
+    cells
 }
 
 /// Each area by the part at its right side.

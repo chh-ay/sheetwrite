@@ -241,7 +241,7 @@ impl PivotCache {
     }
 
     /// Returns `stale` with every row that `next` decides differently about. Fails when a build
-    /// costs less than moving those rows, or when other fields filter the report.
+    /// costs less than moving those rows.
     fn refilter(
         &mut self,
         next: &PivotDefinition,
@@ -250,14 +250,6 @@ impl PivotCache {
     ) -> Result<StaleRows<'static>, MustRebuild> {
         let grouped_rows = usize_from_u32(self.row_axis.groups[usize_from_u32(ROOT)].rows);
         if grouped_rows * FEW_GROUPED_ROWS_DIVISOR < self.row_leaf.len() {
-            return Err(MustRebuild);
-        }
-
-        // A report filter's row shows the name of its field, which only a new layout writes.
-        let pages = report_filters(next);
-        let field_of = |definition: &PivotDefinition, page: usize| definition.filters[page].field;
-        let is_renamed = |&page: &usize| field_of(next, page) != field_of(&self.definition, page);
-        if pages != self.pages || pages.iter().any(is_renamed) {
             return Err(MustRebuild);
         }
 
@@ -272,11 +264,7 @@ impl PivotCache {
             return Err(MustRebuild);
         }
 
-        let has_pages = !self.pages.is_empty();
         Ok(stale.and(self.row_leaf.len(), |row| {
-            if has_pages {
-                self.track_pages(row, source);
-            }
             self.passes_filters(row, source) != self.holds(row)
         }))
     }
@@ -317,7 +305,6 @@ impl PivotCache {
         let mut col_orphans = Vec::new();
         for &row in rows.0.iter() {
             let index = usize_from_u32(row);
-            self.track_pages(index, source);
             let keys_read = match self.update_values(index, source, changes) {
                 RowUpdate::InPlace => continue,
                 RowUpdate::KeysRead => true,

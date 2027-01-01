@@ -14,10 +14,9 @@ use super::cells::{
 };
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
-use super::near_zero;
 use super::shape::Extent;
 use super::value::{compare_operands, number_from_value, text_from_value};
-use super::EvalPass;
+use super::{near_zero, EvalAt, EvalPass};
 
 #[derive(Clone, Copy)]
 pub(super) enum UnaryOp {
@@ -160,6 +159,10 @@ impl Operand {
             .unwrap_or(Value::Error(FormulaError::Na))
     }
 
+    pub(super) const fn is_one_value(&self) -> bool {
+        matches!(self, Self::Scalar(_))
+    }
+
     /// `op` applied to every element.
     fn with_unary(mut self, op: UnaryOp) -> FormulaResult<Self> {
         if let Self::Scalar(value) = &self {
@@ -277,9 +280,29 @@ impl CellStore {
             _ => {}
         }
 
+        Ok(self.operand_beside_array(ast, sheet, pass, depth))
+    }
+
+    /// An array that fails is one error, which spreads over the elements of the
+    /// others: `COLUMNS(FILTER(A1,FALSE)&{1,2})` is 2.
+    pub(super) fn operand_beside_array(
+        &self,
+        ast: &Ast,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Operand {
         match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
-            Some(matrix) => matrix.map(Operand::from),
-            None => Ok(Operand::Scalar(self.eval_ast(ast, sheet, pass, depth + 1))),
+            // `OFFSET(A1,0,0)` is one value here, and `{1}` an array.
+            Some(Ok(matrix))
+                if matrix.cell_count() == 1
+                    && self.gives_one_value(ast, EvalAt::new(sheet, depth + 1), pass) =>
+            {
+                Operand::Scalar(matrix.into_first())
+            }
+            Some(Ok(matrix)) => matrix.into(),
+            Some(Err(error)) => Operand::Scalar(Value::Error(error)),
+            None => Operand::Scalar(self.eval_ast(ast, sheet, pass, depth + 1)),
         }
     }
 
@@ -297,8 +320,11 @@ impl CellStore {
             self.size_bound(ast, sheet).refuse_too_large()?;
         }
 
-        self.operator_result(ast, sheet, pass, depth)
-            .map(EvalMatrix::from)
+        let result = self.operator_result(ast, sheet, pass, depth)?;
+        if let Operand::Scalar(Value::Error(error)) = result {
+            return Err(error);
+        }
+        Ok(EvalMatrix::from(result))
     }
 
     #[expect(

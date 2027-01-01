@@ -1,7 +1,8 @@
 //! The workbook's list of styles, as JSON.
 
-use sheetwrite_document::{from_json, style_problem};
-use sheetwrite_document::{BuiltInFormat, RecordError, Style, ThemePalette};
+use sheetwrite_document::{
+    from_json, style_problem, BuiltInFormat, RecordError, Style, ThemePalette,
+};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;

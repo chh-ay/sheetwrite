@@ -67,7 +67,7 @@ impl CellStore {
 }
 
 /// The first error of an array, row by row.
-fn first_error(cells: &Cells<'_>) -> Option<FormulaError> {
+fn first_error(cells: &Cells) -> Option<FormulaError> {
     let mut stop_at_error = |value: Value| match value {
         Value::Error(error) => Err(error),
         Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => Ok(()),

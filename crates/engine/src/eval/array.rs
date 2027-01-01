@@ -12,7 +12,7 @@ use std::rc::Rc;
 use super::argument::{Argument, Reference};
 use super::functions::module_of;
 use crate::calc::{Ast, Func, LAMBDA_CALL, SHEET_ROWS};
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::{u32_from_usize, usize_from_u32, usize_from_u64};
 use crate::families::{is_resident, Module};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -34,6 +34,8 @@ use super::reference_list::{lists_references, picks_reference, takes_reference_l
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
 use super::{EvalAt, EvalPass};
+use items::{item_hash, items_equal};
+use sort_keys::{order_by_keys, SortKey};
 
 mod items;
 mod produces;
@@ -43,17 +45,11 @@ pub(super) mod sort_keys;
 mod spill_reference;
 mod trim;
 
-use items::{item_hash, items_equal};
-pub(crate) use produces::ast_produces_array;
-pub(crate) use produces::call_shape;
-pub(crate) use produces::node_shape;
-pub(crate) use produces::produces_array_with;
-pub(super) use produces::static_integer;
-pub(super) use produces::xlookup_returns_array;
-pub(crate) use produces::Shapes;
-pub(crate) use several::gives_several;
-pub(crate) use several::written_extent;
-use sort_keys::{order_by_keys, SortKey};
+pub(crate) use produces::{
+    ast_produces_array, call_shape, node_shape, produces_array_with, Shapes,
+};
+pub(super) use produces::{static_integer, xlookup_returns_array};
+pub(crate) use several::{gives_several, written_extent};
 
 #[derive(Clone, Copy)]
 enum Cut {
@@ -77,9 +73,7 @@ impl Cut {
             return Ok(0..size);
         };
 
-        let counted = usize::try_from(count.unsigned_abs())
-            .unwrap_or(usize::MAX)
-            .min(size);
+        let counted = usize_from_u64(count.unsigned_abs()).min(size);
         let kept = match (self, count >= 0) {
             (Self::Take, true) => 0..counted,
             (Self::Take, false) => size - counted..size,
@@ -237,7 +231,7 @@ impl<'v> UniqueItems<'v> {
 }
 
 impl CellStore {
-    /// An array expression as one matrix. `None` for a scalar expression.
+    /// An array expression as one matrix; see [`Self::eval_array`].
     pub(super) fn eval_dynamic_array(
         &self,
         ast: &Ast,
@@ -251,8 +245,8 @@ impl CellStore {
     /// An array expression as rows of one base. The row steps (FILTER, SORT,
     /// UNIQUE, TAKE, DROP, CHOOSEROWS) pick rows of their argument's rows
     /// instead of copying them, and an array constant shares its values with
-    /// the formula tree; any other array is one computed matrix. `None` for a
-    /// scalar expression.
+    /// the formula tree; any other array is one computed matrix. See
+    /// [`Self::eval_array`] for `None`.
     pub(super) fn eval_rows(
         &self,
         ast: &Ast,
@@ -266,6 +260,10 @@ impl CellStore {
     /// The one array dispatch, built once per result form so that a caller
     /// that wants a matrix gets a computed one as it is, and a row step's
     /// argument keeps the rows of its base.
+    ///
+    /// `None` means that `ast` is no array expression. One that ends in a
+    /// single value, such as `LET(r,A1:A3,SUM(r))`, gives
+    /// [`EvalMatrix::one_value`].
     pub(super) fn eval_array<T: ArrayResult>(
         &self,
         ast: &Ast,
@@ -277,6 +275,10 @@ impl CellStore {
             calls.enter_array();
         }
         let array = T::calculate(self, ast, EvalAt::new(sheet, depth), pass);
+        debug_assert!(
+            array.is_some() || !ast_produces_array(ast, pass.shapes(self.name_scope(sheet))),
+            "an array expression gives an array, one value or an error"
+        );
         if let Some(calls) = pass.results.existing_call_frame_mut() {
             calls.exit_array();
         }
@@ -403,27 +405,26 @@ impl CellStore {
                 };
                 return self.eval_let_slot_array(name, sheet, pass, depth);
             }
-            Ast::DefinedName(used, _) => {
+            Ast::DefinedName(used, gave_array) => {
                 let read = self.name_scope(sheet).read(*used);
-                if read.range().is_none() {
-                    return read
-                        .with_formula(|expression| self.eval_array(expression, sheet, pass, depth))
-                        .flatten();
+                if read.range().is_some() {
+                    return Some(
+                        self.eval_matrix_arg(ast, sheet, pass, depth + 1)
+                            .and_then(T::computed),
+                    );
                 }
-                self.eval_matrix_arg(ast, sheet, pass, depth + 1)
+
+                let array = read
+                    .with_formula(|expression| self.eval_array(expression, sheet, pass, depth))
+                    .flatten();
+                // The name can have another formula since this one was bound to it.
+                if array.is_some() || !gave_array {
+                    return array;
+                }
+                self.eval_one_value(ast, sheet, pass, depth)
             }
             Ast::Func(Func::Let, arguments, _) => {
-                let rewrite = RewriteAt {
-                    at: EvalAt::new(sheet, depth + 1),
-                    scope: RewriteScope::Root,
-                };
-                let array =
-                    self.with_expanded_let(arguments, rewrite.at, pass, |tree, tree_pass| {
-                        let resolved =
-                            self.resolve_let_runtime_refs(arguments, tree, rewrite, tree_pass);
-                        self.eval_array(&resolved, sheet, tree_pass, depth + 1)
-                    });
-                return array.unwrap_or_else(|error| Some(Err(error)));
+                return self.eval_let_array(ast, arguments, EvalAt::new(sheet, depth), pass);
             }
             Ast::Func(Func::Filter, arguments, _) => {
                 return Some(
@@ -532,6 +533,33 @@ impl CellStore {
             _ => return None,
         };
         Some(result.and_then(T::computed))
+    }
+
+    /// `call` is the LET with these arguments. One that could have given an array
+    /// can end in one value: `LET(r,A1:A3,SUM(r))`.
+    fn eval_let_array<T: ArrayResult>(
+        &self,
+        call: &Ast,
+        arguments: &[Ast],
+        EvalAt { sheet, depth }: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<T, FormulaError>> {
+        let is_array = ast_produces_array(call, pass.shapes(self.name_scope(sheet)));
+        let rewrite = RewriteAt {
+            at: EvalAt::new(sheet, depth + 1),
+            scope: RewriteScope::Root,
+        };
+        let result = self.with_expanded_let(arguments, rewrite.at, pass, |tree, tree_pass| {
+            let end = self.resolve_let_runtime_refs(arguments, tree, rewrite, tree_pass);
+            let array = self.eval_array(&end, sheet, tree_pass, depth + 1);
+            if array.is_some() || !is_array {
+                return array;
+            }
+
+            let value = self.eval_one_value(&end, sheet, tree_pass, depth + 1);
+            Some(value.and_then(T::computed))
+        });
+        result.unwrap_or_else(|error| Some(Err(error)))
     }
 
     /// An array function's source as rows. One value, from a cell or a
@@ -747,7 +775,9 @@ impl CellStore {
         } else {
             let key_of = |item: usize, key: &SortKey| {
                 let (row, column) = position(item, key.line);
-                reader.value(row, column).unwrap_or(Value::Blank)
+                reader
+                    .value(row, column)
+                    .expect("the items and the checked sort keys are lines of the array")
             };
             for item in (0..item_count).map(first_line) {
                 key_values.extend(sort_keys.iter().map(|key| key_of(item, key)));
@@ -819,7 +849,9 @@ impl CellStore {
         let value_of = |place: usize| {
             let (item, line) = (place.div_euclid(width), place % width);
             let (row, column) = if by_col { (line, item) } else { (item, line) };
-            reader.value(first_row(row), column).unwrap_or(Value::Blank)
+            reader
+                .value(first_row(row), column)
+                .expect("the places count only cells of the array")
         };
         if let (ValueRows::Matrix(matrix), None, false) = (&array, &groups, by_col) {
             matrix.try_each(&mut |value| {
@@ -1259,7 +1291,7 @@ mod tests {
     #[test]
     fn different_rows_of_ordinary_numbers_rarely_share_a_hash() {
         use super::items::hash_item_value;
-        use crate::convert::{div_floor, f64_from_usize};
+        use crate::convert::f64_from_usize;
         use crate::types::Value;
         use rustc_hash::{FxHashSet, FxHasher};
         use std::hash::Hasher;
@@ -1270,10 +1302,10 @@ mod tests {
         let kinds: [(&str, Cell); 5] = [
             ("0 and 1", |row, column| f64_from_usize((row >> column) & 1)),
             ("1, 2, 4, 8 and 16", |row, column| {
-                f64_from_usize(1 << (div_floor(row, 5usize.pow(column)) % 5))
+                f64_from_usize(1 << ((row / 5usize.pow(column)) % 5))
             }),
             ("multiples of 1,000", |row, column| {
-                1000.0 * f64_from_usize(div_floor(row, 5usize.pow(column)) % 5)
+                1000.0 * f64_from_usize((row / 5usize.pow(column)) % 5)
             }),
             ("dates in a row", |row, column| {
                 45_000.0 + f64_from_usize(row) + f64::from(column)

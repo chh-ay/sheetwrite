@@ -62,12 +62,8 @@ fn roman(values: &FuncAccumulator) -> Result<String, FormulaError> {
     }
 
     // The checks above keep both whole numbers inside the target types.
-    let whole_number = u16::try_from(excel_integer(number)?)
-        .ok()
-        .ok_or(FormulaError::Value)?;
-    let form_index = usize::try_from(excel_integer(form)?)
-        .ok()
-        .ok_or(FormulaError::Value)?;
+    let whole_number = u16::try_from(excel_integer(number)?).map_err(|_| FormulaError::Value)?;
+    let form_index = usize::try_from(excel_integer(form)?).map_err(|_| FormulaError::Value)?;
     Ok(roman_text(whole_number, form_index))
 }
 
@@ -168,9 +164,7 @@ fn radix_arg(values: &FuncAccumulator, index: usize) -> Result<u32, FormulaError
         return Err(FormulaError::Num);
     }
 
-    u32::try_from(excel_integer(radix)?)
-        .ok()
-        .ok_or(FormulaError::Num)
+    u32::try_from(excel_integer(radix)?).map_err(|_| FormulaError::Num)
 }
 
 /// BASE(number, radix, [`min_length`]): the digits of an integer from 0 to
@@ -186,9 +180,7 @@ fn base(values: &FuncAccumulator) -> Result<String, FormulaError> {
         return Err(FormulaError::Num);
     }
 
-    let mut rest = u64::try_from(excel_integer(number)?)
-        .ok()
-        .ok_or(FormulaError::Num)?;
+    let mut rest = u64::try_from(excel_integer(number)?).map_err(|_| FormulaError::Num)?;
     let mut digits = Vec::new();
 
     loop {
@@ -206,9 +198,7 @@ fn base(values: &FuncAccumulator) -> Result<String, FormulaError> {
         }
     }
 
-    let digit_count = usize::try_from(excel_integer(min_length)?)
-        .ok()
-        .ok_or(FormulaError::Num)?;
+    let digit_count = usize::try_from(excel_integer(min_length)?).map_err(|_| FormulaError::Num)?;
     let padding = digit_count.saturating_sub(digits.len());
     let mut text = "0".repeat(padding);
 

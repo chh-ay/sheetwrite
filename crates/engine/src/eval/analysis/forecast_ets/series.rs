@@ -4,7 +4,7 @@
 use super::calendar_units::{months_per_step, step_after, steps_between};
 use super::date_order::{sort_by_date, Point};
 use super::usual_gap::{shortest_first, usual_gap};
-use crate::convert::{div_floor, excel_integer, f64_from_usize, rem_floor};
+use crate::convert::{excel_integer, f64_from_usize};
 use crate::eval::date::date_parts;
 use crate::eval::functions::FuncValue;
 use crate::sorting::sort_f64;
@@ -74,10 +74,7 @@ impl Series {
         }
         let gaps: Vec<f64> = times
             .windows(2)
-            .map(|pair| match pair {
-                [earlier, later] => ((later - earlier) * GAP_DECIMALS).round() / GAP_DECIMALS,
-                _ => 0.0,
-            })
+            .map(|pair| ((pair[1] - pair[0]) * GAP_DECIMALS).round() / GAP_DECIMALS)
             .collect();
 
         let sorted_gaps = shortest_first(&gaps);
@@ -157,17 +154,18 @@ fn aggregate_dates(points_by_date: &[Point], aggregation: Aggregation) -> Vec<Po
     let mut group = Vec::new();
     points_by_date
         .chunk_by(|earlier, later| earlier.time == later.time)
-        .filter_map(|date| {
+        .map(|date| {
             group.clear();
             group.extend(date.iter().map(|point| point.value));
-            date.first().map(|point| Point {
-                time: point.time,
+            Point {
+                time: date[0].time,
                 value: aggregate(&mut group, aggregation),
-            })
+            }
         })
         .collect()
 }
 
+/// `group` has at least one value.
 fn aggregate(group: &mut [f64], aggregation: Aggregation) -> f64 {
     let count = f64_from_usize(group.len());
     match aggregation {
@@ -178,13 +176,11 @@ fn aggregate(group: &mut [f64], aggregation: Aggregation) -> f64 {
         Aggregation::Sum => total(group),
         Aggregation::Median => {
             sort_f64(group);
-            let middle = div_floor(group.len(), 2);
-            match (group.get(middle.wrapping_sub(1)), group.get(middle)) {
-                (Some(below), Some(above)) if rem_floor(group.len(), 2) == 0 => {
-                    (below + above) / 2.0
-                }
-                (_, Some(center)) => *center,
-                _ => f64::NAN,
+            let middle = group.len() / 2;
+            if group.len().is_multiple_of(2) {
+                (group[middle - 1] + group[middle]) / 2.0
+            } else {
+                group[middle]
             }
         }
     }
@@ -195,16 +191,26 @@ fn total(values: &[f64]) -> f64 {
 }
 
 /// Each timeline value's step from the first, where `step_after` gives the
-/// step a distance from the first value reaches.
+/// step a distance from the first value reaches. `times` is not empty.
 fn step_positions(times: &[f64], step_after: impl Fn(f64) -> f64) -> FormulaResult<Vec<usize>> {
-    let first = times.first().copied().unwrap_or(0.0);
+    let first = times[0];
     times
         .iter()
         .map(|time| {
             let position = excel_integer(step_after(time - first))?;
-            usize::try_from(position).map_err(|_before_first| FormulaError::Num)
+            usize::try_from(position).map_err(|_| FormulaError::Num)
         })
         .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn a_timeline_longer_than_memory_is_an_error() {
+    let dates = [0.0, 1.0].map(|time| Point { time, value: 5.0 });
+
+    let grid = filled_grid(&[0, usize::MAX], &dates, Completion::Zeros, 1.0);
+
+    assert_eq!(grid, Err(FormulaError::Num));
 }
 
 /// `unit` is the timeline length of a step.
@@ -214,7 +220,12 @@ fn filled_grid(
     completion: Completion,
     unit: f64,
 ) -> FormulaResult<Vec<f64>> {
-    let length = positions.iter().copied().max().map_or(0, |last| last + 1);
+    // Where `usize` has 32 bits, a timeline can reach a last position of `usize::MAX`.
+    let length = positions
+        .iter()
+        .max()
+        .and_then(|last| last.checked_add(1))
+        .ok_or(FormulaError::Num)?;
     let size = f64_from_usize(length);
     let allowed = MISSING_SHARE * size + MISSING_SLACK;
     if f64_from_usize(length.saturating_sub(dates.len())) > allowed {
@@ -222,9 +233,7 @@ fn filled_grid(
     }
     let mut grid = vec![f64::NAN; length];
     for (&position, date) in positions.iter().zip(dates) {
-        if let Some(slot) = grid.get_mut(position) {
-            *slot = date.value;
-        }
+        grid[position] = date.value;
     }
     let missing = grid.iter().filter(|value| value.is_nan()).count();
     if f64_from_usize(missing) > allowed {

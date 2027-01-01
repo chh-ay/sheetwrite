@@ -23,8 +23,7 @@ use super::operators::{reads_only_cells, Operand};
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
 use super::reference_list::{may_be_reference_list, takes_reference_list, ReferenceList};
-use super::shape::Extent;
-use super::shape::SizeBound;
+use super::shape::{Extent, SizeBound};
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The first of the two bits that stand for every later argument, one for the
@@ -309,8 +308,8 @@ impl LiftedOperand {
         self.values.source()
     }
 
-    pub(super) const fn is_scalar(&self) -> bool {
-        matches!(self.values, Operand::Scalar(_))
+    pub(super) const fn is_one_value(&self) -> bool {
+        self.values.is_one_value()
     }
 
     /// The argument that stands for `value`, one of this operand's.
@@ -705,7 +704,7 @@ impl CellStore {
         let shared = self.shared_arguments(arguments, &operands, at, pass);
         if (rows, columns) == (1, 1)
             && arguments.iter().zip(&operands).all(|(argument, operand)| {
-                operand.as_ref().is_none_or(LiftedOperand::is_scalar)
+                operand.as_ref().is_none_or(LiftedOperand::is_one_value)
                     || self.gives_one_value(argument, at, pass)
             })
         {
@@ -729,8 +728,8 @@ impl CellStore {
         let lifted = operands.iter().flatten();
         let sources: Vec<_> = lifted.map(LiftedOperand::source).collect();
         // Each element is another random number.
-        let repeats = if func == Func::RandBetween {
-            Repeats::EachRow
+        let repeats = if func.draws_random() {
+            Repeats::EachElement
         } else {
             Repeats::Once
         };
@@ -760,7 +759,8 @@ impl CellStore {
             Ok(value)
         })?;
 
-        Ok(result.into())
+        let of_single_values = operands.iter().flatten().all(LiftedOperand::is_one_value);
+        Ok(EvalMatrix::from(result).as_one_value(of_single_values))
     }
 
     /// The call for one element, its cost added to `steps`.

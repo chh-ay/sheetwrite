@@ -1,5 +1,5 @@
 use sheetwrite_base::CellKind;
-use sheetwrite_document::{BlockContent, BlockFormula, BlockSize, CellBlock};
+use sheetwrite_document::{BlockContent, BlockFormula, BlockParts, BlockSize, CellBlock};
 
 use super::*;
 use crate::cells::StyledCell;
@@ -134,10 +134,6 @@ impl RangeSnapshot {
 }
 
 impl CellStore {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn capture_sources(
         &self,
         sheet: u32,
@@ -272,10 +268,6 @@ impl CellStore {
         cells
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn capture_range(
         &self,
         sheet: u32,
@@ -312,9 +304,8 @@ impl CellStore {
         };
 
         let mode = self.edit.block_mode();
-        let parts = BlockParts::ContentAndStyles;
         if self
-            .prepare_edit(handle, EditedCells::Area(area), parts, mode)
+            .prepare_edit(handle, EditedCells::Area(area), mode)
             .is_err()
         {
             return false;

@@ -124,8 +124,7 @@ impl CellStore {
             || !self.is_live(handle)
             || row_start > row_end
             || col_start > col_end
-            || row_end >= self.sheets[handle].cells.row_count()
-            || col_end >= self.sheets[handle].cells.n_cols()
+            || !self.sheets[handle].cells.is_inside(row_end, col_end)
             || !matches!(parse(name), Ok(Ast::Name(_)))
             // The document doesn't have the defined names yet.
             || self.bindings.names.defines(&workbook_name_key(name))

@@ -2906,14 +2906,20 @@ const MAX_XLSX_PART_NAME_LENGTH = 1024;
 const MAX_UNSUPPORTED_QUERIES = 256;
 const DEPENDENCY_FIELDS = fieldRules({ sheetId: "id", name: "id" });
 /** The lists of a kept Excel data model, and the fields of their entries. */
-const KEPT_MODEL_LISTS = [
-  ["tables", fieldRules({ id: "id", name: "id", connection: "id", modelOnly: "boolean?" })],
-  [
-    "relationships",
-    fieldRules({ fromTable: "id", fromColumn: "id", toTable: "id", toColumn: "id" }),
-  ],
-  ["names", fieldRules({ name: "id", formula: "id" })],
-] as const;
+const KEPT_MODEL_LISTS = {
+  tables: fieldRules({
+    id: "id",
+    name: "id",
+    connection: "id",
+    modelOnly: "boolean?",
+    worksheetTable: "string?",
+    worksheetTableName: "string?",
+  }),
+  relationships: fieldRules({ fromTable: "id", fromColumn: "id", toTable: "id", toColumn: "id" }),
+  names: fieldRules({ name: "id", formula: "id", worksheetTable: "string?" }),
+  needs: fieldRules({ table: "id", column: "id", name: "string?", summary: "string?" }),
+  pivots: fieldRules({ id: "id" }),
+};
 /** The longest member name and reason of an unsupported query. */
 const QUERY_MEMBER_LIMITS = [
   ["member", 1024],
@@ -3054,9 +3060,7 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
 
     for (const key of ["queries", "externalLink"]) {
       const digest = ownValue(graph, key);
-      if (digest !== undefined && (typeof digest !== "string" || !/^[0-9a-f]{16}$/.test(digest))) {
-        invalid(errors, `${graph_path}.${key}`, `${key} must be a 64-bit hex digest`);
-      }
+      if (digest !== undefined) check_digest(digest, `${graph_path}.${key}`, errors);
     }
 
     const unsupported_path = `${graph_path}.unsupportedQueries`;
@@ -3112,6 +3116,12 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
   }
 }
 
+/** The digest of what a kept part was made from, 16 lowercase hex digits. */
+function check_digest(digest: unknown, path: string, errors: DocumentValidationError[]): void {
+  if (typeof digest === "string" && /^[\da-f]{16}$/.test(digest)) return;
+  invalid(errors, path, "a digest must be 16 lowercase hex digits");
+}
+
 /** Check the sheets a kept graph depends on. */
 function check_dependencies(value: unknown, path: string, errors: DocumentValidationError[]): void {
   const dependencies = arrayAt(value, path, errors);
@@ -3132,13 +3142,11 @@ function check_dependencies(value: unknown, path: string, errors: DocumentValida
     }
     const digest = ownValue(dependency, "digest");
     if (digest === undefined && scope === "values") continue;
-    if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
-      invalid(errors, `${dependency_path}.digest`, "digest must be 16 lowercase hex digits");
-    }
+    check_digest(digest, `${dependency_path}.digest`, errors);
   }
 }
 
-/** Check a kept Excel data model: its digest, sheets, and the names the writer writes again. */
+/** Check a kept Excel data model: its digest, and the names the writer writes again. */
 function check_kept_data_model(
   value: unknown,
   path: string,
@@ -3146,12 +3154,8 @@ function check_kept_data_model(
 ): void {
   const model = recordAt(value, path, errors);
   if (!model) return;
-  const digest = ownValue(model, "digest");
-  if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
-    invalid(errors, `${path}.digest`, "digest must be 16 lowercase hex digits");
-  }
-  check_dependencies(ownValue(model, "sheets"), `${path}.sheets`, errors);
-  for (const [key, fields] of KEPT_MODEL_LISTS) {
+  check_digest(ownValue(model, "digest"), `${path}.digest`, errors);
+  for (const [key, fields] of Object.entries(KEPT_MODEL_LISTS)) {
     const list_path = `${path}.${key}`;
     const entries = arrayAt(ownValue(model, key), list_path, errors);
     if (!entries) continue;

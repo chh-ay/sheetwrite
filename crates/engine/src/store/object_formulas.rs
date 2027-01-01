@@ -8,7 +8,7 @@ use sheetwrite_document::{
     FormulaReference, FormulaReferences, ReferenceEnd, ReferenceLines, SheetId,
 };
 
-pub(super) struct ObjectFormulas<'a> {
+pub(crate) struct ObjectFormulas<'a> {
     pub(super) tabs: &'a Tabs,
 }
 

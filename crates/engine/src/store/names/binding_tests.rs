@@ -252,7 +252,7 @@ fn a_batch_sets_the_names_it_can_and_says_why_not_the_others() {
         formula("A1", -1, "=1"),
         formula("Rate_0", 9, "=1"),
         formula("Rate_0", -1, "=1+"),
-        range("Rate_0", 1, 30),
+        range("Rate_0", 1, 1_048_576),
         range("Rate_0", 9, 0),
         range("rate_4", 1, 0),
         formula("Rate_7", -1, "=Rate_3+1"),

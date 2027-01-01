@@ -504,7 +504,7 @@ fn says_what_it_skipped_and_what_that_can_change() {
                 AffectedFormulas::Calling(_) => "?",
                 AffectedFormulas::Any => "!",
             };
-            format!("{}{mark} {}", content.message, content.count.unwrap_or(1))
+            format!("{}{mark} {}", content.message, content.count)
         };
         skipped.iter().map(line).collect()
     };
@@ -801,10 +801,7 @@ fn names_only_so_many_kinds_of_unknown_content() {
 
     let workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
 
-    let counts: Vec<u32> = workbook
-        .problems()
-        .map(|content| content.count.unwrap_or(1))
-        .collect();
+    let counts: Vec<u32> = workbook.problems().map(|content| content.count).collect();
     assert_eq!((counts.len(), counts[7], counts[100]), (102, 2, 49_900));
 }
 

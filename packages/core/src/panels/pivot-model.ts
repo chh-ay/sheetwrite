@@ -9,6 +9,7 @@ import type {
   PivotAggregation,
   PivotDefinition,
   PivotFieldType,
+  PivotFilter,
   PivotSource,
 } from "../types/pivot.js";
 
@@ -41,9 +42,6 @@ export interface PivotPlacement {
   readonly area: PivotArea;
   readonly index: number;
 }
-
-/** Most keep-list values a filter may hold; the pivot validator's bound. */
-export const MAX_FILTER_VALUES = 10_000;
 
 /**
  * The caption of field `field` of `pivot`, as Excel names it in the field
@@ -149,13 +147,13 @@ function prune_sort(pivot: PivotDefinition): PivotDefinition {
 
 /**
  * What a moved field brings to its new area: a value field keeps its
- * settings, a filter its keep-list. A measure value has no source field, so
+ * settings, a filter its choice of items. A measure value has no source field, so
  * its `field` is -1 and it can only move inside Values.
  */
 interface MovedField {
   readonly field: number;
   readonly value?: PivotDefinition["values"][number];
-  readonly filterValues?: CellScalar[];
+  readonly filter?: PivotFilter;
 }
 
 function remove_placement(
@@ -187,7 +185,7 @@ function remove_placement(
       if (filter === undefined) return [pivot, null];
       return [
         { ...pivot, filters: without_index(filters, index) },
-        { field: filter.field, filterValues: filter.values },
+        { field: filter.field, filter },
       ];
     }
   }
@@ -197,8 +195,6 @@ function remove_placement(
 export interface FieldFacts {
   /** Kind of the field, which picks the default aggregation. */
   readonly type: PivotFieldKind | undefined;
-  /** Distinct values of the field, for a new filter that keeps every row. */
-  readonly distinctValues: () => CellScalar[];
 }
 
 /**
@@ -243,8 +239,8 @@ export function placeField(
     }
     case "filters": {
       const filters = (next.filters ?? []).filter((filter) => filter.field !== field);
-      const values = moved.filterValues ?? facts.distinctValues();
-      next = { ...next, filters: insert_at(filters, at, { field, values }) };
+      // A new report filter stands at "(All)".
+      next = { ...next, filters: insert_at(filters, at, moved.filter ?? { field }) };
       break;
     }
   }
@@ -319,20 +315,6 @@ export function isDescending(
   return (pivot.sort ?? []).some(
     (entry) => entry.axis === axis && entry.field === field && entry.descending,
   );
-}
-
-/** Replace the keep-list of the filter at `index`. */
-export function setFilterValues(
-  pivot: PivotDefinition,
-  index: number,
-  values: CellScalar[],
-): PivotDefinition {
-  return {
-    ...pivot,
-    filters: (pivot.filters ?? []).map((filter, position) =>
-      position === index ? { ...filter, values } : filter,
-    ),
-  };
 }
 
 /** The base table of a table or model source; a range source has none. */
@@ -466,8 +448,8 @@ export function withHierarchyLevels(
   for (const level of levels) {
     const added = withModelField(next, tables, level);
     if (added === null) return null;
-    // An axis reads neither facts: they serve Values and Filters.
-    next = placeField(added.pivot, added.field, axis, { type: "text", distinctValues: () => [] });
+    // An axis reads no facts: they serve Values.
+    next = placeField(added.pivot, added.field, axis, { type: "text" });
   }
   return next;
 }

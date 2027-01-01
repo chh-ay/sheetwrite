@@ -3,6 +3,7 @@ import type {
   XlsxWorkbookBackend,
   XlsxWorkbookExportContext,
   XlsxWorkbookOptions,
+  XlsxWorkbookWarning,
 } from "@sheetwrite/core";
 import {
   borrowEngine,
@@ -11,10 +12,16 @@ import {
   XlsxStoreCells,
 } from "@sheetwrite/core/codec";
 
-import { admitPreserved, keptDataModelFresh, preparePreserved } from "./preservation.js";
+import {
+  admitPreserved,
+  keptDataModelFresh,
+  preparePreserved,
+  withoutModelConnections,
+} from "./preservation.js";
 import { readCheckedWorkbook, readWorkbook } from "./reader.js";
 import {
   createCodecContext,
+  emitWarning,
   engineSnapshotLimits,
   type XlsxCodecContext,
   xlsxFailure,
@@ -34,6 +41,10 @@ function has_data_model(snapshot: WorkbookSnapshot): boolean {
   const model = snapshot.workbook.dataModel;
   if ((model?.relationships.length ?? 0) > 0 || (model?.measures?.length ?? 0) > 0) return true;
   if ((model?.storedTables?.length ?? 0) > 0) return true;
+  return has_model_pivot(snapshot);
+}
+
+function has_model_pivot(snapshot: WorkbookSnapshot): boolean {
   return snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source));
 }
 
@@ -57,20 +68,42 @@ async function write_hook(
     : undefined;
   const data_model = has_data_model(snapshot) ? await import("./model/model-export.js") : undefined;
   const stored =
-    data_model && snapshot.workbook.dataModel?.storedTables?.length && !keptDataModelFresh(snapshot)
+    data_model &&
+    snapshot.workbook.dataModel?.storedTables?.length &&
+    (has_model_pivot(snapshot) || !keptDataModelFresh(snapshot))
       ? await import("./model/stored-table-write.js").then(({ readStoredWrites: read }) =>
           read(snapshot, context),
         )
       : undefined;
 
   return (validated, content) => {
-    const preserved = preparePreserved(validated, context, source_tracked);
+    const fresh = keptDataModelFresh(validated);
+    // If the file gets another model or none, the parts are prepared again, and only that counts.
+    const told: XlsxWorkbookWarning[] = [];
+    const onWarning = (warning: XlsxWorkbookWarning) => void told.push(warning);
+    const first = { ...context, options: { ...context.options, onWarning } };
+    let preserved = fresh ? preparePreserved(validated, first, source_tracked) : undefined;
     // Excel's own model part, kept from the file, holds what Sheetwrite's model cannot.
-    const model = preserved?.keptDataModel
+    const kept = preserved?.keptDataModel;
+    const tell = () => {
+      for (const warning of told) emitWarning(context, warning);
+    };
+    if (preserved && kept && data_model && has_model_pivot(validated)) {
+      tell();
+      const queried =
+        power_query?.withPowerQuery(preserved, validated, context, undefined) ?? preserved;
+      return data_model.slopPivotsOverKeptModel(queried, kept, validated, content, context);
+    }
+
+    // A kept model that this save can't write back, such as one over its size limit, is written anew.
+    const model = kept
       ? undefined
       : data_model?.prepareDataModel(validated, content, context, stored);
+    const source = kept || model ? validated : withoutModelConnections(validated, context);
+    if (fresh && source === validated) tell();
+    else preserved = preparePreserved(source, context, source_tracked);
     const queried = power_query
-      ? power_query.withPowerQuery(preserved, validated, context, model?.queryTables)
+      ? power_query.withPowerQuery(preserved, source, context, model?.queryTables)
       : preserved;
     return model && data_model
       ? data_model.withDataModel(queried, model, validated, content, context)

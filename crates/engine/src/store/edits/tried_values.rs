@@ -70,10 +70,9 @@ impl CellStore {
         });
         if let Some(saved) = shown {
             let result = rule.result_at(self, sheet, covered, results);
-            if let Some(data) = self.sheets.get_mut(sheet.index()) {
-                data.cells
-                    .restore_dense_slot(place_row, place_column, saved);
-            }
+            self.sheets[sheet]
+                .cells
+                .restore_dense_slot(place_row, place_column, saved);
             return Some(result);
         }
 

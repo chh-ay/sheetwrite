@@ -2,7 +2,7 @@ use std::fmt;
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 
-use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u32, usize_from_u64};
 
 use super::checksum::{Checksum, ChecksumTables};
 use super::inflater::Inflater;
@@ -14,7 +14,6 @@ use crate::error::{Error, Result, ZipFault};
 use crate::input::Input;
 use crate::limits::Limits;
 use crate::part_name::{compare_part_names, decode_part_name};
-use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u64};
 
 const LOCAL_HEADER_BYTES: usize = 30;
 const END_RECORD_BYTES: usize = 22;

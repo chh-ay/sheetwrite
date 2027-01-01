@@ -39,7 +39,7 @@ impl PivotCache {
             let page = layout
                 .pages
                 .iter()
-                .position(|&filter| names(field, definition.filters[filter].field))
+                .position(|&filtered| names(field, filtered))
                 .ok_or(FormulaError::Ref)?;
             if !self.page_shows(layout, page, item) {
                 return Err(FormulaError::Ref);
@@ -63,11 +63,9 @@ impl PivotCache {
 
     /// A filter that shows "(All)" or several items shows none.
     fn page_shows(&self, layout: &PivotLayout, page: usize, item: &Value) -> bool {
-        let filter = &self.definition.filters[layout.pages[page]];
-        if self.page_misses.get(page).copied().unwrap_or(0) == 0 || filter.keep.len() != 1 {
-            return false;
-        }
-        same_item(&self.page_cell(layout, page, 1), item)
+        let filter = self.definition.filter_on(layout.pages[page]);
+        let shows_one = matches!(filter.map(PivotFilter::shown_as), Some(ShownChoice::One(_)));
+        shows_one && same_item(&self.page_cell(layout, page, 1), item)
     }
 
     /// No named fields give the root. A grouped field's item is named by its text.

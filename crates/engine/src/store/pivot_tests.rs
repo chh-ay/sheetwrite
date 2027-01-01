@@ -5,22 +5,25 @@
 
 use super::pivots::STATUS_STRIDE;
 use super::*;
+use payload::FirstValueFilter;
 
 mod getpivotdata_tests;
 mod layout_tests;
+mod past_the_stored_cells_tests;
 mod payload;
 mod related_tests;
 mod show_as_tests;
 mod update_tests;
-use payload::FirstValueFilter;
-pub(super) use payload::ModelSource;
-pub(super) use payload::PivotPayload;
+pub(super) use payload::{ModelSource, PivotPayload};
 
 // Wire codes of `setPivots` (see `CellStore::set_pivots`), pinned here so the
 // tests fail when the format changes.
 const SOURCE_RANGE: f64 = 0.0;
 const SOURCE_MODEL: f64 = 3.0;
 const MEASURE_VALUE: f64 = 7.0;
+const CHOICE_ALL: f64 = 0.0;
+const CHOICE_ONLY: f64 = 1.0;
+const CHOICE_ALL_BUT: f64 = 2.0;
 const FILTER_NUMBER: f64 = 1.0;
 const FILTER_TEXT: f64 = 2.0;
 const SORT_ROWS: f64 = 0.0;
@@ -109,6 +112,13 @@ pub(crate) fn fixture(rows: usize) -> (CellStore, u32, u32) {
     store.commit_sources();
 
     (store, source, output)
+}
+
+/// Fills cells of `output` from A1 on.
+pub(crate) fn make_fixture_pivot(store: &mut CellStore, source: u32, output: u32) {
+    let pivot = fixture_pivot(source, 12, &[SUM]);
+    assert!(store.set_pivots(output, &pivot.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
 }
 
 /// Installs the fixture pivot at A1 of `output` and requires its output.
@@ -479,21 +489,15 @@ fn pivot_structural_edits_shift_and_clamp_the_anchor() {
     assert_eq!(store.get_cell(output, 15, 2).num(), 18.0);
 
     // Deleting the trailing rows that hold the anchor leaves it on the new
-    // last row, as core moves it, where the output no longer fits.
+    // last row, as core moves it, and the sheet grows again for the output.
     store.remove_rows(output, anchor_row as usize, height - anchor_row as usize);
     store.recompute(output);
 
     let last_row = anchor_row - 1;
     let status = store.pivot_status(output);
     assert_eq!(&status[STATUS_ANCHOR], &[last_row, 1]);
-    assert_eq!(status[STATUS_ERROR], spill_status());
-    assert_eq!(
-        store
-            .get_cell(output, last_row as usize, 1)
-            .string()
-            .as_deref(),
-        Some("#SPILL!")
-    );
+    assert_eq!(status[STATUS_ERROR], 0);
+    assert_eq!(store.get_cell(output, 14, 2).num(), 18.0);
 }
 
 /// Rows `r` and `r + 6` of the fixture share a region and a quarter: rows 2 and 8 hold 0.1 and 0.2,
@@ -618,7 +622,12 @@ fn pivot_extents_report_the_blocked_output_past_the_last_row() {
     const OUTPUT_COLS: usize = 32;
     let (mut store, source, _) = fixture(SOURCE_ROWS);
     let short = store.add_sheet(OUTPUT_COLS, 1);
-    let payload = fixture_pivot(source, SOURCE_ROWS, &[SUM]).numbers();
+    let last_row = crate::calc::SHEET_ROWS - 1;
+    let on_the_last_row = PivotPayload {
+        anchor: (last_row, 0),
+        ..fixture_pivot(source, SOURCE_ROWS, &[SUM])
+    };
+    let payload = on_the_last_row.numbers();
 
     assert!(store.set_pivots(short, &payload, vec!["pivot".into()]));
     store.recompute(short);
@@ -630,7 +639,7 @@ fn pivot_extents_report_the_blocked_output_past_the_last_row() {
     let status = tall_store.pivot_status(tall);
     assert_eq!(
         store.pivot_extents(short),
-        [status[STATUS_ROWS], status[STATUS_ROWS + 1]]
+        [last_row + status[STATUS_ROWS], status[STATUS_ROWS + 1]]
     );
 }
 
@@ -714,10 +723,6 @@ fn pivot_anchored_right_of_its_sheet_computes_without_placing() {
 
 /// Source for the multi-level cases: region, city, product, flag (the
 /// filter field), quarter (the column field) and sales.
-#[expect(
-    clippy::type_complexity,
-    reason = "a literal table, one source row per line"
-)]
 const LEVEL_ROWS: [(&str, &str, &str, f64, f64, f64); 12] = [
     ("North", "Oslo", "Pen", 1.0, 1.0, 10.0),
     ("North", "Bergen", "Ink", 2.0, 2.0, 20.0),

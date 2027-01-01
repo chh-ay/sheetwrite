@@ -1,7 +1,11 @@
 //! Each reader answers `None` for a malformed payload.
 
+use sheetwrite_document::{
+    CellText, FiniteNumber, OneOrMorePivotItems, PivotItemChoice, PivotItems, ScalarValue,
+};
+
 use super::*;
-use crate::pivot::Form;
+use crate::pivot::{item_value, Form};
 
 impl Payload<'_> {
     fn number(&mut self) -> Option<f64> {
@@ -60,7 +64,7 @@ impl Payload<'_> {
         if values.iter().any(|value| value.measure.is_some()) && !can_have_measures {
             return None;
         }
-        let filters = self.filters()?;
+        let SentFilters { fields, filters } = self.filters()?;
         let SortDirections {
             rows: row_descending,
             columns: column_descending,
@@ -76,7 +80,8 @@ impl Payload<'_> {
         self.show_values_as(&mut values, &rows, &columns)?;
         let value_sorts = self.value_sorts(&rows, &columns, values.len())?;
         let date_filters = self.date_filters()?;
-        let options = self.output_options(rows.len(), columns.len())?;
+        let off_axes = fields.into_iter().filter(|field| !on_axis(field));
+        let options = self.output_options(rows.len(), columns.len(), off_axes.collect())?;
 
         let definition = PivotDefinition {
             rows,
@@ -134,6 +139,7 @@ fn derived_fields_exist(definition: &PivotDefinition) -> bool {
         .iter()
         .chain(&definition.columns)
         .chain(definition.filters.iter().map(|filter| &filter.field))
+        .chain(&definition.options.report_filters)
         .chain(definition.label_filters.iter().map(|filter| &filter.field))
         .chain(definition.value_filters.iter().map(|filter| &filter.field));
     let values_ok = definition
@@ -174,6 +180,12 @@ impl Payload<'_> {
     }
 }
 
+struct SentFilters {
+    /// Of each one, also of those at "(All)", which leave out nothing.
+    fields: Vec<usize>,
+    filters: Vec<PivotFilter>,
+}
+
 struct SortDirections {
     rows: Vec<bool>,
     columns: Vec<bool>,
@@ -198,9 +210,17 @@ impl Payload<'_> {
     /// nItems, ...(kind, payload))]`, one level per row and column field (see
     /// [`LevelOptions::from_bits`]). A payload that ends before them, as core sends a last pivot
     /// with Excel's defaults, takes compact form with subtotals at the top.
-    pub(super) fn output_options(&mut self, rows: usize, columns: usize) -> Option<OutputOptions> {
+    pub(super) fn output_options(
+        &mut self,
+        rows: usize,
+        columns: usize,
+        filtered_off_axes: Vec<usize>,
+    ) -> Option<OutputOptions> {
         if self.at == self.numbers.len() {
-            return Some(OutputOptions::uniform(rows, columns, Form::Compact, true));
+            return Some(OutputOptions {
+                report_filters: filtered_off_axes,
+                ..OutputOptions::uniform(rows, columns, Form::Compact, true)
+            });
         }
         let flags = self.index()?;
         let values_position = self.index()? as usize;
@@ -230,7 +250,11 @@ impl Payload<'_> {
             values_position,
             values_form,
             field_headers: flags & OUTPUT_FIELD_HEADERS != 0,
-            report_filter_rows: flags & OUTPUT_REPORT_FILTER_ROWS != 0,
+            report_filters: if flags & OUTPUT_REPORT_FILTER_ROWS == 0 {
+                Vec::new()
+            } else {
+                filtered_off_axes
+            },
             empty_text,
             error_text,
             row_caption,
@@ -366,37 +390,50 @@ impl Payload<'_> {
         Some(values)
     }
 
-    pub(super) fn filters(&mut self) -> Option<Vec<PivotFilter>> {
+    /// Reads `nFilters, ...(field, choice, nItems, ...item)`.
+    fn filters(&mut self) -> Option<SentFilters> {
         let count = self.count(FILTER_NUMBERS)?;
+        let mut fields = Vec::with_capacity(count);
         let mut filters = Vec::with_capacity(count);
         for _ in 0..count {
             let field = self.index()? as usize;
-            let keep = self.filter_values()?;
-            filters.push(PivotFilter::new(field, keep));
+            let kind = self.index()?;
+            let item_count = self.count(FILTER_VALUE_NUMBERS)?;
+            let sent: Option<_> = (0..item_count).map(|_| self.item()).collect();
+            let items = PivotItems::new(sent?)?;
+
+            fields.push(field);
+            let choice = match kind {
+                CHOICE_ALL if items.as_slice().is_empty() => continue,
+                CHOICE_ONLY => PivotItemChoice::Only(OneOrMorePivotItems::new(items)?),
+                CHOICE_ALL_BUT => PivotItemChoice::AllBut(items),
+                _ => return None,
+            };
+            filters.push(PivotFilter::new(field, choice));
         }
-        Some(filters)
+        Some(SentFilters { fields, filters })
     }
 
     /// Reads a count, then the values (see [`Self::filter_value`]).
     pub(super) fn filter_values(&mut self) -> Option<Vec<Value>> {
         let count = self.count(FILTER_VALUE_NUMBERS)?;
-        let mut values = Vec::with_capacity(count);
-        for _ in 0..count {
-            values.push(self.filter_value()?);
-        }
-        Some(values)
+        (0..count).map(|_| self.filter_value()).collect()
+    }
+
+    pub(super) fn filter_value(&mut self) -> Option<Value> {
+        self.item().map(|item| item_value(&item))
     }
 
     /// Reads a kind, then its payload (unused for a blank).
-    pub(super) fn filter_value(&mut self) -> Option<Value> {
+    fn item(&mut self) -> Option<ScalarValue> {
         match self.index()? {
             FILTER_NULL => {
                 self.number()?;
-                Some(Value::Blank)
+                Some(ScalarValue::Null)
             }
-            FILTER_NUMBER => Some(Value::number(self.number()?)),
-            FILTER_TEXT => Some(Value::text(self.text()?)),
-            FILTER_BOOL => Some(Value::Bool(self.index()? != 0)),
+            FILTER_NUMBER => FiniteNumber::new(self.number()?).map(ScalarValue::Number),
+            FILTER_TEXT => CellText::new(&self.text()?).map(ScalarValue::Text),
+            FILTER_BOOL => Some(ScalarValue::Logical(self.index()? != 0)),
             _ => None,
         }
     }

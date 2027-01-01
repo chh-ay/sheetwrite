@@ -6,7 +6,7 @@ use super::array::ast_produces_array;
 use super::matrix::EvalMatrix;
 use super::place::FormulaOriginGuard;
 use super::{cell_value, not_loaded, EvalPass};
-use crate::convert::{div_floor, rem_floor, usize_from_u32};
+use crate::convert::usize_from_u32;
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
@@ -153,7 +153,7 @@ impl CellStore {
 /// How far down and to the right the element `at` of `matrix` is.
 const fn place_in(matrix: &EvalMatrix, at: usize) -> (usize, usize) {
     let columns = matrix.columns;
-    (div_floor(at, columns), rem_floor(at, columns))
+    (at / columns, at % columns)
 }
 
 /// As [`shown`] writes a cell with this value.

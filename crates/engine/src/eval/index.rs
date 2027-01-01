@@ -117,7 +117,6 @@ impl IndexTarget {
 }
 
 /// Zero means the whole axis.
-#[expect(clippy::map_err_ignore, reason = "negative positions are #VALUE!")]
 fn position(value: &Value) -> Result<usize, FormulaError> {
     usize::try_from(position_from(value)?).map_err(|_| FormulaError::Value)
 }

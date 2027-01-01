@@ -233,10 +233,6 @@ fn a_long_let_calculates_each_name_once() {
 
 #[test]
 fn array_operators_broadcast_each_axis_and_keep_element_errors() {
-    #[expect(
-        clippy::type_complexity,
-        reason = "a literal case table, formula by formula"
-    )]
     let cases: &[(&str, usize, &[&str])] = &[
         ("={1,2,3}+{10;20}", 3, &["11", "12", "13", "21", "22", "23"]),
         ("={1;2}+{10;20;30}", 1, &["11", "22", "#N/A"]),

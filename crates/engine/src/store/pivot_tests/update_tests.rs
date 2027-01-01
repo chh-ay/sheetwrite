@@ -104,10 +104,83 @@ fn report_filter_caption_follows_the_filter() {
         shown(&store, output, 0, 1)
     };
     assert_eq!(caption_with(&[1.0, 2.0]), "(Multiple Items)");
-    assert_eq!(caption_with(&[0.0, 1.0, 2.0]), "(All)");
+    assert_eq!(caption_with(&[]), "(All)");
     assert_eq!(caption_with(&[1.0, 2.0]), "(Multiple Items)");
     assert_eq!(caption_with(&[1.0]), "1");
     assert_eq!(caption_with(&[1.0, 2.0]), "(Multiple Items)");
+}
+
+/// A field and the items that its filter keeps, or the ones that it leaves out.
+type ChosenItems<'a> = (&'a [Filter<'a>], &'a [Filter<'a>]);
+
+/// As recorded in Excel 16.0.20625: `A` 10, `B` 20, `C` 30, `A` 40 and `D` 50, here with the
+/// numbers 1 to 4, and then the second `A` becomes a new item.
+#[test]
+fn a_new_item_counts_unless_only_some_items_were_chosen() {
+    const NEW: f64 = 9.0;
+    let all: ChosenItems<'_> = (&[(REGION, &[])], &[]);
+    let without_b: ChosenItems<'_> = (&[(REGION, &[1.0, 3.0, 4.0])], &[]);
+    let without_b_with_new: ChosenItems<'_> = (&[], &[(REGION, &[2.0])]);
+    let only_a: ChosenItems<'_> = (&[(REGION, &[1.0])], &[]);
+
+    for (chosen, caption, before, after) in [
+        (all, "(All)", "150", "150"),
+        (without_b, "(Multiple Items)", "130", "90"),
+        (without_b_with_new, "(Multiple Items)", "130", "130"),
+        (only_a, "1", "50", "10"),
+    ] {
+        for rows in [&[QUARTER][..], &[REGION]] {
+            let (mut store, source, output) = sales_by_region(&[
+                (Some(1.0), 1.0, 10.0),
+                (Some(2.0), 1.0, 20.0),
+                (Some(3.0), 1.0, 30.0),
+                (Some(1.0), 1.0, 40.0),
+                (Some(4.0), 1.0, 50.0),
+            ]);
+            store.set_formula(output, 19, 7, "=GETPIVOTDATA(\"Sales\",A1)", 0);
+            let (filters, left_out) = chosen;
+            let pivot = PivotPayload {
+                rows,
+                columns: &[],
+                filters,
+                left_out,
+                ..fixture_pivot(source, 5, &[SUM])
+            };
+            show(&mut store, output, &pivot);
+            let total = |store: &CellStore| shown(store, output, 19, 7);
+            assert_eq!(total(&store), before, "{caption} over {rows:?}");
+
+            store.set_number(source, 4, REGION, NEW, 0);
+            store.commit_sources();
+            assert_eq!(total(&store), after, "{caption} over {rows:?}");
+            if rows == [QUARTER] {
+                assert_eq!(shown(&store, output, 0, 1), caption);
+            }
+        }
+    }
+}
+
+/// With one item chosen, a report filter shows it also when the source holds nothing else.
+#[test]
+fn a_chosen_item_stays_chosen_when_it_is_the_only_one() {
+    let (mut store, source, output) =
+        sales_by_region(&[(Some(1.0), 1.0, 3.0), (Some(2.0), 1.0, 4.0)]);
+    let one_region = "=GETPIVOTDATA(\"Sales\",A1,\"Region\",1)";
+    store.set_formula(output, 19, 7, one_region, 0);
+    let pivot = PivotPayload {
+        rows: &[QUARTER],
+        columns: &[],
+        filters: &[(REGION, &[1.0])],
+        ..fixture_pivot(source, 2, &[SUM])
+    };
+    show(&mut store, output, &pivot);
+    let seen =
+        |store: &CellStore| [(0, 1), (19, 7)].map(|(row, col)| shown(store, output, row, col));
+    assert_eq!(seen(&store), ["1", "3"]);
+
+    store.set_number(source, 2, REGION, 1.0, 0);
+    store.commit_sources();
+    assert_eq!(seen(&store), ["1", "7"]);
 }
 
 #[test]

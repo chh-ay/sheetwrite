@@ -5,10 +5,8 @@ use std::cmp::Ordering;
 use super::super::calc_reason::CalcReason;
 use super::super::lift::LiftedArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
-use super::super::near_zero;
 use super::super::value::{bool_from_value, compare_sorted, number_from_value, text_from_value};
-use super::super::Shapes;
-use super::super::{EvalAt, EvalPass};
+use super::super::{near_zero, EvalAt, EvalPass, Shapes};
 use super::lambda::Slot;
 use crate::calc::{lookup_func, Ast, Func};
 use crate::sheet_handle::SheetHandle;
@@ -586,7 +584,11 @@ impl Aggregator {
         if let Ast::Lambda(_) = &self.function {
             super::lambda::call_with_slots(call, &self.function, slots)
         } else if let Ast::Func(..) = &self.function {
-            super::lambda::evaluate_with_slots(call, &self.function, slots)
+            Ok(super::lambda::evaluate_with_slots(
+                call,
+                &self.function,
+                slots,
+            ))
         } else {
             Err(FormulaError::Value)
         }
@@ -922,8 +924,6 @@ pub(crate) fn evaluate_matrix(
     } else if show_headers {
         let start = rows.width;
         fill_value_names(&mut output[start..start + values.columns], &value_name);
-    } else {
-        // No column axis and no header row: the output starts with the rows.
     }
     for (position, &row_group) in rows.order.iter().enumerate() {
         let offset = (position + header_rows) * output_cols;

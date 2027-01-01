@@ -8,20 +8,14 @@ use std::fmt;
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
 use sheetwrite_document::{BlockSize, FileProblems, Problem};
 
-pub use self::changed_cells::CellChange;
-pub use self::changed_cells::NewContent;
+pub use self::changed_cells::{CellChange, NewContent};
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
-pub(crate) use self::written_cell::write_cell;
-pub(crate) use self::written_cell::write_end_tag;
-pub(crate) use self::written_cell::write_row_tag;
-pub(crate) use self::written_cell::write_value;
-pub use self::written_cell::ErrorReason;
-pub use self::written_cell::SpillObstacle;
-pub use self::written_cell::WrittenCell;
-pub use self::written_cell::WrittenFormula;
-pub use self::written_cell::WrittenValue;
+pub(crate) use self::written_cell::{write_cell, write_end_tag, write_row_tag, write_value};
+pub use self::written_cell::{
+    ErrorReason, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
+};
 use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
 use crate::columns::{read_columns, ColumnSettings};
@@ -76,6 +70,7 @@ pub(crate) struct Shared<'a> {
     pub(crate) date_system: DateSystem,
     pub(crate) cell_format_count: u32,
     pub(crate) keeps_sheet_markup: bool,
+    pub(crate) keeps_filled_values: bool,
 }
 
 pub struct SheetReader<'a, I> {
@@ -381,14 +376,14 @@ impl<'a, I: Input> SheetReader<'a, I> {
 
         // The file has a value here too, but it belongs to the formula that fills the area.
         let is_filled = formula.is_none() && self.filled.contains(cell.at);
-        if is_filled {
+        if is_filled && !self.shared.keeps_filled_values {
             return self.set_blank(cell, true);
         }
 
         let rich_error = self.shared.rich_errors.get(cell.rich_value).filter(|_| {
             cell.kind == CellType::Error && self.value == CellError::Value.shown_text()
         });
-        if tag.is_none() && cell.rich_value > 0 && rich_error.is_none() {
+        if tag.is_none() && !is_filled && cell.rich_value > 0 && rich_error.is_none() {
             skipped::add_rich_value(&mut self.problems);
         }
 
@@ -409,8 +404,12 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 .map_err(|fault| self.xml.locate(fault))?,
         };
         let Some(kind) = formula else {
-            return if matches!(value, Value::Blank) {
-                self.set_blank(cell, false)
+            if is_filled && !matches!(value, Value::Blank) {
+                self.tiles.set_filled(cell.at, value)?;
+            }
+
+            return if is_filled || matches!(value, Value::Blank) {
+                self.set_blank(cell, is_filled)
             } else {
                 self.tiles.set(cell.at, cell.style, value, None)
             };

@@ -18,24 +18,6 @@ impl<T> Few<T> {
         }
     }
 
-    pub(super) const fn as_mut_slice(&mut self) -> &mut [T] {
-        match self {
-            Self::One(entry) => std::slice::from_mut(entry),
-            Self::Many(entries) => entries.as_mut_slice(),
-        }
-    }
-
-    pub(in crate::eval) const fn len(&self) -> usize {
-        self.as_slice().len()
-    }
-
-    pub(super) fn map<U>(self, change: impl Fn(T) -> U) -> Few<U> {
-        match self {
-            Self::One(entry) => Few::One(change(entry)),
-            Self::Many(entries) => entries.into_iter().map(change).collect(),
-        }
-    }
-
     pub(in crate::eval) fn try_map<U, E>(
         self,
         change: impl Fn(T) -> Result<U, E>,

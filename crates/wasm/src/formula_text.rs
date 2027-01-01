@@ -271,7 +271,6 @@ pub fn check_formula_syntax(
 #[expect(
     clippy::fn_params_excessive_bools,
     clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
     reason = "wasm-bindgen export: the host passes flat values and lists, and wasm-bindgen gives a list of strings as a `Vec`"
 )]
 pub fn convert_xlsx_formulas(
@@ -346,7 +345,6 @@ pub fn xlsx_array_formulas(
 )]
 #[expect(
     clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
     reason = "wasm-bindgen export: the host passes flat values and lists, and wasm-bindgen gives a list of strings as a `Vec`"
 )]
 pub fn export_xlsx_formulas(
@@ -419,10 +417,6 @@ impl CellStore {
     /// as a preview's kind does: 0 blank, 1 the number `number`, 2 the text
     /// `text`, 3 the logical `number != 0`.
     #[wasm_bindgen(js_name = previewFormulaWith)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     #[must_use]
     pub fn preview_formula_with_fields(
         &mut self,
@@ -451,10 +445,6 @@ impl CellStore {
     /// window demand the full column. Rectangles are disjoint and ascend by
     /// column, then by row.
     #[wasm_bindgen(js_name = formulaReadBands)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet, row band, columns and cap as plain arguments, without building an object per call"
-    )]
     pub fn formula_read_bands(
         &self,
         sheet: u32,

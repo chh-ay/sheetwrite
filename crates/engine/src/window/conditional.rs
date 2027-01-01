@@ -59,12 +59,12 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
 ) -> CondWindow {
     let n_rows = cells.n_rows;
     let rules = store.conditional_rules.for_sheet(sheet_index);
-    if rules.is_empty() || n_rows == 0 || columns.is_empty() {
+    if rules.is_empty() || n_rows == 0 {
         return CondWindow::default();
     }
-
-    let first_col = columns.iter().copied().min().unwrap_or_default();
-    let last_col = columns.iter().copied().max().unwrap_or_default();
+    let (Some(&first_col), Some(&last_col)) = (columns.iter().min(), columns.iter().max()) else {
+        return CondWindow::default();
+    };
     let mut evaluation = WindowRules {
         store,
         sheet: sheet_index,
@@ -160,12 +160,14 @@ impl<'a> WindowRules<'a> {
                     kind == KIND_NUMBER
                         && stats
                             .as_deref()
-                            .is_some_and(|read| read.number_holds(cells.number(slot)))
+                            .expect("`RangeStats::read` has a bound for these rules")
+                            .number_holds(cells.number(slot))
                 }
                 CondPred::Duplicate { unique } => {
                     let count = stats
                         .as_deref()
-                        .map_or(0, |read| read.count_at(cells, slot, &store.strings));
+                        .expect("`RangeStats::read` has counts for this rule")
+                        .count_at(cells, slot, &store.strings);
                     (*unique && count == 1) || (!*unique && count > 1)
                 }
                 CondPred::Scale(_) => kind == KIND_NUMBER,
@@ -190,9 +192,7 @@ impl<'a> WindowRules<'a> {
             if !hit {
                 continue;
             }
-            if let Some(word) = masks.get_mut(local.div_euclid(MASK_BITS)) {
-                *word |= 1 << (local % MASK_BITS);
-            }
+            masks[local.div_euclid(MASK_BITS)] |= 1 << (local % MASK_BITS);
             if rule.stop_if_true {
                 break;
             }
@@ -310,11 +310,7 @@ impl ValueCounts {
         visit_rule_values(store, sheet, rule, &mut |value| match value {
             Shown::Number(number) => *counts.numbers.entry(number_key(number)).or_default() += 1,
             Shown::Text(text) => *counts.texts.entry(text.to_lowercase()).or_default() += 1,
-            Shown::Logical(logical) => {
-                if let Some(count) = counts.logicals.get_mut(usize::from(logical)) {
-                    *count += 1;
-                }
-            }
+            Shown::Logical(logical) => counts.logicals[usize::from(logical)] += 1,
         });
         counts
     }
@@ -323,14 +319,11 @@ impl ValueCounts {
     fn of(&self, cells: &WindowCells, slot: usize, strings: &StringStorage) -> u32 {
         match cells.kind(slot) {
             KIND_NUMBER => self.numbers.get(&number_key(cells.number(slot))).copied(),
-            KIND_BOOL => self
-                .logicals
-                .get(usize::from(cells.number(slot) != 0.0))
-                .copied(),
+            KIND_BOOL => Some(self.logicals[usize::from(cells.number(slot) != 0.0)]),
             KIND_STRING => strings
                 .get(cells.pool_string_id(slot))
                 .and_then(|text| self.texts.get(&text.to_lowercase()))
-                .map(|&count| u32::try_from(count).unwrap_or(u32::MAX)),
+                .map(|&count| u32_from_usize(count)),
             _ => None,
         }
         .unwrap_or_default()

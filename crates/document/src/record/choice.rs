@@ -5,7 +5,7 @@ pub(crate) trait Choice: Copy + 'static {
 
     fn from_word(word: &str) -> Option<Self> {
         let place = Self::WORDS.iter().position(|known| *known == word)?;
-        Self::ALL.get(place).copied()
+        Some(Self::ALL[place])
     }
 }
 
@@ -41,7 +41,7 @@ macro_rules! choice {
                 use $crate::record::Choice;
 
                 let place = input.place_in(Self::WORDS);
-                Self::ALL.get(place).copied().unwrap_or(Self::$first)
+                Self::ALL[place]
             }
 
             fn write(&self, out: &mut String) {
