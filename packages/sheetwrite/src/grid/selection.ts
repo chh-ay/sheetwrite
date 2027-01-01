@@ -81,9 +81,11 @@ export function extendTo(cell: Cell, whole?: Whole): Step {
  * The area takes merged cells whole, and gives one up in one step.
  */
 export function extendBy(down: number, right: number): Step {
-  return (selection, { rowCount, columnCount, merges }) => {
+  return (selection, sheet) => {
+    const { rowCount, columnCount, merges } = sheet;
     const { activeBlock } = selection;
-    const before = activeAreaOf(selection);
+    const before = withWholeLines(activeAreaOf(selection), sheet);
+    const isAcross = before.whole === (down === 0 ? "columns" : "rows");
     const rowsOf = ({ first, last }: Area): Span => ({ first: first.row, last: last.row });
     const columnsOf = ({ first, last }: Area): Span => ({ first: first.column, last: last.column });
     const spanOf = down === 0 ? columnsOf : rowsOf;
@@ -92,10 +94,13 @@ export function extendBy(down: number, right: number): Step {
     for (let distance = 1; ;) {
       const span = movedEdge(spanOf(before), spanOf(activeBlock), direction * distance, count);
       const [rows, columns] = down === 0 ? [rowsOf(before), span] : [span, columnsOf(before)];
+      const old = spanOf(before);
+      const isMoved = span.first !== old.first || span.last !== old.last;
       const moved: Area = {
         first: { row: rows.first, column: columns.first },
         last: { row: rows.last, column: columns.last },
-        whole: before.whole,
+        // A whole column gets an end when it loses its last cell.
+        whole: isAcross || !isMoved ? before.whole : null,
       };
       const area = withWholeMerges(moved, merges);
       const isHeldByMerge = isSameArea(area, before) && !isSameArea(moved, before);
@@ -190,9 +195,11 @@ export function wholeLines(whole: "rows" | "columns"): Step {
 
 /**
  * The block of data around the active cell, and then the whole sheet; from an empty cell or from
- * whole lines the sheet at once, as in Excel (recorded).
+ * whole lines the sheet at once. Of several areas, only the active one becomes the sheet. All as in
+ * Excel (recorded).
  */
 export const regionOrEverything: Step = (selection, sheet, chosenAt) => {
+  if (selection.areas.length > 1) return withActiveArea(selection, wholeSheet(sheet));
   const region = withWholeMerges(sheet.currentRegion(selection.activeCell), sheet.merges);
   const isAlone = isSameArea(region, selection.activeBlock);
   const area = activeAreaOf(selection);
@@ -203,11 +210,13 @@ export const regionOrEverything: Step = (selection, sheet, chosenAt) => {
   return { ...selection, areas: [region], activeArea: 0, corner, enterColumn: null, chosenAt };
 };
 
-export const everything: Step = (selection, { rowCount, columnCount }, chosenAt) => {
-  const corner = { row: rowCount - 1, column: columnCount - 1 };
-  const all = areaBetween({ row: 0, column: 0 }, corner, "rows");
-  return { ...selection, areas: [all], activeArea: 0, corner, enterColumn: null, chosenAt };
+export const everything: Step = (selection, sheet, chosenAt) => {
+  const areas = [wholeSheet(sheet)];
+  return { ...selection, areas, activeArea: 0, enterColumn: null, chosenAt };
 };
+
+const wholeSheet = ({ rowCount, columnCount }: Sheet): Area =>
+  areaBetween({ row: 0, column: 0 }, { row: rowCount - 1, column: columnCount - 1 }, "rows");
 
 /** Or the merged cell that it belongs to. */
 export function oneCell(cell: Cell, merges: readonly Area[], chosenAt: number): Selection {
