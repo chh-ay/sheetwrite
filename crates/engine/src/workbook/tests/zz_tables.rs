@@ -328,6 +328,7 @@ fn story(seed: u64, counts: &mut [usize; 6]) -> Vec<String> {
             edit(&mut own, &edits, skips);
             own.make_confirmed(reply).unwrap_or_else(|refusal| panic!("{refusal:?} for {other}\n{now}"));
             let with_theirs = state(&own);
+            headers_are_names(&own, &format!("BEFORE MY UNDO, after {other}\n{now}"));
             let undone = own.undo(&undo);
             for problem in &undone.problems { assert_ne!(problem.code, ProblemCode::InternalFault, "{problem:?} {other}\n{now}"); }
             headers_are_names(&own, &format!("undo after {other}\n{now}"));
