@@ -1,4 +1,4 @@
-import { areasName, onSheet } from "#grid/address";
+import { areasName, areaWithName, onSheet } from "#grid/address";
 import { Clipboard } from "#grid/clipboard";
 import { type Command, commandWithId } from "#grid/commands";
 import { Editor } from "#grid/editor";
@@ -51,7 +51,11 @@ export class ShownWorkbook {
     this.shownAt = workbook.revision;
     this.state = new WatchedState<GridState>({
       sheetId: sheet.id,
-      selection: oneCell({ row: 0, column: 0 }, this.shownAt),
+      selection: oneCell(
+        { row: 0, column: 0 },
+        workbook.mergesOf(sheet.id).map(areaWithName),
+        this.shownAt,
+      ),
       draft: null,
       draftProblems: [],
       next: null,

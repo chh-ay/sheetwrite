@@ -157,6 +157,13 @@ export class Viewport {
     };
   }
 
+  /** Of a merged cell, from its first to its last cell. */
+  boxOfBlock({ first, last }: Area): Box {
+    const { x, y } = this.boxOf(first);
+    const end = this.boxOf(last);
+    return { x, y, width: end.x + end.width - x, height: end.y + end.height - y };
+  }
+
   /** Where an area lies in a pane, also as far as it isn't in sight there. */
   boxIn({ scrollsRows, scrollsColumns }: Region, { first, last }: Area): Box {
     return {

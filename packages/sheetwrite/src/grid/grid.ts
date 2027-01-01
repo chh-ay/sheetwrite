@@ -162,10 +162,10 @@ export class Grid implements FramePart {
 
   /** It lies over the active cell also while nobody types, so that an input method begins there. */
   #placeField(): void {
-    const { activeCell } = typingIn(this.state).selection;
+    const { activeCell, activeBlock } = typingIn(this.state).selection;
     const { editor } = this.#shown;
     const { field } = this.#parts;
-    const { x, y, width, height } = this.#viewport.boxOf(activeCell);
+    const { x, y, width, height } = this.#viewport.boxOfBlock(activeBlock);
     field.style.translate = `${x}px ${y}px`;
     field.style.width = `${width}px`;
     field.style.height = `${height}px`;

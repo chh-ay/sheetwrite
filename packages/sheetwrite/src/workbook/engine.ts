@@ -32,6 +32,8 @@ export class Engine {
   readonly #instance: EngineInstance;
   readonly store: CellStore;
   #formatter: NumberFormatter | undefined;
+  /** The engine's numbers for the sheets, by their ids. */
+  readonly #sheets = new Map<string, number>();
 
   private constructor(instance: EngineInstance) {
     this.#instance = instance;
@@ -50,6 +52,7 @@ export class Engine {
 
   addSheet({ id, name, rowCount, columnCount }: Sheet): void {
     const sheet = this.store.addSheet(columnCount, rowCount);
+    this.#sheets.set(id, sheet);
     if (!this.store.setSheetName(sheet, id, name)) {
       throw new Error(`The engine refused a sheet with the name ${name}.`);
     }
@@ -71,6 +74,14 @@ export class Engine {
 
   redo(): EditResult {
     return JSON.parse(this.store.redo("{}"));
+  }
+
+  /** The addresses of a sheet's merged cells, such as `C3:D5`. */
+  mergesOf(sheetId: string): string[] {
+    const sheet = this.#sheets.get(sheetId);
+    const json = sheet === undefined ? undefined : this.store.sheetObjects(sheet, "merge");
+    const merges: { readonly area: string }[] = json ? JSON.parse(json) : [];
+    return merges.map(({ area }) => area);
   }
 
   openReader(): GridReader {

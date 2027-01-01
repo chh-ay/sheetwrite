@@ -1,5 +1,5 @@
 import { columnName } from "#grid/address";
-import type { Area } from "#grid/selection";
+import { type Area, areaBetween } from "#grid/selection";
 import { type Cell, type Draft, type GridState, waitingIn } from "#grid/state";
 import type { Box, Region, Viewport } from "#grid/viewport";
 
@@ -70,7 +70,11 @@ export class Painter {
    */
   read(workbook: PaintedWorkbook, state: GridState): void {
     const entries = waitingIn(state).filter(({ cell }) => this.#viewport.isInSight(cell));
-    this.#waiting = entries.map((entry) => ({ ...entry, look: this.#looks.of("{}") }));
+    this.#waiting = entries.map((entry) => ({
+      ...entry,
+      look: this.#looks.of("{}"),
+      block: areaBetween(entry.cell, entry.cell, null),
+    }));
     this.#damages = [];
     const damages = this.#damagesSinceDrawn();
     const withCells = damages.filter(({ region }) => region.holds === "cells");
@@ -78,8 +82,9 @@ export class Painter {
       const parts = this.#partsOf(withCells, entries);
       const shown = parts.length > 0 ? ShownCells.read(workbook.view(parts)) : [];
       this.#waiting = entries.map((entry, index) => {
-        const json = shown[withCells.length + index]!.lookAt(0);
-        return { ...entry, look: this.#looks.of(json) };
+        const cell = shown[withCells.length + index]!;
+        const block = cell.merges[0]?.area ?? areaBetween(entry.cell, entry.cell, null);
+        return { ...entry, look: this.#looks.of(cell.lookAt(0)), block };
       });
       this.#cells = withCells.map((damage, index) => {
         const cells = this.#cellsOf(damage, shown[index]!);
