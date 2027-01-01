@@ -271,6 +271,19 @@ test("selecting by keys acts at once while a formula waits, and never over a new
   expect(await selected(page)).toEqual(["C3", "C3"]);
 });
 
+test("selecting by a command says so when a refused formula takes the selection back", async ({
+  page,
+}) => {
+  await openStory(page);
+  await pressCell(page, "B5");
+  await page.keyboard.type("=SUM(");
+  const status = await page.evaluate(async () => (await firstLook!.first.run("selectAll")).status);
+  expect([status, ...(await selected(page))]).toEqual(["unchanged", "B5", "B5"]);
+  await page.keyboard.press("Escape");
+  const again = await page.evaluate(async () => (await firstLook!.first.run("selectAll")).status);
+  expect([again, ...(await selected(page))]).toEqual(["changed", "1:2000", "B5"]);
+});
+
 test("after cells have moved, a selection has to be made anew before something is done to it", async ({
   page,
 }) => {

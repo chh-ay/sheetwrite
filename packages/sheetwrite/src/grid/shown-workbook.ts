@@ -91,10 +91,13 @@ export class ShownWorkbook {
     const command = commandWithId(commandId);
     if (this.hasEnded) return Promise.resolve(UNCHANGED);
 
-    void this.editor.enter();
+    const entered = this.editor.enter();
     if ("select" in command) {
       this.editor.extend(command.select);
-      return Promise.resolve(CHANGED);
+      // A refused formula opens again and brings its own selection back.
+      return entered.then((isEntered) =>
+        isEntered || !this.editor.openDraft ? CHANGED : UNCHANGED,
+      );
     }
     const { promise, resolve } = Promise.withResolvers<CommandResult>();
     const perform = this.#prepared(command, value);

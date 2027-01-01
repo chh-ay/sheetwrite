@@ -99,7 +99,10 @@ export class Workbook {
       const result = this.#engine.edit(edits, options, blocks);
       const movesCells = edits.some(({ action }) => MOVES_CELLS[action]);
       if (result.status === "changed") {
-        this.#undoable.push(movesCells);
+        // With one of these, Rust makes no undo step for it. What isn't listed counts as a move.
+        const hasOwnStep = options.completes === undefined && options.permissions === undefined;
+        if (hasOwnStep) this.#undoable.push(movesCells);
+        else this.#undoable = [];
         this.#redoable = [];
       }
       this.#announce(result, movesCells);
