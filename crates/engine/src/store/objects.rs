@@ -646,10 +646,10 @@ impl WorkbookObjects {
     /// For the names, which the engine reads again by itself.
     pub(in crate::store) fn change_objects(
         &mut self,
-        changes: ObjectChanges,
+        objects: ObjectChanges,
     ) -> Result<ObjectChanges, DocumentRefusal> {
         let changes = DocumentChanges {
-            objects: changes,
+            objects,
             ..DocumentChanges::default()
         };
         let undo = self.document.change_made_by(changes, MadeBy::ThisPerson)?;

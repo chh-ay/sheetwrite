@@ -219,7 +219,6 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
     ] {
         problems.extend(not_calculated(code, message, count));
     }
-    let table_sheets: Vec<usize> = workbook.tables().iter().map(|table| table.sheet).collect();
 
     let listed = workbook.sheets().to_vec();
     let mut sheets = Vec::with_capacity(listed.len());
@@ -255,7 +254,10 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
             read.problems.extend(hidden_rows(cells.rows()));
         }
 
-        let on_sheet = table_sheets.iter().filter(|place| **place == index);
+        let on_sheet = workbook
+            .tables()
+            .iter()
+            .filter(|table| table.sheet == index);
         read.problems.extend(not_calculated(
             ProblemCode::CalculationContentNotRead,
             "Tables can't be read here.",

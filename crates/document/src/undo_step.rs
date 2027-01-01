@@ -1045,6 +1045,8 @@ fn held_by(theirs: &MarkedCells, moved: &MoveChange) -> Vec<SheetArea> {
 
 /// Their objects that a part of an undo would remove, tear apart or move, with their areas now.
 /// Whole lines may shorten one. A sort takes them along with their rows.
+// It can move every kind of object, which is too much code inside its one caller for wasm.
+#[inline(never)]
 #[must_use]
 pub fn objects_that_hold(
     objects: &Objects,

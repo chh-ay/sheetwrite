@@ -86,6 +86,10 @@ impl Random {
         ])
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one short arm for each kind of edit, best read as one list"
+    )]
     fn edit(&mut self, action: &str) -> String {
         let (area, other, cell) = (self.area(), self.area(), self.cell());
         let style = self.style();

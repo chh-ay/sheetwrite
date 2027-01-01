@@ -207,10 +207,10 @@ impl Workbook {
                 before: tables_before,
                 after: self.store.saved_tables(),
             };
-            let step_back = step_back
+            let with_names = step_back
                 .between(tables)
                 .on_tabs(self.store.document_tabs());
-            self.steps.put(back, step_back);
+            self.steps.put(back, with_names);
         }
         let formulas = self.store.object_formulas();
         let lost = self.steps.go_past_rest(direction, stays, &formulas);
