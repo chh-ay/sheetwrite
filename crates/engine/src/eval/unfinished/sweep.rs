@@ -12,7 +12,9 @@
 //! starts from count: after the round, or at once if a whole sweep joined it. The
 //! member that runs waits for a formula of that sweep, so the round would never end.
 //!
-//! This ends: members only join, and each formula above a sweep gets its result once.
+//! This ends: a loop only starts over when a formula joined that wasn't in it, and
+//! nothing takes a loop apart. In between, each formula above a sweep gets its result
+//! once.
 
 use rustc_hash::FxHashSet;
 
@@ -249,17 +251,20 @@ impl UnfinishedFormulas {
         });
     }
 
-    fn top_sweep(&mut self) -> Option<&mut Sweep> {
-        self.stack.last_mut()?.sweep.as_deref_mut()
+    fn top_sweep(&mut self) -> &mut Sweep {
+        let top = self.stack.last_mut();
+        top.and_then(|entry| entry.sweep.as_deref_mut())
+            .expect("a sweep goes on only while it is on top")
     }
 
-    fn pop_sweep(&mut self) -> Option<Sweep> {
-        let sweep = *self.stack.pop()?.sweep?;
+    fn pop_sweep(&mut self) -> Sweep {
+        let top = self.stack.pop().and_then(|entry| entry.sweep);
+        let sweep = *top.expect("a sweep ends only while it is on top");
         if !sweep.is_over {
             self.leave(sweep.members());
             self.leave(&sweep.joined());
         }
-        Some(sweep)
+        sweep
     }
 }
 
@@ -341,9 +346,7 @@ impl CellStore {
             }
             return;
         }
-        let Some(sweep) = results.unfinished.top_sweep() else {
-            return;
-        };
+        let sweep = results.unfinished.top_sweep();
         let Some(&id) = sweep.members.get(sweep.next) else {
             self.end_round(limits, affected, results);
             return;
@@ -355,10 +358,8 @@ impl CellStore {
         } else {
             self.sweep_formula(id, limits, affected, results)
         };
-        let Some(sweep) = results.unfinished.top_sweep() else {
-            return;
-        };
         if let Some(moved) = has_moved {
+            let sweep = results.unfinished.top_sweep();
             sweep.has_moved |= moved;
             sweep.next += 1;
         }
@@ -407,7 +408,7 @@ impl CellStore {
         results: &mut FormulaResults,
     ) -> Option<bool> {
         let shown = self.spilled_values(id);
-        let loop_ = results.unfinished.top_sweep()?.through_spill.as_mut()?;
+        let loop_ = results.unfinished.top_sweep().through_spill.as_mut()?;
         if let Some((area_before, before)) = loop_.before.take() {
             let (area, after) = shown;
             let mut cells = before.iter().zip(&after);
@@ -428,9 +429,7 @@ impl CellStore {
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
-        let Some(sweep) = results.unfinished.top_sweep() else {
-            return;
-        };
+        let sweep = results.unfinished.top_sweep();
         let joined = sweep.joined();
         sweep.rounds_left -= 1;
         sweep.next = 0;
@@ -442,9 +441,7 @@ impl CellStore {
             }
             return;
         }
-        let Some(sweep) = results.unfinished.pop_sweep() else {
-            return;
-        };
+        let sweep = results.unfinished.pop_sweep();
         if let Some(loop_) = sweep.through_spill {
             results.spill_pass().waits.swept = loop_.enclosing;
             self.note_swept(&loop_.open.formulas, results);
@@ -472,12 +469,10 @@ impl CellStore {
     /// Sweeps the loop through a spill on top from its start again, with all that joined
     /// it.
     fn start_over(&mut self, limits: IterationLimits, results: &mut FormulaResults) {
-        let Some(sweep) = results.unfinished.pop_sweep() else {
-            return;
-        };
-        let Some(loop_) = sweep.through_spill else {
-            return;
-        };
+        let sweep = results.unfinished.pop_sweep();
+        let loop_ = sweep
+            .through_spill
+            .expect("only a loop through a spill starts over");
         results.spill_pass().waits.swept = loop_.enclosing;
         let formulas = [loop_.open.formulas, loop_.joined].concat();
         let all = self.swept_as_one(&formulas, results);
@@ -511,9 +506,7 @@ impl CellStore {
     /// Whether the sweep on top can't go on: another loop took over its members, or one
     /// of them has to start again.
     fn is_top_sweep_over(&self, results: &mut FormulaResults) -> bool {
-        let Some(sweep) = results.unfinished.top_sweep() else {
-            return true;
-        };
+        let sweep = results.unfinished.top_sweep();
         if sweep.is_over || sweep.through_spill.is_none() {
             return sweep.is_over;
         }
@@ -530,9 +523,7 @@ impl CellStore {
             return;
         }
         let joined = std::mem::take(&mut unfinished.joining);
-        let Some(sweep) = unfinished.top_sweep() else {
-            return;
-        };
+        let sweep = unfinished.top_sweep();
         let place = |id: FormulaId| self.formula_slots.location(id).map(row_key);
         for id in joined {
             let at = sweep

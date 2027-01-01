@@ -36,9 +36,9 @@ pub(super) enum LoopStart {
 /// What a formula may turn out not to need.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Guess {
-    /// A cell that was read after a placeholder. Its reader asks again after each run,
-    /// so a guess that fails costs time and never a value.
-    Cell,
+    /// A cell that the formula at the place `by` read after a placeholder. That one asks
+    /// again after each run, so a guess that fails costs time and never a value.
+    Cell { by: usize },
     /// A spill that could fill a cell which the formula reads. Only tried when the
     /// formula starts.
     Spill,
@@ -111,7 +111,9 @@ pub(crate) struct UnfinishedFormulas {
     /// of the level that holds the guess has dropped it.
     refuted_guess: Option<usize>,
     /// The formulas whose guess was wrong since the last one got a result. Each reader
-    /// would try them again, and each of them its own guesses.
+    /// would try them again, and each of them its own guesses. What an entry remembers in
+    /// `led_back` goes with it, so only this keeps guesses within guesses from starting
+    /// over without end.
     failed_guesses: FormulaWork,
     /// Where the loop starts on the stack that the running formula closes through
     /// the cells of a spill.
@@ -302,11 +304,11 @@ impl UnfinishedFormulas {
             let Some(id) = self.missing.id_at(position) else {
                 continue;
             };
-            let guess = (position > 0).then_some(Guess::Cell);
-            let has_failed = reader.is_some_and(|place| self.stack[place].led_back.contains(&id));
-            if guess.is_none() || !has_failed {
-                self.push(id, guess);
+            let guesser = reader.filter(|_| position > 0);
+            if guesser.is_some_and(|by| self.stack[by].led_back.contains(&id)) {
+                continue;
             }
+            self.push(id, guesser.map(|by| Guess::Cell { by }));
         }
         self.missing.clear();
         if let Some(spill) = self.missing_filler.take() {
@@ -314,36 +316,23 @@ impl UnfinishedFormulas {
         }
     }
 
-    /// The place of the formula that made the guess at `place`.
-    fn guesser(&self, place: usize) -> Option<usize> {
-        self.stack[..place]
-            .iter()
-            .rposition(|entry| entry.is_started)
-    }
-
     /// The guess that surely needs a formula which led back from its guesser before.
     fn failing_guess(&self) -> Option<usize> {
         let needed = self.missing.id_at(0)?;
         let guess = self.guess_under(self.stack.len())?;
-        let guesser = self.guesser(guess)?;
-        let is_known = self.stack[guess].guess == Some(Guess::Cell)
-            && self.stack[guesser].led_back.contains(&needed);
-        is_known.then_some(guess)
+        let Some(Guess::Cell { by }) = self.stack[guess].guess else {
+            return None;
+        };
+        self.stack[by].led_back.contains(&needed).then_some(guess)
     }
 
     /// Has the formula that made the guess at `place` remember what led back on it.
     fn note_led_back(&mut self, place: usize) {
-        if self.stack[place].guess != Some(Guess::Cell) {
-            return;
+        if let Some(Guess::Cell { by }) = self.stack[place].guess {
+            let (below, above) = self.stack.split_at_mut(place);
+            let started = above.iter().filter(|entry| entry.is_started);
+            below[by].led_back.extend(started.map(|entry| entry.id));
         }
-        let Some(guesser) = self.guesser(place) else {
-            return;
-        };
-        let (below, above) = self.stack.split_at_mut(place);
-        let started = above.iter().filter(|entry| entry.is_started);
-        below[guesser]
-            .led_back
-            .extend(started.map(|entry| entry.id));
     }
 
     /// Runs `call`, unless an earlier run of the formula made the same call at
