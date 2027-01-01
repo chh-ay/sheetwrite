@@ -360,7 +360,12 @@ impl CellStore {
     /// `None` for a sheet that has no settings of its own, and for a missing one.
     #[must_use]
     pub fn sheet_settings(&self, sheet: u32) -> Option<&SheetSettings> {
-        let sheet_id = self.tabs.id(SheetHandle::from_raw(sheet))?;
+        self.settings_of(self.tabs.id(SheetHandle::from_raw(sheet))?)
+    }
+
+    /// As [`Self::sheet_settings`].
+    #[must_use]
+    pub fn settings_of(&self, sheet_id: &SheetId) -> Option<&SheetSettings> {
         self.objects.document.settings(sheet_id)
     }
 

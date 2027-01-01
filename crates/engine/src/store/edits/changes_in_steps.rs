@@ -487,6 +487,26 @@ impl ChangesInSteps<'_> {
         ways_back.flat_map(EditPart::changed_objects).collect()
     }
 
+    /// The sheets whose settings the edit changed or moved, without those that are gone.
+    fn changed_settings(&self) -> Vec<SheetId> {
+        let document = self.store.document();
+        let has_settings = |sheet_id: &&SheetId| document.settings(sheet_id).is_some();
+        let mut sheets = BTreeSet::new();
+        for made in &self.made {
+            let way_back = &made.undo.part;
+            sheets.extend(way_back.sheets_with_new_settings().cloned());
+            // The edit has added those.
+            sheets.extend(way_back.removed_sheets().filter(has_settings).cloned());
+            if let EditPart::Move(own) = way_back {
+                let moved = self.store.sheets_of_move(&own.moved).into_iter();
+                let ids = moved.filter_map(|sheet| self.store.tabs.id(sheet));
+                sheets.extend(ids.filter(has_settings).cloned());
+            }
+        }
+        sheets.retain(|sheet_id| document.tabs().tab(sheet_id).is_some());
+        sheets.into_iter().collect()
+    }
+
     /// Whether the edit could be finished as it is now.
     ///
     /// # Errors
@@ -514,11 +534,13 @@ impl ChangesInSteps<'_> {
 
         let objects = self.store.document().objects();
         let changed_objects = objects.as_changes(self.changed_objects());
+        let changed_settings = self.changed_settings();
         let made = std::mem::take(&mut self.made).into_iter().rev();
         Ok(MadeChanges {
             undo: Undo::new(made.map(|part| part.undo).collect()),
             added,
             changed_objects,
+            changed_settings,
             revision: self.revision,
         })
     }

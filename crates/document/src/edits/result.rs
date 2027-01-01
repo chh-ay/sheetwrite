@@ -1,6 +1,7 @@
 use crate::address::A1Reference;
 use crate::edits::plan::PlannedList;
 use crate::edits::workbook::FinishedEdit;
+use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
 use crate::problem::Problem;
 use crate::record::{choice, record, ObjectWriter};
@@ -33,6 +34,9 @@ pub struct EditResult {
     /// As they are now, also those that changed along without being asked for. Empty for a
     /// check.
     pub changed_objects: ObjectChanges,
+    /// The sheets whose settings changed, or moved with rows or columns. Without sheets that are
+    /// gone, and empty for a check.
+    pub changed_settings: Vec<SheetId>,
     /// In the order of the edits.
     pub problems: Vec<Problem>,
 }
@@ -41,6 +45,7 @@ impl EditResult {
     pub(super) fn finished(list: PlannedList, edit: FinishedEdit) -> Self {
         Self {
             changed_objects: edit.changed_objects,
+            changed_settings: edit.changed_settings,
             ..Self::new(list, edit.local_revision)
         }
     }
@@ -60,6 +65,7 @@ impl EditResult {
             written_cells: Vec::new(),
             moved_cells: Vec::new(),
             changed_objects: ObjectChanges::default(),
+            changed_settings: Vec::new(),
             problems,
         }
     }
@@ -72,6 +78,7 @@ impl EditResult {
         object.field("localRevision", &self.local_revision);
         object.list("writtenCells", &self.written_cells);
         object.list("movedCells", &self.moved_cells);
+        object.list("changedSettings", &self.changed_settings);
         object.list("problems", &self.problems);
         object.close();
         out
@@ -96,6 +103,7 @@ impl EditResult {
             written_cells,
             moved_cells,
             changed_objects: ObjectChanges::default(),
+            changed_settings: Vec::new(),
             problems: list.problems,
         }
     }

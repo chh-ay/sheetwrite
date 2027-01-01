@@ -91,6 +91,43 @@ fn redo(workbook: &mut Workbook) -> EditStatus {
 }
 
 #[test]
+fn an_answer_names_the_sheets_whose_settings_changed_or_moved() {
+    let mut workbook = with_plan();
+    let (data, plan) = (id_of(&workbook, "Data"), id_of(&workbook, "Plan"));
+    let insert = r#"{"action":"insertCells","target":"Data!1:1"}"#;
+    assert!(make(&mut workbook, insert).changed_settings.is_empty());
+    assert!(write(&mut workbook, "Data!A1", "[[5]]")
+        .changed_settings
+        .is_empty());
+
+    let only_data = [data.clone()];
+    let height = r#"{"action":"setRowLayout","target":"Data!3:3","heightInPixels":40}"#;
+    assert_eq!(make(&mut workbook, height).changed_settings, only_data);
+    assert_eq!(make(&mut workbook, insert).changed_settings, only_data);
+
+    let options = UndoOptions::default();
+    for _ in 0..2 {
+        assert_eq!(workbook.undo(&options).changed_settings, only_data);
+        assert_eq!(workbook.undo(&options).changed_settings, only_data);
+        assert_eq!(workbook.redo(&options).changed_settings, only_data);
+        assert_eq!(workbook.redo(&options).changed_settings, only_data);
+    }
+
+    let freeze =
+        r#"{"action":"updateSheetSettings","sheetName":"Plan","settings":{"frozenRowCount":1}}"#;
+    assert_eq!(make(&mut workbook, freeze).changed_settings, [plan.clone()]);
+    let remove = r#"{"action":"removeSheet","sheetName":"Plan"}"#;
+    assert!(make(&mut workbook, remove).changed_settings.is_empty());
+    let back = workbook.undo(&options);
+    assert_eq!(back.changed_settings, [plan]);
+    assert!(back.to_json().contains(r#""changedSettings":["s2"]"#));
+
+    let add = r#"{"action":"addSheet","sheetName":"New","settings":{"frozenRowCount":1}}"#;
+    let added = make(&mut workbook, add).changed_settings;
+    assert_eq!(added, [id_of(&workbook, "New")]);
+}
+
+#[test]
 fn a_column_that_somebody_else_has_named_since_keeps_their_name() {
     let mut workbook = empty();
     let edit = |name: &str| {

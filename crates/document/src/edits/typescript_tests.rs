@@ -12,6 +12,7 @@ use super::result::{EditResult, EditStatus, NewPlace};
 use crate::address::A1Reference;
 use crate::cell_block::builder::{BlockParts, CellBlockBuilder};
 use crate::cell_block::BlockSize;
+use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{write_list, Field, ObjectWriter, Record, TypeScript};
@@ -53,6 +54,7 @@ fn declare_result(types: &mut TypeScript) {
             target: cells,
         }],
         changed_objects: ObjectChanges::default(),
+        changed_settings: vec![SheetId::new("data").unwrap()],
         problems: vec![Problem::new(ProblemCode::NoChange, "Nothing changed.")],
     };
 
@@ -62,6 +64,7 @@ fn declare_result(types: &mut TypeScript) {
             Field::of::<u32>("localRevision", own),
             list_field("writtenCells", &answer.written_cells, own),
             list_field("movedCells", &answer.moved_cells, own),
+            list_field("changedSettings", &answer.changed_settings, own),
             list_field("problems", &answer.problems, own),
         ];
 
@@ -70,6 +73,7 @@ fn declare_result(types: &mut TypeScript) {
             "7".to_owned(),
             json_of_list(&answer.written_cells),
             json_of_list(&answer.moved_cells),
+            json_of_list(&answer.changed_settings),
             json_of_list(&answer.problems),
         ];
         let mut json = String::new();

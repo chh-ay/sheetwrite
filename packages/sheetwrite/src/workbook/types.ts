@@ -200,6 +200,7 @@ export interface EditResult {
   readonly localRevision: number;
   readonly writtenCells: readonly string[];
   readonly movedCells: readonly NewPlace[];
+  readonly changedSettings: readonly string[];
   readonly problems: readonly Problem[];
 }
 

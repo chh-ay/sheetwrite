@@ -15,6 +15,7 @@ use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::record::ChangedFields;
 use crate::sheet_settings::SettingsChange;
+use crate::tabs::TabChange;
 use crate::workbook_settings::WorkbookChange;
 
 /// What takes a part back is a part again.
@@ -383,6 +384,24 @@ impl EditPart {
             let whole = own.objects.iter().map(|(key, _)| key.clone());
             whole.chain(own.patches.iter().map(ObjectPatch::key))
         })
+    }
+
+    pub fn removed_sheets(&self) -> impl Iterator<Item = &SheetId> {
+        let changes = self.in_place().filter_map(InPlaceChange::as_objects);
+        let tabs = changes.flat_map(|own| &own.tabs);
+        tabs.filter_map(|change| {
+            if let TabChange::Remove { sheet_id } = change {
+                Some(sheet_id)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Without those whose settings only move with their rows or columns.
+    pub fn sheets_with_new_settings(&self) -> impl Iterator<Item = &SheetId> {
+        let changes = self.in_place().filter_map(InPlaceChange::as_objects);
+        changes.flat_map(|own| own.settings.iter().map(|(sheet_id, _)| sheet_id))
     }
 
     /// Somebody else has changed this object since, or only the `fields`. Returns whether the

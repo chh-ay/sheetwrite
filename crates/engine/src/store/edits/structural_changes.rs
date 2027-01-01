@@ -160,7 +160,7 @@ impl CellStore {
         }
     }
 
-    fn sheets_of_move(&self, moved: &MoveChange) -> Vec<SheetHandle> {
+    pub(super) fn sheets_of_move(&self, moved: &MoveChange) -> Vec<SheetHandle> {
         let sheet_ids = match moved {
             MoveChange::Shift { sheet, .. } => vec![sheet],
             MoveChange::CutToSheet { source, target, .. } => vec![source, target],

@@ -37,6 +37,11 @@ impl Record for SheetId {
     fn write(&self, out: &mut String) {
         write_string(out, self.as_str());
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "string".to_owned()
+    }
 }
 
 /// Where an object belongs. Its id is its own among those of its type there.

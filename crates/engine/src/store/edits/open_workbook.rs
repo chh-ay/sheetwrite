@@ -616,10 +616,12 @@ impl EditableWorkbook for OpenWorkbook<'_> {
         let revision_before = self.local_revision();
         let mut changes = self.steps.into_inner().finish()?;
         let changed_objects = std::mem::take(&mut changes.changed_objects);
+        let changed_settings = std::mem::take(&mut changes.changed_settings);
         *self.made = Some(MadeEdit { changes, undo_list });
         Ok(FinishedEdit {
             local_revision: revision_before.wrapping_add(1),
             changed_objects,
+            changed_settings,
         })
     }
 

@@ -207,6 +207,8 @@ pub struct FinishedEdit {
     pub local_revision: u32,
     /// Those that changed, as they are now.
     pub changed_objects: ObjectChanges,
+    /// The sheets whose settings changed, or moved with rows or columns.
+    pub changed_settings: Vec<SheetId>,
 }
 
 /// Why rows can't be sorted.

@@ -358,6 +358,7 @@ impl EditableWorkbook for ModelInSteps<'_> {
         Ok(FinishedEdit {
             local_revision: self.model.revision,
             changed_objects: ObjectChanges::default(),
+            changed_settings: Vec::new(),
         })
     }
 

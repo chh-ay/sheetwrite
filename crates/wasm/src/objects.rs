@@ -1,7 +1,7 @@
 //! Notes, links, merges and protected ranges, as JSON.
 
 use sheetwrite_base::{Axis, Lines};
-use sheetwrite_document::to_json;
+use sheetwrite_document::{to_json, SheetId, SheetSettings};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -46,6 +46,16 @@ impl CellStore {
         let rows = self.0.sheet_settings(sheet).map(|own| &own.rows);
         rows.zip(Lines::between(Axis::Row, first, last))
             .map_or_else(|| "[]".to_owned(), |(all, asked)| all.json_of(asked))
+    }
+
+    /// All settings of a sheet, as a saved document has them: those of its rows and columns in
+    /// runs of lines that are alike. The default ones for a missing sheet.
+    #[wasm_bindgen(js_name = sheetSettings)]
+    #[must_use]
+    pub fn settings_of(&self, sheet_id: &str) -> String {
+        let known = SheetId::new(sheet_id);
+        let settings = known.as_ref().and_then(|own| self.0.settings_of(own));
+        settings.map_or_else(|| to_json(&SheetSettings::default()), to_json)
     }
 
     /// How many rows and columns of a sheet stay in sight, as `{"rowCount", "columnCount"}`.
