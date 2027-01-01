@@ -61,18 +61,18 @@ fn a_merge_that_has_grown_is_not_torn_by_a_row_that_comes_back_into_it() {
 
 #[test]
 fn a_value_is_named_when_it_would_come_back_under_a_merge_that_has_grown() {
-    let mut workbook = with_merge("A2:A3");
-    make(
-        &mut workbook,
-        r#"{"action":"deleteCells","target":"Data!4:4"}"#,
-    );
-    push_down_as_other(&mut workbook, 2, 0);
+    for row in [4, 5] {
+        let mut workbook = with_merge("A2:A3");
+        let edit = format!(r#"{{"action":"deleteCells","target":"Data!{row}:{row}"}}"#);
+        make(&mut workbook, &edit);
+        push_down_as_other(&mut workbook, 2, 0);
 
-    let undone = workbook.undo(&UndoOptions::default());
+        let undone = workbook.undo(&UndoOptions::default());
 
-    assert!(merges(&workbook).contains("A2:A6"), "{undone:?}");
-    assert_eq!(workbook.store().get_cell(0, 3, 0).num(), 0.0);
-    assert_eq!(places_named(&undone), [("Data!A4".to_owned(), 1)]);
+        assert!(merges(&workbook).contains("A2:A6"), "{undone:?}");
+        assert_eq!(workbook.store().get_cell(0, row - 1, 0).num(), 0.0);
+        assert_eq!(places_named(&undone), [(format!("Data!A{row}"), 1)]);
+    }
 }
 
 /// It was hidden when I deleted its row, so nothing changes for anybody.

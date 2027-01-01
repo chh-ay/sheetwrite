@@ -41,6 +41,7 @@ pub struct UndoStep {
     /// The last one first. Others can write between two edits, so each has its own marks.
     edits: Vec<UndoOfEdit>,
     has_met_others: bool,
+    is_redo: bool,
 }
 
 /// The marks say where cells are when the turn of this edit comes: before its first part is
@@ -199,6 +200,25 @@ impl UndoStep {
             revision,
             edits: vec![edit],
             has_met_others: false,
+            is_redo: false,
+        }
+    }
+
+    /// What takes the undo of a step back.
+    #[must_use]
+    pub fn redo(mut undo_of_undo: Undo, revision: u32) -> Self {
+        undo_of_undo.leave_out_what_its_moves_do();
+        Self {
+            is_redo: true,
+            ..Self::new(undo_of_undo, revision)
+        }
+    }
+
+    pub(crate) const fn made_by(&self) -> MadeBy {
+        if self.is_redo {
+            MadeBy::Redo
+        } else {
+            MadeBy::Undo
         }
     }
 
@@ -239,6 +259,11 @@ impl UndoStep {
         theirs: &mut PassingChanges,
         formulas: &dyn FormulaReferences,
     ) -> Result<(), ChangeRefusal> {
+        if self.is_redo && !self.has_met_others {
+            for edit in &mut self.edits {
+                edit.undo.leave_out_objects_behind_moves();
+            }
+        }
         self.has_met_others = true;
         for edit in &mut self.edits {
             edit.go_past(theirs, formulas)?;
@@ -687,24 +712,20 @@ fn cells_outside(cells: Vec<SheetArea>, gone: &SheetArea) -> Vec<SheetArea> {
     left
 }
 
-/// The merges on the sheets where these moves put cells in other places. A sort takes its rows
-/// along with what is on them.
+/// The merges that the move can change or that cells behind it can come back to, each once.
 #[must_use]
-pub fn merges_beside(objects: &Objects, moves: &[&MoveChange]) -> Vec<ObjectKey> {
-    let moved = moves.iter().filter_map(|own| own.as_moved_cells());
-    let sheets: BTreeSet<SheetId> = moved
-        .flat_map(|own| own.sheet_ids().into_iter().cloned().collect::<Vec<_>>())
-        .collect();
-    if sheets.is_empty() {
-        return Vec::new();
-    }
-
-    let merges = objects.of_types(&[ObjectType::Merge]);
-    let on_sheets = merges
-        .filter(|(scope, _)| matches!(scope, ObjectScope::Sheet(sheet) if sheets.contains(sheet)));
-    on_sheets
-        .map(|(scope, merge)| ObjectKey::of(merge, scope))
-        .collect()
+pub fn merges_beside(objects: &Objects, moved: &MoveChange) -> Vec<ObjectKey> {
+    let beside = moved.cells_beside().into_iter();
+    let keys = beside.flat_map(|SheetArea { sheet_id, area }| {
+        let scope = ObjectScope::Sheet(sheet_id);
+        let met = objects
+            .meeting(&scope, ObjectType::Merge, &[area])
+            .into_iter();
+        met.map(|merge| ObjectKey::of(merge, &scope))
+            .collect::<Vec<_>>()
+    });
+    let each_once: BTreeSet<_> = keys.collect();
+    each_once.into_iter().collect()
 }
 
 /// A merge hides cells, a table has a header, and neither lets a merge into its cells.

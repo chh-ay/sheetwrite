@@ -14,6 +14,7 @@ use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -478,14 +479,14 @@ pub trait UndoableWorkbook: EditableWorkbook {
     fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
 
     /// As [`crate::undo_step::merges_beside`] says.
-    fn merges_beside(&self, moves: &[&MoveChange]) -> Vec<ObjectKey>;
+    fn merges_beside(&self, moved: &MoveChange) -> Vec<ObjectKey>;
 
     /// Makes a part of an undo. It doesn't finish the edit.
     ///
     /// # Errors
     ///
     /// Why nothing of it was made.
-    fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal>;
+    fn make_undo(&mut self, part: AllowedUndo, made_by: MadeBy) -> Result<(), ChangeRefusal>;
 
     /// Names the columns of each table that came back by its header cells, in which somebody
     /// else can have written since. For the time after the last part: the cells of a table can
