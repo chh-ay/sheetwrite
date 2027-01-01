@@ -124,7 +124,7 @@ fn random_edit(seed: &mut u32) -> (String, bool) {
 fn probe_locks_behind_names_stay_closed() {
     let mut counts = BTreeMap::<String, u32>::new();
     let mut wrong = 0;
-    for number in 1..=4_000_u32 {
+    for number in 1..=12_000_u32 {
         let mut seed = number.wrapping_mul(0x9E37_79B9) | 1;
         let mut workbook = start(&mut seed);
         let mut told = vec![format!("closed {:?}", closed(&workbook))];
@@ -142,8 +142,17 @@ fn probe_locks_behind_names_stay_closed() {
                     *counts.entry(format!("undo {:?}", result.status)).or_default() += 1;
                     if let Some((own, is_named, earlier, is_beside)) = done.last().cloned() {
                         if result.status == EditStatus::Refused {
-                            if !is_beside {
-                                fault = Some("an own edit alone can't be undone".to_owned());
+                            without_locks(&mut workbook);
+                            let again = workbook.undo(&UndoOptions::default()).status;
+                            let after = closed(&workbook);
+                            let opened: BTreeSet<_> = before.difference(&after).copied().collect();
+                            let is_needless = again == EditStatus::Changed && opened.is_subset(&own);
+                            let what = format!("refused undo: beside others {is_beside}, needless {is_needless}");
+                            *counts.entry(what).or_default() += 1;
+                            if is_needless {
+                                fault = Some(format!("the undo was refused, but opens nothing: before {before:?}, after {after:?}, beside others {is_beside}"));
+                            } else {
+                                break;
                             }
                         } else if result.status == EditStatus::Changed {
                             done.pop();
@@ -199,9 +208,10 @@ fn probe_locks_behind_names_stay_closed() {
             }
         }
 
-        // The locks themselves say the same as the cells in H.
+        // The locks themselves say the same as the cells in H. Rows 9 and 10 name more than cells.
         let expected = closed(&workbook);
-        for row in 0..10 {
+        let has_locks = workbook.store().sheet_objects(0, "protectedRange").is_some_and(|all| all.contains("r1"));
+        for row in 0..if has_locks { 8 } else { 0 } {
             let text = format!(r#"{{"action":"writeCells","target":"Data!A{}","values":[[7]]}}"#, row + 1);
             let (status, why) = edit(&mut workbook, &text);
             let is_closed = status == EditStatus::Refused;
@@ -214,7 +224,44 @@ fn probe_locks_behind_names_stay_closed() {
     for (what, count) in counts {
         println!("LOCKS count {count:6} {what}");
     }
-    println!("LOCKS {wrong} wrong stories of 4000");
+    println!("LOCKS {wrong} wrong stories of 12000");
+}
+
+fn without_locks(workbook: &mut Workbook) {
+    let removed = ["r1", "r2", "r3", "r4"]
+        .map(|id| format!(r#"{{"type":"protectedRange","sheetId":"s1","remove":"{id}"}}"#));
+    let answer = workbook.store.change_objects(&format!("[{}]", removed.join(",")));
+    assert!(!answer.contains("\"code\""), "{answer}");
+}
+
+/// Story 1456: the table with totals gets a row more, and its undo is refused.
+#[test]
+fn probe_the_undo_of_a_larger_table() {
+    for numbers in [[1, 1, 1], [1, 1, 3], [2, 2, 2], [4, 4, 4]] {
+        let mut seed = 7;
+        let mut workbook = start(&mut seed);
+        for (row, number) in (1..).zip(numbers) {
+            workbook.store.set_number(0, row, 10, f64::from(number), 0);
+        }
+        workbook.store.recompute_all_sheets();
+        println!("LOCKS larger {numbers:?}: closed {:?}", closed(&workbook));
+        for text in [
+            r#"{"action":"setTableRows","name":"T","totals":true}"#,
+            r#"{"action":"writeCells","target":"Data!K5","values":[[5]]}"#,
+            r#"{"action":"resizeTable","name":"T","target":"Data!J1:K6"}"#,
+        ] {
+            let answer = edit(&mut workbook, text);
+            let column: Vec<_> = (0..7).map(|row| shown(workbook.store(), 0, row, 10)).collect();
+            println!("LOCKS larger   {text} {answer:?}, closed {:?}, K {column:?}", closed(&workbook));
+        }
+        let undone = workbook.undo(&UndoOptions::default());
+        println!("LOCKS larger   undo {:?} {:?}", undone.status, undone.problems);
+        if undone.status == EditStatus::Refused {
+            without_locks(&mut workbook);
+            let again = workbook.undo(&UndoOptions::default()).status;
+            println!("LOCKS larger   without the locks: undo {again:?}, closed {:?}", closed(&workbook));
+        }
+    }
 }
 
 #[test]
