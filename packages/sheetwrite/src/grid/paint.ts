@@ -1,9 +1,9 @@
 import { columnName } from "#grid/address";
-import type { GridState } from "#grid/state";
+import { type Draft, type GridState, waitingIn } from "#grid/state";
 import type { Box, Region, Viewport } from "#grid/viewport";
 
 import { fitNumbers, type PaintedCell, type ShortenNumbers } from "./paint/fit-numbers.js";
-import { OverPainter } from "./paint/over.js";
+import { OverPainter, type WaitingText } from "./paint/over.js";
 import { Pen, TEXT_INSET } from "./paint/pen.js";
 import {
   KIND_BOOLEAN,
@@ -40,6 +40,7 @@ export class Painter {
   #damages: readonly Damage[] = [];
   /** For each damage that holds cells. */
   #cells: readonly (readonly PaintedCell[])[] = [];
+  #waiting: readonly WaitingText[] = [];
 
   constructor(element: HTMLElement, viewport: Viewport) {
     const theme = readTheme(element, viewport.pixelRatio);
@@ -65,13 +66,19 @@ export class Painter {
    * Asks the engine for what the next picture needs. If that fails, the old picture stays, and the
    * viewport goes back to it, because a press must select the cell that one sees.
    */
-  read(workbook: PaintedWorkbook): void {
+  read(workbook: PaintedWorkbook, state: GridState): void {
+    const entries = waitingIn(state).filter(({ cell }) => this.#viewport.isInSight(cell));
+    this.#waiting = entries.map((entry) => ({ ...entry, look: this.#looks.of("{}") }));
     this.#damages = [];
     const damages = this.#damagesSinceDrawn();
     const withCells = damages.filter(({ region }) => region.holds === "cells");
     try {
-      const shown =
-        withCells.length > 0 ? ShownCells.read(workbook.view(this.#partsOf(withCells))) : [];
+      const parts = this.#partsOf(withCells, entries);
+      const shown = parts.length > 0 ? ShownCells.read(workbook.view(parts)) : [];
+      this.#waiting = entries.map((entry, index) => {
+        const json = shown[withCells.length + index]!.lookAt(0);
+        return { ...entry, look: this.#looks.of(json) };
+      });
       this.#cells = withCells.map((damage, index) => {
         const cells = this.#cellsOf(damage, shown[index]!);
         return fitNumbers(cells, this.#pen, workbook.shortenNumbers);
@@ -87,22 +94,23 @@ export class Painter {
 
   draw(state: GridState): void {
     if (this.#damages.length > 0) this.#drawDamages();
-    this.#over.draw(state);
+    this.#over.draw(state, this.#waiting);
   }
 
-  #partsOf(damages: readonly Damage[]): Uint32Array {
-    return Uint32Array.from(
-      damages.flatMap(({ region, box }) => {
-        const rows = this.#viewport.rowsIn(box, region.scrollsRows);
-        const columns = this.#viewport.columnsIn(box, region.scrollsColumns);
-        return [
-          rows.count,
-          columns.count,
-          ...Array.from({ length: rows.count }, (_, index) => rows.first + index),
-          ...Array.from({ length: columns.count }, (_, index) => columns.first + index),
-        ];
-      }),
-    );
+  /** The cells that have to be drawn, then each cell with a waiting text, for its look. */
+  #partsOf(damages: readonly Damage[], entries: readonly Draft[]): Uint32Array {
+    const drawn = damages.flatMap(({ region, box }) => {
+      const rows = this.#viewport.rowsIn(box, region.scrollsRows);
+      const columns = this.#viewport.columnsIn(box, region.scrollsColumns);
+      return [
+        rows.count,
+        columns.count,
+        ...Array.from({ length: rows.count }, (_, index) => rows.first + index),
+        ...Array.from({ length: columns.count }, (_, index) => columns.first + index),
+      ];
+    });
+    const waiting = entries.flatMap(({ cell }) => [1, 1, cell.row, cell.column]);
+    return Uint32Array.from([...drawn, ...waiting]);
   }
 
   #cellsOf({ region, box }: Damage, shown: ShownCells): PaintedCell[] {
@@ -113,7 +121,7 @@ export class Painter {
         row: rows.first + Math.floor(index / columns.count),
         column: columns.first + (index % columns.count),
       }),
-      look: this.#looks.of(shown.lookAt(index)),
+      look: this.#looks.of(shown.lookAt(index), shown.sectionColorAt(index)),
       kind: shown.kindAt(index),
       text: shown.textAt(index),
       value: shown.valueAt(index),

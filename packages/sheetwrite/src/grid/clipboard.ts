@@ -2,7 +2,7 @@ import { packCellBlock } from "@sheetwrite/wasm";
 
 import { cellName, onSheet } from "#grid/address";
 import type { Editor } from "#grid/editor";
-import { type Edits, problemsOf } from "#grid/edits";
+import { type Edits, problemsOfSelection } from "#grid/edits";
 import type { Notices } from "#grid/notices";
 import { KIND_BLANK, KIND_TEXT } from "#grid/paint/shown-cells";
 import { activeAreaOf, withWholeLines } from "#grid/selection";
@@ -48,9 +48,10 @@ export class Clipboard {
     if (block.texts.length === 0) return;
 
     const { sheetId } = this.#state.current;
-    const area = activeAreaOf(typingIn(this.#state.current).selection);
+    const { selection, selectedAt } = typingIn(this.#state.current);
+    const area = activeAreaOf(selection);
     const { first } = withWholeLines(area, this.#workbook.sheetWithId(sheetId));
-    const paste = { sheetId, cell: first, revision: this.#workbook.revision, block };
+    const paste = { sheetId, cell: first, revision: selectedAt, block };
     this.#editor.inOrder(
       () => void this.#write(paste, {}),
       () => this.#notices.add({ message: TEXTS.notices.notPasted, problems: [] }),
@@ -88,7 +89,7 @@ export class Clipboard {
       [packed],
     );
     await this.#edits.make(asked, (result) => {
-      const told = problemsOf(result);
+      const told = problemsOfSelection(result, !this.#workbook.keepsPlacesSince(revision));
       const isLocked =
         result.status === "refused" && result.problems.every(({ code }) => code === "protected");
       return told && isLocked ? { ...told, paste } : told;

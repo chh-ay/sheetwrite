@@ -1,3 +1,5 @@
+import { SECTION_COLORS } from "#grid/paint/section-colors";
+
 /** What the canvas takes from the page's CSS. */
 export interface Theme {
   readonly background: string;
@@ -95,13 +97,16 @@ export class Looks {
     this.#pixelRatio = pixelRatio;
   }
 
-  of(json: string): Look {
-    const known = this.#prepared.get(json);
+  /** A number format may have a color for its section, such as red for negative numbers. */
+  of(json: string, sectionColor = 0): Look {
+    const key = sectionColor + json;
+    const known = this.#prepared.get(key);
     if (known) return known;
 
-    const look = this.#prepare(JSON.parse(json));
+    const plain = this.#prepare(JSON.parse(json));
+    const look = { ...plain, color: SECTION_COLORS[sectionColor - 1] ?? plain.color };
     if (this.#prepared.size === LOOKS_MAX) this.#prepared.clear();
-    this.#prepared.set(json, look);
+    this.#prepared.set(key, look);
     return look;
   }
 

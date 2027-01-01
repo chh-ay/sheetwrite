@@ -1,6 +1,6 @@
 import { packCellBlock } from "@sheetwrite/wasm";
 
-import { cellName, selectionName } from "#grid/address";
+import { cellName, areasName } from "#grid/address";
 import { Grid } from "#grid/grid";
 import { KIND_NUMBER, KIND_TEXT, ShownCells } from "#grid/paint/shown-cells";
 import type { PaintedStyle } from "#grid/paint/theme";
@@ -197,7 +197,7 @@ async function start(): Promise<FirstLook> {
     },
     get selected() {
       const { selection } = typingIn(first.state);
-      return [selectionName(selection), cellName(selection.activeCell)] as const;
+      return [areasName(selection.areas), cellName(selection.activeCell)] as const;
     },
     countFromZero: () => {
       workbook.counts = { ...NOTHING };

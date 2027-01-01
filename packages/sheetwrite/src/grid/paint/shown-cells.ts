@@ -17,6 +17,7 @@ export class ShownCells {
   readonly #textEnds: Uint32Array;
   readonly #lookPlaces: Uint32Array;
   readonly #kinds: Uint8Array;
+  readonly #sectionColors: Uint8Array;
   /** The cells' texts, then the looks as JSON, then the locales. */
   readonly #texts: string;
   readonly #looks: readonly string[];
@@ -45,6 +46,7 @@ export class ShownCells {
     this.#textEnds = new Uint32Array(packed.buffer, endsAt, cells);
     this.#lookPlaces = new Uint32Array(packed.buffer, placesAt, cells);
     this.#kinds = new Uint8Array(packed.buffer, kindsAt, cells);
+    this.#sectionColors = new Uint8Array(packed.buffer, colorsAt, cells);
     this.#texts = decoder.decode(new Uint8Array(packed.buffer, textsAt, textBytes));
 
     let end = cellTextsLength;
@@ -73,6 +75,11 @@ export class ShownCells {
 
   kindAt(index: number): number {
     return this.#kinds[index] ?? 0;
+  }
+
+  /** 1 to 56, or 0 for none. */
+  sectionColorAt(index: number): number {
+    return this.#sectionColors[index] ?? 0;
   }
 
   /** 0 for a cell that holds no number. */

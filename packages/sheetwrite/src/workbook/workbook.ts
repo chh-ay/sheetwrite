@@ -35,6 +35,9 @@ export class Workbook {
   #isClosed = false;
   #revision: number;
   #lastMoveRevision: number;
+  /** For each edit that can be undone or redone, whether it moves cells. Rust will tell it. */
+  #undoable: boolean[] = [];
+  #redoable: boolean[] = [];
 
   constructor(
     engine: Engine,
@@ -94,28 +97,32 @@ export class Workbook {
     return this.#inTurn(() => {
       const { edits, options, blocks } = plan();
       const result = this.#engine.edit(edits, options, blocks);
-      this.#announce(
-        result,
-        edits.some(({ action }) => MOVES_CELLS[action]),
-      );
+      const movesCells = edits.some(({ action }) => MOVES_CELLS[action]);
+      if (result.status === "changed") {
+        this.#undoable.push(movesCells);
+        this.#redoable = [];
+      }
+      this.#announce(result, movesCells);
       return result;
     });
   }
 
   undo(): Promise<EditResult> {
-    return this.#inTurn(() => {
-      const result = this.#engine.undo();
-      this.#announce(result, true);
-      return result;
-    });
+    return this.#inTurn(() => this.#step(this.#engine.undo(), this.#undoable, this.#redoable));
   }
 
   redo(): Promise<EditResult> {
-    return this.#inTurn(() => {
-      const result = this.#engine.redo();
-      this.#announce(result, true);
-      return result;
-    });
+    return this.#inTurn(() => this.#step(this.#engine.redo(), this.#redoable, this.#undoable));
+  }
+
+  #step(result: EditResult, from: boolean[], to: boolean[]): EditResult {
+    if (result.status === "changed") {
+      // An edit from before this workbook was opened may have moved cells.
+      const movesCells = from.pop() ?? true;
+      to.push(movesCells);
+      this.#announce(result, movesCells);
+    }
+    return result;
   }
 
   subscribe(listener: () => void): () => void {

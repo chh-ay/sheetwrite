@@ -1,14 +1,14 @@
-import { onSheet, selectionName } from "#grid/address";
+import { areasName, onSheet } from "#grid/address";
 import { Clipboard } from "#grid/clipboard";
 import { type Command, commandWithId } from "#grid/commands";
 import { Editor } from "#grid/editor";
-import { CHANGED, type CommandResult, Edits, UNCHANGED } from "#grid/edits";
+import { CHANGED, type CommandResult, Edits, problemsOfSelection, UNCHANGED } from "#grid/edits";
 import { Keyboard } from "#grid/keyboard";
 import { Notices } from "#grid/notices";
 import { ShownCells } from "#grid/paint/shown-cells";
 import type { PaintedStyle } from "#grid/paint/theme";
 import { Pointer } from "#grid/pointer";
-import { oneCell } from "#grid/selection";
+import { oneCell, withoutOverlaps } from "#grid/selection";
 import { type Cell, type GridState, typingIn, WatchedState } from "#grid/state";
 import type { Viewport } from "#grid/viewport";
 import type { GridReader, NumbersToShorten } from "#workbook/engine";
@@ -49,6 +49,7 @@ export class ShownWorkbook {
     this.state = new WatchedState<GridState>({
       sheetId: sheet.id,
       selection: oneCell({ row: 0, column: 0 }),
+      selectedAt: workbook.revision,
       draft: null,
       draftProblems: [],
       next: null,
@@ -98,7 +99,7 @@ export class ShownWorkbook {
     const { promise, resolve } = Promise.withResolvers<CommandResult>();
     const perform = this.#prepared(command, value);
     this.editor.inOrder(
-      () => resolve(this.#edits.make(perform())),
+      () => resolve(perform()),
       (problems) => resolve({ status: "refused", problems }),
     );
     return promise;
@@ -110,23 +111,19 @@ export class ShownWorkbook {
     value: unknown,
   ): () => Promise<CommandResult> {
     const { workbook } = this;
-    if ("run" in command) return () => command.run(workbook);
+    if ("run" in command) return () => this.#edits.make(command.run(workbook));
 
     const { sheetId } = this.state.current;
-    const { selection } = typingIn(this.state.current);
-    const target = onSheet(workbook.sheetWithId(sheetId), selectionName(selection));
-    const { revision } = workbook;
-    const lookOfActiveCell = (): PaintedStyle => lookOf(workbook, sheetId, selection.activeCell);
-    return () =>
-      workbook.editPlaces(revision, () =>
-        command.edits({
-          target,
-          value,
-          get look() {
-            return lookOfActiveCell();
-          },
-        }),
+    const { selection, selectedAt } = typingIn(this.state.current);
+    const cells = areasName(withoutOverlaps(selection.areas));
+    const target = onSheet(workbook.sheetWithId(sheetId), cells);
+    const look = (): PaintedStyle => lookOf(workbook, sheetId, selection.activeCell);
+    return () => {
+      const asked = workbook.editPlaces(selectedAt, () => command.edits({ target, value, look }));
+      return this.#edits.make(asked, (result) =>
+        problemsOfSelection(result, !workbook.keepsPlacesSince(selectedAt)),
       );
+    };
   }
 
   view(parts: Uint32Array): Uint8Array {

@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import {
   COLUMN_WIDTH,
+  copyText,
   first,
   middleOf,
   nextFrame,
@@ -247,6 +248,225 @@ test("one sees the cell where one types, also in whole lines and after scrolling
   await page.keyboard.type("x");
   await nextFrame(page);
   expect(await isFieldInSight(page)).toBe(true);
+});
+
+test("selecting by keys acts at once while a formula waits, and never over a newer press", async ({
+  page,
+}) => {
+  await openStory(page);
+  await pressCell(page, "D8");
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+Space");
+  expect(await selected(page)).toEqual(["D:D", "D9"]);
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("ControlOrMeta+a");
+  await pressCell(page, "C3");
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+
+  await expect.poll(() => cellText(page, "D7")).toBe("");
+  expect([await cellText(page, "D8"), await cellText(page, "D10")]).toEqual(["", ""]);
+  expect(await cellText(page, "C7")).toBe("Order 7");
+  expect(await selected(page)).toEqual(["C3", "C3"]);
+});
+
+test("after cells have moved, a selection has to be made anew before something is done to it", async ({
+  page,
+}) => {
+  await openStory(page);
+  await copyText(page, "pasted");
+  await pressCell(page, "D5");
+  await page.evaluate(() =>
+    firstLook!.workbook.edit([{ action: "insertCells", target: "Data!4:4" }]),
+  );
+  expect(await cellText(page, "D6")).toBe("503");
+  const notices = page.locator(first).getByRole("status");
+
+  await page.keyboard.press("Delete");
+  await expect(notices).toContainText("Select them again.");
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(notices.locator("p")).toHaveCount(2);
+  await page.keyboard.type("x");
+  await page.keyboard.press("Enter");
+  await expect(notices).toContainText("“x” was not entered, because the cells have moved");
+  expect(await cellText(page, "D5")).toBe("403");
+
+  await pressCell(page, "D6");
+  await page.keyboard.press("Delete");
+  await expect.poll(() => cellText(page, "D6")).toBe("");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => cellText(page, "D6")).toBe("503");
+  await page.keyboard.press("Delete");
+  await expect.poll(() => cellText(page, "D6")).toBe("");
+});
+
+test("pasting and extending go by the area with the active cell", async ({ page }) => {
+  await openStory(page);
+  await copyText(page, "pasted");
+  await pressCell(page, "A5");
+  await pressCell(page, "D8", ["ControlOrMeta"]);
+  await page.keyboard.press("Tab");
+  expect(await selected(page)).toEqual(["A5,D8", "A5"]);
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect.poll(() => cellText(page, "A5")).toBe("pasted");
+  expect(await cellText(page, "D8")).toBe("803");
+
+  await page.keyboard.press("Shift+ArrowRight");
+  expect(await selected(page)).toEqual(["A5:B5,D8", "A5"]);
+});
+
+test("Enter and Tab reach every cell of areas that overlap", async ({ page }) => {
+  await openStory(page);
+  await drag(page, placeOf("B5"), placeOf("D7"));
+  await pressCell(page, "C6", ["ControlOrMeta"]);
+  const wanted = ["B5", "B6", "B7", "C5", "C6", "C7", "D5", "D6", "D7"];
+  for (const key of ["Enter", "Tab"]) {
+    const seen = new Set<string>();
+    for (let count = 0; count < 10; count++) {
+      await page.keyboard.press(key);
+      seen.add((await selected(page))[1]);
+    }
+    expect([...seen].toSorted()).toEqual(wanted);
+  }
+});
+
+test("rows that cross a column become bold in one step", async ({ page }) => {
+  await openStory(page);
+  await page.locator(first).click({ position: title(2) });
+  await page.locator(first).click({ position: number(5), modifiers: ["ControlOrMeta"] });
+  expect(await selected(page)).toEqual(["C:C,6:6", "A6"]);
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect.poll(async () => (await lookAt(page, "C6")).bold).toBe(true);
+  expect([(await lookAt(page, "C9")).bold, (await lookAt(page, "F6")).bold]).toEqual([true, true]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await lookAt(page, "C6")).bold).toBeUndefined();
+  expect((await lookAt(page, "C9")).bold).toBeUndefined();
+});
+
+test("a closing grid finishes its commands, and then takes no more", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "E5");
+  const answers = await page.evaluate(async () => {
+    const { first } = firstLook!;
+    const before = [first.run("bold"), first.run("clearContents")];
+    first.close();
+    const after = first.run("undo");
+    return (await Promise.all([...before, after])).map(({ status }) => status);
+  });
+  expect(answers).toEqual(["changed", "changed", "unchanged"]);
+  expect([await cellText(page, "E5"), (await lookAt(page, "E5")).bold]).toEqual(["", true]);
+});
+
+test("a press goes by the picture that one sees, also right after the wheel", async ({ page }) => {
+  await openStory(page);
+  await page.locator(first).hover({ position: placeOf("C8") });
+  await page.evaluate(() => {
+    const held: FrameRequestCallback[] = [];
+    const ask = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (callback) => held.push(callback);
+    const release = (): void => {
+      globalThis.requestAnimationFrame = ask;
+      for (const callback of held) ask(callback);
+    };
+    Object.assign(globalThis, { held, release });
+  });
+  await page.mouse.wheel(0, 3 * ROW_HEIGHT);
+  await expect.poll(() => page.evaluate(() => Reflect.get(globalThis, "held").length)).toBe(1);
+  await page.mouse.down();
+  await page.mouse.up();
+  expect(await selected(page)).toEqual(["C8", "C8"]);
+  await page.evaluate(() => Reflect.get(globalThis, "release")());
+});
+
+for (const ending of ["Escape", "a lost pointer"]) {
+  test(`a drag ends with ${ending}, although the button is still down`, async ({ page }) => {
+    await openStory(page);
+    const box = (await page.locator(first).boundingBox())!;
+    const from = placeOf("C4");
+    await page.evaluate(() =>
+      document.querySelector("#first")!.addEventListener("pointerdown", (event) => {
+        Object.assign(globalThis, { pressedWith: Reflect.get(event, "pointerId") });
+      }),
+    );
+    await page.mouse.move(box.x + from.x, box.y + from.y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + from.x, box.y + box.height + 40);
+    await nextFrame(page);
+    if (ending === "Escape") await page.keyboard.press("Escape");
+    else {
+      await page.evaluate(() =>
+        document
+          .querySelector(".sheetwrite-grid")!
+          .releasePointerCapture(Reflect.get(globalThis, "pressedWith")),
+      );
+      await page.mouse.move(box.x + from.x, box.y + box.height + 41);
+    }
+    await nextFrame(page);
+    const before = await selected(page);
+    for (let count = 0; count < 3; count++) await nextFrame(page);
+    await page.mouse.move(box.x + from.x + COLUMN_WIDTH, box.y + from.y);
+    await nextFrame(page);
+    expect(await selected(page)).toEqual(before);
+    await page.mouse.up();
+  });
+}
+
+test("the field doesn't lie over frozen cells", async ({ page }) => {
+  await openStory(page, "?frozen");
+  await pressCell(page, "B3");
+  await page.keyboard.type("under");
+  await page.mouse.wheel(0, ROW_HEIGHT);
+  await nextFrame(page);
+  const box = (await page.locator(first).boundingBox())!;
+  const { x, y } = placeOf("B2");
+  const tag = await page.evaluate(
+    ([left, top]) => document.elementFromPoint(left!, top!)?.tagName,
+    [box.x + x, box.y + y],
+  );
+  expect(tag).toBe("CANVAS");
+});
+
+test("a text that waits for its answer has the look of its cell", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "E5");
+  await page.evaluate(() => firstLook!.first.run("fillColor", "#ff0000"));
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("7");
+  await page.keyboard.press("ArrowRight");
+  await nextFrame(page);
+  const { x, y } = placeOf("E5");
+  const color = await page
+    .locator(`${first} > canvas`)
+    .nth(1)
+    .evaluate(
+      (canvas, [left, top]) => [
+        ...(canvas as HTMLCanvasElement)
+          .getContext("2d")!
+          .getImageData(left! * devicePixelRatio, top! * devicePixelRatio, 1, 1).data,
+      ],
+      [x, y],
+    );
+  expect(color).toEqual([255, 0, 0, 255]);
+});
+
+test("a negative number has the color that its format gives it", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "E5");
+  await page.keyboard.type("-5");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const colors = await page.evaluate(async () => {
+    const seen: string[] = [];
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...call) {
+      if (call[0] === "5" && this.textAlign === "right") seen.push(String(this.fillStyle));
+      fillText.apply(this, call);
+    };
+    await firstLook!.first.run("numberFormat", "0;[Red]0");
+    await firstLook!.nextFrame();
+    return seen;
+  });
+  expect(colors).toContain("#ff0000");
 });
 
 test("Backspace empties only the active cell and opens it, and Escape brings it back", async ({

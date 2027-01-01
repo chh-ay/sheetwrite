@@ -57,6 +57,16 @@ export function problemsOf({ problems }: CommandResult): NoticeContent | null {
   return { message: problems.map(({ message }) => message).join(" "), problems };
 }
 
+/** For a change of selected cells. If they have moved since, the person has to choose anew. */
+export function problemsOfSelection(
+  result: CommandResult,
+  haveCellsMoved: boolean,
+): NoticeContent | null {
+  const told = problemsOf(result);
+  if (!told || result.status !== "refused" || !haveCellsMoved) return told;
+  return { ...told, message: TEXTS.notices.selectionMoved };
+}
+
 /** One that throws answers like a refused one, so that nobody waits forever or loses a text. */
 async function answerOf(asked: Promise<CommandResult>): Promise<CommandResult> {
   try {

@@ -10,7 +10,7 @@ interface EditedCells {
   /** Such as `Data!B2:C3,E:E`. */
   readonly target: string;
   /** How the active cell looks. */
-  readonly look: PaintedStyle;
+  look(): PaintedStyle;
   readonly value: unknown;
 }
 
@@ -49,14 +49,14 @@ const COMMANDS: readonly Command[] = [
     keys: ["Delete"],
     edits: ({ target }) => [{ action: "clearCells", target, parts: ["content"] }],
   },
-  styling("bold", ({ look }) => ({ font: { bold: !look.bold } }), ["Mod+b", "Mod+2"]),
-  styling("italic", ({ look }) => ({ font: { italic: !look.italic } }), ["Mod+i", "Mod+3"]),
+  styling("bold", ({ look }) => ({ font: { bold: !look().bold } }), ["Mod+b", "Mod+2"]),
+  styling("italic", ({ look }) => ({ font: { italic: !look().italic } }), ["Mod+i", "Mod+3"]),
   styling(
     "underline",
-    ({ look }) => ({ font: { underline: look.underline ? "none" : "single" } }),
+    ({ look }) => ({ font: { underline: look().underline ? "none" : "single" } }),
     ["Mod+u", "Mod+4"],
   ),
-  styling("strikethrough", ({ look }) => ({ font: { strikethrough: !look.strikethrough } }), [
+  styling("strikethrough", ({ look }) => ({ font: { strikethrough: !look().strikethrough } }), [
     "Mod+5",
   ]),
   styling("fontFamily", ({ value }) => ({ font: { name: value as string } })),
