@@ -85,7 +85,6 @@ fn an_edge_comes_back_and_their_field_stays() {
             let change = change_of(object_type, field);
             let sent = sent_after(start(object_type, object), &edit, &change);
             workbook.make_confirmed(sent).unwrap();
-            let with_theirs = objects(&workbook, object_type);
 
             let undone = workbook.undo(&UndoOptions::default());
 
@@ -95,9 +94,40 @@ fn an_edge_comes_back_and_their_field_stays() {
             assert!(left.contains(theirs), "{message}\n{left}");
             assert!(left.contains(area), "{message}\n{left}");
 
-            workbook.redo(&UndoOptions::default());
-            assert_eq!(objects(&workbook, object_type), with_theirs, "{message}");
+            let redone = workbook.redo(&UndoOptions::default());
+            assert_eq!(codes(&redone), [ProblemCode::ChangedByOther], "{message}");
+            assert_eq!(objects(&workbook, object_type), left, "{message}");
         }
+    }
+}
+
+/// The sum followed their cut. A redo with its own text would show 0 without a word.
+#[test]
+fn a_redo_leaves_a_sum_that_others_have_moved() {
+    let sum_of = |workbook: &Workbook| {
+        let store = workbook.store();
+        (formula_text(store, 0, 0, 7), store.get_cell(0, 0, 7).num())
+    };
+    for row in [4, 5, 7] {
+        let start = || {
+            let mut workbook = with("note", r#"{"id":"n","cell":"H9","text":"Far away"}"#);
+            write(&mut workbook, "Data!B4:B7", "[[2],[3],[5],[7]]");
+            write(&mut workbook, "Data!H1", r#"[[{"formula":"=SUM(B4:B7)"}]]"#);
+            workbook
+        };
+        let mine = delete(&format!("{row}:{row}"));
+        let their_cut = r#"{"action":"moveCells","source":"Data!B4:B6","startCell":"Data!B9"}"#;
+        let mut workbook = start();
+        make(&mut workbook, &mine);
+        let sent = sent_after(start(), &mine, their_cut);
+        workbook.make_confirmed(sent).unwrap();
+        workbook.undo(&UndoOptions::default());
+        let undone = sum_of(&workbook);
+
+        let redone = workbook.redo(&UndoOptions::default());
+
+        assert_eq!(codes(&redone), [ProblemCode::ChangedByOther], "{mine}");
+        assert_eq!(sum_of(&workbook), undone, "{mine}");
     }
 }
 

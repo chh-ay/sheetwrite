@@ -60,6 +60,53 @@ fn rename(id: &str, name: &str) -> String {
     )
 }
 
+/// The second undo is that of a redo, which has saved its formulas itself.
+#[test]
+fn an_undo_after_a_redo_has_the_names_of_now() {
+    let orders = rename("t1", "Orders");
+    let mut alone = start();
+    make(&mut alone, &orders);
+
+    for mine in [delete("3:3"), delete("B:B"), pull("A3:C3", "up")] {
+        let mut workbook = start();
+        make(&mut workbook, &mine);
+        workbook.undo(&UndoOptions::default());
+        workbook.redo(&UndoOptions::default());
+        let sent = sent_after(start(), &mine, &orders);
+        workbook.make_confirmed(sent).unwrap();
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        assert_eq!(formulas(&workbook), formulas(&alone), "{mine}: {undone:?}");
+    }
+}
+
+/// The table can only be cut there again together with the other one's leaving, and the name
+/// that reads the other one changes with it.
+#[test]
+fn a_table_is_pasted_over_another_one_again() {
+    let mut workbook = start();
+    let gone = r#"[{"type":"name","put":{"id":"n2","name":"Gone","target":{"formula":"=SUM(Other[Units])"}}}]"#;
+    let answer = workbook.store.change_objects(gone);
+    assert!(!answer.contains("\"code\""), "{answer}");
+    write(&mut workbook, "Data!D4", r#"[[{"formula":"=Gone+1"}]]"#);
+    let before = formulas(&workbook);
+    make(
+        &mut workbook,
+        r#"{"action":"moveCells","source":"Data!A1:C3","startCell":"Data!A5"}"#,
+    );
+    let pasted = (formulas(&workbook), objects(&workbook, "name"));
+
+    for turn in 1..=2 {
+        workbook.undo(&UndoOptions::default());
+        assert_eq!(formulas(&workbook), before, "undo {turn}");
+        let redone = workbook.redo(&UndoOptions::default());
+        assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
+        let now = (formulas(&workbook), objects(&workbook, "name"));
+        assert_eq!(now, pasted, "redo {turn}");
+    }
+}
+
 /// The second edit renames what the first one has saved formulas of.
 #[test]
 fn two_edits_of_one_step_take_back_their_own_names() {
@@ -113,6 +160,19 @@ fn formulas_that_come_back_have_the_names_of_now() {
         cases.push((delete(mine), header(beside, "Count"), header("B1", "Count")));
     }
 
+    // They have moved the table as well, and `[@Units]` doesn't say which one it is.
+    let moved_down = [
+        r#"{"action":"insertCells","target":"Data!1:3"}"#,
+        &header("B4", "Count"),
+    ]
+    .join(",");
+    for mine in ["2:2", "3:3"] {
+        cases.push((delete(mine), moved_down.clone(), moved_down.clone()));
+    }
+    // The name comes back as a whole object.
+    let without_name = r#"{"action":"removeObject","type":"name","id":"n1"}"#;
+    cases.push((without_name.to_owned(), orders.clone(), orders.clone()));
+
     // What I have renamed myself gets its old name back, unless they have renamed it, too.
     cases.push((header("B1", "Mine"), orders.clone(), orders.clone()));
     cases.push((rename("t1", "Mine"), orders.clone(), orders));
@@ -130,6 +190,8 @@ fn formulas_that_come_back_have_the_names_of_now() {
     }
 
     for (mine, beside_mine, theirs) in cases {
+        let in_place = ["setObject", "removeObject", "writeCells"];
+        let moves_cells = !in_place.iter().any(|action| mine.contains(action));
         let mut alone = start();
         make(&mut alone, &theirs);
         let expected = formulas(&alone);
@@ -148,7 +210,12 @@ fn formulas_that_come_back_have_the_names_of_now() {
                 break;
             }
 
-            workbook.redo(&UndoOptions::default());
+            let redone = workbook.redo(&UndoOptions::default());
+            if moves_cells {
+                assert_eq!(codes(&redone), [ProblemCode::ChangedByOther], "{message}");
+                assert_eq!(formulas(&workbook), expected, "redo of {message}");
+                break;
+            }
             assert_eq!(formulas(&workbook), with_both, "redo of {message}");
         }
     }

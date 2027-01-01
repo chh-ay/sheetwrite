@@ -31,6 +31,17 @@ pub(super) struct NamedHeaders {
     pub(super) cells: Vec<CellChange>,
 }
 
+/// What names columns only after the cells of now are written.
+#[derive(Clone, Copy, Default)]
+pub(super) struct NamedLater<'n> {
+    /// As a whole, they bring their names with them: an undo writes the old cells before the
+    /// old table.
+    pub(super) tables: &'n [ObjectKey],
+    /// What a cut takes or writes over is asked behind it. Until then the cells can be blank
+    /// under a table that goes.
+    pub(super) next: Option<&'n MoveChange>,
+}
+
 struct TypedHeader<'c> {
     at: CellPos,
     /// The same in every language and number format.
@@ -44,6 +55,22 @@ struct HeadersOfSheet<'c> {
     typed: Vec<TypedHeader<'c>>,
 }
 
+/// Where a cut takes cells away and where it puts them. `None` for any other move.
+fn areas_of_cut(moved: &MoveChange) -> Option<[(&SheetId, Area); 2]> {
+    match moved {
+        MoveChange::Shift {
+            sheet,
+            shift: Shift::Cut(cut),
+        } => Some([(sheet, cut.source()), (sheet, cut.target())]),
+        MoveChange::CutToSheet {
+            source,
+            target,
+            cut,
+        } => Some([(source, cut.source()), (target, cut.target())]),
+        MoveChange::Shift { .. } | MoveChange::Permute(_) => None,
+    }
+}
+
 impl NamedHeaders {
     pub(super) const fn is_empty(&self) -> bool {
         self.tables.is_empty() && self.cells.is_empty()
@@ -51,15 +78,19 @@ impl NamedHeaders {
 }
 
 impl CellStore {
-    /// Changes nothing yet, so that an edit can still be refused. Tables that are `given_later`
-    /// as a whole bring their names with them: an undo writes the old cells before the old table.
+    /// Changes nothing yet, so that an edit can still be refused.
     pub(super) fn headers_named_by<'c>(
         &self,
         changes: impl IntoIterator<Item = &'c CellChange>,
-        given_later: &[ObjectKey],
+        later: NamedLater<'_>,
     ) -> Result<NamedHeaders, BlockError> {
+        let of_cut = later.next.and_then(areas_of_cut);
+        let is_cut = |sheet_id: &SheetId, at: CellPos| {
+            let mut areas = of_cut.iter().flatten();
+            areas.any(|(sheet, area)| *sheet == sheet_id && area.contains(at))
+        };
         let has_own_names = |sheet_id: &SheetId, at: CellPos| {
-            given_later.iter().any(|key| {
+            later.tables.iter().any(|key| {
                 let object = self.document().objects().object(key);
                 let on_sheet = matches!(&key.scope, ObjectScope::Sheet(own) if own == sheet_id);
                 on_sheet
@@ -73,7 +104,7 @@ impl CellStore {
             mut typed,
         } in self.typed_headers(changes)
         {
-            typed.retain(|own| !has_own_names(sheet_id, own.at));
+            typed.retain(|own| !has_own_names(sheet_id, own.at) && !is_cut(sheet_id, own.at));
             let texts: Vec<_> = typed.iter().map(|own| (own.at, &*own.text)).collect();
             let TypedHeaders { tables, shown } = self.document().type_headers(sheet_id, &texts);
 
@@ -111,7 +142,7 @@ impl CellStore {
         }
 
         let contents = self.headers_after_cut(moved)?;
-        self.headers_named_by(&contents, &[])
+        self.headers_named_by(&contents, NamedLater::default())
     }
 
     /// What is left to do where a table among `changed` has other names than its header cells.
@@ -128,27 +159,14 @@ impl CellStore {
                 contents.extend(self.contents_of_headers(sheet, table.area)?);
             }
         }
-        self.headers_named_by(&contents, &[])
+        self.headers_named_by(&contents, NamedLater::default())
     }
 
     /// What the header cells hold where a cut has taken cells away or put them, as if it
     /// were written there. Empty for any other move.
     fn headers_after_cut(&self, moved: &MoveChange) -> Result<Vec<CellChange>, BlockError> {
-        let places = match moved {
-            MoveChange::Shift {
-                sheet,
-                shift: Shift::Cut(cut),
-            } => [(sheet, cut.source()), (sheet, cut.target())],
-            MoveChange::CutToSheet {
-                source,
-                target,
-                cut,
-            } => [(source, cut.source()), (target, cut.target())],
-            MoveChange::Shift { .. } | MoveChange::Permute(_) => return Ok(Vec::new()),
-        };
-
         let mut contents = Vec::new();
-        for (sheet_id, area) in places {
+        for (sheet_id, area) in areas_of_cut(moved).into_iter().flatten() {
             contents.extend(self.contents_of_headers(sheet_id, area)?);
         }
 
@@ -188,7 +206,7 @@ impl CellStore {
             Change::Cells(cells) => Some(cells),
             Change::Move(_) | Change::Document(_) => None,
         });
-        let named = self.headers_named_by(written, &[])?;
+        let named = self.headers_named_by(written, NamedLater::default())?;
         let tables = named.tables.iter();
         let renamed: Vec<_> = tables
             .filter_map(|change| self.renamed_table(change))

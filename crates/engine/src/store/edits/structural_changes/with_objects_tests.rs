@@ -2,8 +2,8 @@
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, MadeBy, MoveChange, ObjectChange, ObjectChanges, ObjectId,
-    ObjectKey, ObjectScope, ObjectType, SettingsChange, SheetId,
+    from_json, Change, DocumentChanges, EditPart, MadeBy, MoveChange, ObjectChange, ObjectChanges,
+    ObjectId, ObjectKey, ObjectScope, ObjectType, SettingsChange, SheetId,
 };
 
 use super::tests::{everything, shift_on};
@@ -124,6 +124,38 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
         assert_eq!(seen(&store), before);
         store.make_undo(&redo).unwrap();
         assert_eq!(seen(&store), after);
+    }
+}
+
+/// A cut splits the rule into two equal ones, because its formula names the row. The way back
+/// removes the second one, so taking the cut back may not join them first.
+#[test]
+fn a_cut_that_splits_a_rule_is_taken_back_whole() {
+    const RULE: &str = r#"[{"type":"conditionalFormat","sheetId":"s1","put":{"id":"o9",
+        "areas":["B2:D5"],"priority":1,"condition":{"formula":"=$A1>3"}}}]"#;
+    let cut = Cut::new(Area::new(at(0, 0), at(2, 1)), at(1, 1)).unwrap();
+    let edit = Change::Move(MoveChange::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Cut(cut),
+    });
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 14);
+    store.set_sheet_name(sheet, "s1", "Data");
+    let rule = from_json::<ObjectChanges>(RULE).unwrap();
+    store
+        .make_confirmed(&[Change::Document(rule.into())])
+        .unwrap();
+    let whole = whole_store(&store);
+
+    for made_by in [MadeBy::ThisPerson, MadeBy::Undo, MadeBy::Peer] {
+        let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+        let parts = EditPart::of_edit([edit.clone()]).into_iter();
+        steps
+            .make_all(parts.map(|part| (part, made_by)).collect())
+            .unwrap();
+        steps.take_back();
+
+        assert_eq!(whole_store(&store), whole, "{made_by:?}");
     }
 }
 

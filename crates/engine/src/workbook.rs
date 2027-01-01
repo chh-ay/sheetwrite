@@ -12,6 +12,7 @@ use sheetwrite_document::{
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
+use crate::store::view::{View, ViewMemory, ViewedPart};
 use crate::store::CellStore;
 use steps::{Finished, StepPlace, Steps};
 
@@ -263,6 +264,21 @@ impl Workbook {
             &mut made,
         ));
         (answer, made)
+    }
+
+    /// What somebody sees in each of these parts, such as the panes of a grid. A calculation
+    /// doesn't say yet which cells are unfinished: a cell that waits says so itself, and the
+    /// whole answer will once formulas know what they wait for.
+    ///
+    /// # Errors
+    ///
+    /// A sheet that doesn't exist, or too many cells.
+    pub fn view(
+        &self,
+        parts: &[ViewedPart],
+        memory: &mut ViewMemory,
+    ) -> Result<Vec<View<'_>>, Problem> {
+        self.store.view(parts, self.numbers.locales(), memory)
     }
 
     /// Counts the changes made here. An edit can name the one it was planned for.

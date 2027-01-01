@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 
 use crate::address::A1Reference;
+use crate::area_index::AreaIndex;
 use crate::block_area::cells_that_shift;
 use crate::change::edit_part::{is_joined_when_equal, EditPart, InPlaceChange};
 use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
@@ -309,7 +310,8 @@ fn without_objects_moved_by_others(
     let Some(moved) = part.moved() else {
         return left_out;
     };
-    let mut stay = Vec::new();
+    let mut stay = BTreeSet::new();
+    let mut rules: Vec<(ObjectKey, AreaIndex)> = Vec::new();
     for (key, object) in part.followed_objects() {
         let cells = workbook.cells_of_object(&key);
         // It still is where the edit had left it.
@@ -317,22 +319,35 @@ fn without_objects_moved_by_others(
             continue;
         }
         let now = places_after(&[moved], cells);
-        let without = |cells: Vec<SheetArea>, key: &ObjectKey, object: Option<&DocumentObject>| {
-            let coming = object.map_or_else(Vec::new, |own| cells_of_object(key, own));
-            coming.iter().fold(cells, cells_outside)
-        };
-        let mut lost = without(now.clone(), &key, object);
+        let coming = object.map_or_else(Vec::new, |own| cells_of_object(&key, own));
+        let lost = coming.iter().fold(now.clone(), cells_outside);
+        if lost.is_empty() {
+            continue;
+        }
+
         // Where two rules had become one, each gets its own cells back.
-        if !lost.is_empty() && is_joined_when_equal(&key) {
-            let alike = part
-                .followed_objects()
-                .filter(|(own, _)| own.is_in(&key.scope, key.object_type));
-            lost = alike.fold(lost, |rest, (own, object)| without(rest, &own, object));
+        if is_joined_when_equal(&key) {
+            let is_alike = |own: &ObjectKey| own.is_in(&key.scope, key.object_type);
+            let known = rules.iter().position(|(own, _)| is_alike(own));
+            let place = known.unwrap_or_else(|| {
+                let alike = part.followed_objects().filter(|(own, _)| is_alike(own));
+                let areas = alike.filter_map(|(own, rule)| Some(cells_of_object(&own, rule?)));
+                let index = areas.flatten().map(|cells| cells.area).collect();
+                rules.push((key.clone(), index));
+                rules.len() - 1
+            });
+            let (_, coming_back) = &rules[place];
+            let is_given_back = |own: &SheetArea| {
+                let others: Vec<_> = coming_back.meeting(own.area).collect();
+                let sheet = ObjectScope::Sheet(own.sheet_id.clone());
+                key.scope == sheet && own.area.without_all(&others).is_empty()
+            };
+            if lost.iter().all(is_given_back) {
+                continue;
+            }
         }
-        if !lost.is_empty() {
-            stay.push(key);
-            left_out.extend(now);
-        }
+        stay.insert(key);
+        left_out.extend(now);
     }
     part.leave_out_followed(|key| stay.contains(key));
     left_out

@@ -144,8 +144,8 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
     edits_from_json(&list).map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems))
 }
 
-/// The file keeps formats, the places of cells and objects as they are, so an edit of these can't
-/// be saved.
+/// The file keeps formats, the places of cells, objects, sheets and settings as they are, so an
+/// edit of these can't be saved.
 fn not_saved_yet(edit: &Edit) -> Option<Problem> {
     let (action, target) = match edit {
         Edit::CopyCells { target, parts, .. } if takes_results(parts.as_ref()) => {
@@ -177,6 +177,12 @@ fn not_saved_yet(edit: &Edit) -> Option<Problem> {
         Edit::MergeCells { target } => ("mergeCells", Some(target)),
         Edit::CreateTable { target, .. } => ("createTable", Some(target)),
         Edit::ResizeTable { target, .. } => ("resizeTable", Some(target)),
+        Edit::SetRowLayout { target, .. } => ("setRowLayout", Some(target)),
+        Edit::SetColumnLayout { target, .. } => ("setColumnLayout", Some(target)),
+        Edit::AddSheet(_) => ("addSheet", None),
+        Edit::UpdateSheetSettings { .. } => ("updateSheetSettings", None),
+        Edit::RemoveSheet { .. } => ("removeSheet", None),
+        Edit::UpdateWorkbookSettings(_) => ("updateWorkbookSettings", None),
         Edit::SetObject(_) => ("setObject", None),
         Edit::RemoveObject(_) => ("removeObject", None),
         Edit::SetQueryResult(_) => ("setQueryResult", None),
@@ -186,8 +192,7 @@ fn not_saved_yet(edit: &Edit) -> Option<Problem> {
         | Edit::EnterText { .. }
         | Edit::CopyCells { .. }
         | Edit::FillCells { .. }
-        | Edit::ClearCells { .. }
-        | Edit::NotSupported(_) => return None,
+        | Edit::ClearCells { .. } => return None,
     };
 
     let message = format!("The edit {action} can't be saved to a file yet.");

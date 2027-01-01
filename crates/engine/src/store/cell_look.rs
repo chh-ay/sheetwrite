@@ -51,8 +51,8 @@ impl CellStore {
         let beneath: Vec<_> = overlaps([(row_count, of_column)], linked)
             .map(|(count, given, is_linked)| {
                 let mut as_link = || self.styles.changed(given, &link_style());
-                let shown = is_linked.then(|| *of_link.get_or_insert_with(&mut as_link));
-                (count, shown.unwrap_or(given))
+                let linked = is_linked.then(|| *of_link.get_or_insert_with(&mut as_link));
+                (count, shown_look(None, linked, given))
             })
             .collect();
         let styles = overlaps(self.own_styles(sheet, asked), beneath)
@@ -168,7 +168,7 @@ impl CellStore {
         style.is_none_or(|own| own.protection.locked != Some(false))
     }
 
-    fn linked_areas(&self, sheet_id: &SheetId, asked: Area) -> Vec<Area> {
+    pub(in crate::store) fn linked_areas(&self, sheet_id: &SheetId, asked: Area) -> Vec<Area> {
         let scope = ObjectScope::Sheet(sheet_id.clone());
         let objects = self.objects.document().objects();
         let links = objects.meeting(&scope, ObjectType::Link, &[asked]);
@@ -188,8 +188,13 @@ impl CellStore {
     }
 }
 
+/// The format of the cell itself, else that of its link, else that of its column.
+pub(in crate::store) fn shown_look<T>(own: Option<T>, of_link: Option<T>, of_column: T) -> T {
+    own.or(of_link).unwrap_or(of_column)
+}
+
 /// The blue and the underline of Excel's Hyperlink style.
-fn link_style() -> Style {
+pub(in crate::store) fn link_style() -> Style {
     let blue = Rgb {
         red: 0x05,
         green: 0x63,
@@ -217,14 +222,10 @@ fn alike_cells(
     let mut alike: Vec<AlikeCells> = Vec::new();
     let mut start = asked.first().row.index();
     for (row_count, [own, beneath], is_header) in looks {
-        let shown = if own == StyleId::NOT_LISTED {
-            beneath
-        } else {
-            own
-        };
+        let listed = (own != StyleId::NOT_LISTED).then_some(own);
         let look = Look {
             own,
-            shown,
+            shown: shown_look(listed, None, beneath),
             is_header,
         };
         let found = u32::try_from(row_count).ok();
