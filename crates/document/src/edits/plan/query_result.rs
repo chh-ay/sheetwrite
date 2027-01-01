@@ -340,28 +340,10 @@ impl Planner<'_> {
         }
 
         let (own_sheet, now) = self.planned_table(table)?;
-        if !self.is_open(&own_sheet, &now) {
-            return Ok(FittedTable {
-                places,
-                new_rows: None,
-            });
-        }
         self.name_columns(&own_sheet, &now, &places, &headers_of(&plan, names))?;
 
         let new_rows = self.fit_rows(&own_sheet, &now, refreshed.row_count())?;
         Ok(FittedTable { places, new_rows })
-    }
-
-    /// Whether all of the table can be written. Otherwise the whole refresh is refused.
-    fn is_open(&mut self, sheet: &EditedSheet, table: &Table) -> bool {
-        let whole = Target {
-            sheet,
-            area: table.area,
-        };
-        let open = self.ask_locks(&whole).open();
-        let is_whole = matches!(open.as_slice(), [all] if all.area() == table.area);
-        self.list.is_refused |= !is_whole;
-        is_whole
     }
 
     /// Gives the columns at these places their names, all at once, so that two can also swap
@@ -525,7 +507,13 @@ impl Planner<'_> {
             .cells()
             .data_rows()
             .ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
-        if !self.is_open(sheet, table) {
+        // Own columns too: a refresh is made whole or not at all.
+        let whole = Target {
+            sheet,
+            area: table.area,
+        };
+        self.ask_locks(&whole);
+        if self.list.is_refused {
             return Ok(());
         }
 
