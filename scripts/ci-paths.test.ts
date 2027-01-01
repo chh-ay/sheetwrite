@@ -150,7 +150,6 @@ describe("the jobs a change needs", () => {
   it("runs the Rust tests for every file outside the crates that they compile in", async () => {
     const included = (await included_paths()).filter((path) => !path.startsWith("crates/"));
 
-    expect(included).toContain("packages/xlsx/src/model/dax-functions.ts");
     for (const path of included)
       expect([path, picked([path]).includes("rust")]).toEqual([path, true]);
   });

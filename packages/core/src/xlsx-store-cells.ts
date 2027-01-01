@@ -1,9 +1,11 @@
-import type { CellStore, XlsxCells, XlsxExport } from "@sheetwrite/wasm";
+import type { CellStore, ExcelModelRows, XlsxCells, XlsxExport } from "@sheetwrite/wasm";
 
 import { availableEngine, engineFailure, engineGeneration, holdEngine } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
+import { modelRowsOf, NewExcelModel, slopModelTableIds } from "./new-excel-model.js";
 import type { MergeRange, Range, SheetId } from "./types/coordinates.js";
+import type { WorkbookSnapshot } from "./types/document.js";
 import type { Style } from "./types/style.js";
 import type { SpellFormula, XlsxCellSource, XlsxFile, XlsxFileLimits } from "./xlsx-file.js";
 
@@ -28,11 +30,20 @@ export class XlsxStoreCells implements XlsxCellSource {
   readonly #handles: ReadonlyMap<SheetId, number>;
   readonly #pivot_areas: ReadonlyMap<SheetId, readonly MergeRange[]>;
   readonly styles: readonly Style[];
+  /** Absent for a workbook without a data model. */
+  readonly #model_rows: ExcelModelRows | undefined;
+  readonly #models: NewExcelModel[] = [];
+  /** The tables that Excel's data model needs. */
+  readonly modelTableIds: ReadonlySet<string>;
   #is_disposed = false;
 
-  /** `loadXlsxExport` comes first. `owned` is a store that nobody else has. */
+  /**
+   * `loadXlsxExport` comes first. `snapshot` is of the same moment as the store, and `owned` is a
+   * store that nobody else has.
+   */
   constructor(
     private readonly engine: CellSource,
+    snapshot: WorkbookSnapshot,
     private readonly owned?: { dispose(): void },
   ) {
     try {
@@ -51,6 +62,8 @@ export class XlsxStoreCells implements XlsxCellSource {
           })),
         ]),
       );
+      this.modelTableIds = slopModelTableIds(snapshot);
+      this.#model_rows = modelRowsOf(snapshot, this.modelTableIds, store);
       // Last, because a call that may change the store makes the engine take the cells.
       this.#cells = new (availableEngine().XlsxCells)(store);
     } catch (error) {
@@ -67,6 +80,19 @@ export class XlsxStoreCells implements XlsxCellSource {
     // Loads on the first export, like the engine module that writes.
     const file_module = await import("./xlsx-file.js");
     return new file_module.XlsxFile(hasMacros, limits, this);
+  }
+
+  /**
+   * A new data model for the file, or nothing for a workbook that needs none. `old` is the model of
+   * the file that the workbook came from; no file of it, and not its rows together, may take more
+   * than `unpackedBytesMax`.
+   */
+  newModel(old: Uint8Array | undefined, unpackedBytesMax: number): NewExcelModel | undefined {
+    this.#assert_open();
+    if (this.#model_rows === undefined) return undefined;
+    const model = new NewExcelModel(this.#model_rows, this.#store, old, unpackedBytesMax);
+    this.#models.push(model);
+    return model;
   }
 
   columnStyles(sheet: SheetId): Uint32Array {
@@ -93,7 +119,11 @@ export class XlsxStoreCells implements XlsxCellSource {
   dispose(): void {
     if (this.#is_disposed) return;
     this.#is_disposed = true;
-    if (engineGeneration() === this.#generation) this.#cells.free();
+    if (engineGeneration() === this.#generation) {
+      for (const model of this.#models) model.dispose();
+      this.#model_rows?.free();
+      this.#cells.free();
+    }
     this.owned?.dispose();
     this.#release();
   }

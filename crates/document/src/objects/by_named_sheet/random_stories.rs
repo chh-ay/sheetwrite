@@ -144,8 +144,7 @@ fn on_demand_fields(random: &mut Random, object_type: &str) -> String {
         "pivot" => format!(
             r#""name":"P","source":{{"tableId":"{table}"}},"startCell":{{"sheetId":"s1","cell":"A1"}},"fields":[],"rows":[],"columns":[],"values":[]"#
         ),
-        "measure" => format!(r#""name":"{name}","tableId":"{table}","formula":"=1""#),
-        "calculatedColumn" => {
+        "measure" | "calculatedColumn" => {
             format!(r#""name":"{name}","tableId":"{table}","formula":"=1","position":0"#)
         }
         "hierarchy" => format!(r#""name":"{name}","tableId":"{table}","levels":["a"]"#),

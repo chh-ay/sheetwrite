@@ -152,6 +152,50 @@ describe("native XLSX workbook tables", () => {
       }
     });
 
+    it.each([
+      ["below an empty row", [HEADER]],
+      ["with a value below it", [HEADER, ["below", 1]]],
+    ] as [string, GridCell[][]][])(
+      "is saved %s when a measure of the data model reads it",
+      async (_name, rows) => {
+        const measure = {
+          id: "m",
+          name: "Sold",
+          table: "sales",
+          formula: "=SUM(Sales[Amount])",
+        };
+        const source = book(
+          [
+            sheet("s", "Data", rows, { rowCount: 20, tables: [sales()] }),
+            sheet("r", "Report", [], {
+              rowCount: 20,
+              columns: columns(4),
+              pivots: [
+                {
+                  ...pivot,
+                  source: {
+                    model: { table: "sales", fields: [{ table: "sales", column: "region" }] },
+                  },
+                  values: [{ measure: "m" }],
+                },
+              ],
+            }),
+          ],
+          { dataModel: { relationships: [], measures: [measure] } },
+        );
+        const store = SheetwriteStore.fromSnapshot(source);
+        for (const workbook of [source, store]) {
+          const bytes = await toXlsxWorkbook(workbook);
+          const again = await backend.fromXlsxWorkbook(bytes);
+          expect(valuesOf(again).slice(0, 2)).toEqual([
+            { kind: "literal", value: "Region" },
+            { kind: "literal", value: "Amount" },
+          ]);
+        }
+        store.dispose();
+      },
+    );
+
     const with_totals = sales({ range: range("s", 0, 0, 1, 1), totalsRow: true });
     it.each([
       ["a value", [HEADER, [null, "below"]], {}],

@@ -8,7 +8,7 @@
 import { escapeXml } from "./xml.js";
 
 /** The connection string Excel writes for a workbook query, followed by the query name. */
-export const MASHUP_PROVIDER = "Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Location=";
+const MASHUP_PROVIDER = "Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Location=";
 /** ECMA-376 `ST_ConnectionType`: 5 is an OLE DB data source. */
 const OLE_DB_CONNECTION = 5;
 

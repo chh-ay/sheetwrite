@@ -1,4 +1,10 @@
-import { availableEngine, buildOnLentEngine, requestedFamiliesLoaded } from "./engine.js";
+import {
+  availableEngine,
+  buildOnLentEngine,
+  loadEngineFamilies,
+  requestedFamiliesLoaded,
+} from "./engine.js";
+import { MODEL_SAVE_FAMILIES, slopModelTableIds } from "./new-excel-model.js";
 import type { SnapshotValidationOptions } from "./snapshot-limits.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { DocumentOp, WorkbookSnapshot } from "./types/document.js";
@@ -33,6 +39,7 @@ export async function cellsOfSnapshot(
   limits: SnapshotValidationOptions["resourceLimits"],
 ): Promise<XlsxStoreCells> {
   await loadXlsxExport();
+  if (slopModelTableIds(snapshot).size > 0) await loadEngineFamilies(MODEL_SAVE_FAMILIES);
   const { SheetwriteStore } = await import("./store.js");
   // What the workbook keeps of the file it came from isn't about its cells.
   const { xlsxSource: _source, ...workbook } = snapshot.workbook;
@@ -43,7 +50,7 @@ export async function cellsOfSnapshot(
     await requestedFamiliesLoaded();
     const engine = storeEngine(store);
     if (engine === null) throw new Error("the store of an XLSX export has no engine");
-    return new XlsxStoreCells(engine, store);
+    return new XlsxStoreCells(engine, snapshot, store);
   } catch (error) {
     store.dispose();
     throw error;

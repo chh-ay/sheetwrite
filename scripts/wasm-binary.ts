@@ -162,3 +162,21 @@ export function rewriteSections(
   }
   return Buffer.concat(parts);
 }
+
+/** By each function export's name, all exports of that function, where there are several. */
+export function joinedExports(module: Uint8Array): Map<string, string[]> {
+  const by_function = new Map<number, string[]>();
+  for (const { kind: section, body } of sections(module)) {
+    if (section !== SECTION_EXPORT) continue;
+    for (let left = body.u32(); left > 0; left -= 1) {
+      const name = body.string();
+      const kind = body.byte();
+      const index = body.u32();
+      if (kind !== KIND_FUNCTION) continue;
+      by_function.set(index, [...(by_function.get(index) ?? []), name]);
+    }
+  }
+
+  const joined = [...by_function.values()].filter((names) => names.length > 1);
+  return new Map(joined.flatMap((names) => names.map((name) => [name, names] as const)));
+}
