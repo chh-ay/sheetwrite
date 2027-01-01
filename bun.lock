@@ -159,6 +159,9 @@
     "packages/sheetwrite": {
       "name": "sheetwrite",
       "version": "0.0.0",
+      "dependencies": {
+        "@sheetwrite/wasm": "workspace:*",
+      },
     },
     "packages/svelte": {
       "name": "@sheetwrite/svelte",
