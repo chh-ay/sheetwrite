@@ -1,6 +1,8 @@
 //! What protected ranges say about changes that take cells away or give them new
 //! places. They are made as a whole or not at all: no cell can be skipped.
 
+use std::cell::OnceCell;
+
 use sheetwrite_base::a1_notation::write_column_letters;
 use sheetwrite_base::{Area, Axis, Cut, LineShift, Lines, PartShift, Shift};
 
@@ -441,14 +443,12 @@ pub(super) fn refused_sort(
         }
     }
 
+    // Looked up once for all ranges.
+    let states = OnceCell::new();
     for range in &closed_ranges(workbook, asked, &sheet.sheet_id, &[area]) {
         let closed = closed_cells(workbook, &sheet.sheet_id, range, &[area], asked);
         // Without a locked row, any order will do.
         if closed.is_empty() {
-            continue;
-        }
-
-        if says_what_is_sorted(range, area, sheet, workbook) {
             continue;
         }
 
@@ -463,7 +463,11 @@ pub(super) fn refused_sort(
                 areas: areas.clone(),
                 closer: Closer::Range(range.id.clone()),
             }));
-        } else {
+        } else if !holds_only(
+            states.get_or_init(|| columns_of_states(area, sheet, workbook)),
+            range,
+            area,
+        ) {
             let formulas = workbook.formula_references();
             refused.extend(refused_by_reason(range, sheet, &closed, formulas));
         }
@@ -472,31 +476,38 @@ pub(super) fn refused_sort(
     refused
 }
 
-/// Whether the cells of the range only say which of these rows another range locks. They may
-/// be closed to whoever sorts: each stays beside its row, and in the range.
-fn says_what_is_sorted(
-    range: &ProtectedRange,
+/// The columns that only say which of the sorted rows a range locks. They may be closed to
+/// whoever sorts: each cell stays beside its row.
+fn columns_of_states(
     sorted: Area,
     sheet: &EditedSheet,
     workbook: &dyn ProtectedWorkbook,
-) -> bool {
-    let says_for = |rows: &RangeOnSheet<'_>| {
-        let own = range.areas.as_slice().iter();
-        own.filter(|area| area.intersects(sorted)).all(|area| {
-            let columns = area.lines(Axis::Column);
-            area.lines(Axis::Row).covers(sorted.lines(Axis::Row))
-                && rows
-                    .read_beside
-                    .iter()
-                    .any(|read| read.axis() == Axis::Column && read.covers(columns))
-        })
-    };
-
+) -> Vec<Lines> {
     let ranges = workbook.protected_ranges(&sheet.sheet_id, &[sorted]);
-    let mut others = ranges
-        .iter()
-        .map(|other| RangeOnSheet::new(other, sheet, workbook));
-    others.any(|rows| says_for(&rows) && rows.unsorted_by(sorted, workbook).is_empty())
+    let mut columns = Vec::new();
+    for range in &ranges {
+        let rows = RangeOnSheet::new(range, sheet, workbook);
+        if !rows.unsorted_by(sorted, workbook).is_empty() {
+            continue;
+        }
+        let read = rows.read_beside.into_iter();
+        for lines in read.filter(|lines| lines.axis() == Axis::Column) {
+            if !columns.contains(&lines) {
+                columns.push(lines);
+            }
+        }
+    }
+    columns
+}
+
+/// Whether the range has all sorted rows, and only cells of these columns among them.
+fn holds_only(columns: &[Lines], range: &ProtectedRange, sorted: Area) -> bool {
+    let own = range.areas.as_slice().iter();
+    own.filter(|area| area.intersects(sorted)).all(|area| {
+        let held = area.lines(Axis::Column);
+        area.lines(Axis::Row).covers(sorted.lines(Axis::Row))
+            && columns.iter().any(|lines| lines.covers(held))
+    })
 }
 
 /// A protected range and the lines that its lock reads.
