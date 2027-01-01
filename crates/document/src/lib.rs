@@ -216,6 +216,7 @@ pub use data_model::StoredColumns;
 pub use data_model::StoredRowCount;
 pub use data_model::StoredTable;
 pub use defined_name::DefinedName;
+pub use defined_name::NameNotes;
 pub use defined_name::NameTarget;
 pub use defined_name::NameText;
 pub use document::Document;

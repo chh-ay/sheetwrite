@@ -73,6 +73,38 @@ fn a_file_with_a_table_that_cannot_be_used_opens_with_its_cells() {
     }
 }
 
+#[test]
+fn a_table_that_two_sheets_share_belongs_to_the_first_and_is_named() {
+    let table = format!(
+        "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A1:A2\">\
+         <tableColumns count=\"1\"><tableColumn id=\"1\" name=\"Price\"/></tableColumns></table>"
+    );
+    let rows = "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Price</v></c></row>\
+                <row r=\"2\"><c r=\"A2\"><v>3</v></c></row>";
+    let file = write_workbook_with(
+        &[rows, rows],
+        &Extras {
+            table: Some(&table),
+            shares_table: true,
+            ..Extras::default()
+        },
+    );
+
+    let opened = read(file.clone(), 1_000_000).unwrap();
+    let message = "A table is in the file twice. The cells of the second were kept.";
+    let mut named = opened.problems().flatten();
+    let is_named = named.any(|problem| problem.message == message);
+    let (store, attached) = load(file);
+    let tables = [0, 1].map(|index| {
+        let own = store.sheet_objects(attached.sheets[index], "table");
+        own.is_some_and(|list| list.contains("Sales"))
+    });
+
+    assert!(is_named);
+    assert_eq!(tables, [true, false]);
+    assert_eq!(shown(&store, attached.sheets[1], 1, 0), "3");
+}
+
 /// Excel 16.0.20625 takes all of these, and changes none.
 #[test]
 fn a_table_has_a_name_in_any_script() {

@@ -1,4 +1,4 @@
-use sheetwrite_document::{FileProblems, ProblemCode};
+use sheetwrite_document::{FileProblems, NameNotes, ProblemCode, ShortText};
 use sheetwrite_xlsx::DefinedName;
 
 use super::linked_workbooks::LinkedWorkbooks;
@@ -76,9 +76,7 @@ pub(super) fn attach(
         let inserted = match read_name(name) {
             Reading::Derived => continue,
             Reading::Name(shown) if scope.is_some_and(|own| store.has_name(shown, own)) => continue,
-            Reading::Name(shown) => {
-                scope.and_then(|own| insert(shown, own, &name.formula, store, links))
-            }
+            Reading::Name(shown) => scope.and_then(|own| insert(shown, own, name, store, links)),
             Reading::Unsupported => None,
         };
         match inserted {
@@ -93,16 +91,22 @@ pub(super) fn attach(
 fn insert(
     shown: &str,
     scope: i32,
-    formula: &str,
+    name: &DefinedName,
     store: &mut CellStore,
     links: &LinkedWorkbooks,
 ) -> Option<NameId> {
+    let formula = &*name.formula;
+    let notes = NameNotes {
+        comment: name.comment.as_deref().and_then(ShortText::new),
+        is_hidden: name.is_hidden,
+    };
     let range = parse(formula).ok().and_then(|ast| fixed_range(&ast));
     if let Some(FixedRange { sheet, corners }) = range {
         let handle = store.sheet_called(&sheet);
         let id = handle.and_then(|on| {
             let sheet = on.raw();
-            insert_as(shown, scope, NameTarget::Range { sheet, corners }, store)
+            let target = NameTarget::Range { sheet, corners };
+            insert_as(shown, scope, target, notes.clone(), store)
         });
         if id.is_some() {
             return id;
@@ -117,7 +121,7 @@ fn insert(
     let text = &*linked.text;
     let spelled = formula_from_file(text, "");
     let source = format!("={}", spelled.as_deref().unwrap_or(text));
-    insert_as(shown, scope, NameTarget::Formula(&source), store)
+    insert_as(shown, scope, NameTarget::Formula(&source), notes, store)
 }
 
 /// Inserts one name; `None` when the workbook can't take it.
@@ -125,6 +129,7 @@ pub(super) fn insert_as(
     name: &str,
     scope: i32,
     target: NameTarget<'_>,
+    notes: NameNotes,
     store: &mut CellStore,
 ) -> Option<NameId> {
     let input = NameInput {
@@ -132,7 +137,7 @@ pub(super) fn insert_as(
         scope,
         target,
     };
-    store.insert_name(&input).ok()
+    store.insert_name(&input, notes).ok()
 }
 
 /// A reference such as `Sheet1!$A$1:$B$2`.

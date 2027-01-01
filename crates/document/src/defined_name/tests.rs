@@ -1,8 +1,9 @@
-use super::{NameTarget, NameText};
+use super::{DefinedName, NameTarget, NameText};
 use crate::document::recorded_edits::{edit, empty_document, objects};
 use crate::document::DocumentChanges;
 use crate::formula::Formula;
-use crate::ids::SheetId;
+use crate::ids::{ObjectId, SheetId};
+use crate::moved_cells::OwnFormulas;
 use crate::object::change::ObjectChanges;
 use crate::object::DocumentObject;
 use crate::record::from_json;
@@ -128,6 +129,23 @@ fn a_name_follows_its_cells() {
             "{words} of {target}"
         );
     }
+}
+
+/// The code that reads formulas is loaded when it is first needed, and cells of a name can go
+/// before that.
+#[test]
+fn a_broken_name_moves_without_reading_its_formula() {
+    let broken = DefinedName {
+        id: ObjectId::new("n").unwrap(),
+        name: NameText::new("Net").unwrap(),
+        target: NameTarget::broken().unwrap(),
+        comment: None,
+        is_hidden: false,
+    };
+
+    let moved = broken.with_formulas(None, &mut |_| panic!("nothing is read"));
+
+    assert_eq!(moved, None);
 }
 
 /// Each step is one change of `id=name`, or of `id` alone to remove it.

@@ -1,3 +1,5 @@
+use sheetwrite_document::NameNotes;
+
 use super::from_document::is_linked;
 use super::{DefinedName, Definition};
 use crate::calc::{parse, parse_name, workbook_name_key, Ast, NameId, NamedRangeRef};
@@ -47,7 +49,7 @@ impl CellStore {
         let mut set = Vec::with_capacity(names.len());
         let mut refused = Vec::new();
         for (index, input) in names.iter().enumerate() {
-            match self.insert_name(input) {
+            match self.insert_name(input, NameNotes::default()) {
                 Ok(id) => set.push(id),
                 Err(reason) => refused.push(RefusedName { index, reason }),
             }
@@ -97,10 +99,14 @@ impl CellStore {
         self.bindings.names.get(name_scope, &key).is_some()
     }
 
-    pub(crate) fn insert_name(&mut self, input: &NameInput<'_>) -> Result<NameId, NameRefusal> {
+    pub(crate) fn insert_name(
+        &mut self,
+        input: &NameInput<'_>,
+        notes: NameNotes,
+    ) -> Result<NameId, NameRefusal> {
         let scope = self.defined_name_scope(input.name, input.scope)?;
         if !is_linked(input.name) {
-            return self.put_name(input);
+            return self.put_name(input, notes);
         }
 
         let definition = match input.target {
