@@ -167,6 +167,51 @@ fn clearing_whole_columns_takes_objects_below_the_stored_rows() {
     }
 }
 
+/// `session-clear-formats-merged`: Excel refuses a part of the merged cells.
+#[test]
+fn clearing_formats_takes_merged_cells_apart() {
+    for target in ["B2", "B1:C5"] {
+        for options in [OnRefusedCell::RejectBatch, OnRefusedCell::Skip] {
+            let mut workbook = empty();
+            write(&mut workbook, "Data!A1", "5");
+            make(&mut workbook, MERGE);
+            let merged = seen(&workbook);
+            let clear = format!(
+                r#"[{{"action":"clearCells","target":"Data!{target}","parts":["styles"]}}]"#
+            );
+
+            let refused = workbook.edit(
+                edits_from_json(&clear).unwrap(),
+                &EditOptions {
+                    on_refused_cell: options,
+                    ..EditOptions::default()
+                },
+            );
+
+            assert_eq!(codes(&refused), [ProblemCode::SplitsMerge], "{target}");
+            assert_eq!(seen(&workbook), merged, "{target}");
+        }
+    }
+
+    for target in ["A1:B2", "A1:D5"] {
+        let mut workbook = empty();
+        write(&mut workbook, "Data!A1", "5");
+        make(&mut workbook, MERGE);
+        let merged = seen(&workbook);
+        let clear =
+            format!(r#"{{"action":"clearCells","target":"Data!{target}","parts":["styles"]}}"#);
+
+        make(&mut workbook, &clear);
+
+        let apart = seen(&workbook);
+        assert_eq!(objects(&workbook, "merge"), "[]", "{target}");
+        workbook.undo(&UndoOptions::default());
+        assert_eq!(seen(&workbook), merged, "{target}");
+        workbook.redo(&UndoOptions::default());
+        assert_eq!(seen(&workbook), apart, "{target}");
+    }
+}
+
 /// The values are back under it otherwise, where nobody sees them and a sum counts them.
 #[test]
 fn a_merge_is_undone_whole_or_not_at_all() {

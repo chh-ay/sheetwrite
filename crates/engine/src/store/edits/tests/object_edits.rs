@@ -554,6 +554,13 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
             CELL_FORMATS,
             [false; 2],
         ),
+        // Its right is that of the formats, not that of merging.
+        (
+            Some(("merge", [r#"{"area":"D7:D8"}"#, r#"{"area":"B4:B5"}"#])),
+            ["Data!D7:D8", "Data!B4:B5"].map(|cells| clear_parts(cells, r#""styles""#)),
+            CELL_FORMATS,
+            [true; 2],
+        ),
         (None, on_both("link", link), "", [false; 2]),
         (None, on_both("link", link), LINKS, [false, true]),
         (Some(("link", link)), removed("link"), "", [false; 2]),

@@ -97,6 +97,9 @@ pub(crate) fn without_cells(
     key: &ObjectKey,
     formulas: &dyn FormulaReferences,
 ) -> Result<WithoutCells, ObjectRefusal> {
+    if let DocumentObject::Merge(merge) = object {
+        return merge_without_cells(merge.area.area(), taken, key);
+    }
     let Some(areas) = areas_of(object) else {
         return Ok(WithoutCells::Same);
     };
@@ -121,6 +124,21 @@ pub(crate) fn without_cells(
             let written = smaller.ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
             Ok(WithoutCells::Smaller(written))
         }
+    }
+}
+
+/// Merged cells come apart as a whole or not at all.
+fn merge_without_cells(
+    merged: Area,
+    taken: &[Area],
+    key: &ObjectKey,
+) -> Result<WithoutCells, ObjectRefusal> {
+    if !taken.iter().any(|area| area.intersects(merged)) {
+        Ok(WithoutCells::Same)
+    } else if merged.without_all(taken).is_empty() {
+        Ok(WithoutCells::Gone)
+    } else {
+        Err(ObjectRefusal::TearsMerge(key.clone()))
     }
 }
 
