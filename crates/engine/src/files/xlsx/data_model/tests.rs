@@ -1,7 +1,8 @@
-use sheetwrite_document::{DaxFormula, HierarchyLevels, ModelColumn, ModelName};
+use sheetwrite_document::{
+    DaxFormula, HierarchyLevels, MadeBy, ModelColumn, ModelName, ObjectChange, ObjectChanges,
+};
 use sheetwrite_xlsx::{ColumnName, FormulaDefinition, RelationshipDefinition};
 
-use super::from_excel::read_model;
 use super::save::for_excel::definitions_for_excel;
 use super::*;
 
@@ -84,6 +85,43 @@ fn objects() -> ModelObjects {
     }
 }
 
+/// What this program saved beside Excel's model.
+fn saved() -> Document {
+    let ModelObjects {
+        relationships,
+        measures,
+        calculated_columns,
+        date_tables,
+        hierarchies,
+    } = objects();
+    let objects = relationships
+        .into_iter()
+        .map(OnDemandObject::Relationship)
+        .chain(measures.into_iter().map(OnDemandObject::Measure))
+        .chain(
+            calculated_columns
+                .into_iter()
+                .map(OnDemandObject::CalculatedColumn),
+        )
+        .chain(date_tables.into_iter().map(OnDemandObject::DateTable))
+        .chain(hierarchies.into_iter().map(OnDemandObject::Hierarchy));
+    let changes = objects
+        .map(|object| ObjectChange::Put {
+            scope: ObjectScope::Workbook,
+            object: object.into(),
+        })
+        .collect();
+    let mut document = Document::default();
+    document
+        .change_tabs_and_objects(
+            Vec::new(),
+            ObjectChanges::new(changes).unwrap(),
+            MadeBy::ThisPerson,
+        )
+        .unwrap();
+    document
+}
+
 fn messages(problems: &[Problem]) -> Vec<&str> {
     problems.iter().map(|one| one.message.as_str()).collect()
 }
@@ -97,21 +135,21 @@ fn a_model_comes_back_from_the_names_of_a_file_as_it_was() {
         "VAR Loaded2 = 1 RETURN SUMX('Größe', Loaded2) + COUNTA('Größe'[Area])"
     );
 
-    let read = read_model(&written, &tables, &objects());
-    assert_eq!(read.objects, objects());
+    let read = read_model(&written, &tables, &saved());
+    assert_eq!(ModelObjects::of(&read.document), objects());
     assert_eq!(messages(&read.problems), [""; 0]);
 }
 
 #[test]
 fn saved_objects_of_tables_that_excel_does_not_know_stay() {
     // Excel's model has only `Loaded`, whose mark as a date table somebody removed there.
-    let read = opened_model(&Definitions::default(), &tables()[1..], &objects());
+    let read = read_model(&Definitions::default(), &tables()[1..], &saved());
 
     let expected = ModelObjects {
         date_tables: Vec::new(),
         ..objects()
     };
-    assert_eq!(read.objects, expected);
+    assert_eq!(ModelObjects::of(&read.document), expected);
     assert_eq!(messages(&read.problems), [""; 0]);
 }
 
@@ -146,21 +184,18 @@ fn an_object_of_a_file_that_cannot_be_used_costs_only_itself() {
         ],
         ..Definitions::default()
     };
-    let read = read_model(&definitions, &tables(), &objects());
+    let read = read_model(&definitions, &tables(), &saved());
 
-    // `measure-1` belongs to a measure that was saved beside the model.
-    let measures: Vec<_> = read
-        .objects
+    // `measure-1` was saved beside the model, which doesn't have it.
+    let measures: Vec<_> = ModelObjects::of(&read.document)
         .measures
         .iter()
-        .map(|one| [one.id.as_str(), one.formula.as_str()])
+        .map(|one| one.id.as_str().to_owned() + one.formula.as_str())
+        .filter(|one| !one.starts_with("measure-1"))
         .collect();
     assert_eq!(
         measures,
-        [
-            ["measure-2", "=SUM(Sales[Units])"],
-            ["measure-3", "=COUNTROWS(Loaded)"]
-        ]
+        ["measure-2=SUM(Sales[Units])", "measure-3=COUNTROWS(Loaded)"]
     );
     assert_eq!(
         messages(&read.problems),

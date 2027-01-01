@@ -1246,6 +1246,66 @@ function by_excel(file: Uint8Array): Uint8Array {
   return zipSync(parts);
 }
 
+it("names a second relationship between two tables that a changed data model loses", async () => {
+  // Two tables can have several relationships, of which one is active. The second one here starts
+  // at a calculated column whose function isn't available.
+  const buyer = { id: "buyer", table: "orders", name: "Buyer", formula: "=ABS(Orders[Customer])" };
+  const by_buyer: TableRelationship = {
+    id: "by-buyer",
+    from: { table: "orders", column: "buyer" },
+    to: orders_to_customers.to,
+    active: false,
+  };
+  const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored({ relationships: [orders_to_customers, by_buyer], calculatedColumns: [buyer] }),
+    {},
+    { calculatedColumns: new Map([["buyer", [1, 2]]]) },
+  );
+  const parts = unzipSync(by_excel(withoutSidecar(written)));
+  const model = Buffer.from(parts[MODEL_PART] ?? []);
+  for (let at = model.indexOf("ABS("); at >= 0; at = model.indexOf("ABS(")) model.write("ZZZ(", at);
+  parts[MODEL_PART] = new Uint8Array(model);
+  const file = zipSync(parts);
+
+  const opening = collectWarnings();
+  const opened = await fromXlsxWorkbook(file, { onWarning: opening.onWarning });
+  const store = SheetwriteStore.fromSnapshot(opened);
+  const orders = sheetAt(opened).tables?.[0]?.id ?? "";
+  store.setMeasure({ id: "rows", name: "Rows", table: orders, formula: "=COUNTROWS(Orders)" });
+  const saving = collectWarnings();
+  await toXlsxWorkbook(store, { onWarning: saving.onWarning });
+
+  const relationship = "the relationship from Orders[Buyer] to Customers[ID]";
+  const naming = (text: string) =>
+    expect.objectContaining({
+      message: expect.stringMatching(new RegExp(RegExp.escape(text), "iu")),
+    });
+  expect(opening.warnings).toContainEqual(naming(relationship));
+  expect(saving.warnings).toContainEqual(naming(relationship));
+});
+
+it("loses no relationship when its column got another name", async () => {
+  const written = await toXlsxWorkbook(authored({ relationships: [orders_to_customers] }));
+  const opened = await fromXlsxWorkbook(by_excel(withoutSidecar(written)));
+  const store = SheetwriteStore.fromSnapshot(opened);
+  const [orders] = sheetAt(opened).tables ?? [];
+  if (!orders) throw new Error("the workbook has no table");
+  const columns = orders.columns.map((column) =>
+    column.name === "Customer" ? { ...column, name: "Buyer" } : column,
+  );
+  const patches = [
+    { op: "updateTable", sheet: "data", tableId: orders.id, patch: { columns } },
+  ] satisfies DocumentOp[];
+  expect(store.applyTransaction({ patches }).status).toBe("applied");
+  store.setMeasure({ id: "rows", name: "Rows", table: orders.id, formula: "=COUNTROWS(Orders)" });
+
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await toXlsxWorkbook(store, { onWarning: on_warning });
+  expect(warnings).toEqual([]);
+  const reopened = await fromXlsxWorkbook(by_excel(withoutSidecar(saved)));
+  expect(reopened.workbook.dataModel?.relationships).toHaveLength(1);
+});
+
 /** The pivot cache definition in the file. */
 function cache_of(bytes: Uint8Array): string {
   const name = Object.keys(unzipSync(bytes)).find((part) =>

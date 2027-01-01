@@ -10,7 +10,7 @@ use sheetwrite_document::{
 };
 use sheetwrite_xlsx::Definitions;
 
-use self::from_excel::{opened_model, ReadModel};
+use self::from_excel::{read_model, ReadModel};
 use crate::dax::{check_dax_syntax, DaxFault};
 use crate::families::{is_loaded, is_resident, Module};
 
@@ -32,6 +32,23 @@ pub struct TableColumn {
     pub name: String,
 }
 
+/// The calculated columns first, because hierarchies can name them.
+const MODEL_TYPES: [ObjectType; 5] = [
+    ObjectType::CalculatedColumn,
+    ObjectType::Hierarchy,
+    ObjectType::DateTable,
+    ObjectType::Relationship,
+    ObjectType::Measure,
+];
+
+fn objects_of(
+    document: &Document,
+    object_type: ObjectType,
+) -> impl Iterator<Item = &DocumentObject> {
+    let scope = ObjectScope::Workbook;
+    document.objects().iter(&scope, object_type)
+}
+
 /// What a workbook's data model holds besides its tables.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ModelObjects {
@@ -49,18 +66,9 @@ impl ModelObjects {
     )]
     fn of(document: &Document) -> Self {
         let mut all = Self::default();
-        let scope = ObjectScope::Workbook;
-        let types = [
-            ObjectType::Relationship,
-            ObjectType::Measure,
-            ObjectType::CalculatedColumn,
-            ObjectType::DateTable,
-            ObjectType::Hierarchy,
-        ];
-        let lists = types.map(|object_type| document.objects().iter(&scope, object_type));
-        for object in lists
+        for object in MODEL_TYPES
             .into_iter()
-            .flatten()
+            .flat_map(|object_type| objects_of(document, object_type))
             .filter_map(DocumentObject::on_demand)
         {
             match object {
@@ -99,7 +107,7 @@ pub fn model_from_excel(
     Some(before.change_from_json(saved).map(|_| {
         let ReadModel {
             document, problems, ..
-        } = opened_model(definitions, tables, &ModelObjects::of(&before));
+        } = read_model(definitions, tables, &before);
         (document, problems)
     }))
 }

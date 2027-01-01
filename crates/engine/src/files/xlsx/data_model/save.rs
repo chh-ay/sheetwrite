@@ -88,10 +88,11 @@ pub fn plan_model(
     }
 
     let mut document = Document::default();
-    Some(document.change_from_json(changes).map(|_| {
-        let objects = ModelObjects::of(&document);
-        plan(tables, &objects, rows, old, written_queries)
-    }))
+    Some(
+        document
+            .change_from_json(changes)
+            .map(|_| plan(tables, &document, rows, old, written_queries)),
+    )
 }
 
 fn refused(message: String) -> Refused {
@@ -111,7 +112,7 @@ fn ids(table: &ModelTable, column: &str) -> (String, String) {
 
 fn plan(
     workbook_tables: Vec<ModelTable>,
-    objects: &ModelObjects,
+    document: &Document,
     mut rows: ModelRows,
     old: Option<OldModel>,
     written_queries: &[String],
@@ -137,8 +138,9 @@ fn plan(
         ));
     }
 
-    let mut definitions = definitions_for_excel(objects, &models)?;
-    add_calculated_columns(&mut tables, &definitions, objects, &models, &mut rows)?;
+    let objects = ModelObjects::of(document);
+    let mut definitions = definitions_for_excel(&objects, &models)?;
+    add_calculated_columns(&mut tables, &definitions, &objects, &models, &mut rows)?;
     if let Some(file) = &old {
         for (place, table) in file.tables.iter().enumerate() {
             if names.iter().any(|name| same_name(name, &table.known.name)) {
@@ -155,8 +157,21 @@ fn plan(
                 None => lose(&mut losses, &format!("the table {}", table.known.name)),
             }
         }
-        let unread = read_model(&file.definitions, &models, objects).unread;
-        add_unread(unread, &tables, &mut definitions, &mut losses);
+        let unread = read_model(&file.definitions, &models, document).unread;
+        add_unread_relationships(
+            unread.relationships,
+            &file.definitions.relationships,
+            &tables,
+            &mut definitions.relationships,
+            &mut losses,
+        );
+        add_unread(
+            unread.tables,
+            unread.measures,
+            &tables,
+            &mut definitions,
+            &mut losses,
+        );
         for what in &file.left_out {
             lose(&mut losses, what);
         }
@@ -347,41 +362,53 @@ fn has_column(tables: &[PlannedTable], name: &ColumnName) -> bool {
     })
 }
 
-/// Puts back what was never read, as Excel wrote it. An object of the document at the same place
-/// has replaced it, for example after a column got another name.
+/// Puts back the relationships that were never read, as Excel wrote them. Two tables can have
+/// several. If a column got another name, the document has a relationship between the same tables
+/// that `old` hasn't: each of those takes the place of one.
+fn add_unread_relationships(
+    unread: Vec<RelationshipDefinition>,
+    old: &[RelationshipDefinition],
+    tables: &[PlannedTable],
+    relationships: &mut Vec<RelationshipDefinition>,
+    losses: &mut FileProblems,
+) {
+    let mut new: Vec<_> = relationships
+        .iter()
+        .filter(|one| !old.iter().any(|known| known.joins_columns_of(one)))
+        .cloned()
+        .collect();
+    for relationship in unread {
+        let (foreign, primary) = (&relationship.foreign_key, &relationship.primary_key);
+        let replaced_by = new.iter().position(|one| {
+            one.foreign_key.table == foreign.table && one.primary_key.table == primary.table
+        });
+        if let Some(place) = replaced_by {
+            new.swap_remove(place);
+        } else if has_column(tables, foreign) && has_column(tables, primary) {
+            relationships.push(relationship);
+        } else {
+            let what = format!("the relationship from {foreign} to {primary}");
+            lose(losses, &what);
+        }
+    }
+}
+
+/// Puts back what else was never read. An object of the document with the same name has replaced it.
 fn add_unread(
-    unread: Definitions,
+    unread_tables: Vec<TableDefinition>,
+    unread_measures: Vec<FormulaDefinition>,
     tables: &[PlannedTable],
     definitions: &mut Definitions,
     losses: &mut FileProblems,
 ) {
-    for table in unread.tables {
+    for table in unread_tables {
         let mut known_tables = definitions.tables.iter_mut();
         if let Some(known) = known_tables.find(|one| one.name == table.name) {
             add_unread_of_table(table, tables, known, losses);
         }
     }
 
-    for relationship in unread.relationships {
-        let RelationshipDefinition {
-            foreign_key,
-            primary_key,
-            ..
-        } = &relationship;
-        let is_replaced = definitions.relationships.iter().any(|one| {
-            one.foreign_key.table == foreign_key.table && one.primary_key.table == primary_key.table
-        });
-        if is_replaced {
-            continue;
-        }
-        if has_column(tables, foreign_key) && has_column(tables, primary_key) {
-            definitions.relationships.push(relationship);
-        } else {
-            let what = format!("the relationship from {foreign_key} to {primary_key}");
-            lose(losses, &what);
-        }
-    }
-    for measure in unread.measures {
+    for measure in unread_measures {
         let FormulaDefinition { table, name, .. } = &measure;
         if definitions
             .measures

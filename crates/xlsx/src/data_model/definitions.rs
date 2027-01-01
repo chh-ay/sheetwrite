@@ -55,6 +55,13 @@ pub struct RelationshipDefinition {
     pub is_inactive: bool,
 }
 
+impl RelationshipDefinition {
+    #[must_use]
+    pub fn joins_columns_of(&self, other: &Self) -> bool {
+        self.foreign_key == other.foreign_key && self.primary_key == other.primary_key
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ColumnName {
     pub table: String,
