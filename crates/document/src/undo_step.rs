@@ -591,16 +591,10 @@ impl UndoOfEdit {
                 }
                 vec![change.clone()]
             }
-            OthersChange::Settings { sheet, change } => {
-                let (earlier, has_left_out) = self.undo.leave_out_settings(sheet, change.clone());
-                if has_left_out {
-                    self.note(BesideOthers::KeepsSettings(sheet.clone()));
-                }
-                self.note_sheet(sheet);
-                let sheet = sheet.clone();
-                let earlier = earlier.map(|change| OthersChange::Settings { sheet, change });
-                earlier.into_iter().collect()
-            }
+            OthersChange::Settings {
+                sheet,
+                change: theirs,
+            } => self.go_past_settings(sheet, theirs).into_iter().collect(),
             OthersChange::Workbook(theirs) => {
                 if self.undo.leave_out_of_workbook(theirs) {
                     self.note(BesideOthers::KeepsWorkbook);
@@ -608,6 +602,24 @@ impl UndoOfEdit {
                 vec![change.clone()]
             }
             OthersChange::Tab(theirs) => self.go_past_tab(theirs).into_iter().collect(),
+        })
+    }
+
+    /// Returns what the edit that was made before this one has to know of them.
+    fn go_past_settings(
+        &mut self,
+        sheet_id: &SheetId,
+        theirs: &SettingsChange,
+    ) -> Option<OthersChange> {
+        let (earlier, has_left_out) = self.undo.leave_out_settings(sheet_id, theirs.clone());
+        if has_left_out {
+            self.note(BesideOthers::KeepsSettings(sheet_id.clone()));
+        }
+        self.note_sheet(sheet_id);
+
+        earlier.map(|change| OthersChange::Settings {
+            sheet: sheet_id.clone(),
+            change,
         })
     }
 

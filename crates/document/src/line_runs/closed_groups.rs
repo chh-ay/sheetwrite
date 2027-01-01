@@ -131,10 +131,6 @@ impl<T: GroupedLine> LineRuns<T> {
 
     /// [`Self::cut`], and the marks around the lines follow. Returns also what an undo has to
     /// change on this sheet after it has cut the lines back.
-    #[expect(
-        clippy::type_complexity,
-        reason = "a plain pair; the limit is being raised"
-    )]
     pub(crate) fn cut_with_groups(
         &mut self,
         from: Lines,
@@ -279,10 +275,6 @@ impl<T: GroupedLine> LineRuns<T> {
     }
 
     /// The run with the line, and what its lines have.
-    #[expect(
-        clippy::type_complexity,
-        reason = "a plain pair; the limit is being raised"
-    )]
     fn run_at(&self, line: u32) -> (Range<u32>, Option<&T>) {
         let (run, number) = self.numbers.run_at(line);
         (
@@ -291,10 +283,6 @@ impl<T: GroupedLine> LineRuns<T> {
         )
     }
 
-    #[expect(
-        clippy::type_complexity,
-        reason = "a plain pair; the limit is being raised"
-    )]
     fn runs_with_plain_ones(
         &self,
         lines: Range<u32>,

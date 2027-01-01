@@ -32,11 +32,9 @@ struct NewSheetName {
 
 impl SheetNames {
     pub(super) fn of(tabs: &Tabs) -> Self {
-        let tabs = tabs.as_slice().iter();
-        Self(
-            tabs.map(|tab| (tab.sheet_id.clone(), tab.name.clone()))
-                .collect(),
-        )
+        let sheets = tabs.as_slice().iter();
+        let named = sheets.map(|tab| (tab.sheet_id.clone(), tab.name.clone()));
+        Self(named.collect())
     }
 
     fn name(&self, sheet_id: &SheetId) -> Option<&SheetName> {
@@ -143,12 +141,9 @@ pub(super) fn give_up_taken_names(
             now: Some(name.clone()),
         };
         write_names(parts, &[renamed], formulas)?;
-        for change in tab_changes_mut(parts) {
-            if let TabChange::Add { tab: own, .. } = change {
-                if own.sheet_id == tab.sheet_id {
-                    own.name = name.clone();
-                }
-            }
+        let mut added = tab_changes_mut(parts).filter_map(TabChange::added_tab_mut);
+        if let Some(own) = added.find(|own| own.sheet_id == tab.sheet_id) {
+            own.name = name.clone();
         }
         once_undone.rename(&tab.sheet_id, &name);
         given_up.push(BesideOthers::GivesUpName {

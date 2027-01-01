@@ -75,8 +75,8 @@ fn an_undo_gives_up_only_the_fields_that_somebody_else_changed() {
     let left_of = |fields: &str| {
         let part = EditPart::InPlace(vec![changes(mine.clone()).into()]);
         let mut step = UndoStep::new(Undo::new(vec![UndoPart::from(part)]), 1);
-        let theirs = [Change::Document(changes(patch(fields)))];
-        let theirs = OthersChange::of_all(&theirs, &Tabs::default());
+        let made = [Change::Document(changes(patch(fields)))];
+        let theirs = OthersChange::of_all(&made, &Tabs::default());
         step.go_past(&mut theirs.into(), &A1Text).unwrap();
         step
     };

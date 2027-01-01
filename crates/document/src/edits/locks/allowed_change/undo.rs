@@ -102,8 +102,8 @@ impl AlreadyClosed {
             return closed;
         };
         let of_cells = stops.cells.into_iter().map(|own| (own.sheet_id, own.cells));
-        let of_objects = stops.objects.into_iter();
-        let of_objects = of_objects.map(|own| (own.sheet_id, own.cells));
+        let objects = stops.objects.into_iter();
+        let of_objects = objects.map(|own| (own.sheet_id, own.cells));
         for (sheet_id, cells) in of_cells.chain(of_objects).chain(stops.settings) {
             // Nobody knows yet what a cell says that isn't loaded, and what would leave the
             // sheet is lost whenever it was written.

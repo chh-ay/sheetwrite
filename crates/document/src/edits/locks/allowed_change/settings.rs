@@ -162,13 +162,17 @@ fn restyled_lines(change: &SettingsChange) -> Vec<(Lines, FormatWish<'_>)> {
     match change {
         SettingsChange::Rows(patches) => {
             let all = patches.iter();
-            all.filter_map(|(lines, patch)| Some((lines, format_wish(patch.format.as_ref()?))))
-                .collect()
+            all.filter_map(|(lines, patch)| {
+                let format = patch.format.as_ref()?;
+                Some((lines, format_wish(format.as_deref())))
+            })
+            .collect()
         }
         SettingsChange::Columns(patches) => {
             let all = patches.iter();
             all.filter_map(|(lines, patch)| {
-                let of_format = patch.format.as_ref().map(format_wish);
+                let format = patch.format.as_ref();
+                let of_format = format.map(|own| format_wish(own.as_deref()));
                 let of_locale = patch.number_locale.as_ref().map(|_| FormatWish::KeepsLocks);
                 Some((lines, of_format.or(of_locale)?))
             })
@@ -184,10 +188,8 @@ fn restyled_lines(change: &SettingsChange) -> Vec<(Lines, FormatWish<'_>)> {
     }
 }
 
-fn format_wish(format: &Option<Box<Style>>) -> FormatWish<'_> {
-    format
-        .as_deref()
-        .map_or(FormatWish::Clear, FormatWish::Change)
+fn format_wish(format: Option<&Style>) -> FormatWish<'_> {
+    format.map_or(FormatWish::Clear, FormatWish::Change)
 }
 
 /// What a protected sheet is asked about the change. For the look of lines, see

@@ -95,6 +95,14 @@ impl TabChange {
         }
     }
 
+    pub(crate) const fn added_tab_mut(&mut self) -> Option<&mut Tab> {
+        if let Self::Add { tab, .. } = self {
+            Some(tab)
+        } else {
+            None
+        }
+    }
+
     pub(crate) const fn sheet_id(&self) -> &SheetId {
         match self {
             Self::Add { tab, .. } => &tab.sheet_id,

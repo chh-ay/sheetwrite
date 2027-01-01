@@ -196,6 +196,10 @@ impl Planner<'_> {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one short arm for each kind of edit, best read as one list"
+    )]
     fn add(&mut self, edit: Edit) -> Result<(), Refusal> {
         match edit {
             Edit::WriteCells {

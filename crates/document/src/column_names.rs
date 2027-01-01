@@ -50,7 +50,7 @@ impl ColumnNames {
     }
 
     #[must_use]
-    pub fn as_slice(&self) -> &[NamedColumn] {
+    pub const fn as_slice(&self) -> &[NamedColumn] {
         self.0.as_slice()
     }
 

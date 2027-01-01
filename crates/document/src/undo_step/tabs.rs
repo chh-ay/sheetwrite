@@ -197,15 +197,14 @@ impl UndoOfEdit {
         let mut count_before = 0;
         let mut count_left = 0;
         let mut then = Some(theirs.clone());
-        for changes in parts.iter_mut().flat_map(|own| own.part.in_place_lists()) {
-            for own in changes.iter_mut().filter_map(InPlaceChange::as_objects_mut) {
-                let Some(other) = then.take() else {
-                    break;
-                };
-                count_before += own.tabs.len();
-                then = other.leave_out_of(own, &mut tabs_then);
-                count_left += own.tabs.len();
-            }
+        let lists = parts.iter_mut().flat_map(|own| own.part.in_place_lists());
+        for own in lists.flatten().filter_map(InPlaceChange::as_objects_mut) {
+            let Some(other) = then.take() else {
+                break;
+            };
+            count_before += own.tabs.len();
+            then = other.leave_out_of(own, &mut tabs_then);
+            count_left += own.tabs.len();
         }
 
         if let Some(sheet_id) = gone {

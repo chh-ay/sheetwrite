@@ -98,14 +98,9 @@ impl InPlaceChange {
         match self {
             Self::Cells(cells) => document.check_has_cells(cells.sheet_id()),
             Self::Objects(changes) | Self::FollowedObjects(changes) => {
-                let mut settings = changes.settings.iter();
-                settings.try_for_each(|(sheet_id, change)| {
-                    if change.is_about_cells() {
-                        document.check_has_cells(sheet_id)
-                    } else {
-                        Ok(())
-                    }
-                })
+                let settings = changes.settings.iter();
+                let mut about_cells = settings.filter(|(_, change)| change.is_about_cells());
+                about_cells.try_for_each(|(sheet_id, _)| document.check_has_cells(sheet_id))
             }
         }
     }
