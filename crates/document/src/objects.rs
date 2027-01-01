@@ -2,8 +2,10 @@ mod by_area;
 mod by_name;
 mod by_named_sheet;
 mod revisions;
+mod saved_names;
 mod sorted_blocks;
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
 use sheetwrite_base::{Area, NameKey};
@@ -26,6 +28,7 @@ pub(crate) use by_name::own_name;
 pub(crate) use by_named_sheet::references_of;
 pub(crate) use by_named_sheet::ObjectReferences;
 pub(crate) use revisions::Revisions;
+pub use saved_names::SavedNames;
 
 /// The objects of a workbook in the order of their keys, so that every peer has
 /// them in the same order.
@@ -35,6 +38,8 @@ pub struct Objects {
     lists: Vec<ObjectList>,
     by_named_sheet: ObjectsByNamedSheet,
     revisions: Revisions<(ObjectScope, ObjectType)>,
+    /// Empty once one of them has changed.
+    saved_names: OnceCell<SavedNames>,
 }
 
 impl PartialEq for Objects {
@@ -257,14 +262,11 @@ impl Objects {
             .flat_map(|list| list.objects.iter().map(|object| (&list.scope, &**object)))
     }
 
-    pub(crate) fn shared_of_type(
-        &self,
-        object_type: ObjectType,
-    ) -> impl Iterator<Item = (&ObjectScope, &SharedObject)> {
-        let lists = self.lists.iter();
-        lists
-            .filter(move |list| list.object_type == object_type)
-            .flat_map(|list| list.objects.iter().map(|object| (&list.scope, object)))
+    /// The tables and defined names as they are now. Until one changes, all share one list.
+    #[must_use]
+    pub fn saved_names(&self) -> SavedNames {
+        let saved = self.saved_names.get_or_init(|| SavedNames::of(self));
+        saved.clone()
     }
 
     /// Makes the changes without a check, and returns the changed objects as
@@ -281,6 +283,9 @@ impl Objects {
             rest = others;
 
             self.revisions.raise(&(scope.clone(), object_type));
+            if SavedNames::has(object_type) {
+                self.saved_names.take();
+            }
             let place = match self.place(&scope, object_type) {
                 Ok(place) => place,
                 Err(place) => {

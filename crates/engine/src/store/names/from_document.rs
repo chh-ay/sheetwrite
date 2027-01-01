@@ -4,7 +4,7 @@
 use sheetwrite_document::{
     DefinedName as NameInDocument, DocumentObject, Formula, NameNotes,
     NameTarget as TargetInDocument, NameText, ObjectChange, ObjectChanges, ObjectKey,
-    ObjectRefusal, ObjectScope, ObjectType, SheetArea,
+    ObjectRefusal, ObjectScope, ObjectType, RenamedName, SheetArea,
 };
 
 use super::defining::{NameInput, NameRefusal, NameTarget};
@@ -54,7 +54,10 @@ pub(super) fn is_linked(name: &str) -> bool {
 impl CellStore {
     /// Has the formulas follow the names among changed objects.
     pub(in crate::store) fn names_have_changed(&mut self, before: &ObjectChanges) {
+        let renamed = RenamedName::among(self.document().objects(), before);
+        let rewritten = self.formulas_with_new_names(&renamed);
         let ids = self.read_changed_names(&names_among(before));
+        self.write_formulas_again(rewritten);
         if !ids.is_empty() {
             self.rebind_name_users(&ids);
         }

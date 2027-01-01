@@ -179,6 +179,70 @@ fn a_table_called_like_a_variable_stays_the_table_in_the_file() {
     }
 }
 
+/// Excel opens and writes `[0]!Rate` in each of these, and keeps the value (build 20625).
+#[test]
+fn a_name_of_the_workbook_reads_the_same_from_the_file() {
+    let of_workbook = "<definedName name=\"Rate\">100</definedName>";
+    let with_own =
+        format!("<definedName name=\"Rate\" localSheetId=\"0\">7</definedName>{of_workbook}");
+
+    for (names, text, in_file, value) in [
+        (of_workbook, "=[0]!Rate+1", "<f>[0]!Rate+1</f>", "101"),
+        (&*with_own, "=[0]!Rate+1", "<f>[0]!Rate+1</f>", "101"),
+        (&*with_own, "=Rate+1", "<f>Rate+1</f>", "8"),
+        (
+            of_workbook,
+            "=LET(rate,3,rate+[0]!Rate)",
+            "(_xlpm.rate,3,_xlpm.rate+[0]!Rate)</f>",
+            "103",
+        ),
+        (
+            of_workbook,
+            "=LET(other,3,other+[0]!Rate)",
+            "(_xlpm.other,3,_xlpm.other+[0]!Rate)</f>",
+            "103",
+        ),
+    ] {
+        let extras = Extras {
+            names,
+            ..Extras::default()
+        };
+        let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>";
+        let (mut store, attached) = load(write_workbook_with(&[rows], &extras));
+        let sheet = attached.sheets[0];
+        store.set_formula(sheet, 0, 0, text, 0);
+        store.recompute(sheet);
+        assert_eq!(shown(&store, sheet, 0, 0), value, "{text}");
+
+        let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+        assert!(xml.contains(in_file), "{in_file} in {xml}");
+        let (mut opened, again) = saved_and_opened(&mut store, sheet, names);
+        opened.recompute_all_sheets();
+        assert_eq!(formula(&opened, again, 0, 0).as_deref(), Some(text));
+        assert_eq!(shown(&opened, again, 0, 0), value, "{text}, opened");
+    }
+}
+
+/// In the file, only the variable has a prefix, and a sheet's own name comes first.
+#[test]
+fn a_name_beside_a_variable_in_a_file_is_the_one_of_its_sheet() {
+    let names = "<definedName name=\"Rate\" localSheetId=\"0\">7</definedName>\
+                 <definedName name=\"Rate\">100</definedName>";
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>_xlfn.LET(_xlpm.rate,3,_xlpm.rate+Rate)</f></c></row>";
+    let extras = Extras {
+        names,
+        ..Extras::default()
+    };
+
+    let (mut store, attached) = load(write_workbook_with(&[rows], &extras));
+
+    let sheet = attached.sheets[0];
+    store.recompute_all_sheets();
+    let text = formula(&store, sheet, 0, 0);
+    assert_eq!(text.as_deref(), Some("=LET(rate,3,rate+Sheet1!Rate)"));
+    assert_eq!(shown(&store, sheet, 0, 0), "10");
+}
+
 /// Every cell's formula and shown value, row by row.
 fn content(store: &CellStore, sheet: u32) -> Vec<String> {
     let columns = store.sheets[SheetHandle::from_raw(sheet)].cells.n_cols();

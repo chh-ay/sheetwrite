@@ -7,11 +7,11 @@
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
-use sheetwrite_base::sheet_name_key;
+use sheetwrite_base::{same_local_name, sheet_name_key};
 
 use crate::calc::{
     bindings, identifier, is_declared, is_qualified, lex_tolerant, optional_parameter, parse,
-    parse_a1, strip_prefix, Spanned, Tok, TokenSpan, OPTIONAL_PREFIX,
+    parse_a1, strip_prefix, Binding, Spanned, Tok, TokenSpan, OPTIONAL_PREFIX, WORKBOOK_QUALIFIER,
 };
 use crate::eval::{gives_several, Shapes};
 use crate::sheet_handle::SheetHandle;
@@ -427,6 +427,22 @@ fn changed_singles_from_xlsx(source: &str) -> Option<String> {
     replaced(source, &edits)
 }
 
+/// In a file only the variable has the prefix of one, so Excel writes `_xlpm.rate+Rate` for a
+/// variable and a name of the workbook. Without the prefix, the name needs `[0]!`.
+fn is_name_beside_variable(
+    tokens: &[Spanned<'_>],
+    bindings: &[Binding<'_>],
+    index: usize,
+    name: &str,
+) -> bool {
+    bindings.iter().any(|variable| {
+        variable.covers(index)
+            && same_local_name(variable.name, name)
+            && identifier(&tokens[variable.declaration])
+                .is_some_and(|declared| strip_prefix(declared).len() < declared.len())
+    })
+}
+
 /// Read XLSX spelling as Excel shows it: without the `_xlfn.`, `_xlws.` and
 /// `_xlpm.` prefixes, `_xlfn.ANCHORARRAY(A1)` as `A1#` and
 /// `_xlfn.SINGLE(A1:A9)` as `@A1:A9`. `None` when nothing changes.
@@ -521,6 +537,7 @@ pub(crate) fn with_rows_of_columns(
 
 fn changed_names_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<String> {
     let tokens = lex_tolerant(source);
+    let bindings = bindings(&tokens);
     let mut result = None;
     let mut previous = 0;
     for (index, token) in tokens.iter().enumerate() {
@@ -564,6 +581,12 @@ fn changed_names_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<S
         }
         let bare = strip_prefix(name);
         if bare.len() == name.len() {
+            if is_name_beside_variable(&tokens, &bindings, index, name) {
+                let output = changed_output(&mut result, source, previous, token.start);
+                output.push_str(WORKBOOK_QUALIFIER);
+                output.push('!');
+                previous = token.start;
+            }
             continue;
         }
         let output = changed_output(&mut result, source, previous, token.start);

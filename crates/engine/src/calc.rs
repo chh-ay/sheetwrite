@@ -90,6 +90,7 @@ mod template;
 mod tests;
 mod tokens;
 mod write;
+mod written_names;
 
 pub(crate) use sheetwrite_base::a1_notation::{
     excel_quotes_sheet_name, sheet_name_needs_quotes, write_column_letters, write_sheet_name,
@@ -114,3 +115,4 @@ pub(crate) use table_reference::*;
 pub(crate) use template::*;
 pub(crate) use tokens::*;
 pub(crate) use write::*;
+pub(crate) use written_names::*;

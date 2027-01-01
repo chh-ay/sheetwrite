@@ -326,6 +326,7 @@ pub use filter::TopValues;
 pub use filter::Year;
 pub use finite_number::FiniteNumber;
 pub use formula::Formula;
+pub use formula::FormulaPlace;
 pub use formula::FormulaReference;
 pub use formula::FormulaReferences;
 pub use formula::ReferenceEnd;
@@ -395,6 +396,7 @@ pub use object::DocumentObject;
 pub use object_type::ObjectType;
 pub use objects::cells_of_object;
 pub use objects::Objects;
+pub use objects::SavedNames;
 pub use on_demand_object::BoxedOnDemandObject;
 pub use on_demand_object::OnDemandObject;
 pub use packed_column::PackedColumn;
@@ -671,7 +673,9 @@ pub use undo_step::already_closed::AlreadyClosed;
 pub use undo_step::covered_cells;
 pub use undo_step::merges_beside;
 pub use undo_step::objects_that_hold;
-pub use undo_step::table_names::{NewName, NewNames, SavedTables, TablesAround};
+pub use undo_step::saved_names::{
+    NamesAround, NewName, NewNames, RenamedName, RenamedSince, Spelling,
+};
 pub use undo_step::undo::ChangedCells;
 pub use undo_step::undo::Undo;
 pub use undo_step::undo::UndoPart;

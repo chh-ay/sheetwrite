@@ -2,7 +2,7 @@
 
 pub(crate) mod already_closed;
 mod marks;
-pub(crate) mod table_names;
+pub(crate) mod saved_names;
 pub(crate) mod undo;
 pub(crate) mod when_made;
 
@@ -13,7 +13,7 @@ use std::rc::Rc;
 use sheetwrite_base::{Area, LineShift, Shift};
 
 use self::marks::{cells_after, each_cell_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
-use self::table_names::{SavedTables, TablesAround, WriteNewNames};
+use self::saved_names::{CalledNow, NamesAround, WriteNewNames};
 use self::undo::{Undo, UndoPart};
 use crate::area_index::AreaIndex;
 use crate::block_area::cells_of_lines;
@@ -29,7 +29,7 @@ use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::{cells_of_object, for_each_area, references_of, Objects};
+use crate::objects::{cells_of_object, for_each_area, references_of, Objects, SavedNames};
 use crate::record::ChangedFields;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
@@ -51,8 +51,8 @@ pub struct UndoStep {
 #[derive(Debug, Default)]
 struct UndoOfEdit {
     undo: Undo,
-    /// Its formulas have the names of the tables before the edit.
-    tables: TablesAround,
+    /// Its formulas have the names from before the edit.
+    names: NamesAround,
     others: Marks,
     /// Such as a note that somebody else has put into a row of the edit.
     others_objects: Vec<ObjectKey>,
@@ -238,9 +238,9 @@ impl UndoStep {
 
     /// For a step of one edit.
     #[must_use]
-    pub fn between(mut self, tables: TablesAround) -> Self {
+    pub fn between(mut self, names: NamesAround) -> Self {
         for edit in &mut self.edits {
-            edit.tables = tables.clone();
+            edit.names = names.clone();
         }
         self
     }
@@ -311,13 +311,13 @@ impl UndoStep {
         OthersChange::cells(left_behind)
     }
 
-    /// Its formulas are written with the names that the tables have now.
+    /// Its formulas are written with the names of now.
     pub(crate) fn left(
         &self,
-        tables_now: &SavedTables,
+        names_now: SavedNames,
         write: &WriteNewNames<'_>,
     ) -> Result<LeftOfStep, BlockError> {
-        let mut names = tables_now.names();
+        let mut now = CalledNow::Saved(names_now);
         let mut all = PartsLeft {
             has_met_others: self.has_met_others,
             ..PartsLeft::default()
@@ -325,8 +325,7 @@ impl UndoStep {
         for edit in &self.edits {
             match edit.left()? {
                 LeftOfStep::Parts(mut own) => {
-                    edit.tables.write_new_names(&mut own.parts, &names, write)?;
-                    names = edit.tables.names_once_undone(&names);
+                    now = edit.names.write_new_names(&mut own.parts, now, write)?;
                     all.parts.extend(own.parts);
                     all.held_by.extend(own.held_by);
                     all.others_objects.extend(own.others_objects);

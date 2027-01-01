@@ -7,12 +7,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_document::{
     Document, DocumentChanges, DocumentObject, DocumentRefusal, HeaderText, MadeBy, ObjectChanges,
-    ObjectPatch, ObjectType, Table,
+    ObjectPatch, ObjectScope, ObjectType, RenamedName, Table,
 };
 
 use crate::calc::{NameAfter, WrittenTableRef};
 use crate::formula_rewrite::{rename_tables, tables_to_cells};
 use crate::sheet_handle::SheetHandle;
+use crate::store::names::RenamedNames;
+use crate::store::tabs::Tabs;
 use crate::tables::TableSlots;
 use crate::types::AbsCellKey;
 
@@ -61,6 +63,30 @@ pub(super) fn write_lost_names(
     write_names_of(document, &DocumentChanges::default(), &changed)
 }
 
+/// The same for defined names with another spelling.
+pub(super) fn write_renamed_names(
+    document: &mut Document,
+    undo: &mut DocumentChanges,
+    tabs: &Tabs,
+) -> Result<(), DocumentRefusal> {
+    let names = RenamedName::among(document.objects(), &undo.objects_before());
+    if names.is_empty() {
+        return Ok(());
+    }
+
+    let renamed = RenamedNames::new(&names, tabs);
+    let patches = document.change_formulas_by_field(undo, &|scope, formula| {
+        let sheet = match scope {
+            ObjectScope::Sheet(sheet_id) => tabs.with_id(sheet_id),
+            ObjectScope::Workbook => None,
+        };
+        let rewritten = renamed.rewrite(formula, sheet);
+        rewritten.unwrap_or_else(|| formula.to_owned())
+    });
+    undo.add_later_patches(patches.map_err(DocumentRefusal::Object)?);
+    Ok(())
+}
+
 fn write_names_of(
     document: &mut Document,
     undo: &DocumentChanges,
@@ -71,7 +97,7 @@ fn write_names_of(
     }
 
     let table_named = |name: &str| changed.iter().find(|table| same_name(&table.before, name));
-    let patches = document.change_formulas_by_field(undo, &|formula| {
+    let patches = document.change_formulas_by_field(undo, &|_, formula| {
         rename_tables(
             formula,
             &|name| {
@@ -118,7 +144,7 @@ pub(super) fn write_cells_of_tables(
     };
     let bind = |written: &WrittenTableRef<'_>| tables.bind(written, nowhere);
     let patches = document
-        .change_formulas_by_field(undo, &|formula| {
+        .change_formulas_by_field(undo, &|_, formula| {
             tables_to_cells(formula, &gone, &bind, sheet_names)
         })
         .map_err(DocumentRefusal::Object)?;

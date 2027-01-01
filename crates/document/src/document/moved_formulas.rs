@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use sheetwrite_base::CellPos;
 
-use super::FormulaRewrite;
 use crate::areas::Areas;
 use crate::formula::{Formula, FormulaReferences, ReferenceFromCell};
 use crate::ids::{ObjectScope, SheetId};
@@ -302,7 +301,7 @@ pub(super) fn with_new_formulas(
 pub(super) fn with_older_formulas_changed(
     object: &DocumentObject,
     was: Option<&DocumentObject>,
-    change: &FormulaRewrite<'_>,
+    change: &dyn Fn(&str) -> String,
 ) -> Option<DocumentObject> {
     let mut older = was.map(|object| formulas_of(object).into_iter());
     with_new_formulas(object, None, &mut |formula| {

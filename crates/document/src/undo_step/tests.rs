@@ -8,7 +8,7 @@ use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::undo_step::table_names::SavedTables;
+use crate::objects::SavedNames;
 use crate::undo_step::undo::{Undo, UndoPart};
 
 #[test]
@@ -42,7 +42,7 @@ fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
         };
         assert_eq!(*passed_on, note(id));
 
-        let all = step.left(&SavedTables::default(), &|formula, _, _| formula.to_owned());
+        let all = step.left(SavedNames::default(), &|formula, _, _| formula.to_owned());
         let LeftOfStep::Parts(left) = all.unwrap() else {
             panic!("nothing was moved")
         };

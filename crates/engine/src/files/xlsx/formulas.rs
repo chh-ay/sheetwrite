@@ -148,6 +148,9 @@ impl Written {
         names: NamesOnSheet<'_>,
         at: CellKey,
     ) -> Option<FormulaEntry> {
+        if let Some(changed) = store.with_own_names_beside_variables(&self.text, names.sheet()) {
+            self.text = changed;
+        }
         match self.calculation {
             Calculation::Outside => return None,
             Calculation::OldStyle => {

@@ -41,8 +41,8 @@ use crate::{
     tabs::{SheetVisibility, Tab},
 };
 
-/// The new text of a formula.
-type FormulaRewrite<'c> = dyn Fn(&str) -> String + 'c;
+/// The new text of a formula, which an object of this scope has.
+type FormulaRewrite<'c> = dyn Fn(&ObjectScope, &str) -> String + 'c;
 
 /// What a workbook contains besides the content of its cells.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -927,7 +927,7 @@ impl Document {
                 Some(Some(was)) => Some(&**was),
                 None => None,
             };
-            let after = with_older_formulas_changed(object, was, change)
+            let after = with_older_formulas_changed(object, was, &|formula| change(scope, formula))
                 .ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
             if after != **object {
                 changes.push(key, Some(after.into()));

@@ -2,13 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use sheetwrite_base::CellPos;
-
 use super::{CellChange, Change, MoveChange};
 use crate::cell_block::builder::BlockError;
 use crate::document::DocumentChanges;
-use crate::formula::Formula;
-use crate::ids::{ObjectScope, SheetId};
+use crate::formula::{Formula, FormulaPlace};
+use crate::ids::ObjectScope;
 use crate::object::change::ObjectKey;
 use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
@@ -148,15 +146,18 @@ impl MovePart {
     }
 }
 
-/// Gets a formula and its cell, `None` for the formula of an object.
-type RespellAny<'r> = dyn Fn(&str, Option<(&SheetId, CellPos)>) -> String + 'r;
+type RespellAny<'r> = dyn Fn(&str, FormulaPlace<'_>) -> String + 'r;
 
 impl InPlaceChange {
     fn respell_formulas(&mut self, respell: &RespellAny<'_>) -> Result<(), BlockError> {
         let changes = match self {
             Self::Cells(cells) => {
                 return cells.respell_formulas(&|sheet_id, cell, formula| {
-                    let after = respell(formula, Some((sheet_id, cell)));
+                    let place = FormulaPlace {
+                        sheet_id: Some(sheet_id),
+                        cell: Some(cell),
+                    };
+                    let after = respell(formula, place);
                     (after != formula).then_some(after)
                 });
             }
@@ -184,14 +185,19 @@ fn respelled(
     object: &DocumentObject,
     respell: &RespellAny<'_>,
 ) -> Option<DocumentObject> {
-    let cell = match (scope, object) {
-        (ObjectScope::Sheet(sheet_id), DocumentObject::Table(table)) => {
-            Some((sheet_id, table.area.first()))
-        }
-        _ => None,
+    let place = FormulaPlace {
+        sheet_id: match scope {
+            ObjectScope::Sheet(sheet_id) => Some(sheet_id),
+            ObjectScope::Workbook => None,
+        },
+        cell: if let DocumentObject::Table(table) = object {
+            Some(table.area.first())
+        } else {
+            None
+        },
     };
     let after = object.with_formulas(None, &mut |formula| {
-        Formula::new(&respell(formula.as_str(), cell)).unwrap_or_else(|| formula.clone())
+        Formula::new(&respell(formula.as_str(), place)).unwrap_or_else(|| formula.clone())
     })?;
     (after != *object).then_some(after)
 }
