@@ -27,7 +27,7 @@ impl ReceivedBlock {
         }
     }
 
-    fn cell_count(&self) -> u32 {
+    const fn cell_count(&self) -> u32 {
         let count = self.0.size().cell_count();
         count.expect("a block was read only if its cells can be counted")
     }
