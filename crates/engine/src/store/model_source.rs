@@ -174,7 +174,7 @@ impl<'a> ModelSource<'a> {
         self.items = items;
     }
 
-    /// Keeps the rows without their values: the cache reads none of them while they stay.
+    /// Keeps the rows without their values until [`Self::list_items`].
     pub(super) const fn keep_item_rows(&mut self, rows: usize) {
         self.item_rows = rows;
     }
@@ -207,6 +207,13 @@ impl<'a> ModelSource<'a> {
 
     pub(super) const fn item_rows(&self) -> usize {
         self.item_rows
+    }
+
+    pub(super) const fn rows_with_values(&self) -> usize {
+        match self.items {
+            Some(_) => self.base_rows + self.item_rows,
+            None => self.base_rows,
+        }
     }
 
     pub(super) const fn width(&self) -> usize {

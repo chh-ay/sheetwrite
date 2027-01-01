@@ -503,6 +503,10 @@ impl<S: PivotSource> PivotSource for GroupedSource<'_, S> {
         self.source.rows()
     }
 
+    fn rows_with_values(&self) -> usize {
+        self.source.rows_with_values()
+    }
+
     fn width(&self) -> usize {
         self.width + self.groups.len()
     }

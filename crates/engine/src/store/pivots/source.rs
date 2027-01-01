@@ -126,6 +126,12 @@ impl PivotSource for OpenSource<'_> {
         self.rect.rows as usize + self.model.as_ref().map_or(0, ModelSource::item_rows)
     }
 
+    fn rows_with_values(&self) -> usize {
+        self.model
+            .as_ref()
+            .map_or_else(|| self.rows(), ModelSource::rows_with_values)
+    }
+
     fn width(&self) -> usize {
         self.model
             .as_ref()
