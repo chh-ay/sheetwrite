@@ -884,8 +884,13 @@ impl ValueRows {
         Self::Matrix(matrix)
     }
 
-    /// Every row of a matrix that others read, too.
+    /// Every row of a matrix that others read, too. Rows don't know that they are one value, so
+    /// one value stays a matrix.
     pub(super) fn shared(matrix: Rc<EvalMatrix>) -> Self {
+        if matrix.is_one_value() {
+            return Self::Matrix(EvalMatrix::unshared(matrix));
+        }
+
         Self::Rows(BaseRows::every_row(matrix))
     }
 
