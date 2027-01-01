@@ -618,8 +618,10 @@ it.each(["dense", "paged"] as const)(
     expect(grid.getActiveCellInput()).toMatchObject({ text: "", isLoading: true });
     expect([field.value, field.readOnly]).toEqual(["", true]);
     const type_in_bar = () =>
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
-    type_in_bar();
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }),
+      );
+    expect(type_in_bar()).toBe(false);
 
     // The rest of what he types, in the cell and in the bar, isn't taken for a new entry.
     await answer();

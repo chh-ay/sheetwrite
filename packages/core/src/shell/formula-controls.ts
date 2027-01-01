@@ -1000,7 +1000,11 @@ export function createFormulaBar(
     key.length === 1 ? !meta && (!ctrl || alt) : /^(?:Backspace|Delete|Process)$/.test(key);
 
   const on_keydown = (event: KeyboardEvent): void => {
-    if (input.readOnly && would_type(event)) typed_in_vain = true;
+    if (input.readOnly && would_type(event)) {
+      typed_in_vain = true;
+      // Backspace in a locked field leaves the page in WebKit.
+      event.preventDefault();
+    }
     if (composing || event.isComposing) {
       event.stopPropagation();
       return;
