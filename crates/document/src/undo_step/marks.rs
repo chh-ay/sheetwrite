@@ -205,6 +205,22 @@ pub(super) fn cells_after(
     moved: &MoveChange,
     marks: impl IntoIterator<Item = SheetArea>,
 ) -> OthersCells {
+    follow(moved, marks, SORTED_PIECES_MAX)
+}
+
+/// [`cells_after`], exact also for a sort of many rows.
+pub(super) fn each_cell_after(
+    moved: &MoveChange,
+    cells: impl IntoIterator<Item = SheetArea>,
+) -> OthersCells {
+    follow(moved, cells, usize::MAX)
+}
+
+fn follow(
+    moved: &MoveChange,
+    marks: impl IntoIterator<Item = SheetArea>,
+    sorted_pieces_max: usize,
+) -> OthersCells {
     let mut after = OthersCells::default();
     match moved {
         MoveChange::Shift {
@@ -230,7 +246,7 @@ pub(super) fn cells_after(
             target,
             cut,
         } => follow_cut(*cut, source, target, marks, &mut after),
-        MoveChange::Permute(sort) => follow_sort(sort, marks, &mut after),
+        MoveChange::Permute(sort) => follow_sort(sort, marks, sorted_pieces_max, &mut after),
     }
     after
 }
@@ -268,6 +284,7 @@ fn follow_cut(
 fn follow_sort(
     sort: &RowSort,
     marks: impl IntoIterator<Item = SheetArea>,
+    pieces_max: usize,
     after: &mut OthersCells,
 ) {
     let back = sort.order().reversed();
@@ -280,7 +297,8 @@ fn follow_sort(
         }
 
         let moved = sorted.iter().filter_map(|part| part.intersection(area));
-        let new_places = moved.flat_map(|own| places_in_order(own, sort, back.as_slice()));
+        let new_places =
+            moved.flat_map(|own| places_in_order(own, sort, back.as_slice(), pieces_max));
         for place in area.without_all(&sorted).into_iter().chain(new_places) {
             after.add(sheet_id.clone(), place);
         }
@@ -288,7 +306,7 @@ fn follow_sort(
 }
 
 /// Where the rows of `own` are after the sort, whose rows go to `new_places`.
-fn places_in_order(own: Area, sort: &RowSort, new_places: &[u32]) -> Vec<Area> {
+fn places_in_order(own: Area, sort: &RowSort, new_places: &[u32], pieces_max: usize) -> Vec<Area> {
     let first_row = sort.rows().first();
     let rows = own.lines(Axis::Row);
     let start = usize_from_u32(rows.first() - first_row);
@@ -296,7 +314,7 @@ fn places_in_order(own: Area, sort: &RowSort, new_places: &[u32]) -> Vec<Area> {
     places.sort_unstable();
 
     let runs = places.chunk_by(|&row, &next| row + 1 == next);
-    if runs.clone().count() > SORTED_PIECES_MAX {
+    if runs.clone().count() > pieces_max {
         return vec![own.with_lines(sort.rows())];
     }
     let pieces = runs.filter_map(|run| {

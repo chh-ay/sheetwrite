@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use sheetwrite_base::{Area, LineShift, Shift};
 
-use self::marks::{cells_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
+use self::marks::{cells_after, each_cell_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
 use self::undo::{Undo, UndoPart};
 use crate::area_index::AreaIndex;
 use crate::block_area::cells_of_lines;
@@ -702,12 +702,16 @@ impl UndoOfEdit {
                 left.held_by.extend(places_before(&moves, held));
                 moves.push(moved);
             }
+            // Somebody's format counts, too: on a protected sheet it can lock a cell.
+            let by_others = |cells: &SheetArea| -> Vec<Area> {
+                let content = theirs.content.among(cells);
+                content.chain(theirs.styles.among(cells)).collect()
+            };
+            let mut when_made = own.when_made.clone();
+            when_made.forget_own_move(by_others);
             let part = left_of(&own.part, &mut theirs, &mut left.cells)?;
             if !part.is_empty() {
-                left.parts.push(UndoPart {
-                    part,
-                    when_made: own.when_made.clone(),
-                });
+                left.parts.push(UndoPart { part, when_made });
             }
         }
 
@@ -1132,6 +1136,15 @@ fn without_moved_cells(
         now.extend(after);
     }
     Ok(left)
+}
+
+/// [`places_after`], exact also for a sort of many rows.
+pub(crate) fn each_place_after(moves: &[&MoveChange], cells: Vec<SheetArea>) -> Vec<SheetArea> {
+    let mut after = cells;
+    for moved in moves {
+        after = each_cell_after(moved, after).areas();
+    }
+    after
 }
 
 /// What is in these cells before a move is gone after it. Each kind of move has to say here

@@ -8,9 +8,10 @@ use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
 use crate::change::edit_part::{is_joined_when_equal, EditPart, InPlaceChange};
 use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
-use crate::edits::allowed_change::AllowedUndo;
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
-use crate::edits::closed_cells::Asked;
+use crate::edits::locks::allowed_change::AllowedUndo;
+use crate::edits::locks::closed_cells::Asked;
+use crate::edits::locks::opened_cells::LocksOfUndo;
 use crate::edits::plan::PlannedList;
 use crate::edits::problems::{
     change_problem, changed_by_other, nothing_left_to_undo, partly_gone, torn_by_other,
@@ -175,7 +176,6 @@ fn make_left_of(
     not_coming_back.cells.extend(covered);
     let warnings = not_coming_back.problems(workbook).into_iter();
     list.problems.extend(warnings.map(Problem::as_warning));
-
     let is_unknown = |problem: &Problem| problem.code == ProblemCode::NotLoaded;
     let is_unjudged = stopped.iter().any(is_unknown);
     if stopped.is_empty() || (is_skipping && !is_unjudged) {
@@ -382,6 +382,7 @@ fn make_parts(
         all.held_by.extend(each_once(changed.collect()));
     }
     let mut moves: Vec<MoveChange> = Vec::new();
+    let mut locks = LocksOfUndo::default();
     for mut own in left.parts {
         let mut stay = Vec::new();
         if left.has_met_others && left.is_redo {
@@ -412,6 +413,7 @@ fn make_parts(
             continue;
         }
 
+        locks.reach(&own.when_made);
         let asked = Asked::for_undo(&options.permissions, own.when_made.closed());
         let undone = AllowedUndo::ask(part, workbook, &asked)?;
         all.left_out.extend(undone.left_out);
@@ -424,12 +426,21 @@ fn make_parts(
             if left.has_met_others {
                 add_merges(&mut merges.coming_back, allowed.part(), moves_before);
             }
-            match workbook.make_undo(allowed) {
-                Ok(()) => all.has_made_any = true,
+            match locks.make(allowed, workbook, &options.permissions) {
+                Ok(None) => all.has_made_any = true,
+                Ok(Some(opened)) => {
+                    all.stopped.push(opened);
+                    break;
+                }
                 Err(_) if !all.held_by.is_empty() => break,
                 Err(refusal) => return Err(refusal.into()),
             }
         }
+    }
+
+    if all.stopped.is_empty() && all.held_by.is_empty() {
+        all.stopped
+            .extend(locks.finish(workbook, &options.permissions));
     }
 
     // Each of two objects can fit by itself where both together don't.

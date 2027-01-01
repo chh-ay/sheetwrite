@@ -1,6 +1,8 @@
 //! What protected ranges say about changes that take cells away or give them new
 //! places. They are made as a whole or not at all: no cell can be skipped.
 
+use std::cell::OnceCell;
+
 use sheetwrite_base::a1_notation::write_column_letters;
 use sheetwrite_base::{Area, Axis, Cut, LineShift, Lines, PartShift, Shift};
 
@@ -9,15 +11,16 @@ use crate::address::A1Reference;
 use crate::block_area::cells_not_left_alone;
 use crate::change::row_sort::RowSort;
 use crate::change::{Change, MoveChange};
-use crate::edits::closed_cells::{
-    closed_cells, closed_ranges, lock_references, locked_on_sheet, refused_content,
-    refused_on_sheet, Asked, ClosedBy,
+use crate::edits::locks::closed_cells::{
+    closed_cells, closed_ranges, lacks_permission, lock_references, locked_on_sheet,
+    refused_content, refused_on_sheet, Asked, ClosedBy,
 };
 use crate::edits::problems::{fixed_problem, not_loaded_problem, refused_by_reason, RefusedCells};
 use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::ids::ObjectScope;
+use crate::moved_cells::{LeftBehind, MovedCells};
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -30,6 +33,15 @@ use crate::undo_step::already_closed::Closer;
 
 /// `Err` says why the cells have to stay where they are.
 pub(in crate::edits) type Judged<T> = Result<T, Vec<Problem>>;
+
+/// Whole lines are cut as far as the sheets store cells. The locks are asked about all of
+/// them, so that the answer doesn't depend on how much is stored.
+#[derive(Clone, Copy)]
+pub(in crate::edits) struct CutLines {
+    pub(in crate::edits) named: Cut,
+    /// Inside `named`.
+    pub(in crate::edits) made: Cut,
+}
 
 impl AllowedChange {
     /// More than one change when an insert makes blank lines fall off the end of the sheet.
@@ -61,36 +73,43 @@ impl AllowedChange {
     pub(in crate::edits) fn cut_to_sheet(
         source: &EditedSheet,
         target: &EditedSheet,
-        cut: Cut,
+        CutLines { named, made }: CutLines,
         workbook: &dyn EditedWorkbook,
         asked: &Asked<'_>,
     ) -> Judged<Self> {
         let from = Target {
             sheet: source,
-            area: cut.source(),
+            area: named.source(),
         };
         let to = Target {
             sheet: target,
-            area: cut.target(),
+            area: named.target(),
         };
         none_or(refused_cut(&from, &to, workbook, asked).on_both_sheets())?;
-        let change = MoveChange::cut_between(&source.sheet_id, &target.sheet_id, cut).into();
+        let change = MoveChange::cut_between(&source.sheet_id, &target.sheet_id, made).into();
         Ok(Self::of_this_person(change))
     }
 
     /// The target is the rows without a header. When they are all rows of a table, it
     /// remembers the keys, as in Excel. Without a change, each row is in its place already.
+    /// `named` has the target and the blank rows of whole columns below it.
     ///
     /// Locked rows may be sorted if each keeps its lock: the sort has to take along
     /// all cells of the range and all that the lock reads, and no row from outside.
     pub(in crate::edits) fn sort(
         target: &Target<'_>,
+        named: Area,
         order: RowOrder,
         keys: &SortKeys,
         workbook: &dyn EditedWorkbook,
         asked: &Asked<'_>,
     ) -> Judged<Vec<Self>> {
-        none_or(refused_sort(target, workbook, asked))?;
+        let sheet = target.sheet;
+        none_or(refused_sort(
+            &Target { sheet, area: named },
+            workbook,
+            asked,
+        ))?;
         let moved = RowSort::new(&target.sheet_area(target.area), order)
             .map(|sort| Change::from(MoveChange::Permute(sort)));
         let remembered = keys_in_table(target, keys, workbook);
@@ -196,7 +215,7 @@ fn refused_lines(
         }
         LineShift::Remove(lines) => {
             let area = sheet.whole.with_lines(lines);
-            refused.extend(refused_content(&Target { sheet, area }, workbook, asked));
+            refused.extend(refused_content(sheet, &[area], workbook, asked));
         }
         LineShift::Move(moved) => {
             let taken = sheet.whole.with_lines(moved.from());
@@ -206,7 +225,7 @@ fn refused_lines(
 
     let pivots = workbook.pivots(&sheet.sheet_id).into_iter();
     let torn = pivots.filter(|pivot| tears_pivot(shift, *pivot));
-    refused.extend(torn.filter_map(|area| refused_pivot(sheet, area, area, asked)));
+    refused.extend(torn.filter_map(|area| refused_pivot(sheet, area, vec![area], asked)));
     refused
 }
 
@@ -232,9 +251,11 @@ fn refused_push(
     let mut refused: Vec<_> = on_sheet.into_iter().collect();
     // Also where nothing is stored: a closed cell can be blank, and a note can lie on any cell.
     if let Some(area) = cells_not_left_alone(sheet.whole, part) {
-        let target = Target { sheet, area };
-        refused.extend(refused_content(&target, workbook, asked));
-        refused.extend(refused_pivots(&target, workbook, asked));
+        refused.extend(refused_content(sheet, &[area], workbook, asked));
+        refused.extend(refused_pivots(sheet, &[area], workbook, asked));
+        let moved =
+            MovedCells::on_sheet(&sheet.sheet_id, Shift::Part(part)).ending_at(sheet.whole.last());
+        refused.extend(refused_ranges(sheet, area, &moved, workbook, asked));
     }
 
     let off = cells_pushed_off(sheet.whole, part);
@@ -257,14 +278,15 @@ fn tears_pivot(shift: LineShift, pivot: Area) -> bool {
 /// The cells that pivots fill. Excel lets a whole pivot be cut, and pushed aside in its full
 /// width or height. Here both are refused until pivots follow their cells.
 pub(super) fn refused_pivots(
-    target: &Target<'_>,
+    sheet: &EditedSheet,
+    areas: &[Area],
     workbook: &dyn EditedWorkbook,
     asked: &Asked<'_>,
 ) -> Vec<RefusedCells> {
-    let pivots = workbook.pivots(&target.sheet.sheet_id).into_iter();
+    let pivots = workbook.pivots(&sheet.sheet_id).into_iter();
     let refused = pivots.filter_map(|pivot| {
-        let filled = pivot.intersection(target.area)?;
-        refused_pivot(target.sheet, pivot, filled, asked)
+        let filled = areas.iter().filter_map(|&area| pivot.intersection(area));
+        refused_pivot(sheet, pivot, filled.collect(), asked)
     });
     refused.collect()
 }
@@ -272,10 +294,10 @@ pub(super) fn refused_pivots(
 fn refused_pivot(
     sheet: &EditedSheet,
     pivot: Area,
-    filled: Area,
+    filled: Vec<Area>,
     asked: &Asked<'_>,
 ) -> Option<RefusedCells> {
-    let areas = asked.closed_since(&Closer::Pivot, &sheet.sheet_id, vec![filled]);
+    let areas = asked.closed_since(&Closer::Pivot, &sheet.sheet_id, filled);
     (!areas.is_empty()).then(|| RefusedCells {
         problem: fixed_problem(
             CalculatedCells::Pivot {
@@ -313,7 +335,7 @@ fn lost_locks(
     let ranges = closed_ranges(workbook, asked, &sheet.sheet_id, &[lines]);
 
     let refused = ranges.iter().flat_map(|range| {
-        let mut closed = closed_cells(workbook, &sheet.sheet_id, range, lines, asked);
+        let mut closed = closed_cells(workbook, &sheet.sheet_id, range, &[lines], asked);
         closed.retain(|cells| !matches!(cells.reason, ClosedBy::Lock(_)));
         refused_by_reason(range, sheet, &closed, formulas)
     });
@@ -332,45 +354,66 @@ impl RefusedCut {
     }
 }
 
-/// A cut must not part cells from the ones that say whether they are locked, also
-/// if the caller may change them. Spills aren't asked: in Excel a cut of cells without
-/// their formula leaves them where they are, and one with the formula takes all along.
+/// The protected ranges that would go along with the `taken` cells: only with their
+/// permission, and only with the cells that say what they lock.
+fn refused_ranges(
+    sheet: &EditedSheet,
+    taken: Area,
+    moved: &MovedCells<'_>,
+    workbook: &dyn EditedWorkbook,
+    asked: &Asked<'_>,
+) -> Vec<RefusedCells> {
+    let sheet_id = &sheet.sheet_id;
+    let ranges = workbook.protected_ranges(sheet_id, &[taken]);
+    let going = ranges.iter().filter(|range| {
+        let closer = Closer::PartOfRange(range.id.clone());
+        moved.adjusts_range(sheet_id, &range.areas)
+            && !asked
+                .closed_since(&closer, sheet_id, vec![taken])
+                .is_empty()
+    });
+    let refused = going.filter_map(|range| {
+        let on_sheet = RangeOnSheet::new(range, sheet, workbook);
+        let reason = if lacks_permission(range, workbook, asked) {
+            // Without a lock, all its cells are closed and refuse the edit already.
+            let has_lock = range.locked_when.is_some();
+            has_lock.then(|| on_sheet.moved_problem(taken))
+        } else {
+            on_sheet.parted_by(taken)
+        };
+        reason.map(|problem| RefusedCells {
+            problem,
+            areas: vec![taken],
+            closer: Closer::PartOfRange(range.id.clone()),
+        })
+    });
+    refused.collect()
+}
+
+/// Spills aren't asked: in Excel a cut of cells without their formula leaves them where they
+/// are, and one with the formula takes all along.
 pub(super) fn refused_cut(
     source: &Target<'_>,
     target: &Target<'_>,
     workbook: &dyn EditedWorkbook,
     asked: &Asked<'_>,
 ) -> RefusedCut {
-    let [at_source, at_target] = [(source, false), (target, true)].map(|(cells, is_pasted)| {
+    let [mut at_source, at_target] = [source, target].map(|cells| {
         let Target { sheet, area } = *cells;
-        let mut refused = Vec::new();
-        refused.extend(refused_content(cells, workbook, asked));
-        refused.extend(refused_pivots(cells, workbook, asked));
-
-        // Also ranges beside the cells: their locks can read these cells.
-        for range in &workbook.protected_ranges(&sheet.sheet_id, &[sheet.whole]) {
-            let closer = Closer::PartOfRange(range.id.clone());
-            let since = asked.closed_since(&closer, &sheet.sheet_id, vec![area]);
-            if since.is_empty() {
-                continue;
-            }
-
-            let on_sheet = RangeOnSheet::new(range, sheet, workbook);
-            let lost = if is_pasted {
-                on_sheet.covered_by(area)
-            } else {
-                on_sheet.moved_aside(area, target.area)
-            };
-            let problems = on_sheet.parted_by(area).into_iter().chain(lost);
-            refused.extend(problems.map(|problem| RefusedCells {
-                problem,
-                areas: vec![area],
-                closer: closer.clone(),
-            }));
-        }
-
+        let mut refused = refused_content(sheet, &[area], workbook, asked);
+        refused.extend(refused_pivots(sheet, &[area], workbook, asked));
         refused
     });
+    if let Some(cut) = Cut::new(source.area, target.area.first()) {
+        let moved = MovedCells::cut(&source.sheet.sheet_id, &target.sheet.sheet_id, cut);
+        at_source.extend(refused_ranges(
+            source.sheet,
+            source.area,
+            &moved,
+            workbook,
+            asked,
+        ));
+    }
 
     RefusedCut {
         at_source,
@@ -386,8 +429,8 @@ pub(super) fn refused_sort(
     let Target { sheet, area } = *target;
     let mut refused = Vec::new();
     refused.extend(refused_on_sheet(sheet, SheetAction::Sort, workbook, asked));
-    refused.extend(locked_on_sheet(target, workbook, asked));
-    refused.extend(refused_pivots(target, workbook, asked));
+    refused.extend(locked_on_sheet(sheet, &[area], workbook, asked));
+    refused.extend(refused_pivots(sheet, &[area], workbook, asked));
     // Excel can't change part of an array, also when all of it is among the rows.
     for own in workbook.spills(&target.sheet_area(area)) {
         let areas = asked.closed_since(&Closer::Spill, &sheet.sheet_id, vec![own]);
@@ -400,8 +443,10 @@ pub(super) fn refused_sort(
         }
     }
 
+    // Looked up once for all ranges.
+    let states = OnceCell::new();
     for range in &closed_ranges(workbook, asked, &sheet.sheet_id, &[area]) {
-        let closed = closed_cells(workbook, &sheet.sheet_id, range, area, asked);
+        let closed = closed_cells(workbook, &sheet.sheet_id, range, &[area], asked);
         // Without a locked row, any order will do.
         if closed.is_empty() {
             continue;
@@ -412,19 +457,57 @@ pub(super) fn refused_sort(
             .all(|cells| matches!(cells.reason, ClosedBy::Lock(_)));
         if is_sortable {
             let areas: Vec<Area> = closed.iter().map(|cells| cells.area).collect();
-            let problems = RangeOnSheet::new(range, sheet, workbook).unsorted_by(area);
+            let problems = RangeOnSheet::new(range, sheet, workbook).unsorted_by(area, workbook);
             refused.extend(problems.into_iter().map(|problem| RefusedCells {
                 problem,
                 areas: areas.clone(),
                 closer: Closer::Range(range.id.clone()),
             }));
-        } else {
+        } else if !holds_only(
+            states.get_or_init(|| columns_of_states(area, sheet, workbook)),
+            range,
+            area,
+        ) {
             let formulas = workbook.formula_references();
             refused.extend(refused_by_reason(range, sheet, &closed, formulas));
         }
     }
 
     refused
+}
+
+/// The columns that only say which of the sorted rows a range locks. They may be closed to
+/// whoever sorts: each cell stays beside its row.
+fn columns_of_states(
+    sorted: Area,
+    sheet: &EditedSheet,
+    workbook: &dyn ProtectedWorkbook,
+) -> Vec<Lines> {
+    let ranges = workbook.protected_ranges(&sheet.sheet_id, &[sorted]);
+    let mut columns = Vec::new();
+    for range in &ranges {
+        let rows = RangeOnSheet::new(range, sheet, workbook);
+        if !rows.unsorted_by(sorted, workbook).is_empty() {
+            continue;
+        }
+        let read = rows.read_beside.into_iter();
+        for lines in read.filter(|lines| lines.axis() == Axis::Column) {
+            if !columns.contains(&lines) {
+                columns.push(lines);
+            }
+        }
+    }
+    columns
+}
+
+/// Whether the range has all sorted rows, and only cells of these columns among them.
+fn holds_only(columns: &[Lines], range: &ProtectedRange, sorted: Area) -> bool {
+    let own = range.areas.as_slice().iter();
+    own.filter(|area| area.intersects(sorted)).all(|area| {
+        let held = area.lines(Axis::Column);
+        area.lines(Axis::Row).covers(sorted.lines(Axis::Row))
+            && columns.iter().any(|lines| lines.covers(held))
+    })
 }
 
 /// A protected range and the lines that its lock reads.
@@ -434,8 +517,6 @@ struct RangeOnSheet<'w> {
     /// Columns that are read in the row of each cell, or rows that are read in its
     /// column.
     read_beside: Vec<Lines>,
-    /// Cells that are read for more than one row.
-    read_for_all: Vec<Area>,
 }
 
 impl<'w> RangeOnSheet<'w> {
@@ -446,7 +527,6 @@ impl<'w> RangeOnSheet<'w> {
     ) -> Self {
         let first_cell = range.areas.first_cell();
         let mut read_beside = Vec::new();
-        let mut read_for_all = Vec::new();
 
         let locks = range.locked_when.iter();
         for reference in locks.flat_map(|lock| lock_references(workbook, range, lock)) {
@@ -465,8 +545,6 @@ impl<'w> RangeOnSheet<'w> {
                 |ends: [EndFromCell; 2]| ends.into_iter().any(|end| end.distance().is_some());
             if is_relative(reference.rows) {
                 read_beside.push(read.lines(Axis::Column));
-            } else {
-                read_for_all.push(read);
             }
             if is_relative(reference.columns) {
                 read_beside.push(read.lines(Axis::Row));
@@ -477,7 +555,6 @@ impl<'w> RangeOnSheet<'w> {
             range,
             sheet,
             read_beside,
-            read_for_all,
         }
     }
 
@@ -503,7 +580,8 @@ impl<'w> RangeOnSheet<'w> {
             })
     }
 
-    /// Whether taking `cells` leaves a part of a row, or of a column, behind.
+    /// Whether taking `cells` leaves a part of a row, or of a column, behind. The document
+    /// refuses that, too, but doesn't say which lines.
     fn parted_by(&self, cells: Area) -> Option<Problem> {
         let own = self.range.areas.as_slice().iter();
         let mut pairs = own.flat_map(|area| self.read_beside.iter().map(move |read| (area, read)));
@@ -536,73 +614,34 @@ impl<'w> RangeOnSheet<'w> {
         })
     }
 
-    /// Whether cells are pasted on those that are read for all rows.
-    fn covered_by(&self, pasted: Area) -> Option<Problem> {
-        let mut read = self.read_for_all.iter().copied();
-        let covered = read.find(|cells| cells.intersects(pasted))?;
-        let place = A1Reference::new(Some(&self.sheet.name), covered);
-
-        Some(self.problem(
-            covered,
+    fn moved_problem(&self, cells: Area) -> Problem {
+        self.problem(
+            cells,
             format!(
-                "{place} says which cells {} locks, so nothing can be moved there.",
+                "All of {} would move, and only somebody with its permission can do that.",
                 self.name()
             ),
-            "Move the cells to another place, or write the values there.",
-        ))
+            "Move a part of its cells, or ask who protected them.",
+        )
     }
 
-    /// Whether a part of the range goes to other columns, or rows, with what it
-    /// reads there. One lock can't read both places.
-    fn moved_aside(&self, from: Area, to: Area) -> Option<Problem> {
-        let own = self.range.areas.as_slice();
-        let mut axes = self.read_beside.iter().map(|read| read.axis());
-
-        axes.find_map(|across| {
-            let is_aside = from.lines(across).first() != to.lines(across).first();
-            let taken = own.iter().find_map(|area| area.intersection(from))?;
-            let stays = own.iter().any(|area| !from.covers(*area));
-            if !is_aside || !stays {
-                return None;
-            }
-
-            let (moved, others) = match across {
-                Axis::Column => ("rows", "columns"),
-                Axis::Row => ("columns", "rows"),
-            };
-            Some(self.problem(
-                taken,
-                format!(
-                    "Only some {moved} of {} would move to other {others}, and its lock reads the \
-                     same {others} for all.",
-                    self.name()
-                ),
-                &format!("Move them to the same {others}, or move the whole range."),
-            ))
-        })
-    }
-
-    /// Why a locked row would lose its lock in a sort of `cells`.
-    fn unsorted_by(&self, cells: Area) -> Vec<Problem> {
+    /// Why a locked row would lose its lock in a sort of `cells`, or wouldn't stay whole. A sort
+    /// that leaves out a part of it could mix two locked rows, and no cell would open.
+    fn unsorted_by(&self, cells: Area, workbook: &dyn ProtectedWorkbook) -> Vec<Problem> {
         let mut problems = Vec::new();
         let areas = self.range.areas.as_slice().iter().copied();
         let own: Vec<Area> = areas.filter(|area| area.intersects(cells)).collect();
 
         let needed = own.iter().map(|area| area.lines(Axis::Column));
-        let beside = self.read_beside.iter().copied();
-        let read = beside.filter(|lines| lines.axis() == Axis::Column);
-        for columns in needed.chain(read) {
-            if !cells.lines(Axis::Column).covers(columns) {
-                problems.push(self.problem(
-                    cells,
-                    format!(
-                        "The sort leaves out a part of {}, which belongs to the locked rows of {}.",
-                        name_of(columns),
-                        self.name()
-                    ),
-                    "Sort the whole rows.",
-                ));
-            }
+        let parted = needed.filter(|columns| !cells.lines(Axis::Column).covers(*columns));
+        let locks = self.range.locked_when.iter();
+        let references = locks.flat_map(|lock| lock_references(workbook, self.range, lock));
+        let first_cell = self.range.areas.first_cell();
+        let left_behind = references.filter_map(|reference| {
+            LeftBehind::by_sort(&self.sheet.sheet_id, cells, first_cell, &reference)
+        });
+        for left in parted.map(LeftBehind::Columns).chain(left_behind) {
+            problems.push(self.left_behind_problem(cells, left));
         }
 
         let sorted = cells.lines(Axis::Row);
@@ -621,20 +660,42 @@ impl<'w> RangeOnSheet<'w> {
             }
         }
 
-        let fixed = self.read_for_all.iter().copied();
-        for read_cells in fixed.filter(|read_cells| read_cells.intersects(cells)) {
-            let place = A1Reference::new(Some(&self.sheet.name), read_cells);
-            problems.push(self.problem(
-                read_cells,
-                format!(
-                    "{place} says which cells {} locks, so it can't be sorted.",
-                    self.name()
-                ),
-                "Leave its row out of the sort.",
-            ));
-        }
-
         problems
+    }
+
+    fn left_behind_problem(&self, sorted: Area, left: LeftBehind) -> Problem {
+        let name = self.name();
+        match left {
+            LeftBehind::Columns(columns) => self.problem(
+                sorted,
+                format!(
+                    "The sort leaves out a part of {}, which belongs to the locked rows of {name}.",
+                    name_of(columns)
+                ),
+                "Sort the whole rows.",
+            ),
+            LeftBehind::SortedCells(read) => {
+                let place = A1Reference::new(Some(&self.sheet.name), read);
+                self.problem(
+                    read,
+                    format!("{place} says which cells {name} locks, so it can't be sorted."),
+                    "Leave its row out of the sort.",
+                )
+            }
+            LeftBehind::OtherSheet => self.problem(
+                sorted,
+                format!("Another sheet says which rows {name} locks, and it isn't sorted along."),
+                "Sort only rows that aren't locked.",
+            ),
+            LeftBehind::GrowingRange => self.problem(
+                sorted,
+                format!(
+                    "The lock of {name} reads all rows down to that of the cell, so a sort would \
+                     change what it says."
+                ),
+                "Sort only rows that aren't locked.",
+            ),
+        }
     }
 }
 
