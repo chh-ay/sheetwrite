@@ -3,12 +3,14 @@
 use sheetwrite_base::{Area, CellPos, Cut, PartShift};
 use sheetwrite_document::{from_json, PassedEdit, RowOrder, RowSort, SheetArea, StyleRuns};
 
+use self::older_merges::push_down_as_other;
 use super::*;
 
 mod each_change;
 mod moved_rows;
 mod older_merges;
 mod redo;
+mod repaired_formulas;
 mod theirs_first;
 
 const BOLD: &str = r#"{"font":{"bold":true}}"#;
@@ -358,8 +360,7 @@ fn cells_that_somebody_has_cut_are_named_where_they_are_now() {
 
     let undone = workbook.undo(&UndoOptions::default());
 
-    let named = ["Other!C2:D2", "Data!A1:B1"].map(|place| (place.to_owned(), 1));
-    assert_eq!(places_named(&undone), named);
+    assert_eq!(places_named(&undone), [("Other!C2:D2".to_owned(), 1)]);
     assert_eq!(number(&workbook, 1, 1, 2), 5.0);
 }
 
@@ -706,70 +707,35 @@ fn a_formula_behind_two_moves_of_one_step_reads_my_row_again() {
     assert_eq!(undone.problems, []);
 }
 
-/// An edit with a permission of the app stays out of the undo list, and my steps go past it.
+/// I delete what the formula of D2 reads, and then type over it. Somebody takes my value to
+/// another place. Neither of my undos may touch it there.
 #[test]
-fn a_formula_that_the_app_cut_away_reads_my_row_again() {
-    let mut workbook = empty();
-    write(&mut workbook, "Data!D3", "[[7]]");
-    write(&mut workbook, "Data!C2", r#"[[{"formula":"=D3"}]]"#);
-    make(
-        &mut workbook,
-        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
-    );
-    let options = EditOptions {
-        permissions: from_json(r#"["app"]"#).unwrap(),
-        ..EditOptions::default()
-    };
-    let cut = r#"[{"action":"moveCells","source":"Data!C2","startCell":"Data!A5"}]"#;
-    let result = workbook.edit(edits_from_json(cut).unwrap(), &options);
-    assert_eq!(result.status, EditStatus::Changed, "{result:?}");
-
-    let undone = workbook.undo(&UndoOptions::default());
-
-    assert_eq!(formula(&workbook, 5, 0), "=D3", "{undone:?}");
-    assert_eq!(undone.problems, []);
-}
-
-#[test]
-fn a_formula_does_not_come_back_over_what_somebody_has_pasted_there() {
-    let mut workbook = empty();
-    write(&mut workbook, "Data!A1", "[[5]]");
-    write(&mut workbook, "Data!D3", "[[7]]");
-    write(&mut workbook, "Data!C2", r#"[[{"formula":"=D3"}]]"#);
-    make(
-        &mut workbook,
-        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
-    );
-    cut_as_other(&mut workbook, Area::new(at(0, 0), at(0, 0)), at(1, 2));
-
-    workbook.undo(&UndoOptions::default());
-
-    assert_eq!(formula(&workbook, 1, 2), "");
-    assert_eq!(number(&workbook, 0, 1, 2), 5.0);
-}
-
-/// As their sort would have left it with my row still there: `=D3` moves along with its cell,
-/// and `$D$3` stays.
-#[test]
-fn a_formula_that_somebody_sorted_away_reads_my_row_again() {
-    for (text, after) in [("=D3", "=D6"), ("=$D$3", "=$D$3"), ("=D3+$D$3", "=D6+$D$3")] {
+fn a_value_typed_over_a_broken_formula_stays_where_somebody_has_moved_it() {
+    for (is_cut, place) in [(true, (4, 1)), (false, (3, 1))] {
         let mut workbook = empty();
-        write(&mut workbook, "Data!D1:D6", "[[1],[2],[7],[4],[5],[6]]");
-        write(
-            &mut workbook,
-            "Data!A2",
-            &format!(r#"[[{{"formula":"{text}"}}]]"#),
-        );
+        write(&mut workbook, "Data!D2", r#"[[{"formula":"=B2*10"}]]"#);
         make(
             &mut workbook,
-            r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+            r#"{"action":"deleteCells","target":"Data!B:C"}"#,
         );
-        sort_as_other(&mut workbook, 0, &[0, 2, 3, 1]);
+        write(&mut workbook, "Data!B2", "[[77]]");
+        if is_cut {
+            cut_as_other(&mut workbook, Area::new(at(1, 1), at(1, 1)), at(4, 1));
+        } else {
+            push_down_as_other(&mut workbook, 1, 1);
+        }
 
-        let undone = workbook.undo(&UndoOptions::default());
+        let first = workbook.undo(&UndoOptions::default());
+        workbook.undo(&UndoOptions::default());
 
-        assert_eq!(formula(&workbook, 4, 0), after, "{undone:?}");
-        assert_eq!(undone.problems, []);
+        // Two columns have come back before it.
+        let typed = number(&workbook, 0, place.0, place.1 + 2);
+        assert_eq!(typed, 77.0, "cut: {is_cut}, {first:?}");
+        let named = at(place.0, place.1);
+        assert_eq!(
+            places_named(&first),
+            [(format!("Data!B{}", named.row.index() + 1), 1)]
+        );
     }
 }
 

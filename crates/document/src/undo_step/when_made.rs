@@ -8,7 +8,8 @@ use super::places_of;
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::on_sheet;
 use crate::ids::SheetId;
-use crate::object::change::ObjectKey;
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object_type::ObjectType;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -22,11 +23,19 @@ pub struct WhenMade {
     hidden: OthersCells,
     /// Only for a redo: objects that its move took away when the edit was made, and will again.
     pub(super) taken: Vec<ObjectKey>,
+    /// Those that only follow moves, with what others have done to them since. They are where
+    /// they are when the turn of the part comes.
+    pub(super) objects: ObjectChanges,
 }
 
 impl WhenMade {
     /// `covered` are the cells under merges once the way back has made its move.
-    pub(crate) fn new(closed: AlreadyClosed, way_back: &EditPart, covered: Vec<SheetArea>) -> Self {
+    pub(crate) fn new(
+        closed: AlreadyClosed,
+        way_back: &EditPart,
+        covered: Vec<SheetArea>,
+        objects: ObjectChanges,
+    ) -> Self {
         let under_merges = MarkedAreas::of(&[&covered.into_iter().collect()]);
         let [_, after] = way_back.around_move();
         let coming_back = after.iter().filter_map(InPlaceChange::as_cells);
@@ -39,7 +48,14 @@ impl WhenMade {
             closed,
             hidden: hidden.collect(),
             taken: Vec::new(),
+            objects,
         }
+    }
+
+    /// Whether the object isn't any more as the undo left it, so that a redo can't know what it
+    /// is to be. A table always comes back, or else its columns get new ids.
+    pub(crate) fn has_changed(&self, key: &ObjectKey, now: &ObjectChanges) -> bool {
+        key.object_type != ObjectType::Table && self.objects.get(key) != now.get(key)
     }
 
     pub(crate) fn taken(&self) -> &[ObjectKey] {
@@ -72,6 +88,7 @@ impl WhenMade {
 
     pub(crate) fn byte_length(&self) -> usize {
         let of_keys = size_of_val(self.taken.as_slice());
-        self.closed.byte_length() + self.hidden.byte_length() + of_keys
+        let of_objects = self.objects.iter().count() * size_of::<(ObjectKey, usize)>();
+        self.closed.byte_length() + self.hidden.byte_length() + of_keys + of_objects
     }
 }

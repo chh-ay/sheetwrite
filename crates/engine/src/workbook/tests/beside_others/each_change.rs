@@ -88,13 +88,13 @@ const CHANGES: [(&str, Theirs, [f64; 7], &str); 14] = [
         "sort with one",
         |own| sort_as_other(own, 2, &[1, 2, 0]),
         [1.0, 2.0, 4.0, 5.0, 30.0, 0.0, 0.0],
-        "Data!A3",
+        "Data!A5",
     ),
     (
         "sort with both",
         |own| sort_as_other(own, 0, &[4, 3, 2, 1, 0]),
         [5.0, 4.0, 30.0, 20.0, 1.0, 0.0, 0.0],
-        "Data!A2:A3",
+        "Data!A3:A4",
     ),
 ];
 

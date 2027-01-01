@@ -161,8 +161,10 @@ impl Workbook {
                 return result;
             }
             StepAfter::Dropped => step.what_stays(),
-            StepAfter::Made { left_out } if left_out.is_empty() => Vec::new(),
-            StepAfter::Made { left_out } => vec![OthersChange::cells(left_out)],
+            StepAfter::Made { left_out } => {
+                let stays = [OthersChange::cells(left_out), step.moved_by_others()];
+                stays.into_iter().filter(|own| !own.is_empty()).collect()
+            }
         };
         // What wrote only what was there already is nothing to do again.
         let changed = made.filter(|own| {
