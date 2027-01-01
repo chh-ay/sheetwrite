@@ -254,6 +254,19 @@ fn changed_objects(own: &UndoPart, workbook: &impl UndoableWorkbook) -> Vec<Shee
         .collect()
 }
 
+/// Where the objects are that a redo would change and others have changed since.
+fn changed_by_both(left: &PartsLeft, workbook: &impl UndoableWorkbook) -> Vec<SheetArea> {
+    let changed = left.objects.iter().flat_map(|key| {
+        // One that is gone has been here.
+        let before = left
+            .parts
+            .iter()
+            .flat_map(|own| own.when_made.cells_of(key));
+        before.chain(workbook.cells_of_object(key))
+    });
+    each_once(changed.collect())
+}
+
 /// An undo only gives an object back what the edit had taken from it. If it would take cells
 /// away, others have moved the object, and it stays where they have it.
 fn without_objects_moved_by_others(
@@ -275,9 +288,7 @@ fn without_objects_moved_by_others(
         let now = places_after(&[moved], cells);
         let without = |cells: Vec<SheetArea>, key: &ObjectKey, object: Option<&DocumentObject>| {
             let coming = object.map_or_else(Vec::new, |own| cells_of_object(key, own));
-            coming
-                .iter()
-                .fold(cells, |rest, own| cells_outside(rest, own))
+            coming.iter().fold(cells, cells_outside)
         };
         let mut lost = without(now.clone(), key, object);
         // Where two rules had become one, each gets its own cells back.
@@ -368,19 +379,11 @@ fn make_parts(
     };
     let theirs_before = on_cells(&*workbook, theirs);
 
-    let mut all = MadeParts {
-        held_by: left.held_by,
-        ..MadeParts::default()
-    };
+    let mut all = MadeParts::default();
     if left.is_redo {
-        let parts = || left.parts.iter();
-        let changed = left.objects.iter().flat_map(|key| {
-            // One that is gone has been here.
-            let before = parts().flat_map(|own| own.when_made.cells_of(key));
-            before.chain(workbook.cells_of_object(key))
-        });
-        all.held_by.extend(each_once(changed.collect()));
+        all.held_by = changed_by_both(&left, workbook);
     }
+    all.held_by.extend(left.held_by);
     let mut moves: Vec<MoveChange> = Vec::new();
     let mut locks = LocksOfUndo::default();
     for mut own in left.parts {

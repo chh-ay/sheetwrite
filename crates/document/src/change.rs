@@ -462,6 +462,13 @@ impl Change {
         }
     }
 
+    pub(crate) const fn as_move(&self) -> Option<&MoveChange> {
+        match self {
+            Self::Move(moved) => Some(moved),
+            Self::Cells(_) | Self::Document(_) => None,
+        }
+    }
+
     /// Whether other cells are in the places of the sheet after the change.
     #[must_use]
     pub const fn moves_cells(&self) -> bool {

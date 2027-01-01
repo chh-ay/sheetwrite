@@ -645,18 +645,16 @@ impl UndoOfEdit {
             let moved = self.moved_cells();
             let cells = self.torn.areas().into_iter().chain(moved);
             let done = self.tear(&theirs, places_after_all(cells, sheet, edit));
-            if let Change::Move(moved) = &theirs {
-                self.follow_left_behind(moved);
-            }
+            theirs
+                .as_move()
+                .into_iter()
+                .for_each(|moved| self.follow_left_behind(moved));
             done
         } else {
             self.torn.follow_lines(sheet, &[edit]);
             // These places are the ones after the undo.
-            for change in &passing.earlier {
-                if let Change::Move(moved) = change {
-                    self.follow_left_behind(moved);
-                }
-            }
+            let moves = passing.earlier.iter().filter_map(Change::as_move);
+            moves.for_each(|moved| self.follow_left_behind(moved));
             passing.earlier.iter().flat_map(OthersChange::of).collect()
         };
 
@@ -768,11 +766,11 @@ pub(crate) fn without_covered(
             EditPart::InPlace(without(&changes, &covered(before), left_out)?)
         }
         EditPart::Move(own) => {
-            let before = without(&own.before, &covered(before), left_out)?;
+            let first = without(&own.before, &covered(before), left_out)?;
             // Nothing stays in cells that the move takes away.
             *left_out = places_after(&[&own.moved], std::mem::take(left_out));
             EditPart::Move(MovePart {
-                before,
+                before: first,
                 moved: own.moved,
                 after: without(&own.after, &covered(after), left_out)?,
             })
@@ -1242,8 +1240,8 @@ fn objects_after_all(
     for change in &passing.earlier {
         if let Change::Move(moved) = change {
             left.retain(|key, object| {
-                let object = object.as_ref();
-                object.is_none_or(|own| leaves_whole(moved, &cells_of_object(key, own)))
+                let areas = object.as_ref().map(|own| cells_of_object(key, own));
+                areas.is_none_or(|own| leaves_whole(moved, &own))
             });
         }
         if left.is_empty() {
@@ -1268,9 +1266,11 @@ fn leaves_whole(moved: &MoveChange, areas: &[SheetArea]) -> bool {
             sheet,
             shift: Shift::Lines(edit),
         } => *sheet != own.sheet_id || edit.leaves_whole(own.area),
-        _ => !theirs
-            .iter()
-            .any(|at| at.sheet_id == own.sheet_id && at.area.intersects(own.area)),
+        MoveChange::Shift { .. } | MoveChange::CutToSheet { .. } | MoveChange::Permute(_) => {
+            !theirs
+                .iter()
+                .any(|at| at.sheet_id == own.sheet_id && at.area.intersects(own.area))
+        }
     })
 }
 
