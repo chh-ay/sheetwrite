@@ -6,7 +6,7 @@ import type { Workbook } from "#workbook/workbook";
 export type CommandResult = Pick<EditResult, "status" | "problems">;
 
 /** What a command works on: the workbook that was shown when it began. */
-export interface CommandContext {
+interface CommandContext {
   readonly workbook: Workbook;
   readonly notices: Notices;
 }
