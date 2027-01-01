@@ -90,20 +90,24 @@ impl CellStore {
         Ok(typed)
     }
 
-    /// A text that the number reader left as one can be a formula behind its sign.
-    fn with_sign(
+    /// A text that the number reader left as one can be a formula behind its sign. The sign is
+    /// asked for first, because nearly every text has none.
+    fn take_sign(
         &self,
-        read: TypedInput,
+        read: &mut TypedInput,
         text: &str,
         cell: &PastedInto<'_>,
         runs_words: bool,
-    ) -> TypedInput {
-        let code = self.format_code(cell.brought.unwrap_or(cell.shown));
-        if !matches!(read.input, CellInput::Text(_)) || code == Some("@") {
-            return read;
+    ) {
+        if !matches!(read.input, CellInput::Text(_)) {
+            return;
         }
-        self.signed_input(text, cell.sheet_id, cell.at, runs_words)
-            .unwrap_or(read)
+        let Some(formula) = self.signed_input(text, cell.sheet_id, cell.at, runs_words) else {
+            return;
+        };
+        if self.format_code(cell.brought.unwrap_or(cell.shown)) != Some("@") {
+            *read = formula;
+        }
     }
 
     fn typed_into(
@@ -114,7 +118,7 @@ impl CellStore {
         reader: &ReadText<'_>,
     ) -> Option<TypedCells> {
         let shown = cells.look.shown;
-        let read = reader(text, self.format_code(shown), TextSource::Typed)?;
+        let mut read = reader(text, self.format_code(shown), TextSource::Typed)?;
         let cell = PastedInto {
             sheet_id,
             at: cells.area.first(),
@@ -122,11 +126,12 @@ impl CellStore {
             brought: None,
             is_written: false,
         };
+        self.take_sign(&mut read, text, &cell, true);
         let TypedInput {
             input,
             entry_code,
             note,
-        } = self.with_sign(read, text, &cell, true);
+        } = read;
         Some(TypedCells {
             area: cells.area,
             input,
@@ -167,8 +172,8 @@ impl CellStore {
             brings_format,
             runs_formulas,
         };
-        let entry = reader(text, code, source)?;
-        let read = self.with_sign(entry, text, cell, runs_formulas);
+        let mut read = reader(text, code, source)?;
+        self.take_sign(&mut read, text, cell, runs_formulas);
 
         // A format that came along shows the text as it was written.
         let style = if brings_format {
