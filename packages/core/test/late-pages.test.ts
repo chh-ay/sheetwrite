@@ -10,6 +10,7 @@ import {
   SheetwriteStore,
 } from "../src/index.js";
 import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
+import { createFormulaBar } from "../src/shell.js";
 import { StoreDataEngine } from "../src/store/data-engine.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { transactionStorageRevision } from "../src/transaction-admission.js";
@@ -589,6 +590,34 @@ it("a late save of a change that a restart left out doesn't confirm a newer edit
 
   expect(shown_cells(store)[BOLD_ROW]![0]!.value).toBe("newer");
 });
+
+it.each(["dense", "paged"] as const)(
+  "a %s sheet opens a cell for editing only once its value is there",
+  async (mode) => {
+    const { grid, answer } = open_grid(mode);
+    const opened: string[] = [];
+    grid.on("edit-begin", () => opened.push("edit"));
+    grid.setSelection({ kind: "cell", addr: { sheet: "s", row: 2, col: 1 } });
+    const { field, destroy } = createFormulaBar(document.body, grid, {});
+    cleanups.push(destroy);
+
+    // F2, and the letter he wants to add.
+    grid.beginEdit(2, 1);
+    grid.beginEdit(2, 1, "x");
+    expect(opened).toEqual([]);
+    expect(grid.getActiveCellInput()).toMatchObject({ text: "", isLoading: true });
+    expect([field.value, field.readOnly]).toEqual(["", true]);
+
+    await answer();
+    expect([field.value, field.readOnly]).toEqual(["102", false]);
+    grid.beginEdit(2, 1);
+    expect(opened).toEqual(["edit"]);
+    expect(document.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor")?.value).toBe(
+      "102",
+    );
+    expect(grid.getActiveCellInput()).toMatchObject({ text: "102", isLoading: false });
+  },
+);
 
 it("a dense sheet leaves an unsaved value that someone moves together with rows that aren't there", async () => {
   const { store, answer, answer_until_quiet, edit, receive } = open_grid("dense", "never");

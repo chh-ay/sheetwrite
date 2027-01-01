@@ -719,6 +719,21 @@ describe("restart after an engine failure", () => {
     grid.destroy();
   });
 
+  it("leaves the snapshot of a store without a grid as it was", async () => {
+    const { grid } = await mount_kept_grid();
+    const other = new SheetwriteStore(grid.store.getWorkbook());
+    other.applyTransaction({ patches: [set_text("unsaved")] });
+    const before = other.exportSnapshot();
+
+    const notice = notice_with(grid, "had to restart");
+    stop_through(grid);
+    expect(other.exportSnapshot()).toEqual(before);
+
+    await notice;
+    other.dispose();
+    grid.destroy();
+  });
+
   it("restarts although every listener throws, and the app hears of it", async () => {
     const { grid } = await mount_kept_grid();
     const mistake = new Error("the app's own");

@@ -48,7 +48,8 @@ import {
   insertOrDelete,
   runCellCommand,
 } from "./cell-commands.js";
-import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
+import { openedCell } from "./cell-entry.js";
+import { cellDisplayText, cellScalarToText } from "./cell-input.js";
 import { columnsLookAlike } from "./cell-look.js";
 import {
   CIRCULAR_REFERENCE_TITLE,
@@ -1198,6 +1199,7 @@ export class GridImpl implements Grid {
           this.store_epoch += 1;
           this.window_content_revision += 1;
           this.schedule_render();
+          for (const listener of this.edit_draft_listeners) listener.rowsLoaded?.();
         },
         onVisibleWaitChange: (waiting) => {
           if (waiting) this.loading_sheet = this.active_sheet;
@@ -1625,6 +1627,7 @@ export class GridImpl implements Grid {
       refuseUnloaded: (cells) => {
         this.document.refuseUnloaded(unloadedCellsIssue(cells, 0), "fill");
       },
+      refusedEdit: this.refused_edit,
       readOnly: () => this.read_only,
       onEditStart: () => {
         this.notes?.hideCard();
@@ -4349,14 +4352,14 @@ export class GridImpl implements Grid {
 
   /** The editable snapshot of the cell at sheet address `address` in `column`. */
   private cell_input_at(address: CellAddress, column: Column): CellInputSnapshot {
-    const formula = this.loadable?.getFormula(address) ?? this.store.getFormula(address);
-    const stored = this.store.getCell(address);
-    const { numberFormat: number_format } = shownLook(this.store, address);
-    // The text the cell editor opens with, so the formula bar reads it back the same.
-    const text =
-      formula ?? stored.error ?? cellEditText(stored.resolved, number_format, column.numberLocale);
-
-    return { address, text, numberFormat: number_format, numberLocale: column.numberLocale };
+    const held = openedCell(this.store, address, column.numberLocale);
+    return {
+      address,
+      text: held?.text ?? "",
+      isLoading: held === null,
+      numberFormat: shownLook(this.store, address).numberFormat,
+      numberLocale: column.numberLocale,
+    };
   }
 
   scrollToCell(addr: CellAddress): void {

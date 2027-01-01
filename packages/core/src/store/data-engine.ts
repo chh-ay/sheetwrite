@@ -237,6 +237,7 @@ import type {
   PagedStoreStats,
   QueryCapability,
   ResolvedCell,
+  Store,
   TransientResourcePeak,
   VisibleWindowView,
 } from "../types/store.js";
@@ -492,6 +493,15 @@ function store_failure(
   context?: SheetwriteErrorContext,
 ): SheetwriteError {
   return new SheetwriteError(code, "store", message, context === undefined ? {} : { context });
+}
+
+/**
+ * Whatever takes the values of `sheet` out of the grid asks this first: a cell that isn't loaded,
+ * also because the engine stopped, reads as `#GETTING_DATA`, which only the screen may show.
+ */
+export function requireAllCells(store: Store, sheet: SheetId): void {
+  const capability = store.queryCapability?.(sheet);
+  if (capability?.status === "incomplete") throw new IncompleteDataError(sheet, capability);
 }
 
 /** Error thrown when an operation requires datasource cells that are not loaded. */

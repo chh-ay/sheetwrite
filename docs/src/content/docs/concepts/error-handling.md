@@ -182,7 +182,7 @@ typed since the copy.
 In your code:
 
 - The call that stopped the engine throws a `SheetwriteError` with code `engine-failed` and operation `engine`. Its `cause` is the trap.
-- Every grid on that engine emits `engine-failed`, with the unfinished change as `change`. Until the restart is done, it is read-only, and its store answers like a sheet whose rows are still loading. `exportSnapshot()` throws `engine-failed`, so nobody saves a workbook without its cells.
+- Every grid on that engine emits `engine-failed`, with the unfinished change as `change`. Until the restart is done, it is read-only, and its store answers like a sheet whose rows are still loading. `exportSnapshot()` throws `engine-failed`, so nobody saves a workbook without its cells. If you read cells to save them, ask `store.queryCapability(sheet)` first: while it says `incomplete`, a missing cell reads as `#GETTING_DATA`.
 - An error that one of your listeners throws doesn't hold up the restart. It reaches `window.onerror` like any other.
 - A stop is always a mistake in Sheetwrite, never in your app. Please report it on GitHub with the text of `event.error.cause`, which names the place in the engine.
 - A store without a grid throws `engine-failed` from `applyTransaction`, `recalculateVolatile` and `loadPage`. You can make a new store or grid at once.

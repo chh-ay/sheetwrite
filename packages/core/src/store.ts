@@ -1647,7 +1647,7 @@ export class SheetwriteStore implements Store {
   }
 
   exportSnapshot(): WorkbookSnapshot {
-    this.assert_engine_running();
+    if (this.is_waiting) throw engineFailedError();
     return this.engine.exportSnapshot(this.document_id, this.document_version);
   }
 

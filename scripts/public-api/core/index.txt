@@ -217,6 +217,7 @@ interface CellInputSnapshot
   export interface CellInputSnapshot {
     readonly address: CellAddress;
     readonly text: string;
+    readonly isLoading: boolean;
     readonly numberFormat?: string;
     readonly numberLocale?: string;
   }

@@ -870,10 +870,13 @@ export function createFormulaBar(
   /** The bar's text field had the keys last, so its caret counts and not the cell editor's. */
   let has_caret = false;
 
+  /** Nobody can edit here: the grid is read-only, or the cell is still loading. */
+  const is_locked = (): boolean => read_only || snapshot?.isLoading === true;
+
   const refresh_function_button = (): void => {
     const text = input.value;
     const is_other_text = edit !== "none" && text !== "" && !text.startsWith("=");
-    function_button.disabled = read_only || snapshot === null || is_other_text;
+    function_button.disabled = is_locked() || snapshot === null || is_other_text;
   };
 
   const set_edit = (next: BarEdit): void => {
@@ -933,6 +936,7 @@ export function createFormulaBar(
     snapshot = grid.getActiveCellInput();
     committed = snapshot?.text ?? "";
     input.value = committed;
+    input.readOnly = is_locked();
     refresh_function_button();
     size();
     dirty = false;
@@ -960,7 +964,7 @@ export function createFormulaBar(
 
   /** Store the edit and move by `navigate`, or as Excel's Enter button does without it. */
   const commit = (navigate?: EditNavigate): void => {
-    if (read_only || !snapshot) return;
+    if (is_locked() || !snapshot) return;
     if (edit !== "cell") share_text();
 
     if (edit === "cell") {
@@ -1026,12 +1030,12 @@ export function createFormulaBar(
     refresh_function_button();
     size();
     assist.update();
-    if (!read_only) share_text();
+    if (!is_locked()) share_text();
   };
 
   const on_focus = (): void => {
     has_caret = true;
-    if (!read_only && edit === "none") set_edit("bar");
+    if (!is_locked() && edit === "none") set_edit("bar");
     size();
     // The grid's theme, as the cell editor's help gets: the bar sits outside
     // the grid, so the guide cannot inherit the grid's colours.
@@ -1071,7 +1075,7 @@ export function createFormulaBar(
    * takes the focus and starts from the typed key, or the cell's text (F2).
    */
   const on_edit_request = (initial: string | null): boolean => {
-    if (read_only || !snapshot) return false;
+    if (is_locked() || !snapshot) return false;
     input.focus();
     if (initial !== null) input.value = initial;
     input.setSelectionRange(input.value.length, input.value.length);
@@ -1082,9 +1086,17 @@ export function createFormulaBar(
     return true;
   };
   const on_edit_end = (): void => {
-    set_edit(document.activeElement === input && !read_only ? "bar" : "none");
+    set_edit(document.activeElement === input && !is_locked() ? "bar" : "none");
     dirty = false;
     refresh();
+  };
+
+  /** The cell that the bar waited for may be there now. */
+  const on_rows_loaded = (): void => {
+    if (snapshot?.isLoading !== true) return;
+
+    refresh();
+    if (document.activeElement === input && !is_locked()) set_edit("bar");
   };
 
   const lifetime = new Scope();
@@ -1140,7 +1152,14 @@ export function createFormulaBar(
   lifetime.add(grid.on("change", refresh));
   lifetime.add(grid.on("active-sheet", refresh));
   if (draft) {
-    lifetime.add(draft.subscribe({ text: on_edit_input, end: on_edit_end, edit: on_edit_request }));
+    lifetime.add(
+      draft.subscribe({
+        text: on_edit_input,
+        end: on_edit_end,
+        edit: on_edit_request,
+        rowsLoaded: on_rows_loaded,
+      }),
+    );
   }
   host.appendChild(bar);
   refresh();
@@ -1153,7 +1172,7 @@ export function createFormulaBar(
     field: input,
     setReadOnly(value: boolean) {
       read_only = value;
-      input.readOnly = value;
+      input.readOnly = is_locked();
       refresh_function_button();
       // A pending draft cannot commit anymore; restore the stable text.
       if (value) {
