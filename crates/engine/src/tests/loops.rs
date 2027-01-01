@@ -845,6 +845,62 @@ fn a_late_spill_reaches_a_loop_in_every_order_of_typing() {
     }
 }
 
+/// Two spills whose sizes depend on each other close a ring with their first sizes. It
+/// is a loop only if it is still closed once the sizes no longer change.
+#[test]
+fn a_ring_through_sizes_is_a_loop_only_if_it_stays_closed() {
+    type Case = (
+        [TypedCell; 2],
+        &'static [(usize, usize, &'static str)],
+        &'static [u32],
+    );
+    let cases: [Case; 3] = [
+        // D3 is filled only until H1 fills H5 and H6.
+        (
+            [
+                (0, 3, "=SEQUENCE(1+COUNTBLANK(H5:H6))"),
+                (0, 7, "=SEQUENCE(6+COUNT(D3))"),
+            ],
+            &[(0, 3, "1"), (1, 3, ""), (5, 7, "6"), (6, 7, "")],
+            &[],
+        ),
+        (
+            [
+                (0, 1, "=SEQUENCE(IF(E3=\"\",3,1))"),
+                (0, 4, "=SEQUENCE(4+N(OFFSET(B1,2,0)))"),
+            ],
+            &[(0, 1, "1"), (1, 1, ""), (3, 4, "4"), (4, 4, "")],
+            &[],
+        ),
+        // D2 is filled while H5 is empty, and H5 while D2 is filled.
+        (
+            [
+                (0, 3, "=SEQUENCE(1+COUNTBLANK(H5))"),
+                (0, 7, "=SEQUENCE(4+COUNT(D2))"),
+            ],
+            &[(0, 3, "0"), (1, 3, ""), (0, 7, "0"), (1, 7, "")],
+            &[2, 0, 0, 3, 0, 0, 7],
+        ),
+    ];
+    for (formulas, expected, listed) in cases {
+        for (typed, step) in orders(&formulas)
+            .into_iter()
+            .flat_map(|typed| [(typed.clone(), 1), (typed, 2)])
+        {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(8, 10);
+            for cells in typed.chunks(step) {
+                enter(&mut store, sheet, cells);
+            }
+            for &(row, column, value) in expected {
+                let cell = shown(&store, sheet, row, column);
+                assert_eq!(cell, value, "{row}, {column}, {step} at a time: {typed:?}");
+            }
+            assert_eq!(store.circular_references(), listed, "{typed:?}");
+        }
+    }
+}
+
 /// C4 and E6 iterate and read all other formulas. E9 reads C6 before C6 has
 /// joined that loop, and the text in F7 reaches C6 only later.
 #[test]
