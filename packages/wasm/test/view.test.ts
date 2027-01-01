@@ -33,13 +33,13 @@ function decoded(packed: Uint8Array) {
 
     let next = shown;
     const named = named_lengths.map((length) => text.slice(next, (next += length)));
-    const painted = named.slice(0, looks).map((look) => JSON.parse(look));
     panes.push({
       texts: ends.map((end, cell) => text.slice(ends[cell - 1] ?? 0, end)),
       values,
       kinds,
       merged,
-      looks: look_places.map((place) => painted[place]),
+      // A painter knows a look again by its text.
+      looks: look_places.map((place) => named[place]),
       locales: general.map((place) => (place === 0 ? undefined : named[looks + place - 1])),
       unknown: named.slice(looks + locales),
     });
@@ -80,7 +80,7 @@ it("shows each pane of a grid in one answer", async () => {
     expect(cells?.locales).toEqual([undefined, undefined, "", undefined]);
     expect(cells?.unknown).toEqual([]);
     expect(cells?.looks[1]).not.toEqual(cells?.looks[0]);
-    expect(cells?.looks[3]).toEqual(JSON.parse(store.paintedStylesAsJson([euro], []))[0]);
+    expect(`[${cells?.looks[3]}]`).toBe(store.paintedStylesAsJson([euro], []));
 
     // B5 lies in the merge, whose first cell A4 is outside of this pane.
     expect(covered?.texts).toEqual(["", "merged"]);
