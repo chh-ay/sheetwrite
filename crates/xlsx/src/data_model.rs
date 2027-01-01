@@ -22,6 +22,7 @@ use self::column_files::dictionary::read_dictionary;
 use self::column_files::segments::read_ids;
 use self::definitions::{read_definitions, DefinitionFiles, Definitions, LeftOuts};
 use self::table_store::read::{read_table_store, ColumnLayout, ValuesPlace};
+use self::table_store::UNITS_OF_CURRENCY;
 use crate::error::{Error, ModelFault, Result};
 use crate::limits::Limits;
 use sheetwrite_base::number_conversion::u64_from_usize;
@@ -151,7 +152,7 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
             &layout.segments,
             &mut self.budget,
         )?;
-        let values = match &layout.values {
+        let mut values = match &layout.values {
             ValuesPlace::Dictionary(file) => {
                 read_dictionary(&self.unpack(file)?, &mut self.budget)?
             }
@@ -161,6 +162,19 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
             },
             ValuesPlace::Nowhere => PackedValues::Numbers(Box::default()),
         };
+        if layout.column_type == StoredColumnType::Currency {
+            values = match values {
+                PackedValues::Numbers(units) => {
+                    let numbers = units.iter().map(|number| number / UNITS_OF_CURRENCY);
+                    PackedValues::Numbers(numbers.collect())
+                }
+                PackedValues::Scaled { base, magnitude } => PackedValues::Scaled {
+                    base,
+                    magnitude: magnitude * UNITS_OF_CURRENCY,
+                },
+                texts @ PackedValues::Texts(_) => texts,
+            };
+        }
         PackedColumn::new(layout.column_type, ids, values)
             .ok_or_else(|| ModelFault::Dictionary.into())
     }

@@ -122,12 +122,14 @@ impl RawColumn {
         let fits = |value: &Value| match (column_type, value) {
             (StoredColumnType::Text, _)
             | (StoredColumnType::Logical, Value::Bool(_))
-            | (
-                StoredColumnType::Decimal | StoredColumnType::Currency | StoredColumnType::Date,
-                Value::Number(_),
-            ) => true,
+            | (StoredColumnType::Decimal | StoredColumnType::Date, Value::Number(_)) => true,
             (StoredColumnType::WholeNumber, Value::Number(number)) => {
                 number.fract() == 0.0 && number.abs() <= WHOLE_MAX
+            }
+            // Excel keeps four decimal places.
+            (StoredColumnType::Currency, Value::Number(number)) => {
+                let units = (number * 10_000.0).round();
+                units.abs() <= WHOLE_MAX && units / 10_000.0 - number == 0.0
             }
             _ => false,
         };

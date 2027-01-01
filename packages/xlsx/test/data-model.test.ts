@@ -1616,31 +1616,50 @@ it("keeps Excel's data model when a new measure is taken back", async () => {
   expect(unzipSync(saved)[MODEL_PART]).toEqual(unzipSync(file)[MODEL_PART]!);
 });
 
-it("names a currency column that becomes a decimal one in a changed data model", async () => {
-  const parts = unzipSync(
-    by_excel(
-      await sheetwriteWorkbookBackend.toXlsxWorkbook(
-        authored({ relationships: [orders_to_customers] }, [by_region]),
-      ),
-    ),
-  );
-  const model = Buffer.from(parts[MODEL_PART] ?? []);
-  const column = model.indexOf('class="XMRawColumn" name="Amount"');
-  const type = model.indexOf('<DBType xsi:type="xsd:short">20<', column);
-  expect(Math.min(column, type)).toBeGreaterThan(0);
-  model.write('<DBType xsi:type="xsd:short"> 6<', type);
+it("reads and writes a column of Excel's type Currency with its real values", async () => {
+  // Excel made it. Its file has 1.2345 as the whole number 12345.
+  const path = resolve(import.meta.dir, "fixtures/excel-model-currency.xlsx");
+  const totals = async (bytes: Uint8Array) => {
+    const opened = await fromXlsxWorkbook(bytes);
+    const table = opened.workbook.dataModel!.storedTables![0]!;
+    expect(table.columns.map(({ type }) => type)).toEqual(["text", "currency"]);
+    const fields = table.columns.map(({ id }) => ({ table: table.id, column: id }));
+    const prices: PivotDefinition = {
+      ...by_region,
+      anchor: { row: 0, col: 0 },
+      source: { model: { table: table.id, fields } },
+    };
+    const store = SheetwriteStore.fromSnapshot({
+      ...opened,
+      sheets: opened.sheets.map((sheet) => ({ ...sheet, pivots: [prices] })),
+    });
+    const loaded = Promise.withResolvers<void>();
+    const check = () => {
+      if (store.getStoredTableStatus(table.id)?.status !== "loading") loaded.resolve();
+    };
+    const stop = store.on("change", check);
+    check();
+    await loaded.promise;
+    stop();
+    const cells = store.getPivotResult(opened.workbook.activeSheet, prices.id)?.cells;
+    store.dispose();
+    return cells?.slice(2, 8);
+  };
+  const shown = ["East", 1.2345, "North", 0, "West", 2.5];
+  const file = new Uint8Array(await readFile(path));
+  expect(await totals(file)).toEqual(shown);
 
-  const store = SheetwriteStore.fromSnapshot(
-    await fromXlsxWorkbook(zipSync({ ...parts, [MODEL_PART]: new Uint8Array(model) })),
-  );
-  const measure = { id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Orders)" };
+  const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(file));
+  const [table] = store.exportSnapshot().workbook.dataModel?.storedTables ?? [];
+  const measure = { id: "rows", name: "Rows", table: table!.id, formula: "=COUNTROWS(Prices)" };
   store.applyTransaction({ patches: [{ op: "setMeasure", measure }] });
   const { warnings, onWarning: on_warning } = collectWarnings();
-  await toXlsxWorkbook(store, { onWarning: on_warning });
+  const saved = await toXlsxWorkbook(store, { onWarning: on_warning });
   store.dispose();
   expect(warnings.flatMap(({ lost }) => lost ?? [])).toEqual([
-    "Excel's data model loses the type Currency of Orders[Amount], which becomes a decimal number.",
+    "Excel's data model loses formats of columns (1).",
   ]);
+  expect(await totals(withoutSidecar(saved))).toEqual(shown);
 });
 it("names a key performance indicator that a changed data model loses", async () => {
   // Excel's Power Pivot window made it, and nothing here can read it.

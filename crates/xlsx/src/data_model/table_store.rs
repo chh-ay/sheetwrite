@@ -8,6 +8,9 @@ pub(super) mod read;
 mod words;
 pub(super) mod write;
 
+/// Excel stores currency as whole numbers of ten-thousandths.
+pub(super) const UNITS_OF_CURRENCY: f64 = 10_000.0;
+
 /// The bit of `Settings` that a calculated column has.
 const CALCULATED: u32 = 2048;
 
@@ -23,13 +26,12 @@ const fn column_type(number: u32) -> StoredColumnType {
     }
 }
 
-/// The number that a new model has for a type. How Excel stores its currency type isn't recorded
-/// yet, so such a column becomes a decimal one.
 pub(super) const fn type_number(column_type: StoredColumnType) -> u8 {
     match column_type {
         StoredColumnType::Text => 130,
         StoredColumnType::WholeNumber => 20,
-        StoredColumnType::Decimal | StoredColumnType::Currency => 5,
+        StoredColumnType::Decimal => 5,
+        StoredColumnType::Currency => 6,
         StoredColumnType::Date => 7,
         StoredColumnType::Logical => 11,
     }

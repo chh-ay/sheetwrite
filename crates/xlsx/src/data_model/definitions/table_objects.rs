@@ -722,7 +722,8 @@ const fn data_type(column_type: StoredColumnType) -> &'static str {
     match column_type {
         StoredColumnType::Text => "WChar",
         StoredColumnType::WholeNumber => "BigInt",
-        StoredColumnType::Decimal | StoredColumnType::Currency => "Double",
+        StoredColumnType::Decimal => "Double",
+        StoredColumnType::Currency => "Currency",
         StoredColumnType::Date => "Date",
         StoredColumnType::Logical => "Boolean",
     }
@@ -733,7 +734,8 @@ const fn schema_type(column_type: StoredColumnType) -> Option<&'static str> {
     match column_type {
         StoredColumnType::Text => None,
         StoredColumnType::WholeNumber => Some("xs:long"),
-        StoredColumnType::Decimal | StoredColumnType::Currency => Some("xs:double"),
+        StoredColumnType::Decimal => Some("xs:double"),
+        StoredColumnType::Currency => Some("xs:decimal"),
         StoredColumnType::Date => Some("xs:dateTime"),
         StoredColumnType::Logical => Some("xs:boolean"),
     }

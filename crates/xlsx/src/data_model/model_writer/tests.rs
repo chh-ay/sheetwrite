@@ -111,6 +111,10 @@ fn a_written_model_reads_back_as_it_was() {
         texts(&[3, 4, 2, 3], &["east", "NORTH"]),
         texts(&[2, 2, 2, 2], &[]),
         numbers(StoredColumnType::WholeNumber, &[1.0, 5e12, -3.0, 4.0]),
+        numbers(
+            StoredColumnType::Currency,
+            &[1.2345, -2.5, 0.0001, 900_000_000_000.123_4],
+        ),
         numbers(StoredColumnType::Decimal, &[2.0, 1e13, -6.5, 8.0]),
     ];
     let regions = [
@@ -125,7 +129,7 @@ fn a_written_model_reads_back_as_it_was() {
     };
     let tables = [
         NewTable {
-            columns: heads(&["Region", "Second", "Units", "Double"], &sales),
+            columns: heads(&["Region", "Second", "Units", "Price", "Double"], &sales),
             query: None,
         },
         NewTable {

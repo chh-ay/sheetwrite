@@ -8,7 +8,7 @@ use sheetwrite_base::number_conversion::{u32_from_usize, u64_from_usize, usize_f
 use sheetwrite_document::{PackedColumn, PackedValue, PackedValues, StoredColumnType};
 
 use super::{HANDLE_BYTES, LONGS, NO_HASH_TABLE, PACKED_RUN, PAGE_BEGIN, PAGE_END, REALS, TEXTS};
-use crate::data_model::table_store::classes as class;
+use crate::data_model::table_store::{classes as class, UNITS_OF_CURRENCY};
 
 pub(in crate::data_model) const BLANK_ID: i32 = 2;
 pub(in crate::data_model) const SEGMENT_ROWS: usize = 1_048_576;
@@ -29,7 +29,7 @@ pub(in crate::data_model) struct NewColumn<'c> {
 #[derive(Debug)]
 pub(in crate::data_model) enum NewValues<'c> {
     Texts(&'c [Rc<str>]),
-    /// Whole numbers, and 0 or 1 for FALSE and TRUE.
+    /// Whole numbers, units of currency, and 0 or 1 for FALSE and TRUE.
     Longs(Cow<'c, [f64]>),
     Reals(Cow<'c, [f64]>),
 }
@@ -75,10 +75,13 @@ impl<'c> NewColumn<'c> {
 
         let values = match column.column_type() {
             StoredColumnType::WholeNumber | StoredColumnType::Logical => NewValues::Longs(numbers),
-            StoredColumnType::Text
-            | StoredColumnType::Decimal
-            | StoredColumnType::Currency
-            | StoredColumnType::Date => NewValues::Reals(numbers),
+            StoredColumnType::Currency => {
+                let units = numbers.iter().map(|number| number * UNITS_OF_CURRENCY);
+                NewValues::Longs(units.map(f64::round).collect())
+            }
+            StoredColumnType::Text | StoredColumnType::Decimal | StoredColumnType::Date => {
+                NewValues::Reals(numbers)
+            }
         };
         Self::with_values(ids, values)
     }

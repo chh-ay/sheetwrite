@@ -13,7 +13,7 @@ pub(super) enum Ordinary {
 }
 
 /// In the order of their names.
-pub(super) const WORDS: [(&str, Ordinary); 191] = [
+pub(super) const WORDS: [(&str, Ordinary); 192] = [
     ("Actions", Empty),
     ("AggregateFunction", Only("Count")),
     ("AggregationDesignFileList", Empty),
@@ -57,6 +57,8 @@ pub(super) const WORDS: [(&str, Ordinary); 191] = [
     ("Cube", Empty),
     ("CubeDimensionID", Any),
     ("CubeID", Any),
+    // The sign in a column's format, which counts as a lost format by its text.
+    ("Currency", Empty),
     ("CurrentStorageMode", Only("InMemory")),
     ("CurrentStringStoresCompatibilityLevel", Any),
     ("DataAggregation", Only("DataAndCacheAggregatable")),

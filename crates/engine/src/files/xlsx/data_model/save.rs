@@ -164,12 +164,6 @@ fn plan(
     check_keys(&mut tables, &definitions)?;
     for table in &mut tables {
         for column in &mut table.columns {
-            if column.column_type == StoredColumnType::Currency {
-                // How Excel stores this type isn't recorded yet.
-                let name = format!("{}[{}]", table.name, column.name);
-                let what = format!("the type Currency of {name}, which becomes a decimal number");
-                lose(&mut losses, &what);
-            }
             column.pack()?;
         }
     }
