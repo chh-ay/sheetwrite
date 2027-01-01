@@ -10,14 +10,15 @@ use crate::cell_block::CellBlock;
 use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;
 use crate::edits::apply::Permissions;
+use crate::edits::cell_input::UnreadTexts;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::edits::locks::allowed_change::AllowedChange;
 use crate::edits::locks::opened_cells::Compared;
 use crate::edits::workbook::{
-    CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    LockState, NoCells, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, SeriesCells,
-    TriedCell, TypedCells, UndoList,
+    BroughtStyles, CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook,
+    FinishedEdit, LockState, NoCells, NoOrder, NoTyping, ProtectedWorkbook, ReadTexts, RuleAnswer,
+    RuleValue, SeriesCells, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
@@ -195,6 +196,15 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
         self.model.typed_cells(cells, text)
+    }
+
+    fn read_texts(
+        &self,
+        cells: &SheetArea,
+        texts: &UnreadTexts,
+        brought: Option<BroughtStyles<'_>>,
+    ) -> Result<ReadTexts, NoTyping> {
+        self.model.read_texts(cells, texts, brought)
     }
 
     fn styles_after(

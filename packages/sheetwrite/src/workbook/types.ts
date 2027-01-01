@@ -113,6 +113,7 @@ export type ProblemCode =
   | "pivots-read-different-sources"
   | "overlaps-dashboard-item"
   | "image-not-found"
+  | "lost-digits"
   | "rich-text"
   | "phonetic-text"
   | "date-text"

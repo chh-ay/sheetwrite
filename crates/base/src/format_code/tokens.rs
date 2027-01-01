@@ -242,7 +242,7 @@ pub fn starts_with_general(code: &str) -> bool {
 
 /// What a bracket shows: `€` for `[$€-407]`, `CHF` for `[$CHF]`, and nothing for a language alone
 /// (`[$-407]`), a color or a condition. `None` for an elapsed time, which numbers don't have.
-fn bracket_symbol(inside: &str) -> Option<&str> {
+pub(super) fn bracket_symbol(inside: &str) -> Option<&str> {
     if elapsed_unit(inside.as_bytes()).is_some() {
         return None;
     }

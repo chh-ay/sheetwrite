@@ -93,6 +93,8 @@ choice! {
         PivotsReadDifferentSources = "pivots-read-different-sources",
         OverlapsDashboardItem = "overlaps-dashboard-item",
         ImageNotFound = "image-not-found",
+        /// A text became a number that can't hold all of its digits, such as a card number.
+        LostDigits = "lost-digits",
         /// Text with formatting of its own inside the cell; only the text is kept.
         RichText = "rich-text",
         /// A reading aid over the text, as Japanese workbooks have.
@@ -156,6 +158,8 @@ choice! {
         EditRulesNotRead = "edit-rules-not-read",
     }
 }
+
+const LOST_DIGITS_HINT: &str = "To keep a card or account number whole, give the cells the format Text first, and enter it again.";
 
 /// In the order in which they were found.
 pub type Problems = Vec<Problem>;
@@ -239,6 +243,7 @@ impl ProblemCode {
             | Self::ValidationAlert
             | Self::UnderMerge
             | Self::Repaired
+            | Self::LostDigits
             | Self::RichText
             | Self::PhoneticText
             | Self::DateText
@@ -383,6 +388,7 @@ impl ProblemCode {
             Self::PivotsReadDifferentSources => "Choose pivot tables with one source.",
             Self::OverlapsDashboardItem => "Choose a free place.",
             Self::ImageNotFound => "Add the image first.",
+            Self::LostDigits => LOST_DIGITS_HINT,
             Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
             Self::DateText => "Type the date again.",
             Self::UnknownErrorValue => "Check the cell in Excel.",

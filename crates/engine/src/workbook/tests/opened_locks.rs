@@ -274,7 +274,8 @@ fn an_undone_name_opens_only_what_its_own_edit_closed() {
             EditStatus::Changed
         };
         assert_eq!(undone.status, expected, "{undone:?}");
-        assert_eq!(status_of(&mut workbook, WRITE_ROW_1), expected);
+        let another_value = WRITE_ROW_1.replace('7', "8");
+        assert_eq!(status_of(&mut workbook, &another_value), expected);
     }
 }
 
