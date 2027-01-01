@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
-use sheetwrite_document::{edits_from_json, EditOptions, EditStatus, MadeBy, UndoOptions};
+use sheetwrite_document::{edits_from_json, EditOptions, EditStatus, UndoOptions};
 
 use super::{empty, protect, workbook_of, Workbook};
 use crate::store::CellStore;
@@ -103,7 +103,11 @@ fn random_edit(seed: &mut u32) -> (String, bool) {
         6 => (format!(r#"{{"action":"removeObject","type":"name","id":"{id}"}}"#), true),
         7 | 8 => (format!(r#"{{"action":"resizeTable","name":"T","target":"Data!J1:K{last}"}}"#), true),
         9 => (format!(r#"{{"action":"setTableRows","name":"T","totals":{is_on}}}"#), true),
-        10 => (format!(r#"{{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{{"name":"{name}"}}}}"#), true),
+        // A name that a formula has already is the known open point.
+        10 => {
+            let other = ["T", "Goods"][xorshift(seed, 2)];
+            (format!(r#"{{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{{"name":"{other}"}}}}"#), true)
+        }
         11 => {
             let edits = [
                 r#"{"action":"tableToCells","name":"T"}"#,
@@ -125,35 +129,57 @@ fn probe_locks_behind_names_stay_closed() {
     let mut counts = BTreeMap::<String, u32>::new();
     let mut wrong = 0;
     for number in 1..=12_000_u32 {
+        story(number, None, &mut counts, &mut wrong);
+    }
+    for (what, count) in counts {
+        println!("LOCKS count {count:6} {what}");
+    }
+    println!("LOCKS {wrong} wrong stories of 12000");
+}
+
+/// With `without_locks_at`, the locks go before the undo at this step, and the answer says what
+/// that undo then opens beside what its own edit had closed.
+fn story(
+    number: u32,
+    without_locks_at: Option<usize>,
+    counts: &mut BTreeMap<String, u32>,
+    wrong: &mut u32,
+) -> Option<(EditStatus, BTreeSet<usize>)> {
         let mut seed = number.wrapping_mul(0x9E37_79B9) | 1;
         let mut workbook = start(&mut seed);
         let mut told = vec![format!("closed {:?}", closed(&workbook))];
         // Of each edit that can be undone: what it had closed, whether only names or tables
         // changed, what was closed before it, and whether others came since.
         let mut done: Vec<(BTreeSet<usize>, bool, BTreeSet<usize>, bool)> = Vec::new();
-        for _ in 0..12 {
+        for step in 0..12 {
             let before = closed(&workbook);
             let mut fault = None;
             match xorshift(&mut seed, 10) {
                 0..=2 => {
+                    if without_locks_at == Some(step) {
+                        let own = done.last().map(|one| one.0.clone()).unwrap_or_default();
+                        without_locks(&mut workbook);
+                        let status = workbook.undo(&UndoOptions::default()).status;
+                        let after = closed(&workbook);
+                        let opened = before.difference(&after).filter(|row| !own.contains(row));
+                        return Some((status, opened.copied().collect()));
+                    }
                     let result = workbook.undo(&UndoOptions::default());
                     let after = closed(&workbook);
                     told.push(format!("undo {:?} {:?}", result.status, result.problems.first().map(|one| one.code)));
                     *counts.entry(format!("undo {:?}", result.status)).or_default() += 1;
                     if let Some((own, is_named, earlier, is_beside)) = done.last().cloned() {
                         if result.status == EditStatus::Refused {
-                            without_locks(&mut workbook);
-                            let again = workbook.undo(&UndoOptions::default()).status;
-                            let after = closed(&workbook);
-                            let opened: BTreeSet<_> = before.difference(&after).copied().collect();
-                            let is_needless = again == EditStatus::Changed && opened.is_subset(&own);
-                            let what = format!("refused undo: beside others {is_beside}, needless {is_needless}");
+                            let (again, opened) = story(number, Some(step), &mut BTreeMap::new(), &mut 0)
+                                .expect("the same story has the same undo");
+                            let code = result.problems.first().map(|one| one.code);
+                            let is_needless = again != EditStatus::Refused && opened.is_empty();
+                            let what = format!("refused undo {code:?}: beside others {is_beside}, without the locks {again:?}, needless {is_needless}");
                             *counts.entry(what).or_default() += 1;
-                            if is_needless {
-                                fault = Some(format!("the undo was refused, but opens nothing: before {before:?}, after {after:?}, beside others {is_beside}"));
-                            } else {
+                            if !is_needless {
                                 break;
                             }
+                            fault = Some(format!("the undo was refused, but would open nothing; beside others {is_beside}"));
                         } else if result.status == EditStatus::Changed {
                             done.pop();
                             let opened: BTreeSet<_> = before.difference(&after).copied().collect();
@@ -173,9 +199,10 @@ fn probe_locks_behind_names_stay_closed() {
                     } else {
                         format!(r#"[{{"type":"name","put":{{"id":"n2","name":"Many","target":{target}}}}}]"#)
                     };
-                    let answer = workbook.store.change_objects_made_by(&put, MadeBy::Peer);
-                    workbook.store.recompute_all_sheets();
-                    told.push(format!("theirs {put} {}", answer.contains("\"refused\"")));
+                    let objects: sheetwrite_document::ObjectChanges = sheetwrite_document::from_json(&put).unwrap();
+                    let change = sheetwrite_document::DocumentChanges::from(objects);
+                    let made = workbook.make_confirmed(vec![sheetwrite_document::Change::Document(change)]);
+                    told.push(format!("theirs {put} {}", made.is_ok()));
                     for own in &mut done {
                         own.3 = true;
                     }
@@ -200,8 +227,8 @@ fn probe_locks_behind_names_stay_closed() {
                 }
             }
             if let Some(what) = fault {
-                wrong += 1;
-                if wrong <= 8 {
+                *wrong += 1;
+                if *wrong <= 12 {
                     println!("LOCKS WRONG story {number}: {what}\n  {}", told.join("\n  "));
                 }
                 break;
@@ -220,11 +247,7 @@ fn probe_locks_behind_names_stay_closed() {
                 *counts.entry(format!("MISMATCH row {} H says {says}, write {status:?} {why}", row + 1)).or_default() += 1;
             }
         }
-    }
-    for (what, count) in counts {
-        println!("LOCKS count {count:6} {what}");
-    }
-    println!("LOCKS {wrong} wrong stories of 12000");
+        None
 }
 
 fn without_locks(workbook: &mut Workbook) {
