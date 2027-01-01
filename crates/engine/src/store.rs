@@ -110,6 +110,7 @@ mod transfer;
 mod undo_tests;
 mod unloaded_cells;
 mod unsaved_before;
+pub(crate) mod view;
 
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::{CellOut, CellSnapshot};
