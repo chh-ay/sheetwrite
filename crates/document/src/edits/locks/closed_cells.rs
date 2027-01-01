@@ -359,14 +359,14 @@ fn said_for_all(run: Area, asked: Area, place: Area) -> Area {
         })
 }
 
-struct LockOfEachCell<'r> {
+pub(in crate::edits) struct LockOfEachCell<'r> {
     lock: &'r Formula,
     /// What it reads, as seen from the cell.
-    references: Vec<ReferenceFromCell>,
+    pub(in crate::edits) references: Vec<ReferenceFromCell>,
 }
 
 /// The lock that says for each cell whether it is closed, or why all of them are.
-fn lock_of_each_cell<'r>(
+pub(in crate::edits) fn lock_of_each_cell<'r>(
     workbook: &dyn ProtectedWorkbook,
     range: &'r ProtectedRange,
 ) -> Result<LockOfEachCell<'r>, ClosedBy> {
