@@ -775,12 +775,12 @@ fn column_ids(workbook: &Workbook) -> Vec<String> {
 /// Cells and texts as they are, and each table with its area and the names of its columns. An
 /// inserted column has another number each time.
 fn but_for_ids((cells, texts, tables): Seen) -> impl PartialEq + std::fmt::Debug {
-    let tables = tables.into_iter().map(|(area, columns)| {
+    let without_ids = tables.into_iter().map(|(area, columns)| {
         let all = columns.as_slice().iter();
         let names: Vec<_> = all.map(|column| column.name.clone()).collect();
         (area, names)
     });
-    (cells, texts, tables.collect::<Vec<_>>())
+    (cells, texts, without_ids.collect::<Vec<_>>())
 }
 
 fn with_readers_of_sales() -> Workbook {
