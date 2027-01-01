@@ -413,11 +413,7 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
         return Err(FormulaError::Num);
     }
     let first_date = list_number(&dates[0])?.trunc();
-    let mut received = DateSpan::EMPTY;
-    let mut paid = DateSpan::EMPTY;
-    let mut is_first_paid = None;
-    let mut total = 0.0;
-    let mut cash_scale = 0.0;
+    let mut summary = CashSummary::EMPTY;
     let mut last_date = first_date;
     let mut starts_first = true;
     for (cash_cell, date_cell) in cash_flows.iter().zip(dates) {
@@ -433,13 +429,7 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
             }
             starts_first = false;
         }
-        if cash != 0.0 {
-            let span = if cash < 0.0 { &mut paid } else { &mut received };
-            span.include(date);
-            is_first_paid.get_or_insert(cash < 0.0);
-        }
-        total += cash;
-        cash_scale += cash.abs();
+        summary.add(cash, date);
         last_date = last_date.max(date);
     }
     let rate = number_arg(
@@ -479,32 +469,76 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
         return Ok(discount(rate).present);
     }
     // Dates before the first one are fine as long as one follows it.
-    if received.is_empty() || paid.is_empty() || last_date == first_date {
+    if last_date == first_date {
         return Err(FormulaError::Num);
+    }
+    summary.internal_rate(rate, discount)
+}
+
+/// What XIRR's search has to know of the amounts.
+struct CashSummary {
+    received: DateSpan,
+    paid: DateSpan,
+    is_first_paid: bool,
+    total: f64,
+    /// The sum of the amounts without their signs.
+    scale: f64,
+}
+
+impl CashSummary {
+    const EMPTY: Self = Self {
+        received: DateSpan::EMPTY,
+        paid: DateSpan::EMPTY,
+        is_first_paid: false,
+        total: 0.0,
+        scale: 0.0,
+    };
+
+    fn add(&mut self, cash: f64, date: f64) {
+        if cash == 0.0 {
+            return;
+        }
+        if self.received.is_empty() && self.paid.is_empty() {
+            self.is_first_paid = cash < 0.0;
+        }
+        let span = if cash < 0.0 {
+            &mut self.paid
+        } else {
+            &mut self.received
+        };
+        span.include(date);
+        self.total += cash;
+        self.scale += cash.abs();
     }
 
-    // The first amount counts as a payment, so a series with all signs turned has the same rate.
-    let sign = if is_first_paid == Some(true) {
-        1.0
-    } else {
-        -1.0
-    };
-    let gain = sign * total;
-    // Excel refuses these guesses, also when only one rate fits.
-    if (gain > 0.0 && rate < 0.0) || (gain < 0.0 && rate >= 1.0) {
-        return Err(FormulaError::Num);
-    }
-    if paid.ends_before(received) || received.ends_before(paid) {
-        return internal_rate(rate, cash_scale, discount);
-    }
-    rate_between_places(gain, rate, |place| {
-        let value = discount(place);
-        DatedValue {
-            present: sign * value.present,
-            derivative: sign * value.derivative,
-            scale: value.scale,
+    fn internal_rate(
+        &self,
+        guess: f64,
+        mut discount: impl FnMut(f64) -> DatedValue,
+    ) -> FormulaResult<f64> {
+        if self.received.is_empty() || self.paid.is_empty() {
+            return Err(FormulaError::Num);
         }
-    })
+        // The first amount counts as a payment, so a series with all signs turned has the same
+        // rate.
+        let sign = if self.is_first_paid { 1.0 } else { -1.0 };
+        let gain = sign * self.total;
+        // Excel refuses these guesses, also when only one rate fits.
+        if (gain > 0.0 && guess < 0.0) || (gain < 0.0 && guess >= 1.0) {
+            return Err(FormulaError::Num);
+        }
+        if self.paid.ends_before(self.received) || self.received.ends_before(self.paid) {
+            return internal_rate(guess, self.scale, discount);
+        }
+        rate_between_places(gain, guess, |place| {
+            let value = discount(place);
+            DatedValue {
+                present: sign * value.present,
+                derivative: sign * value.derivative,
+                scale: value.scale,
+            }
+        })
+    }
 }
 
 /// The dates of the payments, or of what comes back.
