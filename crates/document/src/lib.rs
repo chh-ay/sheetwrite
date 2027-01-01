@@ -237,6 +237,7 @@ pub use document::ShiftedObjects;
 pub use document::TabAndObjectChanges;
 pub use document::TypedHeaders;
 pub use document_head::DocumentHead;
+pub use document_head::PlacedObject;
 pub use document_head::RowRange;
 pub use document_head::Several;
 pub use document_head::SheetHead;

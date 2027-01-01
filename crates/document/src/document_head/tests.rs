@@ -118,6 +118,52 @@ fn each_cell_keeps_its_look_when_styles_of_the_list_are_equal() {
     assert_eq!([ids[1], ids[4]], [StyleId::PLAIN; 2]);
 }
 
+#[test]
+fn objects_that_come_apart_join_those_of_their_sheet() {
+    let note = |id: &str, cell: &str| {
+        format!(r#"{{"type":"note","object":{{"id":"{id}","cell":"{cell}","text":"Paid"}}}}"#)
+    };
+    let on = |sheet: &str, object: &str| format!(r#"[{{{sheet}"object":{object}}}]"#);
+    let head = || read(ORDERS).unwrap();
+    let add = |saved: &mut DocumentHead, text: &str| {
+        let added = saved.add_objects(text, 1, OnDemandCode::Loaded);
+        let checked = added.and_then(|()| saved.check_objects());
+        checked.map_err(|problem| problem.message)
+    };
+
+    let mut saved = head();
+    let rate = r#"{"type":"name","object":{"id":"n","name":"Rate","target":{"formula":"=2"}}}"#;
+    add(&mut saved, &on(r#""sheetId":"s2","#, &note("n1", "A1"))).unwrap();
+    add(&mut saved, &on(r#""sheetId":"s1","#, &note("n2", "C3"))).unwrap();
+    add(&mut saved, &on("", rate)).unwrap();
+    let counts = [
+        &saved.sheets.0[0].objects,
+        &saved.sheets.0[1].objects,
+        &saved.objects,
+    ];
+    assert_eq!(counts.map(|own| own.0.len()), [2, 1, 1]);
+
+    let cases = [
+        (
+            on(r#""sheetId":"s9","#, &note("n1", "A1")),
+            "objects 1: the document has no sheet \"s9\".",
+        ),
+        (
+            on(r#""sheetId":"s1","#, &note("n1", "A1")),
+            "document.sheets[0].objects[1]: the note \"n1\" is there twice.",
+        ),
+        (
+            on("", &note("n1", "A1")),
+            "document.objects[0]: a note can't be there.",
+        ),
+    ];
+    for (text, message) in cases {
+        assert_eq!(add(&mut head(), &text).unwrap_err(), message);
+    }
+    let unread = add(&mut head(), r#"[{"object":{"type":"note"}}]"#).unwrap_err();
+    assert!(unread.starts_with("objects 1[0].object"), "{unread}");
+}
+
 /// An older app says so, whatever else it doesn't know in the document.
 #[test]
 fn a_newer_document_is_refused_by_its_version_alone() {

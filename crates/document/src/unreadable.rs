@@ -12,7 +12,8 @@ pub(crate) fn unreadable(
 ) -> Problem {
     let invalid = |message: String| Problem::new(code, message);
     let at = |field: &str| {
-        let separator = if field.is_empty() { "" } else { "." };
+        let is_joined = field.is_empty() || field.starts_with('[');
+        let separator = if is_joined { "" } else { "." };
         format!("{place}{separator}{field}")
     };
 

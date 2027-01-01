@@ -3,7 +3,7 @@
 
 mod missing_targets;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::{Area, Axis, CellPos, JsonReader};
 
@@ -121,6 +121,15 @@ impl Record for StatedObject {
     }
 }
 
+record! {
+    /// An object of a list that comes apart from the head.
+    PlacedObject {
+        /// `None` for one of the workbook itself.
+        sheet_id: Option<SheetId> = "sheetId",
+        object: StatedObject = "object",
+    }
+}
+
 impl DocumentHead {
     /// # Errors
     ///
@@ -141,8 +150,57 @@ impl DocumentHead {
                 &error,
             ))
         })?;
-        match head.fault() {
-            None => Ok(head),
+        head.check_objects()?;
+        Ok(head)
+    }
+
+    /// Takes the objects of a list that came apart, such as `[{"sheetId":"s1","object":{…}}]`.
+    /// `place` says which one it is, for a problem. [`Self::check_objects`] comes after the last.
+    ///
+    /// # Errors
+    ///
+    /// The first thing that is wrong in the text, and a sheet that the head doesn't have.
+    pub fn add_objects(
+        &mut self,
+        text: &str,
+        place: u32,
+        code: OnDemandCode,
+    ) -> Result<(), Box<Problem>> {
+        let name = format!("objects {place}");
+        let form = "a list such as [{\"sheetId\":\"s1\",\"object\":{\"type\":\"note\",…}}]";
+        let list: Several<PlacedObject> = from_json_with(text, code).map_err(|error| {
+            let problem = unreadable(ProblemCode::InvalidDocument, &name, form, &error);
+            Box::new(problem)
+        })?;
+
+        let sheets = self.sheets.0.iter().enumerate();
+        let places: BTreeMap<SheetId, usize> = sheets
+            .map(|(sheet_place, sheet)| (sheet.sheet_id.clone(), sheet_place))
+            .collect();
+        for PlacedObject { sheet_id, object } in list.0 {
+            let objects = match &sheet_id {
+                None => Some(&mut self.objects),
+                Some(id) => places.get(id).map(|&own| &mut self.sheets.0[own].objects),
+            };
+            let Some(of_place) = objects else {
+                let id = sheet_id.as_ref().map_or("", SheetId::as_str);
+                let message = format!("{name}: the document has no sheet \"{id}\".");
+                return Err(Box::new(Problem::new(
+                    ProblemCode::InvalidDocument,
+                    message,
+                )));
+            };
+            of_place.0.push(object);
+        }
+        Ok(())
+    }
+
+    /// # Errors
+    ///
+    /// An object that is there twice, or where its kind can't be.
+    pub fn check_objects(&self) -> Result<(), Box<Problem>> {
+        match self.fault() {
+            None => Ok(()),
             Some(fault) => Err(Box::new(Problem::new(ProblemCode::InvalidDocument, fault))),
         }
     }
