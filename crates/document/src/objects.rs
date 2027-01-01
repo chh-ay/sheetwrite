@@ -16,6 +16,7 @@ use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::{MovedBy, ObjectType};
+use crate::sheet_area::SheetArea;
 use by_area::IdsByArea;
 use by_name::IdsByName;
 use by_named_sheet::ObjectsByNamedSheet;
@@ -55,6 +56,21 @@ struct ObjectList {
     objects: Vec<SharedObject>,
     by_area: IdsByArea,
     by_name: IdsByName,
+}
+
+/// None for an object of the workbook.
+#[must_use]
+pub fn cells_of_object(key: &ObjectKey, object: &DocumentObject) -> Vec<SheetArea> {
+    let mut cells = Vec::new();
+    if let ObjectScope::Sheet(sheet_id) = &key.scope {
+        for_each_area(object, &mut |area| {
+            cells.push(SheetArea {
+                sheet_id: sheet_id.clone(),
+                area,
+            });
+        });
+    }
+    cells
 }
 
 impl Objects {

@@ -278,7 +278,7 @@ impl ChangesInSteps<'_> {
                 }
                 let named = self.store.headers_after_move(&own.moved)?;
                 self.write_with_names(&[], named, made_by, &mut back.after)?;
-                self.write_in_place(made.left, made_by, WithoutTable::Nothing, &mut back.after)
+                self.write_in_place(&made.left, made_by, WithoutTable::Nothing, &mut back.after)
             }
         }
     }

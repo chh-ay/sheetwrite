@@ -3,8 +3,8 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::Area;
 
+use super::places_after;
 use super::when_made::WhenMade;
-use super::{cells_of_object, places_after};
 use crate::area_index::AreaIndex;
 use crate::cell_block::builder::BlockParts;
 use crate::change::edit_part::{is_joined_when_equal, objects_after, EditPart, InPlaceChange};
@@ -13,6 +13,7 @@ use crate::document::DocumentChanges;
 use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
+use crate::objects::cells_of_object;
 use crate::record::ChangedFields;
 use crate::sheet_area::SheetArea;
 

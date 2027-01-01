@@ -376,6 +376,7 @@ pub use object::patch::ObjectPatch;
 pub use object::refusal::ObjectRefusal;
 pub use object::DocumentObject;
 pub use object_type::ObjectType;
+pub use objects::cells_of_object;
 pub use objects::Objects;
 pub use on_demand_object::BoxedOnDemandObject;
 pub use on_demand_object::OnDemandObject;
@@ -646,9 +647,7 @@ pub use undo_step::undo::UndoPart;
 pub use undo_step::when_made::WhenMade;
 pub use undo_step::PassingChanges;
 pub use undo_step::UndoStep;
-pub use undo_step::{
-    cells_of_object, covered_cells, merges_beside, objects_that_hold, OthersChange,
-};
+pub use undo_step::{covered_cells, merges_beside, objects_that_hold, OthersChange};
 pub use undo_steps::others_cells::OthersCells;
 pub use undo_steps::ActionId;
 pub use undo_steps::AfterRefusal;

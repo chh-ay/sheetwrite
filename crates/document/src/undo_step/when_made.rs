@@ -10,6 +10,7 @@ use crate::change::on_sheet;
 use crate::ids::SheetId;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
+use crate::objects::cells_of_object;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -56,6 +57,12 @@ impl WhenMade {
     /// is to be. A table always comes back, or else its columns get new ids.
     pub(crate) fn has_changed(&self, key: &ObjectKey, now: &ObjectChanges) -> bool {
         key.object_type != ObjectType::Table && self.objects.get(key) != now.get(key)
+    }
+
+    /// Whether the edit had left the object on these cells.
+    pub(crate) fn has_cells(&self, key: &ObjectKey, cells: &[SheetArea]) -> bool {
+        let left = self.objects.get(key).and_then(Option::as_ref);
+        left.is_some_and(|own| cells_of_object(key, own) == cells)
     }
 
     pub(crate) fn taken(&self) -> &[ObjectKey] {

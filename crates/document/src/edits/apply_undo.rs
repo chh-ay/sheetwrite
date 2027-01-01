@@ -24,6 +24,7 @@ use crate::merge::MergeArea;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
+use crate::objects::cells_of_object;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::record;
 use crate::sheet_area::SheetArea;
@@ -31,8 +32,8 @@ use crate::undo_step::already_closed::AlreadyClosed;
 use crate::undo_step::undo::UndoPart;
 use crate::undo_step::when_made::WhenMade;
 use crate::undo_step::{
-    can_cover_cells, cells_of_object, cells_outside, each_once, places_after, places_before,
-    without_covered, LeftOfStep, PartsLeft, UndoStep,
+    can_cover_cells, cells_outside, each_once, places_after, places_before, without_covered,
+    LeftOfStep, PartsLeft, UndoStep,
 };
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -291,16 +292,21 @@ fn without_changed_objects(own: &mut UndoPart, workbook: &impl UndoableWorkbook)
 /// An undo only gives an object back what the edit had taken from it. If it would take cells
 /// away, others have moved the object, and it stays where they have it.
 fn without_objects_moved_by_others(
-    part: &mut EditPart,
+    own: &mut UndoPart,
     workbook: &impl UndoableWorkbook,
     left_out: &mut Vec<SheetArea>,
 ) {
+    let UndoPart { part, when_made } = own;
     let Some(moved) = part.moved() else {
         return;
     };
     let mut stay = Vec::new();
     for (key, _) in part.followed_objects() {
         let cells = workbook.cells_of_object(&key);
+        // My own cut can take a rule along that it was pasted over.
+        if when_made.has_cells(&key, &cells) {
+            continue;
+        }
         // Where two rules had become one, each gets its own cells back.
         let alike = part
             .followed_objects()
@@ -403,7 +409,7 @@ fn make_parts(
         if left.has_met_others && left.is_redo {
             without_changed_objects(&mut own, workbook);
         } else if left.has_met_others {
-            without_objects_moved_by_others(&mut own.part, workbook, &mut all.covered);
+            without_objects_moved_by_others(&mut own, workbook, &mut all.covered);
         }
         // Only what others have made or changed is looked up through them.
         let moved = own.part.moved().filter(|_| left.has_met_others).cloned();

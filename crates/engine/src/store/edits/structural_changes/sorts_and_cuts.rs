@@ -44,7 +44,7 @@ impl CellStore {
                 self.take_back_sorted(sort, &parts[..index], &objects);
                 return Err(refusal);
             }
-            objects.splice(0..0, self.objects_back(&back.moved));
+            objects.splice(0..0, self.objects_back());
         }
 
         back.after.splice(0..0, objects);
@@ -184,7 +184,7 @@ impl CellStore {
 
         // First, so that the move back can be made together with them, and because formulas name
         // a table's columns as they were.
-        let objects = self.objects_back(&back.moved);
+        let objects = self.objects_back();
         back.after.splice(0..0, objects);
         Ok(back)
     }

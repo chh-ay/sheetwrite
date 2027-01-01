@@ -31,7 +31,20 @@ pub(super) fn sent_after(mut author: Workbook, mine: &str, theirs: &str) -> Vec<
 
 #[test]
 fn an_edge_comes_back_and_their_field_stays() {
-    let last_row = || vec![delete("6:6"), pull("B6:D6", "up")];
+    let cut = |source: &str, to: &str| {
+        format!(r#"{{"action":"moveCells","source":"Data!{source}","startCell":"Data!{to}"}}"#)
+    };
+    let last_row = || {
+        vec![
+            delete("6:6"),
+            pull("B6:D6", "up"),
+            cut("B5:B6", "F5"),
+            cut("B4", "F4"),
+            cut("B2:B6", "F2"),
+            cut("B2:D6", "B9"),
+            cut("F1:F5", "B2"),
+        ]
+    };
     for (object_type, object, mine, field, theirs, area) in [
         (
             "table",
@@ -84,6 +97,43 @@ fn an_edge_comes_back_and_their_field_stays() {
 
             workbook.redo(&UndoOptions::default());
             assert_eq!(objects(&workbook, object_type), with_theirs, "{message}");
+        }
+    }
+}
+
+/// My cut takes the rule along that it was pasted over, and brings it back.
+#[test]
+fn a_rule_that_i_pasted_over_comes_back_beside_any_edit_of_others() {
+    let rule =
+        r#"{"id":"o","areas":["B2:B6"],"condition":{"formula":"=B2>1"},"alert":{"style":"stop"}}"#;
+    for source in ["F1:F5", "F1:F2"] {
+        for (theirs, is_of_rule) in [
+            (
+                r#"{"action":"writeCells","target":"Data!H9","values":1}"#.to_owned(),
+                false,
+            ),
+            (
+                change_of("validationRule", r#"{"alert":{"style":"warning"}}"#),
+                true,
+            ),
+        ] {
+            let mine = format!(
+                r#"{{"action":"moveCells","source":"Data!{source}","startCell":"Data!B2"}}"#
+            );
+            let mut workbook = start("validationRule", rule);
+            let before = objects(&workbook, "validationRule");
+            make(&mut workbook, &mine);
+            let sent = sent_after(start("validationRule", rule), &mine, &theirs);
+            workbook.make_confirmed(sent).unwrap();
+
+            let undone = workbook.undo(&UndoOptions::default());
+
+            assert_eq!(codes(&undone), [], "{mine} | {theirs}");
+            let left = objects(&workbook, "validationRule");
+            assert!(left.contains(r#""areas":["B2:B6"]"#), "{left}");
+            assert!(left.contains(r#""formula":"=B2>1""#), "{left}");
+            assert_eq!(left.contains("warning"), is_of_rule, "{left}");
+            assert_eq!(left == before, !is_of_rule, "{left}");
         }
     }
 }

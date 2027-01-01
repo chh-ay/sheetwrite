@@ -21,7 +21,8 @@ use crate::moved_cells::{MadeBy, MovedCells};
 use crate::object::change::ObjectChanges;
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
-use crate::objects::references_of;
+use crate::object_type::ObjectType;
+use crate::objects::{cells_of_object, references_of};
 use crate::sorted_rows::RowOrder;
 
 /// The lines of a sheet that were edited first.
@@ -369,6 +370,17 @@ pub(crate) fn objects_after(
     // The new values follow with the object that each patch keeps.
     let mut patches = Vec::with_capacity(changes.patches.len());
     for patch in &changes.patches {
+        // No cut takes a part of a table, so the table has another size by now, and has moved.
+        let is_left_behind = || {
+            let mut cells = cells_of_object(&patch.key(), patch.whole()).into_iter();
+            cells.any(|own| by_them.cuts_a_part_of(&own))
+        };
+        if patch.key().object_type == ObjectType::Table && patch.has_its_place() && is_left_behind()
+        {
+            is_shortened = true;
+            continue;
+        }
+
         let pieces = pieces_of(patch.scope(), patch.whole());
         is_shortened |= pieces.len() != 1 && patch.has_its_place();
         match pieces.into_iter().next() {

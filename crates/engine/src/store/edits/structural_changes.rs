@@ -7,6 +7,7 @@
 mod pushed_cells;
 mod sorts_and_cuts;
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use rustc_hash::FxHashSet;
@@ -40,7 +41,7 @@ pub(super) struct MadeMove<'p> {
     /// The move back, with what it doesn't restore behind it.
     pub(super) back: MovePart,
     /// What still has to be made behind the move.
-    pub(super) left: &'p [InPlaceChange],
+    pub(super) left: Cow<'p, [InPlaceChange]>,
 }
 
 /// A move back that brings back everything by itself.
@@ -55,8 +56,9 @@ pub(super) const fn back_by(moved: MoveChange) -> MovePart {
 impl CellStore {
     /// Makes only the move of the part.
     ///
-    /// When the document refuses a cut, it is made together with the objects behind it: a
-    /// table can only be cut onto another one if that one goes.
+    /// When the document refuses a cut, it is made together with the objects that come or go
+    /// behind it: a table can only be cut onto another one if that one goes. Objects that only
+    /// change are there either way, so their new fields still follow.
     pub(super) fn make_move_of<'p>(
         &mut self,
         part: &'p MovePart,
@@ -69,9 +71,22 @@ impl CellStore {
                 [InPlaceChange::Objects(behind) | InPlaceChange::FollowedObjects(behind), left @ ..],
             ) if is_cut(&part.moved) && behind.tabs.is_empty() && behind.settings.is_empty() => {
                 let back = self.make_move(&part.moved, &behind.objects, made_by)?;
-                Ok(MadeMove { back, left })
+                let patches = DocumentChanges {
+                    patches: behind.patches.clone(),
+                    ..DocumentChanges::default()
+                };
+                let changed =
+                    (!patches.is_empty()).then_some(InPlaceChange::FollowedObjects(patches));
+                let after_the_move = changed.into_iter().chain(left.iter().cloned());
+                Ok(MadeMove {
+                    back,
+                    left: after_the_move.collect(),
+                })
             }
-            (made, left) => Ok(MadeMove { back: made?, left }),
+            (made, left) => Ok(MadeMove {
+                back: made?,
+                left: Cow::Borrowed(left),
+            }),
         }
     }
 
@@ -117,7 +132,7 @@ impl CellStore {
                     Ok(own) => own.left,
                     Err(refusal) => unreachable!("a move that was made goes back: {refusal:?}"),
                 };
-                self.write_in_place_back(left, WithoutTable::Nothing);
+                self.write_in_place_back(&left, WithoutTable::Nothing);
             }
         }
     }
@@ -293,15 +308,9 @@ impl CellStore {
         self.finish_with_lost(moved, back)
     }
 
-    /// What the move `back` doesn't restore of the objects that the last move changed. A cut can
-    /// be made together with them, so it needs them whole: see [`Self::make_move_of`].
-    fn objects_back(&mut self, back: &MoveChange) -> Option<InPlaceChange> {
-        let moved = self.take_moved_objects()?;
-        let changes = if is_cut(back) {
-            DocumentChanges::from(moved.not_restored_by_moving_back)
-        } else {
-            moved.into_way_back()
-        };
+    /// What the move back doesn't restore of the objects that the last move changed.
+    fn objects_back(&mut self) -> Option<InPlaceChange> {
+        let changes = self.take_moved_objects()?.into_way_back();
         (!changes.is_empty()).then_some(InPlaceChange::FollowedObjects(changes))
     }
 

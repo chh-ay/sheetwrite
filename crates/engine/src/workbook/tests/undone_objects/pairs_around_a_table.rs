@@ -32,8 +32,10 @@ const MINE: [&str; 24] = [
     r#"{"action":"writeCells","target":"Data!B3","values":"Count"}"#,
 ];
 
+type IsStillThere = fn(&Table) -> bool;
+
 /// `AREA` is where the table is after my edit, `LARGER` has more rows and fewer columns.
-const THEIRS: [(&str, fn(&Table) -> bool); 5] = [
+const THEIRS: [(&str, IsStillThere); 5] = [
     (
         r#"{"action":"setObject","sheetName":"Data","type":"table","id":"o","object":{"name":"Orders"}}"#,
         |table| table.name.as_str() == "Orders",

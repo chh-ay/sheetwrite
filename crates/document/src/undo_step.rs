@@ -27,7 +27,7 @@ use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::{for_each_area, references_of, Objects};
+use crate::objects::{cells_of_object, for_each_area, references_of, Objects};
 use crate::record::ChangedFields;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
@@ -84,6 +84,8 @@ pub enum OthersChange {
         key: ObjectKey,
         /// `None` when it was added, replaced or removed.
         fields: Option<ChangedFields>,
+        /// Whether it can be on other cells now.
+        has_new_place: bool,
     },
     /// No step knows yet what to do about them.
     TabsOrSettings,
@@ -178,10 +180,12 @@ impl OthersChange {
         let whole = objects.iter().map(|(key, _)| Self::Object {
             key: key.clone(),
             fields: None,
+            has_new_place: true,
         });
         let changed = patches.iter().map(|patch| Self::Object {
             key: patch.key(),
             fields: Some(patch.fields().clone()),
+            has_new_place: patch.has_its_place(),
         });
         let mut parts: Vec<_> = whole.chain(changed).collect();
         if !tabs.is_empty() || !settings.is_empty() {
@@ -415,11 +419,15 @@ impl UndoOfEdit {
                     })
                     .collect()
             }
-            OthersChange::Object { key, fields } => {
+            OthersChange::Object {
+                key,
+                fields,
+                has_new_place,
+            } => {
                 if self.undo.leave_out(key, fields.as_ref()) {
                     self.changed_by_both.push(key.clone());
                 }
-                if !self.others_objects.contains(key) {
+                if *has_new_place && !self.others_objects.contains(key) {
                     self.others_objects.push(key.clone());
                 }
                 vec![change.clone()]
@@ -1298,15 +1306,6 @@ fn have_same_cells(left: &DocumentObject, right: &DocumentObject) -> bool {
     };
 
     own == other || (covers(&own, &other) && covers(&other, &own))
-}
-
-#[must_use]
-pub fn cells_of_object(key: &ObjectKey, object: &DocumentObject) -> Vec<SheetArea> {
-    let mut cells = Vec::new();
-    if let ObjectScope::Sheet(sheet_id) = &key.scope {
-        for_each_area(object, &mut |area| cells.push(on_sheet(sheet_id, area)));
-    }
-    cells
 }
 
 #[cfg(test)]
