@@ -9,9 +9,11 @@
 //! A spill outside that wants cells which one of them had filled isn't part of it. It is
 //! asked again once that one has its result.
 //!
-//! **Why this ends.** They start again only when the run reached a formula outside. The
-//! set never shrinks, so that happens once for each formula at most. [`super::waits`]
-//! says why each run ends, and its counts start anew with it.
+//! **Why this ends.** They start again only when a formula that joined during the run
+//! leads back to them, and the step that finds this adds it to the set. No formula
+//! leaves the set, so each start has at least one more than the last. A spill that is
+//! asked again runs within the run, before that is decided. [`super::waits`] says why
+//! each run ends, and its counts start anew with it.
 
 use super::spill_order::{cells_in, spill_cells};
 use crate::eval::*;
