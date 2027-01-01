@@ -10,9 +10,10 @@ import type { PaintedStyle } from "#grid/paint/theme";
 import { Pointer } from "#grid/pointer";
 import { oneCell, withoutOverlaps } from "#grid/selection";
 import { type Cell, type GridState, typingIn, WatchedState } from "#grid/state";
+import { fillText, TEXTS } from "#grid/texts";
 import type { Viewport } from "#grid/viewport";
-import type { GridReader, NumbersToShorten } from "#workbook/engine";
-import type { Workbook } from "#workbook/workbook";
+import type { NumbersToShorten } from "#workbook/engine";
+import type { Reopened, Workbook, WorkbookReader } from "#workbook/workbook";
 
 export interface GridParts {
   /** Takes the pointer and the wheel. */
@@ -32,7 +33,7 @@ export class ShownWorkbook {
   readonly pointer: Pointer;
   #picture: Picture;
   readonly #edits: Edits;
-  readonly #reader: GridReader;
+  readonly #reader: WorkbookReader;
   readonly #end = new AbortController();
   readonly #stopListening: () => void;
 
@@ -82,7 +83,11 @@ export class ShownWorkbook {
       (commandId) => void this.run(commandId),
       () => this.pointer.release(),
     );
-    this.#stopListening = workbook.subscribe(cellsChanged);
+    this.#stopListening = workbook.subscribe((reopened) => {
+      cellsChanged();
+      const message = reopened && messageOf(reopened);
+      if (message) this.notices.add({ message, problems: [] });
+    });
 
     const { signal } = this.#end;
     field.addEventListener("keydown", (event) => keyboard.press(event), { signal });
@@ -146,11 +151,11 @@ export class ShownWorkbook {
     };
   }
 
-  view(parts: Uint32Array): Uint8Array {
+  view(parts: Uint32Array): Uint8Array | null {
     return this.workbook.view(this.#reader, this.state.current.sheetId, parts);
   }
 
-  readonly shortenNumbers = (asked: NumbersToShorten): string[] =>
+  readonly shortenNumbers = (asked: NumbersToShorten): string[] | null =>
     this.workbook.shortenNumbers(asked);
 
   /** Answers may still come, and nobody draws them any more. */
@@ -171,8 +176,19 @@ function lookOf(workbook: Workbook, sheetId: string, { row, column }: Cell): Pai
   const reader = workbook.openReader();
   try {
     const packed = workbook.view(reader, sheetId, Uint32Array.of(1, 1, row, column));
-    return JSON.parse(ShownCells.read(packed)[0]?.lookAt(0) ?? "{}");
+    return JSON.parse((packed && ShownCells.read(packed)[0]?.lookAt(0)) ?? "{}");
   } finally {
     workbook.closeReader(reader);
   }
+}
+
+/** Nothing has to be told when nothing is missing. */
+function messageOf({ writtenAt, missingCount }: Reopened): string | null {
+  const { cantReopen, reopened, reopenedWithoutOne } = TEXTS.notices;
+  if (!writtenAt) return cantReopen;
+  if (missingCount === 0) return null;
+  return fillText(missingCount === 1 ? reopenedWithoutOne : reopened, {
+    time: writtenAt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }),
+    count: missingCount.toLocaleString(),
+  });
 }

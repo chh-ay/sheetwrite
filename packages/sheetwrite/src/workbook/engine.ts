@@ -36,9 +36,20 @@ export class Engine {
   readonly #sheets = new Map<string, number>();
   readonly #merges = new Map<string, { json: string; areas: readonly string[] }>();
 
+  #hasStopped = false;
+
   private constructor(instance: EngineInstance) {
     this.#instance = instance;
+    // A later error can take the place of the first one, so each call is looked at.
+    instance.onFailedCall((error) => {
+      this.#hasStopped ||= instance.firstPanic() !== undefined || isStop(error);
+    });
     this.store = new instance.CellStore();
+  }
+
+  /** After a fault in Rust, its memory is half written, and no answer can be trusted any more. */
+  get hasStopped(): boolean {
+    return this.#hasStopped;
   }
 
   static async start(): Promise<Engine> {
@@ -141,10 +152,19 @@ export class Engine {
   }
 
   close(): void {
-    this.#formatter?.free();
-    this.store.free();
+    if (!this.#hasStopped) {
+      this.#formatter?.free();
+      this.store.free();
+    }
     this.#instance.retire();
   }
+}
+
+/** A mistake in Rust, or a stack that ran out. Firefox has an error of its own for the second. */
+function isStop(error: unknown): boolean {
+  if (error instanceof WebAssembly.RuntimeError) return true;
+  if (!(error instanceof Error) || !error.stack?.includes("wasm")) return false;
+  return /call stack|too much recursion/i.test(error.message);
 }
 
 /** The engine's number for a cell without a value. */

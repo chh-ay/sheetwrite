@@ -586,7 +586,7 @@ test("after cells have moved, a selection has to be made anew before something i
   await expect(notices.locator("p")).toHaveCount(2);
   await page.keyboard.type("x");
   await page.keyboard.press("Enter");
-  await expect(notices).toContainText("“x” was not entered, because the cells have moved");
+  await expect(notices).toContainText("“x” was not entered, because its cell may be another one");
   expect(await cellText(page, "D5")).toBe("403");
 
   await pressCell(page, "D6");
@@ -618,7 +618,9 @@ for (const act of ["x and Enter", "x and Ctrl+Enter", "Delete", "a paste"]) {
     if (act === "Delete") await page.keyboard.press("Delete");
     if (act === "a paste") await page.keyboard.press("ControlOrMeta+v");
     const notices = page.locator(first).getByRole("status");
-    await expect(notices).toContainText("because the cells have moved or been merged since");
+    await expect(notices).toContainText(
+      act.startsWith("x") ? "its cell may be another one" : "Select them again.",
+    );
     expect(await mergedTexts(page)).toEqual(["Order 3", "403"]);
 
     if (act.startsWith("x")) {
@@ -641,7 +643,7 @@ test("a text stays open when its cell gets merged, and is offered again after En
 
   await page.keyboard.press("Enter");
   const notices = page.locator(first).getByRole("status");
-  await expect(notices).toContainText("“half” was not entered, because the cells have moved or");
+  await expect(notices).toContainText("“half” was not entered, because its cell may be another");
   expect(await mergedTexts(page)).toEqual(["Order 3", "403"]);
 });
 
@@ -661,7 +663,7 @@ test("a text that waits behind a formula isn't written under a merge that came m
     firstLook!.workbook.releaseAnswers();
   });
   const notices = page.locator(first).getByRole("status");
-  await expect(notices).toContainText("“later” was not entered, because the cells have moved or");
+  await expect(notices).toContainText("“later” was not entered, because its cell may be another");
   expect(await cellText(page, "D4")).toBe("403");
 });
 
@@ -679,7 +681,7 @@ test("a press on a cell whose merge isn't drawn yet writes nothing into another 
   await page.keyboard.press("Enter");
   await page.evaluate(() => Reflect.get(globalThis, "release")());
   const notices = page.locator(first).getByRole("status");
-  await expect(notices).toContainText("“x” was not entered, because the cells have moved or");
+  await expect(notices).toContainText("“x” was not entered, because its cell may be another");
   expect(await mergedTexts(page)).toEqual(["Order 3", "403"]);
 });
 
@@ -694,7 +696,7 @@ for (const text of ["x", "=1+1"]) {
     await page.keyboard.press("ControlOrMeta+Enter");
     const notices = page.locator(first).getByRole("status");
     await expect(notices).toContainText(
-      `“${text}” was not entered, because the cells have moved or`,
+      `“${text}” was not entered, because its cell may be another`,
     );
     await expect(notices).not.toContainText("version");
     expect([...(await mergedTexts(page)), await cellText(page, "B6")]).toEqual([
@@ -787,7 +789,7 @@ test("a press chooses what the picture shows, also when the cells have moved alr
   await page.keyboard.press("Enter");
   await page.evaluate(() => Reflect.get(globalThis, "release")());
   const notices = page.locator(first).getByRole("status");
-  await expect(notices).toContainText("“now” was not entered, because the cells have moved");
+  await expect(notices).toContainText("“now” was not entered, because its cell may be another");
   expect([await cellText(page, "D5"), await cellText(page, "D6")]).toEqual(["403", "503"]);
 
   await pressCell(page, "D6");

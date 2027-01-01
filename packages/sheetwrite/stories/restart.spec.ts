@@ -1,0 +1,240 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { copyText, first, middleOf, nextFrame, openStory, ROW_HEIGHT, textAt } from "./story.js";
+
+/** Cells are named as in Excel, such as `B8`. */
+const placeOf = (cell: string) => middleOf(Number(cell.slice(1)) - 1, cell.charCodeAt(0) - 65);
+const pressCell = (page: Page, cell: string) =>
+  page.locator(first).click({ position: placeOf(cell) });
+const cellText = (page: Page, cell: string) =>
+  textAt(page, Number(cell.slice(1)) - 1, cell.charCodeAt(0) - 65);
+
+const notices = (page: Page) => page.locator(first).getByRole("status");
+const field = (page: Page) => page.locator(`${first} textarea`);
+const engineCount = (page: Page) => page.evaluate(() => firstLook!.workbook.engineCount);
+
+/** A change that is gone after the stop, so that the person has to be told. */
+async function changeOnce(page: Page): Promise<void> {
+  await pressCell(page, "G2");
+  await page.keyboard.type("gone");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "G2")).toBe("gone");
+}
+
+const ONE_MISSING = "one change made after that is missing";
+
+/** When the engine stops: each of them has been a fault of today's grid once. */
+const moments: Record<string, (page: Page, act: () => Promise<void>) => Promise<void>> = {
+  "before it, and is back": async (page, act) => {
+    await page.evaluate(() => firstLook!.workbook.stopEngine());
+    await page.mouse.wheel(0, ROW_HEIGHT);
+    await expect.poll(() => engineCount(page)).toBe(2);
+    await page.mouse.wheel(0, -ROW_HEIGHT);
+    await nextFrame(page);
+    await act();
+  },
+  "before it, and isn't back yet": async (page, act) => {
+    await page.evaluate(() => {
+      firstLook!.workbook.holdEngine();
+      firstLook!.workbook.stopEngine();
+    });
+    await act();
+    await nextFrame(page);
+    await page.evaluate(() => firstLook!.workbook.releaseEngine());
+  },
+  "in it": async (page, act) => {
+    await page.evaluate(() => firstLook!.workbook.stopEngine());
+    await act();
+  },
+};
+
+/** What is under way. Afterwards each text is in its cell, in the field or in a message. */
+const acts: Record<string, { act: (page: Page) => Promise<void>; texts: readonly string[] }> = {
+  "a typed text": {
+    act: async (page) => {
+      await page.keyboard.type("precious");
+      await page.keyboard.press("Enter");
+    },
+    texts: ["precious"],
+  },
+  "a formula with two texts behind it": {
+    act: async (page) => {
+      await page.keyboard.type("=1+1");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("second");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("third");
+      await page.keyboard.press("Enter");
+    },
+    texts: ["=1+1", "second", "third"],
+  },
+  "a half-typed text": {
+    act: async (page) => {
+      await page.keyboard.type("half");
+    },
+    texts: ["half"],
+  },
+};
+
+const inField = (page: Page) => field(page).inputValue();
+
+for (const [moment, stop] of Object.entries(moments)) {
+  for (const [name, { act, texts }] of Object.entries(acts)) {
+    test(`${name} isn't lost when the engine stops ${moment}`, async ({ page }) => {
+      await openStory(page);
+      await changeOnce(page);
+      await pressCell(page, "D5");
+      await nextFrame(page);
+
+      await stop(page, () => act(page));
+      await page.evaluate(() => firstLook!.workbook.edit([]));
+      await expect.poll(() => engineCount(page)).toBe(2);
+      await expect(notices(page)).toContainText(ONE_MISSING);
+      await nextFrame(page);
+
+      const cells = await Promise.all(["D5", "D6", "D7"].map((cell) => cellText(page, cell)));
+      const told = await notices(page).innerText();
+      const places = [...cells, await inField(page), told].join("\n");
+      // A formula that was entered shows its result.
+      for (const text of texts) {
+        expect(places.includes(text) || (text === "=1+1" && cells.includes("2"))).toBe(true);
+      }
+      expect(await cellText(page, "G2")).toBe("Order 2");
+    });
+  }
+
+  for (const key of ["Delete", "ControlOrMeta+b", "ControlOrMeta+v", "ControlOrMeta+z"]) {
+    test(`${key} is made in the cells one sees or not at all when the engine stops ${moment}`, async ({
+      page,
+    }) => {
+      await openStory(page);
+      await copyText(page, "pasted");
+      await changeOnce(page);
+      await pressCell(page, "D5");
+      await nextFrame(page);
+
+      await stop(page, () => page.keyboard.press(key));
+      await page.evaluate(() => firstLook!.workbook.edit([]));
+      await expect.poll(() => engineCount(page)).toBe(2);
+      await expect(notices(page)).toContainText(ONE_MISSING);
+      await nextFrame(page);
+
+      expect([await cellText(page, "D4"), await cellText(page, "D6")]).toEqual(["403", "603"]);
+      if (moment !== "before it, and is back") expect(await cellText(page, "D5")).toBe("503");
+    });
+  }
+}
+
+test("scrolling and selecting go on over a stop, and nothing is said when nothing is missing", async ({
+  page,
+}) => {
+  await openStory(page);
+  await pressCell(page, "B2");
+  await page.evaluate(() => {
+    firstLook!.workbook.holdEngine();
+    firstLook!.workbook.stopEngine();
+  });
+  await page.mouse.wheel(0, 3 * ROW_HEIGHT);
+  await nextFrame(page);
+  // One still sees the old picture, and presses in it.
+  await pressCell(page, "C4");
+  await page.keyboard.press("Shift+ArrowDown");
+  expect(await page.evaluate(() => firstLook!.selected)).toEqual(["C4:C5", "C4"]);
+
+  await page.evaluate(() => firstLook!.workbook.releaseEngine());
+  await expect.poll(() => engineCount(page)).toBe(2);
+  await page.mouse.wheel(0, 3 * ROW_HEIGHT);
+  await nextFrame(page);
+  await pressCell(page, "C4");
+  expect(await page.evaluate(() => firstLook!.selected)).toEqual(["C7", "C7"]);
+  await expect(notices(page)).toBeEmpty();
+});
+
+test("both grids on a workbook go on, and the app's own listener can't prevent it", async ({
+  page,
+}) => {
+  await openStory(page);
+  const reported: string[] = [];
+  page.on("pageerror", ({ message }) => reported.push(message));
+  await page.evaluate(() => {
+    firstLook!.workbook.subscribe(() => {
+      throw new Error("the app's own");
+    });
+  });
+  await changeOnce(page);
+  await page.evaluate(() => firstLook!.workbook.stopEngine());
+  await pressCell(page, "D5");
+  await page.keyboard.press("Delete");
+  await expect.poll(() => engineCount(page)).toBe(2);
+  await pressCell(page, "D5");
+  await page.keyboard.type("after");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "D5")).toBe("after");
+
+  await nextFrame(page);
+  const [one, other] = await page.evaluate(() =>
+    ["#first canvas", "#second canvas"].map((canvas) =>
+      document.querySelector<HTMLCanvasElement>(canvas)!.toDataURL(),
+    ),
+  );
+  expect(one).toBe(other);
+  expect(reported.filter((message) => message === "the app's own").length).toBeGreaterThan(1);
+});
+
+test("an app that edits while the workbook is being opened again gets one answer", async ({
+  page,
+}) => {
+  await openStory(page);
+  const answers = await page.evaluate(async () => {
+    const { workbook } = firstLook!;
+    const write = (target: string) =>
+      workbook.edit([{ action: "writeCells", target: `Data!${target}`, values: 1 }]);
+    workbook.holdEngine();
+    workbook.stopEngine();
+    const stopped = write("D5");
+    const waiting = write("D6");
+    setTimeout(() => workbook.releaseEngine(), 50);
+    return [await stopped, await waiting].map(({ status }) => status);
+  });
+  expect(answers).toEqual(["refused", "changed"]);
+  expect([await cellText(page, "D5"), await cellText(page, "D6")]).toEqual(["503", "1"]);
+});
+
+test("an engine that stops at every picture isn't opened for ever", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "D5");
+  await page.evaluate(() => {
+    const { workbook } = firstLook!;
+    const stopAgain = () => workbook.stopEngine();
+    workbook.subscribe(stopAgain);
+    workbook.stopEngine();
+  });
+  await page.mouse.wheel(0, ROW_HEIGHT);
+  await expect(notices(page)).toContainText("can't be opened again");
+  await nextFrame(page);
+  expect(await engineCount(page)).toBe(3);
+
+  await pressCell(page, "D5");
+  await page.keyboard.type("kept");
+  await page.keyboard.press("Enter");
+  await expect(notices(page)).toContainText("“kept” was not entered");
+  expect(await engineCount(page)).toBe(3);
+});
+
+test("a workbook that is closed while its engine is opened again leaves none behind", async ({
+  page,
+}) => {
+  await openStory(page);
+  const status = await page.evaluate(async () => {
+    const { workbook, other, first } = firstLook!;
+    await first.show(other);
+    workbook.holdEngine();
+    workbook.stopEngine();
+    const stopped = workbook.edit([{ action: "writeCells", target: "Data!D5", values: 1 }]);
+    const closed = workbook.close();
+    workbook.releaseEngine();
+    await closed;
+    return (await stopped).status;
+  });
+  expect(status).toBe("refused");
+});

@@ -17,7 +17,7 @@ export interface PaintedCell {
   readonly isCovered: boolean;
 }
 
-export type ShortenNumbers = (asked: NumbersToShorten) => readonly string[];
+export type ShortenNumbers = (asked: NumbersToShorten) => readonly string[] | null;
 
 /** The engine's text for a number that can't be shown, such as a date before 1900. */
 const NOTHING_FITS = "#";
@@ -26,13 +26,14 @@ const MINUS_SIGN_PLACES = 0.75;
 
 /**
  * A number must not lose digits at the edge of its cell, because what is left would be another
- * number. So a General number is shortened, and all others show `####`, as in Excel.
+ * number. So a General number is shortened, and all others show `####`, as in Excel. `null` when
+ * the engine has stopped.
  */
 export function fitNumbers(
   cells: PaintedCell[],
   pen: Pen,
   shortenNumbers: ShortenNumbers,
-): PaintedCell[] {
+): PaintedCell[] | null {
   let tight: { readonly index: number; readonly places: number }[] = [];
   const fillWithHashes = (index: number): void => {
     const cell = cells[index]!;
@@ -70,6 +71,8 @@ export function fitNumbers(
       locales: asked.map(({ index }) => cells[index]!.generalLocale ?? ""),
       places: asked.map(({ places }) => places),
     });
+    if (!texts) return null;
+
     // In some fonts another digit is wider than 0, or the sign than usual.
     tight = asked.flatMap(({ index, places }, at) => {
       const cell = { ...cells[index]!, text: texts[at]! };
