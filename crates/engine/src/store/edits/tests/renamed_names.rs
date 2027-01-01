@@ -56,8 +56,8 @@ fn sales_called(name: &str) -> String {
 }
 
 /// The table under this name and a name of the workbook, in one change.
-fn confirm_together(store: &mut CellStore, table: &str, name: &str) {
-    let table: Table = from_json(&table_called(table)).unwrap();
+fn confirm_together(store: &mut CellStore, table_name: &str, name: &str) {
+    let table: Table = from_json(&table_called(table_name)).unwrap();
     let changes = ObjectChanges::new(vec![
         ObjectChange::Put {
             scope: ObjectScope::Sheet(SheetId::new("s1").unwrap()),

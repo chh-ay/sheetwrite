@@ -149,12 +149,12 @@ impl<'a> RenamedNames<'a> {
     }
 
     /// The definition that a use means, of those in the scopes `defining`.
-    fn meant<'s>(
+    fn meant(
         self,
-        defining: &'s [ObjectScope],
+        defining: &[ObjectScope],
         form: Form,
         on: Option<SheetHandle>,
-    ) -> Option<&'s ObjectScope> {
+    ) -> Option<&ObjectScope> {
         let read_on = match form {
             Form::Alone => on,
             Form::OnSheet(sheet) => Some(sheet),

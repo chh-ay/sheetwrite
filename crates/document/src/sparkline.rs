@@ -231,11 +231,11 @@ impl FollowsCells for SparklineGroup {
             let after = reference.with_name(change);
             after.unwrap_or_else(|| reference.clone())
         };
-        let sparklines = self.sparklines.0.iter().map(|sparkline| Sparkline {
+        let with_names = self.sparklines.0.iter().map(|sparkline| Sparkline {
             cell: sparkline.cell,
             source: changed(&sparkline.source),
         });
-        let sparklines = Sparklines(sparklines.collect());
+        let sparklines = Sparklines(with_names.collect());
         Some(Self {
             sparklines,
             dates: self.dates.as_ref().map(changed),
