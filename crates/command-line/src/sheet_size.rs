@@ -3,6 +3,7 @@
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos};
+use sheetwrite_document::AreaIndex;
 
 use crate::workbook_file::WorkbookFile;
 
@@ -58,57 +59,13 @@ pub(crate) fn sizes_with_formats(
     let mut sizes = sizes_of_sheets(workbook);
     for (index, (size, sheet)) in sizes.iter_mut().zip(&workbook.sheets).enumerate() {
         let on_sheet = typed.iter().filter(|(place, _)| *place == index);
-        let areas = AreasByRow::new(on_sheet.map(|(_, area)| *area));
+        let areas: AreaIndex = on_sheet.map(|(_, area)| *area).collect();
+        let is_typed = |at| areas.meeting(Area::new(at, at)).next().is_some();
         for (at, _, _) in sheet.formatted_cells() {
-            if !size.holds(at) && (sheet.protection.is_some() || areas.contain(at)) {
+            if !size.holds(at) && (sheet.protection.is_some() || is_typed(at)) {
                 size.grow_to(at);
             }
         }
     }
     sizes
 }
-
-/// A file can have a million cells with a format, and a list thousands of edits. So a cell asks
-/// only the areas that reach its row.
-struct AreasByRow {
-    /// By their first row. The middle one is the top of a search tree, with the halves beside it
-    /// below it. Each has the last row that its part of the tree reaches.
-    areas: Vec<(Area, u32)>,
-}
-
-impl AreasByRow {
-    fn new(typed: impl Iterator<Item = Area>) -> Self {
-        let mut areas: Vec<(Area, u32)> = typed.map(|area| (area, 0)).collect();
-        areas.sort_unstable_by_key(|(area, _)| area.first().row.index());
-        set_reach(&mut areas);
-        Self { areas }
-    }
-
-    fn contain(&self, at: CellPos) -> bool {
-        one_contains(&self.areas, at)
-    }
-}
-
-fn set_reach(areas: &mut [(Area, u32)]) -> u32 {
-    let (before, rest) = areas.split_at_mut(areas.len() / 2);
-    let Some(((area, reach), after)) = rest.split_first_mut() else {
-        return 0;
-    };
-    let below = set_reach(before).max(set_reach(after));
-    *reach = area.last().row.index().max(below);
-    *reach
-}
-
-fn one_contains(areas: &[(Area, u32)], at: CellPos) -> bool {
-    let (before, rest) = areas.split_at(areas.len() / 2);
-    let Some(((area, reach), after)) = rest.split_first() else {
-        return false;
-    };
-    at.row.index() <= *reach
-        && (area.contains(at)
-            || one_contains(before, at)
-            || (area.first().row <= at.row && one_contains(after, at)))
-}
-
-#[cfg(test)]
-mod tests;
