@@ -54,7 +54,8 @@ struct CellWrite<'c> {
 
 type PlacesOnSheet = (SheetHandle, Vec<Place>);
 
-/// Fewer cells are marked one by one, which says more exactly what has changed.
+/// Fewer cells are marked one by one. After one marked area, the sheet's other marks are areas
+/// too, and more than [`MAX_DIRTY_RECTS`] of them are joined over cells that haven't changed.
 const CELLS_IN_RUNS_MIN: usize = 1_000;
 
 /// Cells that lie one below the other, each run as one area. `None` for too many runs.

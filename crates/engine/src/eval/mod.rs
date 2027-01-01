@@ -615,6 +615,7 @@ impl CellStore {
             Ast::Parameter { .. } | Ast::RegexPattern(_) | Ast::Lambda(_) => {
                 self.eval_analysis_node_family(ast, pass)
             }
+            // `eval_operand` reads a number, and both kinds of cell below, the same way.
             Ast::Num(number) => Value::number(*number),
             Ast::Str(text) => Value::Text(std::rc::Rc::clone(text)),
             Ast::Bool(value) => Value::Bool(*value),
