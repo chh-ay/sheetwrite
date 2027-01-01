@@ -67,7 +67,7 @@ fn lock_state(result: Value) -> LockState {
     clippy::wildcard_enum_match_arm,
     reason = "a node that nobody has checked isn't safe"
 )]
-fn names_all(node: &Ast) -> bool {
+pub(crate) fn names_all(node: &Ast) -> bool {
     match node {
         Ast::Num(_)
         | Ast::Str(_)

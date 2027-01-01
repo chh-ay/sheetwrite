@@ -5,7 +5,7 @@ mod data_model;
 mod date_shift;
 pub mod export;
 #[cfg(test)]
-mod export_tests;
+pub(crate) mod export_tests;
 mod formulas;
 mod linked_workbooks;
 #[cfg(test)]
