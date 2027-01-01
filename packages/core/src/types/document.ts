@@ -897,6 +897,16 @@ export interface XlsxSourceDataModel {
   /** The hidden names that name each worksheet table the model loads (`_xlcn.` names). */
   readonly names: readonly XlsxSourceDefinedName[];
   /**
+   * The names at import of the columns of each `worksheetTable`. Excel's model keeps the table of
+   * a deleted sheet, and nothing else knows its columns then. A column of the model that isn't
+   * here is only in the model.
+   */
+  readonly columns: readonly {
+    readonly table: string;
+    readonly column: string;
+    readonly name: string;
+  }[];
+  /**
    * The columns of the model, and their summaries such as `SUM`, that its pivots needed at import.
    * While they need no others, Excel's model has everything.
    */

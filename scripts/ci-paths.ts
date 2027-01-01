@@ -64,8 +64,6 @@ const RULES: readonly (readonly [RegExp, readonly JobGroup[]])[] = [
   [/^bench\//, ["unit", "bench", "docs"]],
   [/^docs\/src\/content\//, ["unit", "docs", "browser-sample"]],
   [/^docs\//, ["unit", "docs", "browser"]],
-  // The xlsx crate compiles this list in.
-  [/^packages\/xlsx\/src\/model\/dax-functions\.ts$/, EVERYTHING],
   [/^packages\//, WITHOUT_RUST],
   // The exports are the packages' interface to the engine.
   [/^crates\/wasm\//, EVERYTHING],

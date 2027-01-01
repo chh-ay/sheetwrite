@@ -749,6 +749,86 @@ describe("saved query collaboration", () => {
   });
 });
 
+it("has Excel's kept data model and the objects over it back after an undo, and a redo", () => {
+  const name = "xl/model/item.data";
+  const kept: Workbook["xlsxSource"] = {
+    parts: [
+      {
+        name,
+        contentType: "application/vnd.openxmlformats-officedocument.model+data",
+        method: 0,
+        crc32: 0,
+        uncompressedSize: 3,
+        data: "AQID",
+      },
+    ],
+    graphs: [
+      {
+        owner: "workbook",
+        type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/model",
+        target: name,
+        parts: [name],
+        dependencies: [],
+        dataModel: {
+          digest: "0123456789abcdef",
+          tables: [{ id: "orders", name: "orders", connection: "WorksheetConnection_Data!orders" }],
+          relationships: [],
+          names: [],
+          columns: [],
+          needs: [],
+          pivots: [],
+        },
+      },
+    ],
+  };
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const grid = buildGrid(host, {
+    workbook: {
+      ...workbook(),
+      activeSheet: "other",
+      xlsxSource: kept,
+      dataModel: { relationships: [orders_to_customers], measures: [revenue_measure] },
+    },
+  });
+  grids.push(grid);
+  /** The saved document. An undo may list a sheet's tables in another order. */
+  const saved = () => {
+    const document = grid.store.exportSnapshot?.();
+    if (!document) throw new Error("snapshot export is required");
+    const in_order = (tables: WorkbookTable[]) =>
+      tables.toSorted((left, right) => left.id.localeCompare(right.id));
+    const sheets = document.sheets.map((sheet) =>
+      sheet.tables ? { ...sheet, tables: in_order(sheet.tables) } : sheet,
+    );
+    return { ...document, sheets };
+  };
+
+  const edits: DocumentOp[][] = [
+    [{ op: "setMeasure", measure: { ...revenue_measure, id: "twice", name: "Twice" } }],
+    [{ op: "removeMeasure", id: revenue_measure.id }],
+    [{ op: "updateTable", sheet: "data", tableId: "orders", patch: { name: "Sales" } }],
+    [{ op: "removeTable", sheet: "data", tableId: "orders" }],
+    [
+      { op: "removeRelationship", id: orders_to_customers.id },
+      { op: "removeTable", sheet: "data", tableId: "customers" },
+    ],
+    [{ op: "removeSheet", sheet: "data" }],
+  ];
+  for (const patches of edits) {
+    const before = saved();
+    expect(grid.applyTransaction({ patches }).status).toBe("applied");
+    const after = saved();
+    expect(after).not.toEqual(before);
+    expect(after.workbook.xlsxSource?.parts).toEqual(kept.parts);
+    grid.undo();
+    expect(saved()).toEqual(before);
+    grid.redo();
+    expect(saved()).toEqual(after);
+    grid.undo();
+  }
+});
+
 describe("kept Power Query members on a retained graph", () => {
   const snapshot_with = (unsupported_queries: unknown): unknown => ({
     schemaVersion: 2,

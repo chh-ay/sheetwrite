@@ -26,6 +26,7 @@ import { serialIsoDate } from "../format.js";
 import type { OpcPackage } from "../opc.js";
 import type { PivotSheetCells } from "../pivot-cells.js";
 import { SLICER_CACHE_REL, TIMELINE_CACHE_REL } from "../pivot-slicers.js";
+import { pivotSourceExists } from "../pivot-source.js";
 import {
   PAGE_FILTER_COLUMN_WIDTH,
   PAGE_FILTER_GAP_ROWS,
@@ -735,7 +736,10 @@ export async function modelPivotReader(
       const name = decoded_attribute(table, "name") ?? "";
       const meta = saved.find(
         (candidate) =>
-          !matched.has(candidate) && "model" in candidate.source && candidate.name === name,
+          !matched.has(candidate) &&
+          "model" in candidate.source &&
+          candidate.name === name &&
+          pivotSourceExists(snapshot, candidate),
       );
       if (meta) return saved_pivot(table, cache, meta);
       if (model === undefined) return "it reads a data model that Sheetwrite does not import";

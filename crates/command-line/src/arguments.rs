@@ -76,9 +76,13 @@ pub(crate) struct EditArguments {
     #[arg(long, value_name = "FILE")]
     pub(crate) edits: PathBuf,
 
-    /// Write to protected sheets too
-    #[arg(long)]
-    pub(crate) ignore_protection: bool,
+    /// Edit the locked cells of this protected sheet too; the saved file stays protected
+    #[arg(long, value_name = "SHEET")]
+    pub(crate) unlock: Vec<String>,
+
+    /// A file with the password of the sheets to unlock, or - for standard input
+    #[arg(long, value_name = "FILE", requires = "unlock")]
+    pub(crate) password_file: Option<PathBuf>,
 
     #[command(flatten)]
     pub(crate) save: SaveArguments,

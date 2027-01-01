@@ -1,7 +1,8 @@
 //! Each reader answers `None` for a malformed payload.
 
 use sheetwrite_document::{
-    CellText, FiniteNumber, OneOrMorePivotItems, PivotItemChoice, PivotItems, ScalarValue,
+    CellText, ColumnId, FiniteNumber, ObjectId, OneOrMorePivotItems, PivotItemChoice, PivotItems,
+    ScalarValue,
 };
 
 use super::*;
@@ -335,9 +336,10 @@ impl Payload<'_> {
 
                 let mut fields = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let table = self.text()?;
-                    let column = self.text()?;
-                    fields.push(ColumnRef { table, column });
+                    fields.push(ModelColumn {
+                        table_id: ObjectId::new(&self.text()?)?,
+                        column_id: ColumnId::new(&self.text()?)?,
+                    });
                 }
                 Some(SourceRef::Model { table, fields })
             }
