@@ -82,10 +82,56 @@ macro_rules! checked_list {
             fn write(&self, out: &mut String) {
                 $crate::record::write_list(out, &self.0);
             }
+
+            #[cfg(test)]
+            fn typescript(types: &mut $crate::record::TypeScript) -> String {
+                let item = <$item as $crate::record::Record>::typescript(types);
+                format!("readonly {item}[]")
+            }
         }
     };
 }
 pub(crate) use checked_list;
+
+/// As `record!`, but every field can be left out, and then has its value from `Default`.
+macro_rules! options {
+    ($(#[$attribute:meta])* $options:ident {
+        $($(#[$field_attribute:meta])* $field:ident: $type:ty = $name:literal),* $(,)?
+    }) => {
+        $(#[$attribute])*
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct $options {
+            $($(#[$field_attribute])* pub $field: $type),*
+        }
+
+        impl $crate::record::Record for $options {
+            fn read(input: &mut $crate::record::Input<'_, '_>) -> Self {
+                let fields = $crate::record::Fields::open(input, &[$($name),*]);
+                let usual = Self::default();
+                Self {
+                    $($field: fields.field::<Option<$type>>($name).unwrap_or(usual.$field)),*
+                }
+            }
+
+            fn write(&self, out: &mut String) {
+                let usual = Self::default();
+                let mut object = $crate::record::ObjectWriter::open(out);
+                $(if self.$field != usual.$field {
+                    object.field_always($name, &self.$field);
+                })*
+                object.close();
+            }
+
+            #[cfg(test)]
+            fn typescript(types: &mut $crate::record::TypeScript) -> String {
+                types.interface(stringify!($options), |own| {
+                    vec![$($crate::record::Field::of::<Option<$type>>($name, own)),*]
+                })
+            }
+        }
+    };
+}
+pub(crate) use options;
 
 /// An object with exactly one of these members, which says what it is. As in
 /// every record, a member that is `null` counts as left out. The

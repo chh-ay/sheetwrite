@@ -18,7 +18,7 @@ use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
-use crate::record::record;
+use crate::record::options;
 use crate::sheet_area::SheetArea;
 use crate::undo_step::undo::UndoPart;
 use crate::undo_step::{LeftOfStep, UndoStep};
@@ -47,7 +47,7 @@ impl From<ChangeRefusal> for NotMade {
     }
 }
 
-record! {
+options! {
     UndoOptions {
         on_refused_cell: OnRefusedCell = "onRefusedCell",
         /// For this call, besides those of the workbook.

@@ -472,6 +472,8 @@ pub use record::Input;
 pub use record::OnDemandCode;
 pub use record::Record;
 pub use record::RecordError;
+#[cfg(test)]
+pub use record::TypeScript;
 pub use saved_query::CsvSource;
 pub use saved_query::Delimiter;
 pub use saved_query::HostSource;

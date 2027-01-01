@@ -9,6 +9,8 @@ mod choice;
 mod numbers;
 mod positions;
 mod shapes;
+#[cfg(test)]
+mod typescript;
 
 pub(crate) use choice::choice;
 pub(crate) use choice::Choice;
@@ -19,6 +21,11 @@ pub(crate) use numbers::write_whole_number;
 pub(crate) use shapes::checked_list;
 pub(crate) use shapes::checked_text;
 pub(crate) use shapes::one_of;
+pub(crate) use shapes::options;
+#[cfg(test)]
+pub(crate) use typescript::Field;
+#[cfg(test)]
+pub use typescript::TypeScript;
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -101,6 +108,15 @@ pub trait Record: Sized {
 
     fn is_left_out(&self) -> bool {
         false
+    }
+
+    /// Its type in TypeScript. The types that it is made of are declared in `types`.
+    #[cfg(test)]
+    fn typescript(_types: &mut TypeScript) -> String {
+        panic!(
+            "{} needs its type in TypeScript",
+            std::any::type_name::<Self>()
+        )
     }
 }
 
@@ -676,6 +692,11 @@ impl Record for String {
     fn write(&self, out: &mut String) {
         write_string(out, self);
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut TypeScript) -> String {
+        "string".to_owned()
+    }
 }
 
 /// Every flag is named so that `false` is the usual case, which is left out.
@@ -698,6 +719,11 @@ impl Record for bool {
     fn is_left_out(&self) -> bool {
         !self
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut TypeScript) -> String {
+        "boolean".to_owned()
+    }
 }
 
 impl<T: Record> Record for Option<T> {
@@ -716,6 +742,11 @@ impl<T: Record> Record for Option<T> {
 
     fn is_left_out(&self) -> bool {
         self.is_none()
+    }
+
+    #[cfg(test)]
+    fn typescript(types: &mut TypeScript) -> String {
+        T::typescript(types)
     }
 }
 
@@ -752,6 +783,13 @@ macro_rules! record {
             fn is_left_out(&self) -> bool {
                 Self::CAN_BE_LEFT_OUT
                     $(&& $crate::record::Record::is_left_out(&self.$field))*
+            }
+
+            #[cfg(test)]
+            fn typescript(types: &mut $crate::record::TypeScript) -> String {
+                types.interface(stringify!($record), |own| {
+                    vec![$($crate::record::Field::of::<$type>($name, own)),*]
+                })
             }
         }
     };
