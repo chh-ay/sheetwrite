@@ -1344,6 +1344,15 @@ mod tests {
                 "=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(1)",
                 "=_xlfn.LAMBDA(_xlpm.a,_xlop.b,IF(_xlfn.ISOMITTED(_xlpm.b),_xlpm.a,_xlpm.a+_xlpm.b))(1)",
             ),
+            // These names differ, though `=` calls their texts equal.
+            (
+                "=LET(Maße,1,MASSE+Maße)",
+                "=_xlfn.LET(_xlpm.Maße,1,MASSE+_xlpm.Maße)",
+            ),
+            (
+                "=LAMBDA(a,[e\u{301}],e\u{301}+a)",
+                "=_xlfn.LAMBDA(_xlpm.a,_xlop.e\u{301},_xlpm.e\u{301}+_xlpm.a)",
+            ),
             (
                 "=SUM(A1)+FILTER(A1:A3,A1:A3>0)",
                 "=SUM(A1)+_xlfn._xlws.FILTER(A1:A3,A1:A3>0)",
