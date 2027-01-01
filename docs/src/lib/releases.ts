@@ -47,6 +47,30 @@ type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.9.0",
+    unreleased: true,
+    summary:
+      "Far more formulas with Excel's results, Excel's cell formats, CSV files, Insert Function and undo that keeps every step.",
+    highlights: [
+      "94.1% of 370,418 recorded formulas give Excel's result, 80.1% in 0.8.1",
+      "Excel's cell formats, which Excel files keep when they are opened and saved",
+      "Undo that keeps every step, and leaves alone what others have written since",
+      "Insert Function with its arguments, and rows and columns that can be dragged",
+      "CSV files with a preview, and PivotCharts from Excel",
+      "Workbooks from 0.8 come along as Excel files",
+    ],
+    figure: {
+      tiles: [
+        ["94.1%", "Excel's results", ["Of 370,418 formulas,", "80.1% in 0.8.1"]],
+        ["Kept", "Cell formats", ["Excel files keep them,", "opened and saved"]],
+        ["Every step", "Undo", ["Also beside other", "people's edits"]],
+        ["Step by step", "Insert Function", ["Each argument explained,", "with its value"]],
+        ["CSV", "Files", ["Open with a preview,", "correct what was guessed"]],
+      ],
+      after: "highlights",
+    },
+  },
+  {
     version: "0.8.1",
     date: "2026-12-19",
     summary:
