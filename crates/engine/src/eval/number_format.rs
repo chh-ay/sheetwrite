@@ -411,7 +411,8 @@ fn format_number_shown(
 ) -> Result<Option<String>, FormulaError> {
     let (part, value) = match section_for(number, code) {
         Choice::Section(part, value) => (part, value),
-        Choice::General | Choice::GeneralIn(_) => return Ok(Some(shown_general(number, shown))),
+        Choice::General => return Ok(Some(shown_general(number, shown))),
+        Choice::GeneralIn(_, value) => return Ok(Some(shown_general(value, shown))),
         Choice::Nothing => return Err(FormulaError::Value),
     };
     let Some(section) = parse_section(part) else {
@@ -431,7 +432,7 @@ pub(crate) fn section_color(number: f64, code: &str) -> u8 {
     }
 
     match section_for(number, code) {
-        Choice::Section(part, _) | Choice::GeneralIn(part) => {
+        Choice::Section(part, _) | Choice::GeneralIn(part, _) => {
             brackets(part).find_map(color_number).unwrap_or(0)
         }
         Choice::General | Choice::Nothing => 0,
