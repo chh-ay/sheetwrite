@@ -8,6 +8,7 @@ use super::places_of;
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::on_sheet;
 use crate::ids::SheetId;
+use crate::object::change::ObjectKey;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -19,6 +20,8 @@ pub struct WhenMade {
     /// Under a merge, among the cells that the undo puts back behind its move. Before that move
     /// they have no place, so this is where they come back.
     hidden: OthersCells,
+    /// Only for a redo: objects that its move took away when the edit was made, and will again.
+    pub(super) taken: Vec<ObjectKey>,
 }
 
 impl WhenMade {
@@ -35,7 +38,12 @@ impl WhenMade {
         Self {
             closed,
             hidden: hidden.collect(),
+            taken: Vec::new(),
         }
+    }
+
+    pub(crate) fn taken(&self) -> &[ObjectKey] {
+        &self.taken
     }
 
     pub(crate) const fn closed(&self) -> &AlreadyClosed {
@@ -63,6 +71,7 @@ impl WhenMade {
     }
 
     pub(crate) fn byte_length(&self) -> usize {
-        self.closed.byte_length() + self.hidden.byte_length()
+        let of_keys = size_of_val(self.taken.as_slice());
+        self.closed.byte_length() + self.hidden.byte_length() + of_keys
     }
 }

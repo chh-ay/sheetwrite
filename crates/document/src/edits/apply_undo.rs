@@ -242,11 +242,12 @@ fn older_merges(left: &PartsLeft, workbook: &impl UndoableWorkbook) -> Vec<Objec
     let parts = left.parts.iter();
     let moves: Vec<_> = parts.clone().filter_map(|own| own.part.moved()).collect();
     let mut merges = workbook.merges_beside(&moves);
-    let of_step = parts.flat_map(|own| own.part.changed_objects());
+    let of_step = parts.flat_map(|own| own.part.changed_objects().chain(own.when_made.taken()));
     let known: BTreeSet<_> = of_step.chain(&left.others_objects).collect();
     merges.retain(|key| !known.contains(key));
     merges
 }
+
 /// When something is refused or held, the rest is only made to ask about all of it.
 fn make_parts(
     left: PartsLeft,
