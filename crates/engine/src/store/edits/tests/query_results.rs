@@ -10,6 +10,8 @@ use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 use crate::tests::support::shown;
 
+mod columns_of_query;
+mod first_result;
 mod numbers_left;
 
 const NAMES: [&str; 3] = ["Name", "Class", "Meal"];
@@ -103,32 +105,6 @@ fn store_with_own_column() -> CellStore {
     let values = format!(r#"[["Len"],[{formula}],[{formula}]]"#);
     made(&mut store, &write("Data!E2:E4", &values));
     store
-}
-
-#[test]
-fn the_first_result_makes_the_table_only_on_blank_cells() {
-    let mut store = store_with_query();
-    made(&mut store, &write("Data!D4", r#"[["mine"]]"#));
-
-    let refused = apply(&mut store, &refresh(&NAMES, TWO_ROWS)).0;
-    let expected = [(ProblemCode::InvalidEdit, "Data!B2:D4".to_owned())];
-    assert_eq!(codes(&refused), expected);
-    assert_eq!(refused.status, EditStatus::Refused);
-
-    made(
-        &mut store,
-        r#"[{"action":"clearCells","target":"Data!D4"}]"#,
-    );
-    made(&mut store, &refresh(&NAMES, TWO_ROWS));
-    assert_eq!(
-        grid(&store),
-        [" Name Class Meal", " Ana 2b Soup", " Ben 2a Rice"]
-    );
-    let table = store.sheet_objects(0, "table").unwrap();
-    assert!(
-        table.contains(r#""name":"Signups","area":"B2:D4""#),
-        "{table}"
-    );
 }
 
 #[test]
@@ -252,19 +228,6 @@ fn a_result_in_another_order_fills_each_column_where_it_is() {
     }
 }
 
-/// An opened file doesn't say which columns came from the query, so their headers do.
-#[test]
-fn the_first_refresh_after_opening_a_file_finds_the_columns_by_their_headers() {
-    let mut store = store_with_own_column();
-    let answer = store.change_objects(&format!("[{}]", save("a")));
-    assert!(!answer.contains("\"code\""), "{answer}");
-
-    made(&mut store, &refresh(&NAMES, FOUR_ROWS));
-    assert_eq!(grid(&store)[0], " Name Class Meal Len");
-    assert_eq!(grid(&store)[3..], [" Cem 2a Soup 3", " Dea 2b Rice 3"]);
-    assert_eq!(shown(&store, 0, 0, 0), "2");
-}
-
 #[test]
 fn definition_result_and_formulas_change_together_and_come_back_together() {
     let mut store = store_with_result();
@@ -288,46 +251,6 @@ fn definition_result_and_formulas_change_together_and_come_back_together() {
     made(&mut store, &change("b", FOUR_ROWS));
     made(&mut store, &change("a", TWO_ROWS));
     assert_eq!(shown(&store, 0, 0, 0), "1");
-}
-
-/// Without the columns, the next refresh would go by the header names and could overwrite a
-/// person's own column.
-#[test]
-fn only_a_refresh_says_which_columns_belong_to_the_query() {
-    let mut store = store_with_result();
-    let before = whole_store(&store);
-    for (object_type, id, sheet, object) in [
-        (
-            "savedQuery",
-            "q1",
-            "",
-            r#"{"output":{"tableId":"t1","tableName":"Signups","startCell":{"sheetId":"s1","cell":"B2"}}}"#,
-        ),
-        (
-            "savedQuery",
-            "q1",
-            "",
-            r#"{"output":{"tableId":"t1","tableName":"Signups","startCell":{"sheetId":"s1","cell":"B2"},"columns":[{"name":"Name","columnId":"c9"}]}}"#,
-        ),
-        (
-            "table",
-            "t1",
-            r#""sheetName":"Data","#,
-            r#"{"lastRemovedNumber":9}"#,
-        ),
-    ] {
-        let edit = format!(
-            r#"[{{"action":"setObject",{sheet}"type":"{object_type}","id":"{id}","object":{object}}}]"#
-        );
-        let (result, _) = apply(&mut store, &edit);
-        let found: Vec<_> = codes(&result).into_iter().map(|(code, _)| code).collect();
-        assert_eq!(found, [ProblemCode::InvalidEdit], "{edit}");
-        assert_eq!(whole_store(&store), before, "{edit}");
-    }
-
-    let renamed =
-        r#"[{"action":"setObject","type":"savedQuery","id":"q1","object":{"name":"Meals"}}]"#;
-    made(&mut store, renamed);
 }
 
 /// A whole column of the sheet comes in, and only the table's own rows move back.

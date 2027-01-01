@@ -29,8 +29,6 @@ const setup_context: SheetwriteAddonContext = {
       if (parts.tableImport) slots.setXlsxTableImportBackend(parts.tableImport);
 
       if (parts.tableExport) slots.setXlsxTableExportBackend(parts.tableExport);
-
-      if (parts.modelStore) slots.setXlsxModelStoreReader(parts.modelStore);
     });
     pending_xlsx.push(written);
   },

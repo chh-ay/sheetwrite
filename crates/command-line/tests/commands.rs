@@ -30,6 +30,7 @@ fn inspect_describes_the_sheets_and_what_it_did_not_read() {
         ],
         table: None,
         pivot: None,
+        formats: None,
     });
 
     let (exit_code, report) = run_for_json(&["inspect", path.to_str().unwrap()]);
@@ -367,6 +368,7 @@ fn a_cell_past_the_used_part_of_a_sheet_reads_blank() {
         ],
         table: None,
         pivot: None,
+        formats: None,
     });
 
     let ran = run(&["recalc", path.to_str().unwrap()]);
@@ -426,6 +428,7 @@ fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
             sheets: &[("Data", content)],
             table,
             pivot: None,
+            formats: None,
         });
 
         let (exit_code, report) = run_for_json(&["recalc", path.to_str().unwrap()]);
@@ -530,6 +533,7 @@ fn a_name_of_the_workbook_is_not_called_unknown() {
         )],
         table: None,
         pivot: None,
+        formats: None,
     });
 
     let (_, report) = run_for_json(&["recalc", path.to_str().unwrap()]);
@@ -574,6 +578,7 @@ fn recalc_refuses_a_formula_with_a_name_of_excels_own() {
             )],
             table: None,
             pivot: None,
+            formats: None,
         });
 
         let ran = run(&["recalc", path.to_str().unwrap()]);

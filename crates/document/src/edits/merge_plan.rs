@@ -1,6 +1,6 @@
 //! Merging cells, with the result that Excel gives.
 
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, CellPos};
 
 use crate::address::A1Reference;
 use crate::edits::edit::EditAction;
@@ -41,11 +41,12 @@ impl Planner<'_> {
             grown.push(merges);
         }
 
+        let mut planned = Vec::with_capacity(grown.len());
         for merges in grown {
             let is_merged = |merge: &Merge| merge.area.area() == merges.area;
             match MergeArea::new(merges.area) {
                 Some(merged) if !merges.inside.iter().any(is_merged) => {
-                    self.merge(&sheet, merged, merges.inside)?;
+                    planned.extend(self.ask_for_merge(&sheet, merged, merges.inside)?);
                 }
                 _ => {
                     let message = format!("There is nothing to merge in {address}.");
@@ -54,6 +55,15 @@ impl Planner<'_> {
             }
         }
 
+        // Everything is decided on the cells as they are, so the objects on them go first.
+        let place = ObjectPlace::on_sheet(sheet.clone());
+        for merge in &planned {
+            self.remove_notes_and_merges(&sheet, &place, merge);
+        }
+        self.take_covered_cells(&planned)?;
+        for merge in planned {
+            self.merge(&sheet, &place, &merge)?;
+        }
         Ok(())
     }
 
@@ -83,99 +93,114 @@ impl Planner<'_> {
         GrownArea { area, inside }
     }
 
-    fn merge(
+    /// `None` when its cells can't all be merged. The refusal is reported then.
+    fn ask_for_merge(
         &mut self,
         sheet: &EditedSheet,
         merged: MergeArea,
-        merges_inside: Vec<Merge>,
-    ) -> Result<(), Refusal> {
+        inside: Vec<Merge>,
+    ) -> Result<Option<PlannedMerge>, Refusal> {
         let area = merged.area();
         let target = Target { sheet, area };
         self.check_size(&target)?;
 
-        let open = self.ask_locks(&target).open();
-        if !open.iter().any(|cells| cells.area() == area) {
-            // Only a part could be merged. The refusal is reported already.
-            return Ok(());
-        }
+        let mut open = self.ask_locks(&target).open();
+        open.retain(|cells| cells.area() == area);
+        let Some(cells) = self.writable(&target, open)?.pop() else {
+            return Ok(None);
+        };
+        self.check_loaded(&target, cells.open().cells())?;
 
-        let place = ObjectPlace::on_sheet(sheet.clone());
-        for cells in self.writable(&target, open)? {
-            self.check_loaded(&target, cells.open().cells())?;
-            for old in &merges_inside {
-                self.keep_object(
-                    &place,
-                    EditedObject::Removed(DocumentObject::Merge(old.clone())),
-                );
-            }
-            self.leave_one_cell(&target, &place, merged, &cells)?;
-        }
-
-        let id = self.workbook.new_object_id();
-        let new = Merge { id, area: merged };
-        self.keep_object(&place, EditedObject::New(DocumentObject::Merge(new)));
-        Ok(())
-    }
-
-    /// Everything is decided on the cells as they are, so the others go first, and then the
-    /// content that stays moves to the corner.
-    fn leave_one_cell(
-        &mut self,
-        target: &Target<'_>,
-        place: &ObjectPlace,
-        merged: MergeArea,
-        cells: &WritableCells,
-    ) -> Result<(), Refusal> {
         let corner = merged.first();
-        let sheet_id = &target.sheet.sheet_id;
-        let at_corner = Area::new(corner, corner);
         // Recorded in Excel: a note in the corner counts as content, so nothing moves there.
-        let corner_notes = self
-            .workbook
-            .objects_on(sheet_id, ObjectType::Note, &[at_corner]);
+        let at_corner = Area::new(corner, corner);
+        let corner_notes =
+            self.workbook
+                .objects_on(&sheet.sheet_id, ObjectType::Note, &[at_corner]);
         let first_content = self.workbook.first_content(cells.open().cells());
         let kept = if corner_notes.is_empty() {
             first_content.unwrap_or(corner)
         } else {
             corner
         };
-        let reference = target.reference(merged.area());
-        let staying = [corner, kept].map(|at| Area::new(at, at));
-        let covered = merged.area().without_all(&staying);
-        let parts_of = |areas: &[Area]| {
-            let parts = areas.iter();
-            parts
-                .map(|&area| allowed(cells.part(area), &reference))
-                .collect::<Result<Vec<_>, _>>()
-        };
-        let parts = parts_of(&covered)?;
 
+        let covered = area.without_all(&[corner, kept].map(|at| Area::new(at, at)));
+        let reference = target.reference(area);
+        let parts = covered.iter().map(|&own| cells.part(own));
+        let covered_cells = allowed(parts.collect(), &reference)?;
+        Ok(Some(PlannedMerge {
+            merged,
+            inside,
+            cells,
+            kept,
+            covered,
+            covered_cells,
+        }))
+    }
+
+    fn remove_notes_and_merges(
+        &mut self,
+        sheet: &EditedSheet,
+        place: &ObjectPlace,
+        merge: &PlannedMerge,
+    ) {
+        for old in &merge.inside {
+            let removed = EditedObject::Removed(DocumentObject::Merge(old.clone()));
+            self.keep_object(place, removed);
+        }
         // A note never moves along.
-        self.remove_notes(target.sheet, place, &merged.area().without(at_corner));
-        let open: Vec<_> = parts
+        let corner = merge.merged.first();
+        let others = merge.merged.area().without(Area::new(corner, corner));
+        self.remove_notes(sheet, place, &others);
+    }
+
+    fn take_covered_cells(&mut self, planned: &[PlannedMerge]) -> Result<(), Refusal> {
+        let covered: Vec<_> = planned
             .iter()
+            .flat_map(|merge| &merge.covered_cells)
             .map(|part| AskedCells::Content(part.open()))
             .collect();
         for object_type in [ObjectType::ValidationRule, ObjectType::ConditionalFormat] {
-            self.take_cells(&open, object_type, |_| false)?;
+            self.take_cells(&covered, object_type, |_, _| true)?;
         }
+
+        let whole: Vec<_> = planned
+            .iter()
+            .map(|merge| AskedCells::Content(merge.cells.open()))
+            .collect();
         // One that is on other cells of the merge too leaves the corner as well.
-        self.take_cells(
-            &[AskedCells::Content(cells.open())],
-            ObjectType::Link,
-            |link| {
-                let mut is_covered = false;
-                for_each_area(link, &mut |own| {
-                    is_covered |= covered.iter().any(|area| area.intersects(own));
-                });
-                !is_covered
-            },
-        )?;
+        self.take_cells(&whole, ObjectType::Link, |link, cells| {
+            let mut merges = planned
+                .iter()
+                .filter(|merge| merge.merged.area() == cells.area);
+            merges.any(|merge| merge.covers_part_of(link))
+        })?;
+        Ok(())
+    }
+
+    /// Empties the covered cells, and then moves the content that stays to the corner.
+    fn merge(
+        &mut self,
+        sheet: &EditedSheet,
+        place: &ObjectPlace,
+        merge: &PlannedMerge,
+    ) -> Result<(), Refusal> {
+        let PlannedMerge {
+            merged,
+            cells,
+            kept,
+            ..
+        } = merge;
+        let (area, corner) = (merged.area(), merged.first());
+        let target = Target { sheet, area };
+        let reference = target.reference(area);
+        let staying = [corner, *kept].map(|at| Area::new(at, at));
 
         // Objects can be on cells of a whole row that the sheet doesn't store, but no content.
-        let stored = without_unused_lines(merged.area(), target.sheet.stored);
+        let stored = without_unused_lines(area, sheet.stored);
         let mut is_written = false;
-        for part in parts_of(&stored.without_all(&staying))? {
+        for own in stored.without_all(&staying) {
+            let part = allowed(cells.part(own), &reference)?;
             let styles = self
                 .workbook
                 .styles_after(part.open().cells(), None)
@@ -191,14 +216,18 @@ impl Planner<'_> {
             }
         }
 
-        if kept != corner {
-            let moved = allowed(cells.move_cell(kept, corner), &reference)?;
+        if *kept != corner {
+            let moved = allowed(cells.move_cell(*kept, corner), &reference)?;
             self.list.changes.push(moved);
             is_written = true;
         }
         if is_written {
             self.list.written_cells.push(reference);
         }
+
+        let id = self.workbook.new_object_id();
+        let new = Merge { id, area: *merged };
+        self.keep_object(place, EditedObject::New(DocumentObject::Merge(new)));
         Ok(())
     }
 
@@ -218,6 +247,29 @@ impl Planner<'_> {
         }
 
         has_notes
+    }
+}
+
+/// A merge whose cells are open.
+struct PlannedMerge {
+    merged: MergeArea,
+    /// The merges that it takes the place of.
+    inside: Vec<Merge>,
+    cells: WritableCells,
+    /// The cell whose content goes to the corner.
+    kept: CellPos,
+    /// All cells but the corner and the kept one.
+    covered: Vec<Area>,
+    covered_cells: Vec<WritableCells>,
+}
+
+impl PlannedMerge {
+    fn covers_part_of(&self, object: &DocumentObject) -> bool {
+        let mut is_covered = false;
+        for_each_area(object, &mut |own| {
+            is_covered |= self.covered.iter().any(|area| area.intersects(own));
+        });
+        is_covered
     }
 }
 

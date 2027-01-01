@@ -104,10 +104,11 @@ pub fn apply_undo(
         Ok(Some(left_out)) => match workbook.name_columns_by_headers() {
             Ok(()) => workbook
                 .finish(UndoList::Added)
-                .map(|edit| (edit, StepAfter::Made { left_out })),
+                .map(|edit| (edit, StepAfter::Made { left_out }))
+                .map_err(|refusal| (refusal, None)),
             Err(refusal) => {
                 workbook.take_back();
-                Err(refusal)
+                Err((refusal, None))
             }
         },
         // Others wrote or closed all of its cells.
@@ -120,23 +121,40 @@ pub fn apply_undo(
             return (EditResult::new(list, revision_before), after);
         }
         Err(NotMade::Refused(refusal)) => {
+            let place = place_of_object_in_the_way(&refusal, &workbook);
             workbook.take_back();
-            Err(refusal)
+            Err((refusal, place))
         }
     };
 
     match finished {
         Ok((edit, after)) => (EditResult::finished(list, edit), after),
-        Err(refusal) => {
+        Err((refusal, place)) => {
             let after = if can_work_later(&refusal) {
                 StepAfter::Kept
             } else {
                 StepAfter::Dropped
             };
-            list.refuse(change_problem(refusal));
+            let problem = change_problem(refusal);
+            list.refuse(match place {
+                Some(cells) => problem.at(cells),
+                None => problem,
+            });
             (EditResult::new(list, revision_before), after)
         }
     }
+}
+
+/// Such as the cells that somebody else has merged where a merge of mine would come back.
+fn place_of_object_in_the_way(
+    refusal: &ChangeRefusal,
+    workbook: &impl UndoableWorkbook,
+) -> Option<A1Reference> {
+    let ChangeRefusal::Document(crate::DocumentRefusal::Object(object)) = refusal else {
+        return None;
+    };
+    let cells = workbook.cells_of_object(object.object()?);
+    Some(reference(cells.first()?, workbook))
 }
 
 /// The closed cells that an undo left out.
@@ -408,11 +426,18 @@ fn make_parts(
     list: &mut PlannedList,
 ) -> Result<MadeParts, NotMade> {
     let merges = MergesOfStep::new(&left);
-    let theirs_before = cells_of_each(&left.others_objects, workbook);
     let theirs = left.others_objects.iter();
-    let covering = theirs.filter(|key| can_cover_cells(key)).cloned().collect();
+    let covering = theirs
+        .clone()
+        .filter(|key| can_cover_cells(key))
+        .cloned()
+        .collect();
+    let mut staying = left.objects_with_their_fields;
+    staying.extend(theirs.cloned());
+    let places_before_undo = cells_of_each(&staying, workbook);
     let mut step = StepBeingMade {
         theirs: left.others_objects,
+        staying,
         covering,
         has_met_others: left.has_met_others,
         is_whole,
@@ -437,9 +462,9 @@ fn make_parts(
     }
 
     // Each of two objects can fit by itself where both together don't.
-    let both = theirs_before
+    let both = places_before_undo
         .into_iter()
-        .zip(cells_of_each(&step.theirs, workbook));
+        .zip(cells_of_each(&step.staying, workbook));
     let gone = both.filter(|(_, now)| now.is_empty());
     all.held_by.extend(gone.flat_map(|(before, _)| before));
 
@@ -449,8 +474,11 @@ fn make_parts(
 
 /// The parts of a step are made one after the other, the last one that was made first.
 struct StepBeingMade {
-    /// What others have made or changed since.
+    /// What others have made or moved since.
     theirs: Vec<ObjectKey>,
+    /// Those, and the ones in which they have changed something. All must still be there
+    /// afterwards, and nothing may come back onto the cells of their rules.
+    staying: Vec<ObjectKey>,
     /// Those of them that can hide what a cell holds.
     covering: Vec<ObjectKey>,
     has_met_others: bool,
@@ -491,7 +519,7 @@ impl StepBeingMade {
         let mut part = without_covered(own.part, before, after, &mut all.covered)
             .map_err(ChangeRefusal::from)?;
         all.covered
-            .extend(leave_out_ruled_cells(&mut part, &self.theirs, workbook)?);
+            .extend(leave_out_ruled_cells(&mut part, &self.staying, workbook)?);
         all.covered.extend(stay.into_iter().flatten());
         let moves_before = self.moves.len();
         self.moves.extend(moved);
@@ -530,8 +558,19 @@ impl StepBeingMade {
     }
 }
 
+/// Of a name, the cells that it stands for: without them it reads `#REF!`.
 fn cells_of_each(keys: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec<Vec<SheetArea>> {
-    let places = keys.iter().map(|key| workbook.cells_of_object(key));
+    let places = keys.iter().map(|key| {
+        if key.object_type != ObjectType::DefinedName {
+            return workbook.cells_of_object(key);
+        }
+        let held = workbook.object(key);
+        if let Some(DocumentObject::DefinedName(name)) = &held {
+            name.target.cells().cloned().into_iter().collect()
+        } else {
+            Vec::new()
+        }
+    });
     places.collect()
 }
 

@@ -51,6 +51,13 @@ impl NameTarget {
         Formula::new(BROKEN).map(Self::Formula)
     }
 
+    pub(crate) const fn cells(&self) -> Option<&SheetArea> {
+        match self {
+            Self::Cells(cells) => Some(cells),
+            Self::Formula(_) => None,
+        }
+    }
+
     /// `None` for a broken name too: it must stay usable without the code that reads formulas.
     pub(crate) fn formula_that_moves(&self) -> Option<&Formula> {
         match self {

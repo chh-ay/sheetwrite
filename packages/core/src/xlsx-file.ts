@@ -75,11 +75,16 @@ interface XlsxDeflatedBytes {
   readonly size: number;
 }
 
+/** A part that the engine writes itself. */
+export interface XlsxWrittenPart {
+  writeInto(file: XlsxExport, name: string, contentType: string): void;
+}
+
 export interface XlsxPart {
   readonly name: string;
   readonly contentType: string;
   /** Compressed bytes go into the file as they are. */
-  readonly data: Uint8Array | XlsxDeflatedBytes;
+  readonly data: Uint8Array | XlsxDeflatedBytes | XlsxWrittenPart;
   /** Its relationships; the `name` of each is its id, because the part has it already. */
   readonly keptRelationships?: readonly XlsxRelationship[];
 }
@@ -312,6 +317,7 @@ export class XlsxFile {
     const links = relationship_texts(kept);
     this.#call((file) => {
       if (data instanceof Uint8Array) file.addPart(name, type, [], links, data);
+      else if ("writeInto" in data) data.writeInto(file, name, type);
       else file.copyPart(name, type, links, data.deflated, data.checksum, data.size);
     });
   }

@@ -154,6 +154,7 @@ impl CellStore {
         self.objects.note_merges(undo);
         let lost = self.tables_have_changed(undo, without);
         self.names_have_changed(undo);
+        self.model_has_changed(undo);
 
         lost
     }
@@ -217,7 +218,9 @@ impl CellStore {
         match changed {
             Ok(undo) => {
                 self.objects_changed(&undo, WithoutTable::ItsCells);
-                if !tables_among(&undo).is_empty() {
+                if tables_among(&undo).is_empty() {
+                    self.settle_pivots();
+                } else {
                     self.recompute_all_sheets();
                 }
 

@@ -261,6 +261,46 @@ fn a_merge_leaves_what_excel_leaves() {
     }
 }
 
+/// B2 and B3 are both covered afterwards, because there is a value in A2 and in A3.
+#[test]
+fn two_merges_in_one_edit_take_the_objects_from_both() {
+    let condition = r#""condition":{"formula":"=FALSE"}"#;
+    for (object_type, areas, fields, left) in [
+        (
+            "validationRule",
+            r#"["B2:B6"]"#,
+            format!(r#"{condition},"alert":{{"style":"stop"}}"#),
+            r#""areas":["B4:B6"]"#,
+        ),
+        (
+            "conditionalFormat",
+            r#"["B2:B6"]"#,
+            format!(r#"{condition},"priority":1"#),
+            r#""areas":["B4:B6"]"#,
+        ),
+        (
+            "link",
+            r#"["B2:B3","D9"]"#,
+            r#""target":{"web":"https://example.com/"}"#.to_owned(),
+            r#""areas":["D9"]"#,
+        ),
+    ] {
+        let mut store = store();
+        apply(&mut store, &write("Data!A2:B3", "[[5,1],[7,2]]"));
+        let object = format!(r#"{{"id":"o","areas":{areas},{fields}}}"#);
+        put(&mut store, &[(object_type, &object)]);
+
+        let (result, _) = apply(&mut store, &merge("Data!A2:B2,A3:B3"));
+
+        assert_eq!(codes(&result), [], "{object_type}");
+        let objects = store.sheet_objects(0, object_type).unwrap();
+        assert!(objects.contains(left), "{objects}");
+        assert_eq!(objects.matches("areas").count(), 1, "{objects}");
+        let kept = check(&mut store, &write("Data!A2:B3", "[[5,null],[7,null]]"));
+        assert_eq!(kept.status, EditStatus::Unchanged, "{object_type}");
+    }
+}
+
 #[test]
 fn whole_rows_and_columns_are_merged_past_the_stored_cells() {
     for (target, content, note, merged) in [

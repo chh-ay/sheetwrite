@@ -5,7 +5,6 @@
 use sheetwrite_base::{Area, Axis, Lines};
 
 use crate::address::A1Reference;
-use crate::defined_name::NameText;
 use crate::edits::edit::{EditAction, InsertShift};
 use crate::edits::locks::allowed_change::EditedObject;
 use crate::edits::object_plan::ObjectPlace;
@@ -156,16 +155,16 @@ impl Planner<'_> {
             return Err(Box::new(problem.at(address.clone())));
         }
 
-        NameText::new(text)
-            .and_then(|name| TableName::new(name.as_str()))
-            .ok_or_else(|| {
-                invalid(
-                    format!("{text} can't be the name of a table."),
-                    "Begin with a letter, and use no spaces and no address of a cell.",
-                    address,
-                )
-            })
+        given_table_name(text).map_err(|problem| Box::new(problem.at(address.clone())))
     }
+}
+
+pub(super) fn given_table_name(text: &str) -> Result<TableName, Refusal> {
+    TableName::given(text).ok_or_else(|| {
+        let message = format!("{text} can't be the name of a table.");
+        let hint = "Begin with a letter, and use no spaces and no address of a cell.";
+        Box::new(Problem::new(ProblemCode::InvalidEdit, message).with_hint(hint))
+    })
 }
 
 /// What Excel gives a new table.

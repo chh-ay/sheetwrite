@@ -15,6 +15,7 @@ use sheetwrite_base::{name_key, Area, Axis, CellPos, Lines};
 
 use crate::areas::Areas;
 use crate::column_id::{ColumnId, ColumnNumber};
+use crate::defined_name::NameText;
 use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{
@@ -33,6 +34,14 @@ const NAME_UNITS_MAX: usize = 255;
 checked_text! {
     /// Excel opens files with names that its own dialog refuses, such as `a b`.
     TableName: |name: &str| !name.is_empty() && is_within(name, NAME_UNITS_MAX)
+}
+
+impl TableName {
+    /// For a name that a person or a program gives. It has the rule of defined names, because a
+    /// formula could read anything else as a cell.
+    pub(crate) fn given(text: &str) -> Option<Self> {
+        NameText::new(text).and_then(|name| Self::new(name.as_str()))
+    }
 }
 
 choice! {

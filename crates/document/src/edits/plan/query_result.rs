@@ -18,6 +18,7 @@ use crate::column_id::{ColumnId, ColumnName};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{DeleteShift, EditAction, InsertShift};
 use crate::edits::locks::allowed_change::EditedObject;
+use crate::edits::new_table_plan::given_table_name;
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::received_block::ReceivedBlocks;
 use crate::edits::target::{Refusal, Target};
@@ -30,7 +31,7 @@ use crate::on_demand_object::OnDemandObject;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{Fields, Input};
 use crate::saved_query::{QueryOutput, QueryOutputColumn, QueryOutputColumns, SavedQuery};
-use crate::table::{Table, TableName};
+use crate::table::Table;
 
 /// More than a workbook has queries.
 const DEFINITION_COUNT_MAX: usize = 1_024;
@@ -227,6 +228,14 @@ impl Planner<'_> {
             given,
         };
         let fitted = match self.workbook.table_with_id(&output.table_id) {
+            Some((sheet, table)) if output.columns.is_none() => {
+                let problem = invalid(
+                    "It isn't known which columns of this table came from the query.",
+                    "Load the query to a new table: give its output another tableId and startCell.",
+                );
+                let whole = A1Reference::new(Some(&sheet.name), table.area);
+                return Err(Box::new(problem.at(whole)));
+            }
             Some((sheet, table)) => self.fit_table(&sheet, &table, &refreshed)?,
             None => self.add_output_table(&refreshed)?,
         };
@@ -317,8 +326,9 @@ impl Planner<'_> {
         }
 
         let headers: Vec<_> = names.iter().map(ColumnName::as_str).collect();
-        let table = TableName::new(output.table_name.as_str())
-            .and_then(|name| Table::plain(output.table_id.clone(), name, area, &headers))
+        let name = given_table_name(output.table_name.as_str())
+            .map_err(|problem| Box::new(problem.at(target.reference(area))))?;
+        let table = Table::plain(output.table_id.clone(), name, area, &headers)
             .ok_or_else(|| invalid("The result has no columns for a table.", "Name them."))?;
         // Before they are headers, so that an undo finds them as plain cells again.
         self.write_headers(&sheet, &table, area.lines(Axis::Column))?;
@@ -686,26 +696,20 @@ fn output_columns(output: &QueryOutput) -> &[QueryOutputColumn] {
         .map_or(&[], QueryOutputColumns::as_slice)
 }
 
-/// The table's column that shows each column of the result. A table that no refresh has
-/// written yet, such as one from a file, only has its headers to go by.
+/// The table's column that shows each column of the result. A header doesn't count, because a
+/// person's own column can have the same one.
 fn shown_columns(
     table: &Table,
     output: &QueryOutput,
     names: &[ColumnName],
 ) -> Vec<Option<ColumnId>> {
     let in_table = table.columns.as_slice().iter();
-    let by_name: BTreeMap<_, _> = if output.columns.is_none() {
-        in_table
-            .map(|column| (name_key(column.name.as_str()), &column.id))
-            .collect()
-    } else {
-        let there: BTreeSet<_> = in_table.map(|column| &column.id).collect();
-        let written = output_columns(output).iter();
-        written
-            .filter(|column| there.contains(&column.column_id))
-            .map(|column| (name_key(column.name.as_str()), &column.column_id))
-            .collect()
-    };
+    let there: BTreeSet<_> = in_table.map(|column| &column.id).collect();
+    let written = output_columns(output).iter();
+    let by_name: BTreeMap<_, _> = written
+        .filter(|column| there.contains(&column.column_id))
+        .map(|column| (name_key(column.name.as_str()), &column.column_id))
+        .collect();
 
     let ids = names
         .iter()
