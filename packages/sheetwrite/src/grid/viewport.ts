@@ -1,5 +1,18 @@
+import { type Area, type Whole, withWholeLines } from "#grid/selection";
 import type { Cell } from "#grid/state";
 import type { Sheet } from "#workbook/sheet";
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** What is pressed: a cell, or a header with all its line. */
+export interface PressedSpot {
+  readonly cell: Cell;
+  readonly whole: Whole;
+  readonly isCorner: boolean;
+}
 
 export interface Box {
   readonly x: number;
@@ -32,13 +45,13 @@ const COLUMN_WIDTH = 92;
 const TITLE_HEIGHT = 24;
 const NUMBER_WIDTH = 48;
 const ROUNDING_ERROR = 1e-6;
+const EDGE_ROWS_MAX = 15;
 
 /** Which cells lie where. Scrolling changes in every frame, so it isn't in the grid's record. */
 export class Viewport {
   scrollTop = 0;
   scrollLeft = 0;
-  #rowCount = 0;
-  #columnCount = 0;
+  #sheet: Sheet = { id: "", name: "", rowCount: 0, columnCount: 0 };
 
   constructor(
     readonly width: number,
@@ -49,30 +62,37 @@ export class Viewport {
   ) {}
 
   /** From its first cell on. */
-  showSheet({ rowCount, columnCount }: Sheet): void {
-    this.#rowCount = rowCount;
-    this.#columnCount = columnCount;
+  showSheet(sheet: Sheet): void {
+    this.#sheet = sheet;
     this.scrollTop = 0;
     this.scrollLeft = 0;
   }
 
-  /** Stays on whole device pixels, so that a picture can be moved without drawing it again. */
-  scrollBy(right: number, down: number): void {
+  withWholeLines(area: Area): Area {
+    return withWholeLines(area, this.#sheet);
+  }
+
+  /**
+   * Stays on whole device pixels, so that a picture can be moved without drawing it again. Tells
+   * whether there was something left to scroll.
+   */
+  scrollBy(right: number, down: number): boolean {
+    const { scrollLeft, scrollTop } = this;
     const most = {
-      left: NUMBER_WIDTH + this.#columnCount * COLUMN_WIDTH - this.width,
-      top: TITLE_HEIGHT + this.#rowCount * ROW_HEIGHT - this.height,
+      left: NUMBER_WIDTH + this.#sheet.columnCount * COLUMN_WIDTH - this.width,
+      top: TITLE_HEIGHT + this.#sheet.rowCount * ROW_HEIGHT - this.height,
     };
     // A sheet smaller than the grid has less than nothing to scroll.
     const left = Math.max(Math.min(this.scrollLeft + right, most.left), 0);
     const top = Math.max(Math.min(this.scrollTop + down, most.top), 0);
     this.scrollLeft = this.pixels(left) / this.pixelRatio;
     this.scrollTop = this.pixels(top) / this.pixelRatio;
+    return this.scrollLeft !== scrollLeft || this.scrollTop !== scrollTop;
   }
 
   reveal(cell: Cell): void {
     const { x, y, width, height } = this.boxOf(cell);
-    const left = NUMBER_WIDTH + this.frozen.columns * COLUMN_WIDTH;
-    const top = TITLE_HEIGHT + this.frozen.rows * ROW_HEIGHT;
+    const { x: left, y: top } = this.#frozenEnd;
     const right =
       cell.column < this.frozen.columns
         ? 0
@@ -84,9 +104,16 @@ export class Viewport {
     this.scrollBy(right, down);
   }
 
+  /** Where the cells begin that scroll. */
+  get #frozenEnd(): Point {
+    return {
+      x: NUMBER_WIDTH + this.frozen.columns * COLUMN_WIDTH,
+      y: TITLE_HEIGHT + this.frozen.rows * ROW_HEIGHT,
+    };
+  }
+
   regions(): Region[] {
-    const frozenRight = NUMBER_WIDTH + this.frozen.columns * COLUMN_WIDTH;
-    const frozenBottom = TITLE_HEIGHT + this.frozen.rows * ROW_HEIGHT;
+    const { x: frozenRight, y: frozenBottom } = this.#frozenEnd;
     const across = [
       { from: 0, to: NUMBER_WIDTH, isHeader: true, scrolls: false },
       { from: NUMBER_WIDTH, to: frozenRight, isHeader: false, scrolls: false },
@@ -130,23 +157,81 @@ export class Viewport {
     };
   }
 
+  /** Where an area lies in a pane, also as far as it isn't in sight there. */
+  boxIn({ scrollsRows, scrollsColumns }: Region, { first, last }: Area): Box {
+    return {
+      x: NUMBER_WIDTH + first.column * COLUMN_WIDTH - (scrollsColumns ? this.scrollLeft : 0),
+      y: TITLE_HEIGHT + first.row * ROW_HEIGHT - (scrollsRows ? this.scrollTop : 0),
+      width: (last.column - first.column + 1) * COLUMN_WIDTH,
+      height: (last.row - first.row + 1) * ROW_HEIGHT,
+    };
+  }
+
+  /** Also the row below the box, when its upper border lies on the last pixel of the box. */
   rowsIn({ y, height }: Box, scrolls: boolean): Lines {
+    const { rowCount } = this.#sheet;
     const start = y - TITLE_HEIGHT + (scrolls ? this.scrollTop : 0);
-    return linesBetween(start, start + height, ROW_HEIGHT, this.#rowCount);
+    const most = scrolls ? rowCount : Math.min(this.frozen.rows, rowCount);
+    return linesBetween(start, start + height + 1, ROW_HEIGHT, most);
   }
 
   columnsIn({ x, width }: Box, scrolls: boolean): Lines {
+    const { columnCount } = this.#sheet;
     const start = x - NUMBER_WIDTH + (scrolls ? this.scrollLeft : 0);
-    return linesBetween(start, start + width, COLUMN_WIDTH, this.#columnCount);
+    const most = scrolls ? columnCount : Math.min(this.frozen.columns, columnCount);
+    return linesBetween(start, start + width + 1, COLUMN_WIDTH, most);
   }
 
-  /** `null` on a header. */
-  cellAt(x: number, y: number): Cell | null {
-    if (x < NUMBER_WIDTH || y < TITLE_HEIGHT || x >= this.width || y >= this.height) return null;
+  /** `null` beyond the last cell. */
+  spotAt({ x, y }: Point): PressedSpot | null {
+    const isRowNumber = x < NUMBER_WIDTH;
+    const isColumnTitle = y < TITLE_HEIGHT;
+    const { row, column } = this.#cellUnder({ x, y });
+    if (row >= this.#sheet.rowCount || column >= this.#sheet.columnCount) return null;
 
-    const column = lineAt(x - NUMBER_WIDTH, COLUMN_WIDTH, this.frozen.columns, this.scrollLeft);
-    const row = lineAt(y - TITLE_HEIGHT, ROW_HEIGHT, this.frozen.rows, this.scrollTop);
-    return row < this.#rowCount && column < this.#columnCount ? { row, column } : null;
+    const isCorner = isRowNumber && isColumnTitle;
+    const line = isRowNumber ? "rows" : "columns";
+    return {
+      cell: { row: isColumnTitle ? 0 : row, column: isRowNumber ? 0 : column },
+      whole: isRowNumber || isColumnTitle ? line : null,
+      isCorner,
+    };
+  }
+
+  /** The cell in sight that is nearest to the pointer, wherever it is. */
+  cellNear({ x, y }: Point): Cell {
+    const { row, column } = this.#cellUnder({
+      x: Math.min(Math.max(x, NUMBER_WIDTH), this.width - 1),
+      y: Math.min(Math.max(y, TITLE_HEIGHT), this.height - 1),
+    });
+    return {
+      row: Math.min(row, this.#sheet.rowCount - 1),
+      column: Math.min(column, this.#sheet.columnCount - 1),
+    };
+  }
+
+  /** How far to scroll in one frame while the pointer is held over the edge. */
+  beyondEdge({ x, y }: Point): Point {
+    const beyond = (at: number, first: number, last: number, most: number): number =>
+      Math.min(Math.max(at - last, 0), most) + Math.max(Math.min(at - first, 0), -most);
+    return {
+      x: beyond(x, NUMBER_WIDTH, this.width, COLUMN_WIDTH),
+      y: beyond(y, TITLE_HEIGHT, this.height, EDGE_ROWS_MAX * ROW_HEIGHT),
+    };
+  }
+
+  #cellUnder({ x, y }: Point): Cell {
+    return {
+      row: lineAt(y - TITLE_HEIGHT, ROW_HEIGHT, this.frozen.rows, this.scrollTop),
+      column: lineAt(x - NUMBER_WIDTH, COLUMN_WIDTH, this.frozen.columns, this.scrollLeft),
+    };
+  }
+
+  isInSight(cell: Cell): boolean {
+    const pane = this.paneOf(cell);
+    const { x, y, width, height } = this.boxOf(cell);
+    if (!pane || x + width <= pane.x || y + height <= pane.y) return false;
+    return x < pane.x + pane.width && y < pane.y + pane.height;
   }
 
   /** The pane in which a cell is seen. */
