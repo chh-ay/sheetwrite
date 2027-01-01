@@ -17,6 +17,7 @@ const cellWith = (value: number, generalLocale: string | null): PaintedCell => (
   text: String(value),
   value,
   generalLocale,
+  isCovered: false,
 });
 
 it("never lets a sign or a digit run out of the cell, in any font", () => {
