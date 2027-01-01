@@ -47,8 +47,13 @@ pub(crate) fn is_root(tag: StartTag<'_>, name: &[u8]) -> bool {
 }
 
 pub(crate) fn has_flag(tag: StartTag<'_>, name: &[u8]) -> bool {
-    tag.attribute(name)
-        .is_some_and(|flag| parse_flag(flag.bytes()))
+    flag_or(tag, name, false)
+}
+
+/// `default` is what the file means without the attribute.
+pub(crate) fn flag_or(tag: StartTag<'_>, name: &[u8], default: bool) -> bool {
+    let written = tag.attribute(name);
+    written.map_or(default, |flag| parse_flag(flag.bytes()))
 }
 
 /// 0 without the attribute, `None` for one that is no number.

@@ -5,6 +5,7 @@ use sheetwrite_base::Area;
 use crate::address::A1Reference;
 use crate::edits::edit::{unreadable, GivenObject, NamedObject};
 use crate::edits::locks::allowed_change::{AllowedChange, AskedCells, EditedObject, OpenCells};
+use crate::edits::new_table_plan::given_table_name;
 use crate::edits::plan::Planner;
 use crate::edits::target::{sheet_called, Refusal};
 use crate::edits::workbook::EditedSheet;
@@ -205,10 +206,13 @@ fn check_action(
 
     let (message, hint) = match (before, after) {
         (Some(DocumentObject::Table(old)), Some(DocumentObject::Table(new))) => {
-            let Some(reason) = why_not_set(old, new) else {
+            if let Some(reason) = why_not_set(old, new) {
+                reason
+            } else if old.name == new.name {
                 return Ok(());
-            };
-            reason
+            } else {
+                return given_table_name(new.name.as_str()).map(|_| ());
+            }
         }
         (None, Some(DocumentObject::Table(_))) => (
             "A new table writes its header cells too.",
@@ -232,6 +236,7 @@ fn why_not_set(old: &Table, new: &Table) -> Option<(&'static str, &'static str)>
     // Every field is named, so that a new one doesn't compile until somebody decides.
     let Table {
         id: _,
+        // Judged by `given_table_name`.
         name: _,
         area,
         hides_header,

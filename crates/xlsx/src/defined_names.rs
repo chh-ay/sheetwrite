@@ -4,9 +4,9 @@ use sheetwrite_base::{name_key, NameKey};
 
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
-use crate::number::{parse_flag, parse_index};
+use crate::number::parse_index;
 use crate::problem::MACRO_NAME;
-use crate::spreadsheet::read_text;
+use crate::spreadsheet::{has_flag, read_text};
 use crate::xml::reader::XmlReader;
 use crate::xml::tag::StartTag;
 use sheetwrite_document::FileProblems;
@@ -37,12 +37,10 @@ impl DefinedName {
     }
 
     pub(crate) fn parse(tag: StartTag<'_>, problems: &mut FileProblems) -> Option<Self> {
-        let flag = |name: &[u8]| {
-            let value = tag.attribute(name);
-            value.is_some_and(|written| parse_flag(written.bytes()))
-        };
-
-        if flag(b"function") || flag(b"vbProcedure") || flag(b"xlm") {
+        if [&b"function"[..], b"vbProcedure", b"xlm"]
+            .into_iter()
+            .any(|name| has_flag(tag, name))
+        {
             problems.report(MACRO_NAME, None);
         }
 
@@ -53,7 +51,7 @@ impl DefinedName {
                 None => None,
             },
             formula: String::new(),
-            is_hidden: flag(b"hidden"),
+            is_hidden: has_flag(tag, b"hidden"),
             comment: tag
                 .attribute(b"comment")
                 .map(|comment| comment.decode().into_owned()),

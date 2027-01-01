@@ -11,6 +11,7 @@ use crate::store::CellStore;
 use crate::tests::support::shown;
 
 mod columns_of_query;
+mod first_result;
 mod numbers_left;
 
 const NAMES: [&str; 3] = ["Name", "Class", "Meal"];
@@ -104,32 +105,6 @@ fn store_with_own_column() -> CellStore {
     let values = format!(r#"[["Len"],[{formula}],[{formula}]]"#);
     made(&mut store, &write("Data!E2:E4", &values));
     store
-}
-
-#[test]
-fn the_first_result_makes_the_table_only_on_blank_cells() {
-    let mut store = store_with_query();
-    made(&mut store, &write("Data!D4", r#"[["mine"]]"#));
-
-    let refused = apply(&mut store, &refresh(&NAMES, TWO_ROWS)).0;
-    let expected = [(ProblemCode::InvalidEdit, "Data!B2:D4".to_owned())];
-    assert_eq!(codes(&refused), expected);
-    assert_eq!(refused.status, EditStatus::Refused);
-
-    made(
-        &mut store,
-        r#"[{"action":"clearCells","target":"Data!D4"}]"#,
-    );
-    made(&mut store, &refresh(&NAMES, TWO_ROWS));
-    assert_eq!(
-        grid(&store),
-        [" Name Class Meal", " Ana 2b Soup", " Ben 2a Rice"]
-    );
-    let table = store.sheet_objects(0, "table").unwrap();
-    assert!(
-        table.contains(r#""name":"Signups","area":"B2:D4""#),
-        "{table}"
-    );
 }
 
 #[test]

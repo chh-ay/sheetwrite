@@ -95,6 +95,8 @@ pub enum SheetFault {
     FilledTable,
     Name,
     Table,
+    /// The writer lacks a part of the table, which would be lost without a word.
+    UnwrittenTable,
     Link,
     LostCells,
     /// A change needs the cells that aren't written yet to be kept, and there is no room.
@@ -300,6 +302,7 @@ impl SheetFault {
             Self::FilledTable => "A formula fills several cells of a table, which Excel refuses",
             Self::Name => "A name has no formula or belongs to a sheet that doesn't exist",
             Self::Table => "A table is incomplete, its columns don't fit, or its name is taken",
+            Self::UnwrittenTable => "A table has something that can't be written yet",
             Self::Link => "A link to another workbook is incomplete",
             Self::TooLittleMemory => "There is too little memory to finish the file, because the workbook changed meanwhile",
             Self::LostCells => "The file would lack cells of a sheet, so it isn't finished",
