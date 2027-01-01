@@ -127,7 +127,10 @@ impl ColumnPlan {
         let mut new_ones = vec![Vec::new(); columns.len() + 1];
         for (index, id) in shown.iter().enumerate().rev() {
             match id {
-                Some(there) => next = places.get(there).copied().unwrap_or(next),
+                Some(there) => {
+                    let place = places.get(there);
+                    next = *place.expect("`shown_columns` gives only columns of the table");
+                }
                 None => new_ones[next].push(index),
             }
         }
@@ -720,7 +723,7 @@ fn headers_of(plan: &ColumnPlan, names: &[ColumnName]) -> Vec<String> {
         let mut numbered = (2_u32..).map(|number| format!("{}{number}", name.as_str()));
         numbered
             .find(|other| taken.insert(name_key(other)))
-            .unwrap_or_default()
+            .expect("a table has fewer columns than there are numbers")
     });
     texts.collect()
 }
