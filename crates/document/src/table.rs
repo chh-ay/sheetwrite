@@ -1,3 +1,4 @@
+mod column_numbers;
 mod filter;
 mod headers;
 mod special_rows;
@@ -7,7 +8,7 @@ pub use filter::TableFilterColumn;
 pub use filter::TableFilterColumns;
 pub use headers::HeaderText;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{name_key, Area, Axis, CellPos, Lines};
@@ -137,6 +138,9 @@ record! {
         /// It showed a totals row before, which comes back as it was, also with blank cells.
         had_totals: bool = "hadTotals",
         columns: TableColumns = "columns",
+        /// The highest number in the id of a column that was removed, while no column of the
+        /// table has a higher one. [`crate::document::Document`] sets it, and it never goes down.
+        last_removed_number: Option<u32> = "lastRemovedNumber",
         style: Option<TableStyle> = "style",
         filter: Option<TableFilter> = "filter",
         /// How its rows were sorted last. Nothing sorts them again by itself.
@@ -167,6 +171,7 @@ impl Table {
             has_totals: false,
             had_totals: false,
             columns: TableColumns::new(vec![first_column])?,
+            last_removed_number: None,
             style: None,
             filter: None,
             sort_keys: None,
@@ -267,7 +272,8 @@ impl Table {
         let touched: Vec<TableColumn> = match edit {
             ColumnEdit::Same => return self,
             ColumnEdit::Inserted { at, count } => {
-                headers::insert_columns(&mut columns, usize_from_u32(at), count);
+                let mut last_number = self.last_number();
+                headers::insert_columns(&mut columns, usize_from_u32(at), count, &mut last_number);
                 Vec::new()
             }
             ColumnEdit::Removed { first, last } => columns
@@ -316,6 +322,7 @@ impl Table {
         let filter = before.filter.clone().filter(|_| !self.hides_header);
         Self {
             had_totals: !self.has_totals && (before.has_totals || before.had_totals),
+            last_removed_number: before.last_removed_number,
             style: before.style.clone(),
             filter,
             sort_keys: before.sort_keys.clone(),
@@ -366,6 +373,7 @@ impl Table {
         Some(Self {
             id: known.id.clone(),
             columns: TableColumns::new(columns.collect())?,
+            last_removed_number: known.last_removed_number,
             filter,
             sort_keys,
             ..self.clone()
@@ -379,10 +387,10 @@ impl Table {
     pub fn with_columns_named(&self, names: &[&str]) -> Option<Self> {
         let first = self.area.lines(Axis::Column).first();
         let places = Lines::new(Axis::Column, first, u32::try_from(names.len()).ok()?)?;
-        let columns = self.columns.renewed(names)?;
+        let columns = self.columns.renewed(names, self.last_number())?;
+        let staying: BTreeSet<_> = columns.as_slice().iter().map(|column| &column.id).collect();
         let old = self.columns.as_slice().iter().map(|column| &column.id);
-        let stays = |id: &ColumnId| columns.as_slice().iter().any(|column| column.id == *id);
-        let gone: Vec<_> = old.filter(|id| !stays(id)).cloned().collect();
+        let gone: Vec<_> = old.filter(|id| !staying.contains(id)).cloned().collect();
 
         let area = self.area.with_lines(places);
         Some(
@@ -405,13 +413,13 @@ impl Table {
             return None;
         }
 
-        // The new ones come first, so that none gets the id of a column that leaves.
         let mut columns = self.columns.as_slice().to_vec();
+        let mut last_number = self.last_number();
         let new_on_left = before.first().saturating_sub(after.first());
         let new_on_right = after.last().saturating_sub(before.last());
         let end = columns.len();
-        headers::insert_columns(&mut columns, end, new_on_right);
-        headers::insert_columns(&mut columns, 0, new_on_left);
+        headers::insert_columns(&mut columns, end, new_on_right, &mut last_number);
+        headers::insert_columns(&mut columns, 0, new_on_left, &mut last_number);
 
         let gone_on_left = usize_from_u32(after.first().saturating_sub(before.first()));
         let gone_on_right = usize_from_u32(before.last().saturating_sub(after.last()));

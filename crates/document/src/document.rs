@@ -472,6 +472,29 @@ impl Document {
         changed
     }
 
+    /// Puts changed objects in, for everybody who makes a change, an undo or a move. Only what
+    /// takes a refused change back goes around it. Returns them as they were before.
+    fn take_in(&mut self, mut changes: ObjectChanges) -> ObjectChanges {
+        for (key, change) in changes.as_mut_slice() {
+            self.keep_numbers(key, change);
+        }
+        self.objects.apply(changes)
+    }
+
+    /// A table goes on counting its columns where it was.
+    fn keep_numbers(&self, key: &ObjectKey, change: &mut Option<SharedObject>) {
+        let Some(DocumentObject::Table(after)) = change.as_deref() else {
+            return;
+        };
+        let before = match self.objects.object(key) {
+            Some(DocumentObject::Table(before)) => Some(&**before),
+            _ => None,
+        };
+        if let Some(table) = after.with_numbers_of(before) {
+            *change = Some(DocumentObject::Table(Box::new(table)).into());
+        }
+    }
+
     /// Returns `moved` with the changed objects, all as they were before the
     /// move. If the changes break a rule, the move is taken back as well.
     fn change_after_move(
@@ -480,7 +503,7 @@ impl Document {
         moved: ObjectChanges,
         made_by: MadeBy,
     ) -> Result<ObjectChanges, ObjectRefusal> {
-        let applied = self.objects.apply(changes);
+        let applied = self.take_in(changes);
         let replaced = self.without_those_giving_way(applied, made_by);
         let outcome = rules::check(&self.objects, &self.images, &replaced);
         let previous = moved.joined_with(replaced);
@@ -640,14 +663,15 @@ impl Document {
                 continue;
             }
 
-            let after = object_after(object, scope, moved)?;
+            let key = ObjectKey::of(object, scope);
+            let mut after = object_after(object, scope, moved)?;
+            self.keep_numbers(&key, &mut after);
             let returned = match &after {
                 Some(there) => object_after(there, scope, &back)?,
                 None => None,
             };
 
-            let key = ObjectKey::of(object, scope);
-            if returned.as_ref() != Some(object) {
+            if !are_restored(returned.as_ref(), Some(object)) {
                 let restored = Some(object.clone());
                 outcome
                     .not_restored_by_moving_back
@@ -667,12 +691,12 @@ impl Document {
 
         let lists = self.objects.shift(&edit);
         outcome.shifted = Some(ShiftedObjects { edit, lists });
-        outcome.previous = self.objects.apply(changes);
+        outcome.previous = self.take_in(changes);
         if !some_follow_on_demand {
             return Ok(outcome);
         }
 
-        let previous = self.objects.apply(on_demand);
+        let previous = self.take_in(on_demand);
         self.objects.read_formulas(formulas);
         let left = rules::check_tables(&self.objects, &previous)
             .and_then(|()| follow_family(self, &back, formulas, ObjectChanges::default()))
@@ -701,7 +725,7 @@ impl Document {
         formulas: &dyn FormulaReferences,
     ) -> Result<MovedObjects, DocumentRefusal> {
         self.objects.read_formulas(formulas);
-        let moved_objects = self.objects.apply(self.changes_of_move(moved, formulas)?);
+        let moved_objects = self.take_in(self.changes_of_move(moved, formulas)?);
         let existing = match self.on_existing_sheets(changes) {
             Ok(existing) => existing,
             Err(refusal) => {
@@ -752,7 +776,7 @@ impl Document {
                 None => self.objects.shared(key),
             });
 
-            if returned != original {
+            if !are_restored(returned, original) {
                 not_restored.push(key.clone(), original.cloned());
                 after_moving_back.push(key.clone(), returned.cloned());
             }
@@ -938,6 +962,20 @@ const fn refusal_of(refusal: MoveRefusal, key: ObjectKey) -> ObjectRefusal {
         MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
         MoveRefusal::FormulaTooLong => ObjectRefusal::FormulaTooLong(key),
         MoveRefusal::PartsCellsFromLock => ObjectRefusal::PartsCellsFromLock(key),
+    }
+}
+
+/// Whether moving the cells back gives the object as it was. What a table remembers of removed
+/// columns stays, and that isn't a difference.
+fn are_restored(returned: Option<&SharedObject>, original: Option<&SharedObject>) -> bool {
+    match (
+        returned.map(|object| &**object),
+        original.map(|object| &**object),
+    ) {
+        (Some(DocumentObject::Table(table)), Some(DocumentObject::Table(before))) => {
+            table.is_same_but_for_numbers(before)
+        }
+        (object, before) => object == before,
     }
 }
 

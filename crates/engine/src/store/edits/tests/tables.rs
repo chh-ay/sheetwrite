@@ -1,7 +1,7 @@
 use sheetwrite_document::{from_json, MadeBy, ProblemCode, Table};
 
 use super::object_edits::{add_object, change_object, remove_object};
-use super::{apply, check, codes, put, store, write};
+use super::{apply, check, codes, put, store, without_numbers, write};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::tests::support::{formula_text, string};
@@ -102,7 +102,8 @@ fn a_resized_table_shows_the_names_of_its_columns_and_formulas_follow() {
         let mut store = store_with_table();
         let state = |store: &CellStore| {
             let table = store.sheet_objects(0, "table");
-            (table, store.formula_source(0, 0, 3))
+            let but_for_number = table.map(|json| without_numbers(&json));
+            (but_for_number, store.formula_source(0, 0, 3))
         };
         let before = state(&store);
 

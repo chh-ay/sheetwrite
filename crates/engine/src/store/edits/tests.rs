@@ -129,6 +129,15 @@ fn without_fault(result: EditResult) -> EditResult {
     result
 }
 
+/// Objects without what tables remember of removed columns, which an undo leaves as it is.
+fn without_numbers(objects: &str) -> String {
+    let mut parts = objects.split(r#","lastRemovedNumber":"#);
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |start, rest| {
+        start + rest.trim_start_matches(|digit: char| digit.is_ascii_digit())
+    })
+}
+
 fn write(target: &str, values: &str) -> String {
     format!(r#"[{{"action":"writeCells","target":"{target}","values":{values}}}]"#)
 }
