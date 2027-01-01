@@ -561,7 +561,43 @@ fn a_taken_header_gets_a_number_that_no_other_one_has() {
     let mut store = store_with_own_column();
     made(&mut store, &refresh(&["Len", "Len2"], r#"[["a","b"]]"#));
     assert_eq!(grid(&store)[0], " Len3 Len2 Len");
+
+    // Here both are headers of a person's own columns.
+    let mut store = store_with_own_column();
+    made(&mut store, &resize("B2:F4"));
+    made(&mut store, &write("Data!F2", r#"[["Len2"]]"#));
+    made(&mut store, &refresh(&["Len"], r#"[["a"]]"#));
+    assert_eq!(grid(&store)[0], " Len3 Len Len2");
 }
+
+/// New rows come in before the last one, and whoever reads that one stays on it.
+#[test]
+fn readers_of_the_last_row_stay_on_it() {
+    let mut store = store_with_result();
+    let readers = r#"[[{"formula":"=B4"}],[{"formula":"=COUNTA(B3:B4)"}],[{"formula":"=B3"}]]"#;
+    made(&mut store, &write("Data!H1:H3", readers));
+
+    made(&mut store, &refresh(&NAMES, FOUR_ROWS));
+
+    let formulas = [0, 1, 2].map(|row| store.formula_source(0, row, 7).unwrap());
+    assert_eq!(formulas, ["=B6", "=COUNTA(B3:B6)", "=B3"]);
+}
+
+/// A person gave a column of the query a formula. What the query brings replaces it.
+#[test]
+fn a_column_of_the_query_holds_its_values_also_when_it_has_a_formula() {
+    let mut store = store_with_result();
+    let with_formula = r#""name":"Class","formula":"=LEN([@Name])"}"#;
+    change_table(&mut store, &[(r#""name":"Class"}"#, with_formula)]);
+
+    made(&mut store, &refresh(&NAMES, FOUR_ROWS));
+
+    let classes = [2, 3, 4, 5].map(|row| shown(&store, 0, row, 2));
+    assert_eq!(classes, ["2b", "2a", "2a", "2b"]);
+    let has_formula = [2, 3, 4, 5].map(|row| store.formula_source(0, row, 2).is_some());
+    assert_eq!(has_formula, [false; 4]);
+}
+
 /// The formula goes on reading the column, and a column that was deleted comes back.
 #[test]
 fn a_column_gets_the_name_back_that_it_has_in_the_query() {
