@@ -64,6 +64,35 @@ choice! {
         Validation = "validation",
         /// The rule warns about the value and doesn't refuse it.
         ValidationAlert = "validation-alert",
+        /// Something in a saved workbook contradicted itself and is corrected.
+        Repaired = "repaired",
+        ObjectNotFound = "not-found",
+        CellHasNote = "cell-has-note",
+        CellHasSparkline = "cell-has-sparkline",
+        OverlapsMerge = "overlaps-merge",
+        /// A merge covers the cell, so its new content was left out.
+        UnderMerge = "under-merge",
+        OverlapsTable = "overlaps-table",
+        RemovesTableHeader = "removes-table-header",
+        RemovesTableRows = "removes-table-rows",
+        TableDoesntFitItsArea = "table-doesnt-fit-its-area",
+        FormulaTooLong = "formula-too-long",
+        PartsCellsFromLock = "parts-cells-from-lock",
+        TooManyAreas = "too-many-areas",
+        TooManyObjects = "too-many-objects",
+        TooManyEntries = "too-many-entries",
+        NameTaken = "name-taken",
+        RelatesTableToItself = "relates-table-to-itself",
+        ColumnsAlreadyRelated = "columns-already-related",
+        TablesAlreadyRelated = "tables-already-related",
+        ClosesRelationshipCycle = "closes-relationship-cycle",
+        OutputTableTaken = "output-table-taken",
+        JoinsMissingQuery = "joins-missing-query",
+        JoinsItself = "joins-itself",
+        PivotHasProblem = "pivot-has-problem",
+        PivotsReadDifferentSources = "pivots-read-different-sources",
+        OverlapsDashboardItem = "overlaps-dashboard-item",
+        ImageNotFound = "image-not-found",
         /// A text became a number that can't hold all of its digits, such as a card number.
         LostDigits = "lost-digits",
         /// Text with formatting of its own inside the cell; only the text is kept.
@@ -200,11 +229,38 @@ impl ProblemCode {
             | Self::FileExists
             | Self::FileChanged
             | Self::WorkbookChanged
-            | Self::Validation => ProblemSeverity::Error,
+            | Self::Validation
+            | Self::ObjectNotFound
+            | Self::CellHasNote
+            | Self::CellHasSparkline
+            | Self::OverlapsMerge
+            | Self::OverlapsTable
+            | Self::RemovesTableHeader
+            | Self::RemovesTableRows
+            | Self::TableDoesntFitItsArea
+            | Self::FormulaTooLong
+            | Self::PartsCellsFromLock
+            | Self::TooManyAreas
+            | Self::TooManyObjects
+            | Self::TooManyEntries
+            | Self::NameTaken
+            | Self::RelatesTableToItself
+            | Self::ColumnsAlreadyRelated
+            | Self::TablesAlreadyRelated
+            | Self::ClosesRelationshipCycle
+            | Self::OutputTableTaken
+            | Self::JoinsMissingQuery
+            | Self::JoinsItself
+            | Self::PivotHasProblem
+            | Self::PivotsReadDifferentSources
+            | Self::OverlapsDashboardItem
+            | Self::ImageNotFound => ProblemSeverity::Error,
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
             | Self::ValidationAlert
+            | Self::UnderMerge
+            | Self::Repaired
             | Self::LostDigits
             | Self::RichText
             | Self::PhoneticText
@@ -328,6 +384,31 @@ impl ProblemCode {
             Self::WorkbookChanged => "Check the edits again. Their cells may have moved.",
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
+            Self::Repaired => "Check the correction, then save the workbook.",
+            Self::ObjectNotFound => "Read the objects again. Somebody may have removed it.",
+            Self::CellHasNote => "Change the note that is there, or remove it first.",
+            Self::CellHasSparkline => "Choose a cell without a sparkline.",
+            Self::OverlapsMerge => "Unmerge those cells first.",
+            Self::UnderMerge => "Write to the first cell of the merge, or unmerge it first.",
+            Self::OverlapsTable => "Choose cells outside the table.",
+            Self::RemovesTableHeader => "Remove the whole table, or keep its header.",
+            Self::RemovesTableRows => "Keep one row, or remove the whole table.",
+            Self::TableDoesntFitItsArea => "Give the table one column for each column of its area, and a row for data.",
+            Self::FormulaTooLong => "Shorten the formula first.",
+            Self::PartsCellsFromLock => "Move whole rows.",
+            Self::TooManyAreas => "Use fewer areas.",
+            Self::TooManyObjects | Self::TooManyEntries => "Remove some first.",
+            Self::NameTaken => "Choose another name.",
+            Self::RelatesTableToItself => "Choose two tables.",
+            Self::ColumnsAlreadyRelated => "Change the relationship that is there.",
+            Self::TablesAlreadyRelated | Self::ClosesRelationshipCycle => "Make one of the relationships inactive.",
+            Self::OutputTableTaken => "Load the query to another table.",
+            Self::JoinsMissingQuery => "Add that query first.",
+            Self::JoinsItself => "Join another query.",
+            Self::PivotHasProblem => "Correct the pivot table.",
+            Self::PivotsReadDifferentSources => "Choose pivot tables with one source.",
+            Self::OverlapsDashboardItem => "Choose a free place.",
+            Self::ImageNotFound => "Add the image first.",
             Self::LostDigits => LOST_DIGITS_HINT,
             Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
             Self::DateText => "Type the date again.",

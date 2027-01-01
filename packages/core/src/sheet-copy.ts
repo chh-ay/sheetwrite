@@ -128,7 +128,7 @@ function copy_sheet(
   }
   const rewrite = (text: string): string =>
     table_names.reduce(
-      (formula, [from, to]) => getEngine().renameStructuredReference(formula, from, "", to),
+      (formula, [from, to]) => getEngine().renameStructuredReference(formula, from, [""], [to]),
       renameSheetReferences(text, source.name, target.name),
     );
 

@@ -3,7 +3,7 @@
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{
-    change_problem, ChangeRefusal, ColumnPatch, DocumentChanges, LineRuns, PasswordCheck,
+    change_problem, ChangeRefusal, ColumnPatch, DocumentChanges, LineRuns, NewIds, PasswordCheck,
     PasswordCheckFault, PasswordStep, Problem, ProblemCode, SettingsChange, SheetId,
 };
 use sheetwrite_engine::{OpeningWorkbook, Workbook};
@@ -26,6 +26,7 @@ pub(crate) fn open(
     workbook: &WorkbookFile,
     rooms: &[SheetRoom],
     start: &Start,
+    new_ids: NewIds,
 ) -> Result<Workbook, Vec<Problem>> {
     let opening = OpeningWorkbook::new(store_with_formats(workbook, rooms, start)?);
     let mut settings = Vec::new();
@@ -47,7 +48,7 @@ pub(crate) fn open(
     };
     opening
         .with_document(document)
-        .map(OpeningWorkbook::finish)
+        .map(|opened| opened.finish(new_ids))
         .map_err(|refusal| vec![change_problem(ChangeRefusal::Document(refusal))])
 }
 

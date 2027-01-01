@@ -2,11 +2,18 @@
 
 use std::collections::BTreeSet;
 
+use sheetwrite_base::CellPos;
+
 use super::{CellChange, Change, MoveChange};
+use crate::cell_block::builder::BlockError;
 use crate::document::DocumentChanges;
-use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::formula::Formula;
+use crate::ids::{ObjectScope, SheetId};
+use crate::object::change::ObjectKey;
+use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
+use crate::record::ChangedFields;
 
 /// What takes a part back is a part again.
 #[derive(Clone, Debug)]
@@ -73,7 +80,8 @@ impl InPlaceChange {
         matches!(self, Self::Cells(CellChange::FollowedFormulas { .. }))
     }
 
-    pub(crate) const fn as_objects(&self) -> Option<&DocumentChanges> {
+    #[must_use]
+    pub const fn as_objects(&self) -> Option<&DocumentChanges> {
         match self {
             Self::Cells(_) => None,
             Self::Objects(changes) | Self::FollowedObjects(changes) => Some(changes),
@@ -89,15 +97,24 @@ pub(crate) const fn is_joined_when_equal(key: &ObjectKey) -> bool {
     )
 }
 
+/// The objects as they are afterwards, `None` for one that goes.
+pub(crate) fn objects_after(
+    changes: &DocumentChanges,
+) -> impl Iterator<Item = (ObjectKey, Option<&DocumentObject>)> {
+    let whole = changes.objects.iter().map(|(key, now)| (key.clone(), now));
+    let patches = changes.patches.iter();
+    whole.chain(patches.map(|patch| (patch.key(), Some(patch.whole()))))
+}
+
 /// Leaves out the objects of `is_out`. Returns whether one was there. A rule that goes does so
 /// because others have taken its cells, so rules of its kind stay in together or not at all.
-fn leave_out_objects(changes: &mut ObjectChanges, is_out: impl Fn(&ObjectKey) -> bool) -> bool {
-    let out: BTreeSet<ObjectKey> = changes
-        .iter()
-        .filter(|(key, _)| is_out(key))
-        .map(|(key, _)| key.clone())
+fn leave_out_objects(changes: &mut DocumentChanges, is_out: impl Fn(&ObjectKey) -> bool) -> bool {
+    let out: BTreeSet<ObjectKey> = objects_after(changes)
+        .map(|(key, _)| key)
+        .filter(|key| is_out(key))
         .collect();
     let joined: Vec<ObjectKey> = changes
+        .objects
         .iter()
         .filter(|(key, now)| now.is_none() && is_joined_when_equal(key))
         .map(|(key, _)| key.clone())
@@ -106,15 +123,17 @@ fn leave_out_objects(changes: &mut ObjectChanges, is_out: impl Fn(&ObjectKey) ->
         let is_like = |own: &&ObjectKey| own.is_in(&key.scope, key.object_type);
         joined.iter().any(|own| is_like(&own)) && out.iter().any(|own| is_like(&own))
     };
-    changes.retain(|key, _| !out.contains(key) && !is_in_group(key));
+    let stays = |key: &ObjectKey| !out.contains(key) && !is_in_group(key);
+    changes.objects.retain(|key, _| stays(key));
+    changes.patches.retain(|patch| stays(&patch.key()));
     !out.is_empty()
 }
 
 impl MovePart {
     /// The objects that the move had changed.
-    pub(crate) fn objects_behind(&mut self) -> Option<&mut ObjectChanges> {
+    pub(crate) fn objects_behind(&mut self) -> Option<&mut DocumentChanges> {
         let mut lists = self.after.iter_mut().filter_map(|change| match change {
-            InPlaceChange::FollowedObjects(changes) => Some(&mut changes.objects),
+            InPlaceChange::FollowedObjects(changes) => Some(changes),
             InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => None,
         });
         lists.next()
@@ -129,7 +148,64 @@ impl MovePart {
     }
 }
 
+/// Gets a formula and its cell, `None` for the formula of an object.
+type RespellAny<'r> = dyn Fn(&str, Option<(&SheetId, CellPos)>) -> String + 'r;
+
+impl InPlaceChange {
+    fn respell_formulas(&mut self, respell: &RespellAny<'_>) -> Result<(), BlockError> {
+        let changes = match self {
+            Self::Cells(cells) => {
+                return cells.respell_formulas(&|sheet_id, cell, formula| {
+                    let after = respell(formula, Some((sheet_id, cell)));
+                    (after != formula).then_some(after)
+                });
+            }
+            Self::Objects(changes) | Self::FollowedObjects(changes) => changes,
+        };
+
+        for (key, object) in changes.objects.as_mut_slice() {
+            let before = object.as_ref();
+            if let Some(after) = before.and_then(|own| respelled(&key.scope, own, respell)) {
+                *object = Some(after.into());
+            }
+        }
+        for patch in &mut changes.patches {
+            if let Some(after) = respelled(patch.scope(), patch.whole(), respell) {
+                *patch = patch.moved_to(after);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `None` when it stays as it is. The formulas of a table are in its own cells.
+fn respelled(
+    scope: &ObjectScope,
+    object: &DocumentObject,
+    respell: &RespellAny<'_>,
+) -> Option<DocumentObject> {
+    let cell = match (scope, object) {
+        (ObjectScope::Sheet(sheet_id), DocumentObject::Table(table)) => {
+            Some((sheet_id, table.area.first()))
+        }
+        _ => None,
+    };
+    let after = object.with_formulas(None, &mut |formula| {
+        Formula::new(&respell(formula.as_str(), cell)).unwrap_or_else(|| formula.clone())
+    })?;
+    (after != *object).then_some(after)
+}
+
 impl EditPart {
+    pub(crate) fn respell_formulas(&mut self, respell: &RespellAny<'_>) -> Result<(), BlockError> {
+        let (first, then): (&mut [InPlaceChange], &mut [InPlaceChange]) = match self {
+            Self::InPlace(changes) => (changes, &mut []),
+            Self::Move(own) => (&mut own.before, &mut own.after),
+        };
+        let mut changes = first.iter_mut().chain(then);
+        changes.try_for_each(|change| change.respell_formulas(respell))
+    }
+
     /// The changes of one edit. What stands beside a move belongs to it.
     #[must_use]
     pub fn of_edit(changes: impl IntoIterator<Item = Change>) -> Vec<Self> {
@@ -196,7 +272,7 @@ impl EditPart {
         }
     }
 
-    pub(crate) fn in_place(&self) -> impl DoubleEndedIterator<Item = &InPlaceChange> {
+    pub fn in_place(&self) -> impl DoubleEndedIterator<Item = &InPlaceChange> {
         let [before, after] = self.around_move();
         before.iter().chain(after)
     }
@@ -248,12 +324,12 @@ impl EditPart {
     }
 
     /// Of those, the ones that only followed a move.
-    pub fn followed_objects(&self) -> impl Iterator<Item = (&ObjectKey, Option<&DocumentObject>)> {
+    pub fn followed_objects(&self) -> impl Iterator<Item = (ObjectKey, Option<&DocumentObject>)> {
         let changes = self.in_place().filter_map(|change| match change {
-            InPlaceChange::FollowedObjects(changes) => Some(&changes.objects),
+            InPlaceChange::FollowedObjects(changes) => Some(changes),
             InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => None,
         });
-        changes.flat_map(ObjectChanges::iter)
+        changes.flat_map(objects_after)
     }
 
     /// The move takes these objects along from where they are by now.
@@ -268,24 +344,30 @@ impl EditPart {
             .retain(|change| change.as_objects().is_none_or(|own| !own.is_empty()));
     }
 
-    pub(crate) fn changed_objects(&self) -> impl Iterator<Item = &ObjectKey> {
+    pub fn changed_objects(&self) -> impl Iterator<Item = ObjectKey> + '_ {
         let changes = self.in_place().filter_map(InPlaceChange::as_objects);
-        changes.flat_map(|own| own.objects.iter().map(|(key, _)| key))
+        changes.flat_map(|own| {
+            let whole = own.objects.iter().map(|(key, _)| key.clone());
+            whole.chain(own.patches.iter().map(ObjectPatch::key))
+        })
     }
 
-    /// Somebody else has changed this object since. Returns whether the part changes it, too.
-    pub(crate) fn leave_out(&mut self, key: &ObjectKey) -> bool {
+    /// Somebody else has changed this object since, or only the `fields`. Returns whether the
+    /// part changes them, too.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey, fields: Option<&ChangedFields>) -> bool {
         let mut is_in_it = false;
         for changes in self.in_place_lists() {
             changes.retain_mut(|change| match change {
                 InPlaceChange::Cells(_) => true,
                 InPlaceChange::Objects(changes) => {
-                    is_in_it |= changes.objects.iter().any(|(own, _)| own == key);
-                    changes.objects.remove(key);
+                    is_in_it |= changes.leave_out(key, fields);
                     !changes.is_empty()
                 }
                 InPlaceChange::FollowedObjects(changes) => {
-                    is_in_it |= leave_out_objects(&mut changes.objects, |own| own == key);
+                    is_in_it |= match fields {
+                        None => leave_out_objects(changes, |own| own == key),
+                        Some(_) => changes.leave_out(key, fields),
+                    };
                     !changes.is_empty()
                 }
             });

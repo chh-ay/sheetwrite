@@ -54,6 +54,42 @@ fn volatile_and_circular_formulas_and_their_readers_are_calculated_always() {
     assert_eq!(listed(&mut store, second), [(0, 0)]);
 }
 
+/// Excel 16.0 saved this workbook with `ca="1"` on every formula but `C4`: also on `C2`, `C3` and
+/// `C5`, which read only cells that `A1` fills. Beside many other formulas, their readers are
+/// found in another way.
+#[test]
+fn formulas_that_read_the_filled_cells_of_a_volatile_array_are_calculated_always() {
+    for others in [0, 500] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(6, 500);
+        store.set_formula(sheet, 0, 0, "=RANDARRAY(3)", 0);
+        for (row, source) in [
+            "=A1*2",
+            "=A2*2",
+            "=SUM(A2:A3)",
+            "=1+1",
+            "=C2+1",
+            "=SUM(A1#)",
+            "=C1+1",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            store.set_formula(sheet, row, 2, source, 0);
+        }
+        for row in 0..others {
+            store.set_formula(sheet, row, 4, &format!("=F{}+1", row + 1), 0);
+        }
+        store.commit_sources();
+
+        assert_eq!(
+            listed(&mut store, sheet),
+            [(0, 0), (0, 2), (1, 2), (2, 2), (4, 2), (5, 2), (6, 2)],
+            "{others} others"
+        );
+    }
+}
+
 /// A workbook whose formulas are neither volatile nor circular lists
 /// nothing. Builds one value and one formula over it.
 #[test]

@@ -112,20 +112,13 @@ impl CellStore {
         Ok(entry)
     }
 
-    /// Reads the defined names: the named ranges, then the named formulas.
-    fn read_defined_names(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+    /// Reads the names of linked workbooks.
+    fn read_linked_names(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
         let sheets = self.tabs.names().len();
         for _ in 0..input.count()? {
-            let scope = if input.bool()? {
-                Some(sheet_handle(input, sheets)?)
-            } else {
-                None
-            };
-
-            let key = input.text()?;
             let range = NamedRangeRef {
                 name: input.text()?,
-                scope,
+                scope: None,
                 sheet: sheet_handle(input, sheets)?,
                 row_start: input.u32()?,
                 col_start: input.u32()?,
@@ -134,21 +127,12 @@ impl CellStore {
             };
 
             let spelling = range.name.clone();
+            let key = workbook_name_key(&spelling);
             self.bindings
                 .names
-                .insert(scope, key, &spelling, names::DefinedName::Range(range));
+                .insert(None, key, &spelling, names::DefinedName::Range(range));
         }
 
-        for _ in 0..input.count()? {
-            let scope = if input.bool()? {
-                Some(sheet_handle(input, sheets)?)
-            } else {
-                None
-            };
-            let name = input.text()?;
-            let source = input.text()?;
-            self.insert_transferred_named_formula(scope, name, source)?;
-        }
         Ok(())
     }
 
@@ -189,7 +173,8 @@ impl CellStore {
         store.tabs = Tabs::read_transfer(&mut input)?;
         store.read_objects(&input.text()?)?;
         store.read_all_tables();
-        store.read_defined_names(&mut input)?;
+        store.read_all_names();
+        store.read_linked_names(&mut input)?;
 
         // The formulas below read the names' formulas, so bind them first.
         store.bind_all_names();
@@ -230,44 +215,18 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Writes the defined names as `read_defined_names` reads them: the
-    /// named ranges, then the named formulas.
-    fn write_defined_names(&self, out: &mut Writer) {
-        let ranges: Vec<_> = self
-            .bindings
-            .names
-            .definitions()
-            .filter_map(|(scope, key, definition)| match definition {
-                names::DefinedName::Range(range) => Some((scope, key, range)),
-                names::DefinedName::Formula(_) => None,
-            })
-            .collect();
+    /// As `read_linked_names` reads them.
+    fn write_linked_names(&self, out: &mut Writer) {
+        let ranges: Vec<_> = self.linked_names().collect();
         out.usize(ranges.len());
 
-        for (scope, key, range) in ranges {
-            out.bool(scope.is_some());
-            if let Some(scope_sheet) = scope {
-                out.u32(scope_sheet.raw());
-            }
-
-            out.text(&workbook_name_key(key));
+        for range in ranges {
             out.text(&range.name);
             out.u32(range.sheet.raw());
             out.u32(range.row_start);
             out.u32(range.col_start);
             out.u32(range.row_end);
             out.u32(range.col_end);
-        }
-
-        let formulas: Vec<names::FormulaSource<'_>> = self.named_formula_sources().collect();
-        out.usize(formulas.len());
-        for (scope, name, source) in formulas {
-            out.bool(scope.is_some());
-            if let Some(scope_sheet) = scope {
-                out.u32(scope_sheet.raw());
-            }
-            out.text(name);
-            out.text(source);
         }
     }
 }
@@ -361,7 +320,7 @@ impl CellStore {
             // Of one edit.
             keeps_spill_holders: _,
             spill_holder_changes: _,
-            bindings: _, // `write_defined_names` below; the tables are among the objects
+            bindings: _, // `write_linked_names` below; the rest is among the objects
             unsaved_before: _, // only open inside an edit
             // Rebuilt when needed.
             formula_results: _,
@@ -385,7 +344,7 @@ impl CellStore {
         }
         tabs.write_transfer(out);
         out.text(&objects.as_transfer());
-        self.write_defined_names(out);
+        self.write_linked_names(out);
 
         graph.write_transfer(out);
         edit.write_transfer(out);
@@ -690,15 +649,16 @@ mod tests {
     }
 
     #[test]
-    fn memory_transfer_rejects_a_named_range_on_a_missing_sheet() {
+    fn memory_transfer_rejects_a_linked_name_on_a_missing_sheet() {
+        const NAME: &str = "[Budget.xlsx]!Total";
         let mut original = CellStore::new();
-        original.add_sheet(2, 2);
-        assert!(original.set_named_range("Budget", -1, 0, 0, 0, 1, 1));
+        let annual = original.add_external_sheet("Budget.xlsx", "Annual", 2, 2);
+        assert!(original.set_named_range(NAME, -1, annual, 0, 0, 1, 1));
         let mut bytes = original.export_memory_state();
         assert!(CellStore::read_memory_state(test_clock(), &bytes).is_ok());
 
         // Its sheet follows its name.
-        patch_u32_after(&mut bytes, b"Budget", MISSING_SHEET);
+        patch_u32_after(&mut bytes, NAME.as_bytes(), MISSING_SHEET);
         assert!(CellStore::read_memory_state(test_clock(), &bytes).is_err());
     }
 

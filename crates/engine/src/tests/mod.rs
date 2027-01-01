@@ -37,6 +37,7 @@ mod query;
 mod recalculation;
 mod recursive_names;
 mod reference_operators;
+mod saved_headers;
 mod sort_order;
 mod spill;
 mod spill_holders;

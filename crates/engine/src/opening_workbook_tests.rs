@@ -1,7 +1,7 @@
 use sheetwrite_base::{Axis, Lines};
 use sheetwrite_document::{
     edits_from_json, from_json, ColumnPatch, DocumentChanges, DocumentRefusal, EditOptions,
-    LineRuns, ProblemCode, SettingsChange, SheetId, SheetProtection, Style,
+    LineRuns, NewIds, ProblemCode, SettingsChange, SheetId, SheetProtection, Style,
 };
 
 use crate::opening_workbook::OpeningWorkbook;
@@ -48,7 +48,7 @@ fn a_file_brings_its_locks_along() {
     store.clear_cell(sheet, 1, 0, unlocked);
 
     let opening = OpeningWorkbook::new(store).with_document(protected("s1"));
-    let mut workbook = opening.unwrap().finish();
+    let mut workbook = opening.unwrap().finish(NewIds::new(1));
 
     for (cell, is_open) in [
         ("A1", false),

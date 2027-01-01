@@ -119,10 +119,26 @@ fn a_deleted_sheet_leaves_ref_errors_where_its_references_were() {
 /// it, as Excel updates formulas: "Rename an Excel table" and "Using
 /// structured references with Excel tables" on Microsoft Support.
 mod structured_renames {
-    use crate::formula_rewrite::rename_structured_reference;
+    use crate::formula_rewrite;
 
     /// The column argument of a table rename.
     const NO_COLUMN: &str = "";
+
+    fn rename_structured_reference(source: &str, table: &str, column: &str, to: &str) -> String {
+        let (before, after) = ([column.to_owned()], [to.to_owned()]);
+        formula_rewrite::rename_structured_reference(source, table, &before, &after)
+    }
+
+    #[test]
+    fn two_columns_trade_their_names() {
+        let names = ["Units".to_owned(), "Price".to_owned()];
+        let traded = ["Price".to_owned(), "Units".to_owned()];
+        let source = "=Sales[Units]*Sales[Price]+Sales[[Units]:[Price]]";
+        assert_eq!(
+            formula_rewrite::rename_structured_reference(source, "Sales", &names, &traded),
+            "=Sales[Price]*Sales[Units]+Sales[[Price]:[Units]]"
+        );
+    }
 
     #[test]
     fn a_table_rename_updates_its_references_only() {

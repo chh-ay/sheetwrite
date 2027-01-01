@@ -354,7 +354,13 @@ describe("the hidden sheet of an XLSX file", () => {
     /** The IDs of the table's columns by name, when its file has `columns` as number and name. */
     async function ids_with(columns: readonly (readonly [number, string])[], amount_id?: string) {
       const last = String.fromCharCode(64 + columns.length);
+      const headers = columns.map(
+        ([, name], index) =>
+          `<c r="${String.fromCharCode(65 + index)}1" t="inlineStr"><is><t>${name}</t></is></c>`,
+      );
       const edited = saved_by_another(await table_file(undefined, amount_id), {
+        "xl/worksheets/sheet1.xml": (xml) =>
+          xml.replace(/<row r="1".*?<\/row>/su, `<row r="1">${headers.join("")}</row>`),
         "xl/tables/table1.xml": (xml) =>
           xml
             .replaceAll("A1:C2", `A1:${last}2`)

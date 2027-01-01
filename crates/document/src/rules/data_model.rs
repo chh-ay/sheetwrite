@@ -24,16 +24,6 @@ const MODEL_TYPES: [ObjectType; 6] = [
 const COUNT_MAX: usize = 1_024;
 
 pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    let is_concerned = |object_type| {
-        previous
-            .iter()
-            .any(|(key, _)| key.object_type == object_type)
-    };
-
-    if !MODEL_TYPES.into_iter().any(is_concerned) {
-        return Ok(());
-    }
-
     for object_type in MODEL_TYPES {
         if objects.count(&ObjectScope::Workbook, object_type) > COUNT_MAX {
             return Err(ObjectRefusal::TooMany(object_type));
@@ -44,7 +34,10 @@ pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
         exclude_each_other(one, other)
     })?;
 
-    if is_concerned(ObjectType::Relationship) {
+    let has_relationship = previous
+        .iter()
+        .any(|(key, _)| key.object_type == ObjectType::Relationship);
+    if has_relationship {
         check_relationships(objects, previous)?;
     }
 

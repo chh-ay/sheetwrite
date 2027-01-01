@@ -17,9 +17,9 @@ use crate::convert::usize_from_u32;
 use crate::graph::DirtyRect;
 use crate::permute::MovedColumn;
 use crate::sheet_handle::SheetHandle;
-use crate::store::lost_formulas::{CellFilter, MoveLosses};
-use crate::store::objects::{status_of_move, ObjectMove};
-use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
+use crate::store::lost_formulas::{CellBefore, CellFilter, MoveLosses};
+use crate::store::objects::{status_of_move, NotMoved, ObjectMove};
+use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID};
 use crate::types::{CellKey, FormulaEntry, KIND_FORMULA};
 use sheetwrite_base::{
     Area, Axis, Carried, CellPos, Cut, CutAway, LineShift, Lines, PartShift, Shift,
@@ -358,35 +358,38 @@ impl CellStore {
             shift @ Shift::Lines(_) => ObjectMove::Shift(shift),
         };
 
-        self.make_cell_move(&edit, objects, MadeBy::ThisPerson)
+        let moved = self.make_cell_move(&edit, objects, MadeBy::ThisPerson);
+        status_of_move(moved.map(drop))
     }
 
+    /// Returns the formulas that lost a table or a column with it. The move back doesn't
+    /// restore them.
     pub(crate) fn make_cell_move(
         &mut self,
         edit: &CellMove,
         objects: ObjectMove<'_>,
         made_by: MadeBy,
-    ) -> u32 {
+    ) -> Result<Vec<CellBefore>, NotMoved> {
         if edit.from == edit.to && edit.source == edit.target {
-            return BLOCK_OK;
+            return Ok(Vec::new());
         }
 
         let revision = self.edit.next_cell_revision();
         if !self.reserve_blocks(edit, revision) {
-            return BLOCK_RESOURCE_LIMIT;
+            return Err(NotMoved::NoRoom);
         }
 
         let sheets = [edit.from, edit.to];
-        status_of_move(
-            self.move_with_objects(sheets, objects, made_by, |store, _| {
-                store.move_cell_references(edit);
-                store.move_block_cells(edit, revision);
-                store.clear_shift_gap(edit, revision);
-                store.graph.invalidate();
+        let users = self.move_with_objects(sheets, objects, made_by, |store, _| {
+            let users = store.users_of_tables_reduced_along();
+            store.move_cell_references(edit);
+            store.move_block_cells(edit, revision);
+            store.clear_shift_gap(edit, revision);
+            store.graph.invalidate();
 
-                Some(())
-            }),
-        )
+            Some(users)
+        })?;
+        Ok(self.changed_since(users))
     }
 
     #[expect(

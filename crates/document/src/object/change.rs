@@ -10,7 +10,7 @@ use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::record::{Fields, Input, ObjectWriter, Record};
-use crate::sorted_positions::sorted_positions;
+use crate::sorted_positions::sorted_if_different;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectKey {
@@ -81,14 +81,12 @@ impl ObjectChanges {
             changes.push(entry);
         }
 
-        if !is_in_order(&changes) {
-            let order = sorted_positions(changes.len(), &|one, other| {
-                changes[one].0.cmp(&changes[other].0)
-            });
-            changes = order.into_iter().map(|at| changes[at].clone()).collect();
-        }
+        sorted_if_different(changes, |(one, _), (other, _)| one.cmp(other)).map(Self)
+    }
 
-        is_in_order(&changes).then_some(Self(changes))
+    #[must_use]
+    pub fn of_one(scope: &ObjectScope, object: DocumentObject) -> Self {
+        Self(vec![(ObjectKey::of(&object, scope), Some(object.into()))])
     }
 
     #[must_use]
@@ -230,6 +228,18 @@ impl ObjectChanges {
         after
     }
 
+    /// The types of the objects that change, each once.
+    pub(crate) fn object_types(&self) -> Vec<ObjectType> {
+        let mut object_types = Vec::new();
+        for of_one_list in self.0.chunk_by(|(one, _), (next, _)| {
+            one.object_type == next.object_type && one.scope == next.scope
+        }) {
+            let object_type = of_one_list.first().map(|(key, _)| key.object_type);
+            object_types.extend(object_type.filter(|known| !object_types.contains(known)));
+        }
+        object_types
+    }
+
     /// The scopes in which objects of this type change, each once.
     pub(crate) fn scopes(&self, object_type: ObjectType) -> Vec<&ObjectScope> {
         let keys = self.0.iter().map(|(key, _)| key);
@@ -256,10 +266,6 @@ impl ObjectChanges {
 /// What becomes of an object in one of two lists of changes: `None` when it isn't
 /// in that list, `Some(None)` when it goes.
 pub(crate) type Change<'a> = Option<&'a Option<SharedObject>>;
-
-fn is_in_order(changes: &[ChangedObject]) -> bool {
-    changes.windows(2).all(|pair| pair[0].0 < pair[1].0)
-}
 
 /// `{"type":"note","sheetId":"s1","put":{…}}` or
 /// `{"type":"note","sheetId":"s1","remove":"n1"}`. Without a sheet, the object

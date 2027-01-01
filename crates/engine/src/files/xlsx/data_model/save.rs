@@ -25,8 +25,8 @@ use self::put_back::PutBack;
 use super::from_excel::read_model;
 use super::objects::{calculated_column, ModelObject};
 use super::{ModelTable, TableColumn};
-use crate::calc::same_name;
 use crate::families::{is_loaded, is_resident, Module};
+use sheetwrite_base::same_name;
 
 pub(super) mod for_excel;
 mod model_rows;

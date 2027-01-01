@@ -3,7 +3,7 @@
 //! the table goes on with the rows that stay together.
 
 use super::MadeBy;
-use sheetwrite_base::{Area, Axis, LineMove, LineShift, Lines, PartShift, Shift};
+use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
 use super::{EffectOnSheet, MoveRefusal, MovedCells};
 use crate::ids::ObjectScope;
@@ -70,23 +70,23 @@ impl MovedCells<'_> {
     /// `None` when the table stays as it is.
     pub(crate) fn follow_table(&self, scope: &ObjectScope, table: TableCells) -> AfterEdit {
         let after = match self.effect_in(scope) {
-            None | Some(EffectOnSheet::PastedOver(_)) => None,
+            None => None,
             Some(EffectOnSheet::CutAway(cut)) => cut
                 .source()
                 .covers(table.area)
                 .then(|| cut.moved_part(table.area))
                 .flatten()
                 .map(|area| TableAfter::OnTargetSheet(TableCells { area, ..table })),
-            Some(EffectOnSheet::Shift(Shift::Cut(cut))) => cut
-                .source()
-                .covers(table.area)
-                .then(|| cut.moved_part(table.area))
-                .flatten()
+            Some(EffectOnSheet::Shift(Shift::Cut(cut))) if cut.source().covers(table.area) => cut
+                .moved_part(table.area)
                 .map(|area| on_own_sheet(TableCells { area, ..table })),
+            Some(EffectOnSheet::PastedOver(cut) | EffectOnSheet::Shift(Shift::Cut(cut))) => {
+                under_a_paste(cut, table)
+            }
             Some(EffectOnSheet::Shift(Shift::Lines(shift))) => {
                 let after = self.after_lines(shift, table);
                 let gives_way = match self.made_by {
-                    MadeBy::ThisPerson | MadeBy::Undo => false,
+                    MadeBy::ThisPerson | MadeBy::Undo | MadeBy::TakingBack => false,
                     MadeBy::Peer => shift.axis() == Axis::Row,
                 };
                 if after.is_err() && gives_way {
@@ -160,7 +160,7 @@ impl MovedCells<'_> {
                 }
                 let is_allowed = match self.made_by {
                     MadeBy::ThisPerson | MadeBy::Peer => false,
-                    MadeBy::Undo => is_between_others(moved, table),
+                    MadeBy::Undo | MadeBy::TakingBack => is_between_others(moved, table),
                 };
                 if moves_out_of(moved, table) && !is_allowed {
                     return Err(MoveRefusal::TearsTable);
@@ -183,6 +183,11 @@ impl MovedCells<'_> {
             }
         }
     }
+}
+
+/// A block that covers the whole table takes its place.
+fn under_a_paste(cut: Cut, table: TableCells) -> Option<TableAfter> {
+    cut.target().covers(table.area).then_some(TableAfter::Gone)
 }
 
 /// Whether new lines there would have some of `around` on both sides.

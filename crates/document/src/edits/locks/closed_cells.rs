@@ -15,9 +15,12 @@ use crate::edits::problems::{
 use crate::edits::workbook::{EditedSheet, LockState, ProtectedWorkbook, UndoableWorkbook};
 use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;
-use crate::problem::ProblemCode;
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_protection::SheetAction;
+use crate::short_text::KeptText;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::undo_step::already_closed::{AlreadyClosed, Closer};
@@ -271,8 +274,45 @@ pub(in crate::edits) fn lacks_permission(
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
 ) -> bool {
-    range.permission.as_ref().is_none_or(|needed| {
-        !workbook.permissions().contains(needed) && !asked.given.contains(needed)
+    let permission = range.permission.as_ref();
+    permission.is_none_or(|needed| is_missing(needed, workbook, asked))
+}
+
+fn is_missing(needed: &KeptText, workbook: &dyn ProtectedWorkbook, asked: &Asked<'_>) -> bool {
+    !workbook.permissions().contains(needed) && !asked.given.contains(needed)
+}
+
+/// Why the caller may not change or remove this object: a protected range with a permission
+/// needs it. Without one, everyone may. `None` for any other object.
+pub(in crate::edits) fn refused_range(
+    object: &DocumentObject,
+    sheet_id: &SheetId,
+    workbook: &dyn ProtectedWorkbook,
+    asked: &Asked<'_>,
+) -> Option<RefusedCells> {
+    let DocumentObject::ProtectedRange(range) = object else {
+        return None;
+    };
+
+    let needed = range.permission.as_ref()?;
+    if !is_missing(needed, workbook, asked) {
+        return None;
+    }
+
+    let closer = Closer::PermissionOf(range.id.clone());
+    let areas = asked.closed_since(&closer, sheet_id, range.areas.as_slice().to_vec());
+    let message = "The protected range can only be changed with its permission.";
+    let problem = Problem::new(ProblemCode::Protected, message)
+        .with_hint("Add the range's permission to those of the workbook.")
+        .about(ProblemObject {
+            object_type: ObjectType::ProtectedRange,
+            id: range.id.clone(),
+            name: range.label.as_ref().map(|label| label.as_str().to_owned()),
+        });
+    (!areas.is_empty()).then_some(RefusedCells {
+        problem,
+        areas,
+        closer,
     })
 }
 

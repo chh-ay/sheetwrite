@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::record::{write_string, Input, Record};
@@ -61,6 +62,25 @@ impl ObjectId {
         &self.0
     }
 
+    /// Every peer makes the same one for a name that it adds.
+    pub(crate) fn of_name(name: &str) -> Self {
+        Self(Rc::from(name.to_lowercase()))
+    }
+
+    /// This id, or the one with the lowest number that is free. Every peer makes the same one.
+    pub(crate) fn first_free(self, is_taken: impl Fn(&Self) -> bool) -> Self {
+        let mut id = self.clone();
+        for number in 2.. {
+            if !is_taken(&id) {
+                break;
+            }
+
+            id = self.with_number(number);
+        }
+
+        id
+    }
+
     /// `n1` becomes `n1-2`. Every peer makes the same one.
     pub(crate) fn with_number(&self, number: u32) -> Self {
         let ending = format!("-{number}");
@@ -70,6 +90,32 @@ impl ObjectId {
         }
 
         Self(Rc::from(start + &ending))
+    }
+}
+
+/// Ids for objects that a person makes. Nobody else who edits the same workbook gets one of
+/// them, and later ones come after earlier ones.
+#[derive(Debug)]
+pub struct NewIds {
+    start: String,
+    given_count: Cell<u32>,
+}
+
+impl NewIds {
+    /// `random` is another number each time that a workbook is opened, also when it is opened
+    /// from the same bytes again. So it can't come from them.
+    #[must_use]
+    pub fn new(random: u64) -> Self {
+        Self {
+            start: format!("n{random:016x}"),
+            given_count: Cell::new(0),
+        }
+    }
+
+    pub fn next(&self) -> ObjectId {
+        let number = self.given_count.get() + 1;
+        self.given_count.set(number);
+        ObjectId(Rc::from(format!("{}-{number:010}", self.start)))
     }
 }
 

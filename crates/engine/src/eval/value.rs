@@ -217,7 +217,7 @@ pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -
 
 /// Compares numbers at 15 digits; lookups, sorts and UNIQUE compare every bit.
 #[inline]
-pub(super) fn compare_operands(
+pub(crate) fn compare_operands(
     left_value: &Value,
     right_value: &Value,
 ) -> Result<Ordering, FormulaError> {
@@ -317,7 +317,7 @@ fn is_refused(code: &str) -> bool {
     })
 }
 
-pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
+pub(crate) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
     if is_refused(format) {
         return Err(if let Value::Error(error) = value {
             *error

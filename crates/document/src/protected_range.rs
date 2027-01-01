@@ -1,18 +1,20 @@
 use crate::areas::Areas;
 use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::record::record;
 use crate::short_text::KeptText;
 use crate::tabs::Tabs;
 
 record! {
-    /// Cells that only some people may edit. The host decides who, by the
-    /// permission. It is not Excel's sheet protection.
-    ProtectedRange {
+    /// Cells that only people with its permission may edit. It is not Excel's
+    /// sheet protection.
+    ProtectedRange changed by field {
         id: ObjectId = "id",
         areas: Areas = "areas",
         label: Option<KeptText> = "label",
+        /// Without one, everyone may change or remove the range, and its cells stay closed
+        /// until then: it guards against mistakes, not against people.
         permission: Option<KeptText> = "permission",
         /// Closes only the cells for which it is true. It is written for the first
         /// cell of the first area, and says which rows or columns are done. Whoever may
@@ -22,6 +24,8 @@ record! {
 }
 
 impl FollowsCells for ProtectedRange {
+    const PLACE_FIELDS: &'static [&'static str] = &["areas"];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }
@@ -30,6 +34,14 @@ impl FollowsCells for ProtectedRange {
         moved
             .follow_protected(scope, &self.areas)
             .map(|areas| self.with_areas(areas))
+    }
+}
+
+impl OwnFormulas for ProtectedRange {
+    const CHANGED_TOGETHER: &'static [&'static str] = &["areas", "lockedWhen"];
+
+    fn rule_areas(&self) -> Option<&Areas> {
+        None
     }
 
     /// It has no `rule_areas`, because it isn't cut up like a rule: a range keeps

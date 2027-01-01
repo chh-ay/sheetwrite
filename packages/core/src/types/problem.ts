@@ -12,7 +12,8 @@ export type ProblemCode =
   | "rows-left-out"
   | "formula-like-text"
   | "missing-character"
-  | "above-cell-limit";
+  | "above-cell-limit"
+  | "repaired";
 
 /** Something a call noticed that the caller should know about, with its place and what to do. */
 export interface Problem {

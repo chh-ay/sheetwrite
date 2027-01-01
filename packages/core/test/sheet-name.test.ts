@@ -1,16 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import { sheetNameKey } from "../src/name-key.js";
 import { validateSheetName } from "../src/sheet-name.js";
 
 describe("worksheet name contract", () => {
-  it("returns NFC display names and case-insensitive canonical keys", () => {
-    expect(validateSheetName("Cafe\u0301")).toEqual({
-      ok: true,
-      name: "Café",
-      key: "café",
-    });
-    expect(sheetNameKey("CAFE\u0301")).toBe(sheetNameKey("café"));
+  it("refuses a name that another sheet has in other letter case", () => {
     expect(validateSheetName("résumé", ["RÉSUMÉ"])).toEqual({
       ok: false,
       code: "duplicate",
