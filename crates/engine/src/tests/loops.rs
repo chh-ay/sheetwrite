@@ -286,6 +286,78 @@ fn a_loop_through_a_spill_ends_beside_one_that_iterates() {
     }
 }
 
+/// While a loop through a spill is swept, a formula that it needs turns out to be in a
+/// second loop, and that one leads back to the first.
+#[test]
+fn a_loop_that_takes_in_another_while_it_iterates_ends() {
+    const SHEETS: [&[TypedCell]; 2] = [
+        &[
+            (3, 4, "=FILTER(C2:C6,F2:F5>0)"),
+            (2, 4, "=SUM(B4:C7)"),
+            (1, 5, "=SUM(D3:E5)"),
+            (2, 2, "=INDIRECT(\"D\"&MOD(D1,4)+1&\":A\"&COUNTA(C3:E6))"),
+            (6, 2, "=IF(B5>1,F1:F3,F2)"),
+        ],
+        &[
+            (0, 1, "=FILTER(D4:D8,B3:B4>0)"),
+            (3, 1, "=HSTACK(A2:A3,B4:B6)"),
+            (1, 2, "=SUM(B4:C7)"),
+            (2, 0, "=SORT(C1:E4)"),
+            (4, 1, "=SEQUENCE(MOD(F2,4)+1)"),
+            (3, 3, "=IFERROR(C5/E6,1)"),
+            (4, 4, "=IFERROR(F7#,SEQUENCE(IF(ISERROR(D1#),2,1)))"),
+            (6, 5, "=OFFSET(B1,0,0,IFERROR(D4,2),1)"),
+        ],
+    ];
+    for (formulas, rounds) in SHEETS
+        .into_iter()
+        .flat_map(|sheet| [(sheet, 2), (sheet, 7)])
+    {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(6, 14);
+        assert!(store.set_iterative_calculation(true, rounds, 0.001));
+        enter_in_edits(&mut store, sheet, formulas, 1);
+        store.clear_cell(sheet, 5, 4, 0);
+        store.commit_sources();
+    }
+}
+
+/// Interest on the average balance, and a fee on the total interest: all periods are one
+/// loop, and the total reads each of them.
+#[test]
+fn a_total_over_a_loop_runs_the_loop_once_for_each_round() {
+    const PERIODS: usize = 240;
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(9, PERIODS);
+    assert!(store.set_iterative_calculation(true, 10, 0.0));
+    store.set_number(sheet, 0, 7, 0.005, 0);
+    store.set_number(sheet, 1, 7, 1_000_000.0, 0);
+    store.set_formula(sheet, 0, 8, &format!("=SUM(B1:B{PERIODS})"), 0);
+    for row in 1..=PERIODS {
+        let opening = if row == 1 {
+            "=$H$2".to_owned()
+        } else {
+            format!("=E{}", row - 1)
+        };
+        let formulas = [
+            opening,
+            format!("=AVERAGE(A{row},E{row})*$H$1"),
+            "=10000-$I$1*0.0001".to_owned(),
+            format!("=MIN(A{row},C{row}-B{row})"),
+            format!("=A{row}+B{row}-D{row}"),
+        ];
+        for (column, formula) in formulas.iter().enumerate() {
+            store.set_formula(sheet, row - 1, column, formula, 0);
+        }
+    }
+
+    let runs = evaluations(|| {
+        store.commit_sources();
+    });
+    // 10 for the rounds, and up to 10 until it's known who is in the loop.
+    assert!(runs < 20 * 5 * PERIODS, "{runs} runs");
+}
+
 /// All that a sheet shows, and the cells of each loop.
 #[derive(Debug, PartialEq)]
 struct Shown {
