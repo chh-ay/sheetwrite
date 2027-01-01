@@ -133,8 +133,8 @@ impl Story {
                 let name = self.one(&NAMES);
                 format!(r#"{{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{{"name":"{name}"}}}}"#)
             }
-            14 => r#"{"action":"tableToCells","table":"T"}"#.to_owned(),
-            _ => format!(r#"{{"action":"writeCells","target":"{sheet}!H{row}","values":[["{}"]]}}"#, self.one(&FORMULAS)),
+            14 => r#"{"action":"tableToCells","name":"T"}"#.to_owned(),
+            _ => format!(r#"{{"action":"writeCells","target":"{sheet}!H{row}","values":[[{{"formula":"{}"}}]]}}"#, self.one(&FORMULAS)),
         }
     }
 
@@ -235,6 +235,38 @@ fn run(stories: u32, steps: usize, checks: bool) -> (BTreeMap<String, u32>, u32)
         }
     }
     (counts, wrong)
+}
+
+#[test]
+fn probe_rename_onto_a_variable() {
+    let name = r#"{"action":"setObject","type":"name","object":{"name":"Total","target":{"formula":"=100"}}}"#;
+    let rename_name = |id: &str| format!(r#"{{"action":"setObject","type":"name","id":"{id}","object":{{"name":"Rate"}}}}"#);
+    let table = |to: &str| format!(r#"{{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{{"name":"{to}"}}}}"#);
+    for is_table in [false, true] {
+        let mut workbook = start();
+        let mut edit = |workbook: &mut Workbook, text: &str| {
+            let result = workbook.edit(edits_from_json(&format!("[{text}]")).unwrap(), &EditOptions::default());
+            println!("PROBE variable | {text} -> {:?} {:?}", result.status, result.problems.first().map(|one| &one.message));
+        };
+        if is_table {
+            edit(&mut workbook, &table("Total"));
+        } else {
+            edit(&mut workbook, name);
+        }
+        edit(&mut workbook, r#"{"action":"writeCells","target":"Data!L1","values":[[{"formula":"=LET(rate,3,rate+SUM(Total))"}]]}"#);
+        let at = (0, 0, 11);
+        println!("PROBE variable | before {:?}", formulas(workbook.store()).get(&at));
+        if is_table {
+            edit(&mut workbook, &table("Rate"));
+        } else {
+            let mut story = Story { seed: 1, known: Vec::new() };
+            story.learn(&workbook);
+            let id = story.known[0].1.clone();
+            edit(&mut workbook, &rename_name(&id));
+        }
+        let mine = formulas(workbook.store());
+        println!("PROBE variable | after {:?}, typed again {:?}", mine.get(&at), typed_again(workbook.store(), &mine).get(&at));
+    }
 }
 
 #[test]

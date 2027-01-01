@@ -20,6 +20,56 @@ fn table(attributes: &str, inside: &str, first: &str, second: &str) -> String {
     )
 }
 
+#[test]
+fn probe_what_goes_without_a_word() {
+    use sheetwrite_document::{DocumentObject, ObjectScope, ObjectType};
+    let filter = |inside: &str| format!("<autoFilter ref=\"A1:B3\">{inside}</autoFilter>");
+    let long = format!("totalsRowLabel=\"{}\"", "l".repeat(40_000));
+    let plain = |inside: &str| {
+        format!(
+            "<table xmlns=\"{MAIN}\" id=\"1\" name=\"T\" displayName=\"T\" ref=\"A1:B3\">{inside}\
+             <tableColumns count=\"2\"><tableColumn id=\"1\" name=\"Item\" @/>\
+             <tableColumn id=\"2\" name=\"Count\"/></tableColumns><tableStyleInfo name=\"{}\"/></table>",
+            if inside == "style" { "s".repeat(40_000) } else { "TableStyleLight1".to_owned() }
+        )
+    };
+    let sound = "<filterColumn colId=\"1\"><filters><filter val=\"3\"/></filters></filterColumn>";
+    let sort = |area: &str| format!("<sortState ref=\"A2:B3\"><sortCondition ref=\"{area}\"/></sortState>");
+    let cases = [
+        ("usual", plain("").replace('@', "")),
+        ("filter of column 1", plain(&filter(sound)).replace('@', "")),
+        ("filter of column 9", plain(&filter(&sound.replace("colId=\"1\"", "colId=\"9\""))).replace('@', "")),
+        ("sort by B", plain(&sort("B2:B3")).replace('@', "")),
+        ("sort by Z", plain(&sort("Z2:Z3")).replace('@', "")),
+        ("long label", plain("").replace('@', &long)),
+        ("long style", plain("style").replace('@', "")),
+    ];
+    let names = "<definedName name=\"Seen\" comment=\"Prices of 2026\">Sheet1!$B$2</definedName>\
+        <definedName name=\"Secret\" hidden=\"1\">Sheet1!$B$3</definedName>";
+    for (what, table) in cases {
+        let extras = Extras { names, table: Some(&table), ..Extras::default() };
+        let file = write_workbook_with(&[HEADER, ""], &extras);
+        let opened = match read(file.clone(), 1_000_000) {
+            Ok(opened) => opened,
+            Err(error) => {
+                println!("PROBE silent | {what} | REFUSED {error:?}");
+                continue;
+            }
+        };
+        let told: Vec<_> = opened.problems().flatten().map(|one| one.message.clone()).collect();
+        let (store, attached) = load(file);
+        let table = store.sheet_objects(attached.sheets[0], "table").unwrap_or_default();
+        println!("PROBE silent | {what} | reader {told:?}, engine {:?} | {}", problems(&attached), table.chars().take(700).collect::<String>());
+        if what == "usual" {
+            for object in store.document().objects().iter(&ObjectScope::Workbook, ObjectType::DefinedName) {
+                if let DocumentObject::DefinedName(name) = object {
+                    println!("PROBE silent | name {} hidden {} comment {:?}", name.name.as_str(), name.is_hidden, name.comment);
+                }
+            }
+        }
+    }
+}
+
 fn outcome(rows: &str, names: &str, table: Option<&str>, look_at: &[(usize, usize)]) -> String {
     let extras = Extras {
         names,
