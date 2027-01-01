@@ -20,6 +20,7 @@ use crate::edits::locks::allowed_change::{
     AllowedChange, ClearableCells, JudgedCells, OpenCells, RestylableCells, WritableCells,
 };
 use crate::edits::locks::closed_cells::{Asked, FormatWish};
+use crate::edits::locks::opened_cells::LocksOfEdit;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
     change_problem, fixed_problem, no_answer_problem, no_typing_problem, not_loaded_problem,
@@ -48,6 +49,8 @@ const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024
 pub(super) struct PlannedList {
     /// Those that the workbook hasn't made yet.
     pub(super) changes: Vec<AllowedChange>,
+    /// Those of the last edit.
+    pub(super) locks: LocksOfEdit,
     pub(super) written_cells: Vec<A1Reference>,
     pub(super) moved_cells: Vec<NewPlace>,
     /// Something changed that no list of cells names: rows can go from the end of a sheet,
@@ -64,6 +67,17 @@ impl PlannedList {
     /// The changes so far, to make them before the next edit is planned.
     pub(super) fn take_changes(&mut self) -> Vec<AllowedChange> {
         std::mem::take(&mut self.changes)
+    }
+
+    /// Makes the last changes of an edit.
+    pub(super) fn make_rest(
+        &mut self,
+        changes: Vec<AllowedChange>,
+        workbook: &mut dyn EditableWorkbook,
+        options: &EditOptions,
+    ) -> Result<(), Box<Problem>> {
+        let locks = std::mem::take(&mut self.locks);
+        locks.make_last(changes, workbook, &options.permissions)
     }
 
     pub(super) const fn has_changes(&self) -> bool {
@@ -121,8 +135,8 @@ impl Planner<'_> {
             return Ok(());
         }
 
-        let made = self.workbook.make(changes);
-        made.map_err(|refusal| Box::new(change_problem(refusal)))
+        let given = &self.options.permissions;
+        self.list.locks.make_part(changes, self.workbook, given)
     }
 
     fn active_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {

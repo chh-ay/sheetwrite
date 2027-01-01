@@ -5,4 +5,4 @@
 
 pub(crate) mod allowed_change;
 pub(super) mod closed_cells;
-pub(super) mod opened_cells;
+pub(crate) mod opened_cells;

@@ -131,10 +131,13 @@ fn cells_that_come_to_an_open_row_are_locked_with_it() {
 
 /// Formats may still be changed, only not what locks a cell.
 fn protect_since(workbook: &mut Workbook) {
-    let allowed = r#"{"allowsFormattingCells":true}"#;
+    protect_with(workbook, "s1", r#"{"allowsFormattingCells":true}"#);
+}
+
+fn protect_with(workbook: &mut Workbook, sheet_id: &str, allowed: &str) {
     let settings = SettingsChange::Protection(Some(Box::new(from_json(allowed).unwrap())));
     let on_sheet = DocumentChanges {
-        settings: vec![(SheetId::new("s1").unwrap(), settings)],
+        settings: vec![(SheetId::new(sheet_id).unwrap(), settings)],
         ..DocumentChanges::default()
     };
     let change = Change::Document(on_sheet);
@@ -191,4 +194,272 @@ fn whoever_may_write_what_a_lock_reads_can_open_it() {
 
     write(&mut workbook, "Data!B1", r#""Open""#);
     assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Changed);
+}
+
+/// Row 4 is closed while the first rows of the sheet are 12. The place further down goes first,
+/// and alone it may open the row: then the other one would find it open.
+#[test]
+fn an_edit_in_several_places_is_asked_as_a_whole() {
+    let table = r#"[{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A7:B9","columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}}]"#;
+    for (edit, has_table) in [
+        (r#"{"action":"insertCells","target":"Data!2:2"}"#, false),
+        (r#"{"action":"insertCells","target":"Data!2:2,5:5"}"#, false),
+        (r#"{"action":"insertCells","target":"Data!2:2,8:8"}"#, false),
+        (r#"{"action":"deleteCells","target":"Data!1:1"}"#, false),
+        (r#"{"action":"deleteCells","target":"Data!1:1,7:7"}"#, false),
+        // The closed row itself.
+        (r#"{"action":"deleteCells","target":"Data!4:4,7:7"}"#, false),
+        // The table keeps its last row, so row 8 is only cleared.
+        (r#"{"action":"deleteCells","target":"Data!1:1,8:9"}"#, true),
+    ] {
+        let mut store = CellStore::new();
+        for (id, name) in [("s1", "Data"), ("s2", "Status")] {
+            let sheet = store.add_sheet(8, 12);
+            store.set_sheet_name(sheet, id, name);
+        }
+        let mut workbook = Workbook::new(store);
+        let is_twelve = r#"{"formula":"=ROWS(Data!$A$1:$A$12)=12"}"#;
+        write(&mut workbook, "Status!B1", is_twelve);
+        if has_table {
+            let answer = workbook.store.change_objects(table);
+            assert!(!answer.contains("\"code\""), "{answer}");
+        }
+        protect(
+            &mut workbook,
+            r#"{"id":"r1","areas":["A4:D4"],"lockedWhen":"=Status!$B$1"}"#,
+        );
+
+        let list = edits_from_json(&format!("[{edit}]")).unwrap();
+        let refused = workbook.edit(list, &EditOptions::default());
+        assert_eq!(codes(&refused), [ProblemCode::Locked], "{edit}");
+        assert_eq!(refused.status, EditStatus::Refused, "{edit}");
+        let still = status_of(&mut workbook, &WRITE_ROW_1.replace("A1", "A4"));
+        assert_eq!(still, EditStatus::Refused, "{edit}");
+    }
+}
+
+/// The deleted rows turn formulas of Data into errors, and those close its rows 2 and 4.
+#[test]
+fn an_undo_opens_the_rows_that_its_own_edit_closed_on_another_sheet() {
+    let locked_rows = |workbook: &mut Workbook| {
+        [1, 2, 3, 4].map(|row| {
+            let write = WRITE_ROW_1.replace("A1", &format!("A{row}"));
+            let list = edits_from_json(&format!("[{write}]")).unwrap();
+            workbook.check(list, &EditOptions::default()).status == EditStatus::Refused
+        })
+    };
+    for target in ["2:2", "4:4", "2:2,4:4"] {
+        let mut workbook = with_status();
+        let range = r#"{"id":"r1","areas":["A1:D12"],"lockedWhen":"=$H1=\"Done\""}"#;
+        protect(&mut workbook, range);
+        // So that a closed state moves, too.
+        write(&mut workbook, "Status!A3", r#""Done""#);
+        let before = locked_rows(&mut workbook);
+
+        let delete = format!(r#"{{"action":"deleteCells","target":"Status!{target}"}}"#);
+        make(&mut workbook, &delete);
+        let after = locked_rows(&mut workbook);
+        assert_ne!(after, before, "{target}");
+
+        for _ in 0..2 {
+            let undone = workbook.undo(&UndoOptions::default());
+            assert_eq!(undone.status, EditStatus::Changed, "{target}: {undone:?}");
+            assert_eq!(locked_rows(&mut workbook), before, "{target}");
+            let redone = workbook.redo(&UndoOptions::default());
+            assert_eq!(redone.status, EditStatus::Changed, "{target}: {redone:?}");
+            assert_eq!(locked_rows(&mut workbook), after, "{target}");
+        }
+    }
+}
+
+/// Undone, the sort of the states is made again only while it opens no row of Data.
+#[test]
+fn a_redo_opens_no_row_that_somebody_else_has_closed_since() {
+    let mut workbook = with_status();
+    let by_number = SORT_STATUS.replace(r#""A""#, r#""B""#);
+    let down = by_number.replace(r#""isDescending":false"#, r#""isDescending":true"#);
+    make(&mut workbook, &down);
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    // "Done" is in row 1 again.
+    protect(
+        &mut workbook,
+        r#"{"id":"r1","areas":["A1:D12"],"lockedWhen":"=Status!$A1=\"Done\""}"#,
+    );
+
+    let redone = workbook.redo(&UndoOptions::default());
+
+    assert_eq!(redone.status, EditStatus::Refused, "{redone:?}");
+    assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Refused);
+}
+
+/// Without the blank column G, row 2 is closed. So the person's own undo may open it, but not
+/// once somebody else has written the states.
+#[test]
+fn an_undo_leaves_a_row_closed_that_somebody_else_has_written_to() {
+    for is_written_by_other in [false, true] {
+        let mut workbook = empty();
+        write(&mut workbook, "Data!F2", "1");
+        write(&mut workbook, "Data!H2", "3");
+        let range = r#"{"id":"r1","areas":["A2:H2"],"lockedWhen":"=COUNTBLANK($F2:$H2)=0"}"#;
+        protect(&mut workbook, range);
+        let row_2 = WRITE_ROW_1.replace("A1", "A2");
+        make(
+            &mut workbook,
+            r#"{"action":"deleteCells","target":"Data!G:G"}"#,
+        );
+        assert_eq!(status_of(&mut workbook, &row_2), EditStatus::Refused);
+        if is_written_by_other {
+            write_as_other(&mut workbook, (1, 5), Content::Number(5.0));
+        }
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        let expected = if is_written_by_other {
+            EditStatus::Refused
+        } else {
+            EditStatus::Changed
+        };
+        assert_eq!(undone.status, expected, "{undone:?}");
+        assert_eq!(status_of(&mut workbook, &row_2), expected);
+    }
+}
+
+/// The states are calculated, so the locks are compared. The new row has no state.
+#[test]
+fn a_row_can_be_inserted_between_locked_ones() {
+    let mut workbook = with_status();
+    write(&mut workbook, "Status!A2", r#""Done""#);
+    let range = r#"{"id":"r1","areas":["A1:D12"],"lockedWhen":"=$H1=\"Done\""}"#;
+    protect(&mut workbook, range);
+
+    let insert = r#"{"action":"insertCells","target":"Data!2:2"}"#;
+    assert_eq!(status_of(&mut workbook, insert), EditStatus::Changed);
+
+    let locked = [1, 2, 3, 4].map(|row| {
+        let write = WRITE_ROW_1.replace("A1", &format!("A{row}"));
+        status_of(&mut workbook, &write) == EditStatus::Refused
+    });
+    assert_eq!(locked, [true, false, true, false]);
+}
+
+/// The other sheet is protected and allows new rows. Its fifth cell says "Done".
+#[test]
+fn a_row_above_locked_cells_of_another_sheet_opens_none() {
+    let mut workbook = with_status();
+    write(
+        &mut workbook,
+        "Data!G1",
+        r#"{"formula":"=INDEX(Status!$B:$B,4)"}"#,
+    );
+    let range = r#"{"id":"r1","areas":["A1:D1"],"lockedWhen":"=$G1=4"}"#;
+    protect(&mut workbook, range);
+    protect_with(&mut workbook, "s2", r#"{"allowsInsertingRows":true}"#);
+
+    let insert = r#"{"action":"insertCells","target":"Status!2:2"}"#;
+    assert_eq!(status_of(&mut workbook, insert), EditStatus::Refused);
+    assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Refused);
+}
+
+/// Each cell is locked by its own content, and column B shows the other sheet.
+#[test]
+fn a_lock_that_reads_each_cell_itself_is_compared_in_all_columns() {
+    let mut workbook = with_status();
+    write(&mut workbook, "Data!B1", r#"{"formula":"=Status!$A1"}"#);
+    let range = r#"{"id":"r1","areas":["A1:B4"],"lockedWhen":"=A1=\"Done\""}"#;
+    protect(&mut workbook, range);
+
+    assert_eq!(status_of(&mut workbook, SORT_STATUS), EditStatus::Refused);
+}
+
+/// 3,000 rows, of which the first 2,900 are locked, change places with each other.
+#[test]
+fn a_sort_of_thousands_of_locked_rows_is_followed_row_by_row() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 3_000);
+    store.set_sheet_name(sheet, "s1", "Data");
+    store.begin_mutation();
+    for row in 0..3_000_u32 {
+        let place = usize::try_from(row).unwrap();
+        store.set_number(sheet, place, 0, f64::from(row * 997 % 3_000), 0);
+        store.set_formula(sheet, place, 7, "=1=1", 0);
+        if row >= 2_900 {
+            store.set_formula(sheet, place, 7, "=1=2", 0);
+        }
+    }
+    store.commit_sources();
+    let mut workbook = Workbook::new(store);
+    protect(
+        &mut workbook,
+        r#"{"id":"r1","areas":["A1:H3000"],"lockedWhen":"=$H1"}"#,
+    );
+
+    let sort = SORT_STATUS.replace("Status!A1:B4", "Data!A1:H3000");
+    assert_eq!(status_of(&mut workbook, &sort), EditStatus::Changed);
+}
+
+/// The states are closed with the rows that they lock. A lock over several columns or rows grows
+/// with what comes into them.
+#[test]
+fn no_whole_line_opens_a_row_whose_lock_reads_over_several_cells() {
+    let over_columns = [
+        "=COUNTBLANK($F2:$H2)=0",
+        "=MATCH(3,$F2:$H2,0)=3",
+        "=VLOOKUP(1,$F2:$H2,3,FALSE)=3",
+    ];
+    let over_rows = ["=COUNTBLANK($G$2:$G$4)=0"];
+    let columns = [
+        r#"{"action":"insertCells","target":"Data!G:G"}"#,
+        r#"{"action":"moveCells","source":"Data!J:J","startCell":"Data!G1","destinationMode":"insert"}"#,
+    ];
+    let rows = [
+        r#"{"action":"insertCells","target":"Data!3:3"}"#,
+        r#"{"action":"moveCells","source":"Data!9:9","startCell":"Data!A3","destinationMode":"insert"}"#,
+    ];
+    for (locks, edits) in [(&over_columns[..], columns), (&over_rows[..], rows)] {
+        for (lock, edit) in locks.iter().flat_map(|lock| edits.map(|edit| (lock, edit))) {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(12, 12);
+            store.set_sheet_name(sheet, "s1", "Data");
+            let mut workbook = Workbook::new(store);
+            write(&mut workbook, "Data!F2:H2", "[[1,2,3]]");
+            write(&mut workbook, "Data!G3:G4", "[[1],[1]]");
+            let range = format!(r#"{{"id":"r1","areas":["A2:H4"],"lockedWhen":"{lock}"}}"#);
+            protect(&mut workbook, &range);
+            let row_2 = WRITE_ROW_1.replace("A1", "A2");
+            assert_eq!(
+                status_of(&mut workbook, &row_2),
+                EditStatus::Refused,
+                "{lock}"
+            );
+
+            let status = status_of(&mut workbook, edit);
+
+            assert_eq!(status, EditStatus::Refused, "{lock}: {edit}");
+            assert_eq!(
+                status_of(&mut workbook, &row_2),
+                EditStatus::Refused,
+                "{lock}: {edit}"
+            );
+        }
+    }
+}
+
+/// The deleted column was blank. Since then somebody else has filled the last state.
+#[test]
+fn an_undone_deletion_of_a_column_opens_no_row_that_is_closed_since() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!H2", "3");
+    let range = r#"{"id":"r1","areas":["A2:H2"],"lockedWhen":"=COUNTBLANK($F2:$H2)=0"}"#;
+    protect(&mut workbook, range);
+    let delete = r#"{"action":"deleteCells","target":"Data!G:G"}"#;
+    assert_eq!(status_of(&mut workbook, delete), EditStatus::Changed);
+    write_as_other(&mut workbook, (1, 5), Content::Number(1.0));
+    let row_2 = WRITE_ROW_1.replace("A1", "A2");
+    assert_eq!(status_of(&mut workbook, &row_2), EditStatus::Refused);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Refused, "{undone:?}");
+    assert_eq!(status_of(&mut workbook, &row_2), EditStatus::Refused);
 }

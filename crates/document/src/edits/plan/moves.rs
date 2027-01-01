@@ -82,7 +82,11 @@ impl Planner<'_> {
 
         // From the end of the sheet, so that each leaves the ones before it in place.
         shifts.sort_by_key(|(area, shift)| Reverse(area.lines(shift.axis()).first()));
+        self.check_places(address, &shifts)?;
         for (area, shift) in shifts {
+            if self.list.is_refused {
+                break;
+            }
             // As with an edit for each: together they can push off more than one alone.
             self.make_planned()?;
             let sheet = sheet_of(self.workbook, address)?;
@@ -99,11 +103,32 @@ impl Planner<'_> {
                 }
                 AreaShift::Lines(lines) => self.shift_lines(&sheet, lines),
             }
-            if self.list.is_refused {
-                break;
-            }
         }
 
+        Ok(())
+    }
+
+    /// Locks count as they stand before an edit, and its first place could open the next one.
+    fn check_places(
+        &mut self,
+        address: &A1Reference,
+        shifts: &[(Area, AreaShift)],
+    ) -> Result<(), Refusal> {
+        if shifts.len() < 2 {
+            return Ok(());
+        }
+        let sheet = sheet_of(self.workbook, address)?;
+        let asked = &Asked::for_edit(&self.options.permissions);
+        for (_, place) in shifts {
+            let shift = match *place {
+                AreaShift::Lines(lines) => Shift::Lines(lines),
+                AreaShift::Part(part) => Shift::Part(part),
+            };
+            if let Err(problems) = AllowedChange::shift(&sheet, shift, self.workbook, asked) {
+                self.refuse(problems);
+                return Ok(());
+            }
+        }
         Ok(())
     }
 

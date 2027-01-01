@@ -5,8 +5,8 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, AllowedUndo, AlreadyClosed, BlockSize, CalculatedCells, CellBlock,
-    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
+    AllowedChange, AllowedUndo, AlreadyClosed, AreaIndex, BlockSize, CalculatedCells, CellBlock,
+    ChangeRefusal, Compared, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
     EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState,
     MadeBy, MoveChange, NoCells, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject,
     Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
@@ -118,18 +118,21 @@ impl FormulaReferences for OpenWorkbook<'_> {
 }
 
 impl ProtectedWorkbook for OpenWorkbook<'_> {
-    fn sheets_with_ranges(&self) -> Vec<EditedSheet> {
+    fn sheets_with_locks(&self) -> Vec<EditedSheet> {
         self.read(|store| {
+            if !store.objects.document().closes_cells() {
+                return Vec::new();
+            }
             let handles =
                 (0..store.sheets.len()).map(|at| SheetHandle::from_raw(u32_from_usize(at)));
             let sheets = handles.filter_map(|handle| store.edited_sheet(handle).ok());
-            let has_ranges = |sheet: &EditedSheet| {
+            let has_locks = |sheet: &EditedSheet| {
                 let whole = &[sheet.whole];
-                !store
-                    .objects_on(&sheet.sheet_id, ObjectType::ProtectedRange, whole)
-                    .is_empty()
+                let ranges = store.objects_on(&sheet.sheet_id, ObjectType::ProtectedRange, whole);
+                let settings = store.objects.document().settings(&sheet.sheet_id);
+                !ranges.is_empty() || settings.is_some_and(|own| own.protection.is_some())
             };
-            sheets.filter(has_ranges).collect()
+            sheets.filter(has_locks).collect()
         })
     }
 
@@ -153,13 +156,19 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.locked_by_format(area))
     }
 
-    fn has_calculated_cells(&self, cells: &SheetArea) -> bool {
-        let [rows, columns] = [Axis::Row, Axis::Column].map(|axis| cells.area.lines(axis));
+    fn has_calculated_cells(&self, areas: &[SheetArea]) -> bool {
         self.read(|store| {
-            store.tabs.with_id(&cells.sheet_id).is_none_or(|sheet| {
-                let mut formulas = store.sheets[sheet].formulas.keys();
-                formulas.any(|(row, column)| rows.contains(row) && columns.contains(column))
-                    || store.spills_over(sheet, cells.area).next().is_some()
+            store.sheets.iter().enumerate().any(|(at, data)| {
+                let sheet = SheetHandle::from_raw(u32_from_usize(at));
+                let is_here =
+                    |cells: &&SheetArea| store.tabs.with_id(&cells.sheet_id) == Some(sheet);
+                let own = areas.iter().filter(is_here).map(|cells| cells.area);
+                let asked: AreaIndex = own.collect();
+                let mut formulas = data.formulas.keys().filter_map(|at| area_between(at, at));
+                formulas.any(|cell| asked.meeting(cell).next().is_some())
+                    || asked
+                        .all()
+                        .any(|area| store.spills_over(sheet, area).next().is_some())
             })
         })
     }
@@ -441,7 +450,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 }
 
 impl EditableWorkbook for OpenWorkbook<'_> {
-    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+    fn note_closed_by_own_move(&mut self, cells: &[SheetArea]) {
+        if let Some(newest) = self.steps.get_mut().newest_undo() {
+            newest.already_closed.add_closed_by_own_move(cells);
+        }
+    }
+
+    fn make(&mut self, compared: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal> {
+        let changes = compared.into_inner();
         let part_count = self.steps.get_mut().part_count();
         for (part, made_by) in parts_of(changes) {
             let steps = self.steps.get_mut();
@@ -475,9 +491,9 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.less_protected_by(sheet_id, styles))
     }
 
-    fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {
+    fn make_undo(&mut self, compared: Compared<AllowedUndo>) -> Result<(), ChangeRefusal> {
         let steps = self.steps.get_mut();
-        steps.make_part(&part.into_part(), MadeBy::Undo)?;
+        steps.make_part(&compared.into_inner().into_part(), MadeBy::Undo)?;
         self.note_already_closed();
         Ok(())
     }
