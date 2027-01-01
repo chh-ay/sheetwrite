@@ -1,5 +1,7 @@
 //! Edits that add, remove, rename and place sheets, on a real store.
 
+mod pairs;
+
 use sheetwrite_document::{
     from_json, to_json, Change, EditStatus, ProblemCode, SheetKind, SheetVisibility, Undo,
 };
