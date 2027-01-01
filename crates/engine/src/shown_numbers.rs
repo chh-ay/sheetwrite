@@ -5,15 +5,19 @@
 use std::borrow::Cow;
 
 use sheetwrite_base::CellError;
-use sheetwrite_document::CellInput;
+use sheetwrite_document::{CellInput, Formula};
 
+use crate::calc::parse;
 use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{NumberLocale, NumberLocales};
-use crate::eval::text_entry::{percent_fraction, Conventions, Entry, EntryFormat, TypedInput};
+use crate::eval::text_entry::{
+    fraction, loses_digits, percent_fraction, Conventions, Entry, EntryFormat, ReadText,
+    TextSource, TypedInput,
+};
 use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
-use sheetwrite_base::format_code::NumberForm;
+use sheetwrite_base::format_code::{FormatKind, NumberForm};
 
 /// What a typed text is, as `read_entries` numbers it.
 mod entry_kind {
@@ -61,6 +65,58 @@ fn spaced_date(text: &str, conventions: &Conventions) -> Option<Entry> {
     let joins_year = entry.format == EntryFormat::MonthYear && is_one_word;
     let is_date = entry.format.is_date() || entry.format.is_time();
     (is_date && !joins_year).then_some(entry)
+}
+
+/// Of `1/2`, `10:30` and `2-Jan`, only the last one.
+fn begins_with_its_only_number(text: &str) -> bool {
+    let numbers = text.split(|sign: char| !sign.is_ascii_digit());
+    text.starts_with(|first: char| first.is_ascii_digit())
+        && numbers.filter(|digits| !digits.is_empty()).count() == 1
+}
+
+/// A number, TRUE, FALSE or an error. `None` for what stays a text.
+fn entry_input(
+    text: &str,
+    cell_format: Option<&str>,
+    conventions: &Conventions,
+) -> Option<TypedInput> {
+    let trimmed = text.trim();
+    let reads_fraction = |code: &&str| {
+        let kind = FormatKind::of_code(code);
+        !matches!(
+            kind,
+            FormatKind::Date | FormatKind::Time | FormatKind::Percent
+        )
+    };
+    let in_fractions = cell_format
+        .filter(|_| trimmed.contains('/'))
+        .filter(reads_fraction)
+        .and_then(|_| fraction(trimmed, conventions));
+    let (kind, number, format) = in_fractions.map_or_else(
+        || read_entry(text, cell_format.is_some(), conventions),
+        |entry| (entry_kind::NUMBER, entry.number, entry.format),
+    );
+
+    // Behind a blank, Excel reads a number, and a date only when it begins with its only one.
+    let is_date = format.is_date() || format.is_time();
+    let reads_behind_blank =
+        kind == entry_kind::NUMBER && (!is_date || begins_with_its_only_number(trimmed));
+    if text.starts_with(' ') && !reads_behind_blank {
+        return None;
+    }
+
+    let input = match kind {
+        entry_kind::NUMBER => {
+            return Some(TypedInput {
+                input: CellInput::Number(number),
+                entry_code: format.code(conventions),
+                loses_digits: loses_digits(text, number, conventions),
+            });
+        }
+        entry_kind::BOOLEAN => CellInput::Bool(number > 0.0),
+        _ => CellInput::Error(CellError::from_shown_text(&trimmed.to_ascii_uppercase())?),
+    };
+    Some(input.into())
 }
 
 /// Splits after `units` UTF-16 units, or at the end of a shorter text.
@@ -127,18 +183,81 @@ pub struct NumberFormatter {
     locales: NumberLocales,
 }
 
-impl NumberFormatter {
-    pub(crate) const fn locales(&self) -> &NumberLocales {
-        &self.locales
-    }
+/// Reads texts for cells in one number locale.
+pub(crate) struct TextReader<'l> {
+    /// `None` when nobody has passed the locale, which a text cell doesn't need.
+    locale: Option<(&'l NumberLocale, Conventions)>,
+}
 
-    /// What a typed text makes in a cell. `cell_format` is `None` for General.
-    pub(crate) fn typed_input(
+impl<'l> TextReader<'l> {
+    /// As a function, for those who read texts without knowing how.
+    pub(crate) fn boxed(self) -> Box<ReadText<'l>> {
+        Box::new(move |text, cell_format, source| self.input_for(text, cell_format, source))
+    }
+}
+
+impl TextReader<'_> {
+    /// What a text makes in a cell. `cell_format` is `None` for General. The answer is `None`
+    /// when it needs a locale that nobody has passed.
+    pub(crate) fn input_for(
         &self,
         text: &str,
         cell_format: Option<&str>,
-        locale: &str,
+        source: TextSource,
     ) -> Option<TypedInput> {
+        match source {
+            TextSource::Typed => self.typed_input(text, cell_format),
+            TextSource::Pasted {
+                brings_format,
+                runs_formulas,
+            } => {
+                let as_formula = (runs_formulas && text.starts_with('='))
+                    .then(|| Formula::new(text).filter(|_| parse(text).is_ok()))
+                    .flatten();
+                if as_formula.is_some() && cell_format != Some("@") {
+                    return Some(CellInput::Formula(Cow::Owned(text.to_owned())).into());
+                }
+                self.pasted_input(text, cell_format, brings_format)
+            }
+        }
+    }
+
+    /// Unlike a typed text, one from another program keeps its apostrophe, and is no formula.
+    /// Without a format of its own, it is read as in a General cell.
+    fn pasted_input(
+        &self,
+        text: &str,
+        cell_format: Option<&str>,
+        brings_format: bool,
+    ) -> Option<TypedInput> {
+        let as_text = || CellInput::Text(Cow::Owned(text.to_owned()));
+        if text.is_empty() {
+            return Some(CellInput::Blank.into());
+        }
+        if cell_format == Some("@") || text.trim().is_empty() {
+            return Some(as_text().into());
+        }
+
+        let (locale, conventions) = self.locale.as_ref()?;
+        let format_along = cell_format.filter(|_| brings_format);
+        let read = if brings_format { text.trim() } else { text };
+        let entry = entry_input(read, format_along, conventions);
+        if entry.is_some() {
+            return entry;
+        }
+
+        // An accounting format shows 0 as a dash.
+        let shows_zero = |code| locale.cell_text(0.0, code).trim() == text.trim();
+        let is_zero = format_along.is_some_and(shows_zero);
+        let input = if is_zero {
+            CellInput::Number(0.0)
+        } else {
+            as_text()
+        };
+        Some(input.into())
+    }
+
+    fn typed_input(&self, text: &str, cell_format: Option<&str>) -> Option<TypedInput> {
         let as_text = |kept: &str| CellInput::Text(Cow::Owned(kept.to_owned()));
         let trimmed = text.trim();
         let input = if trimmed.is_empty() {
@@ -150,19 +269,25 @@ impl NumberFormatter {
         } else if trimmed.len() > 1 && trimmed.starts_with('=') {
             CellInput::Formula(Cow::Owned(trimmed.to_owned()))
         } else {
-            let conventions = &self.locales.get(locale)?.conventions();
-            let (kind, number, format) = read_entry(text, cell_format.is_some(), conventions);
-            match kind {
-                entry_kind::NUMBER => {
-                    return Some((CellInput::Number(number), format.code(conventions)));
-                }
-                entry_kind::BOOLEAN => CellInput::Bool(number > 0.0),
-                _ => CellError::from_shown_text(&trimmed.to_ascii_uppercase())
-                    .map_or_else(|| as_text(text), CellInput::Error),
-            }
+            let (_, conventions) = self.locale.as_ref()?;
+            let entry = entry_input(text, cell_format, conventions);
+            return Some(entry.unwrap_or_else(|| as_text(text).into()));
         };
 
-        Some((input, Cow::Borrowed("")))
+        Some(input.into())
+    }
+}
+
+impl NumberFormatter {
+    pub(crate) const fn locales(&self) -> &NumberLocales {
+        &self.locales
+    }
+
+    pub(crate) fn text_reader(&self, locale: &str) -> TextReader<'_> {
+        let known = self.locales.get(locale);
+        TextReader {
+            locale: known.map(|own| (own, own.conventions())),
+        }
     }
 
     /// Replaces the locales added before with those of a packed table; false, keeping the

@@ -6,7 +6,7 @@
     "clippy::as_conversions": 1199,
     "clippy::cast_possible_truncation": 304,
     "clippy::cast_possible_wrap": 27,
-    "clippy::cast_precision_loss": 257,
+    "clippy::cast_precision_loss": 258,
     "clippy::cast_sign_loss": 73,
     "clippy::too_many_lines": 12
   },

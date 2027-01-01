@@ -37,8 +37,7 @@ impl CellStyles {
             let size = size_of_rows(&mut input.copy(), "cellStyles");
             let expected = match values {
                 None => size,
-                Some(CellInputs::Block(block)) => Some(block.size()),
-                Some(CellInputs::One(_) | CellInputs::Nothing) => None,
+                Some(given) => given.size(),
             };
             if size != expected {
                 input.explain(|| "needs as many rows and cells as values".to_owned());
