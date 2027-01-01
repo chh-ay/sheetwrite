@@ -347,19 +347,20 @@ export class Editor {
     if (status !== "refused") return true;
 
     await this.#word?.promise;
-    this.#openRefused(draft, problems);
+    this.#openRefused(entry, problems);
     return false;
   }
 
   /** The refused formula gets the field back, and every text that came after it gets a notice. */
-  #openRefused(draft: Draft, problems: readonly Problem[]): void {
+  #openRefused(entry: Entry, problems: readonly Problem[]): void {
+    const { draft } = entry;
     const later = this.#later;
     this.#later = [];
     this.#waiting = null;
     // A pointer that is still held began from a selection that is gone now.
     this.#endPress();
-    const isSame = this.isSameCell(draft);
-    if (!isSame) this.#notices.add(this.#offerOf(draft, problems));
+    const isSame = this.#cellsOf(entry).areSame();
+    if (!isSame) this.#notices.add(this.#offerOf(entry, problems));
 
     const open = this.#state.current.next?.draft;
     const texts = later.flatMap((step) => ("draft" in step ? [step.draft] : []));
@@ -381,28 +382,36 @@ export class Editor {
   async #enterText(entry: Entry): Promise<boolean> {
     const { draft } = entry;
     const { status } = await this.#send(entry, (result) =>
-      result.status === "refused" ? this.#offerOf(draft, result.problems) : problemsOf(result),
+      result.status === "refused" ? this.#offerOf(entry, result.problems) : problemsOf(result),
     );
     this.#state.update(({ sending }) => ({ sending: sending.filter(({ id }) => id !== draft.id) }));
     return status !== "refused";
   }
 
+  #cellsOf({ draft: { sheetId, cell, revision }, selection, fills }: Entry): ChosenCells {
+    return this.chosen(sheetId, fills ? selection.areas : [cellArea(cell)], revision);
+  }
+
   #send(
-    { draft: { sheetId, cell, text, revision }, selection, fills }: Entry,
+    entry: Entry,
     noticeOf: (result: CommandResult) => NoticeContent | null,
   ): Promise<CommandResult> {
+    const { draft, selection, fills } = entry;
+    const { sheetId, cell, text } = draft;
     // A formula is written for the first cell that is named, so that one is the active one.
     const areas = withoutOverlaps(fills ? selection.areas : [], cell);
     const target = onSheet(this.#workbook.sheetWithId(sheetId), areasName(areas));
-    const chosen = this.chosen(sheetId, fills ? selection.areas : [cellArea(cell)], revision);
-    const asked = this.#workbook.editChosen(chosen, () => [{ action: "enterText", target, text }]);
+    const asked = this.#workbook.editChosen(this.#cellsOf(entry), () => [
+      { action: "enterText", target, text },
+    ]);
     return this.#edits.make(asked, noticeOf);
   }
 
   /** A refused text, to be edited again. */
-  #offerOf(draft: Draft, problems: readonly Problem[]): NoticeContent {
+  #offerOf(entry: Entry, problems: readonly Problem[]): NoticeContent {
+    const { draft } = entry;
     const { notEntered, cellsMoved } = TEXTS.notices;
-    const isSame = this.isSameCell(draft);
+    const isSame = this.#cellsOf(entry).areSame();
     const sentence = fillText(isSame ? notEntered : cellsMoved, { text: draft.text });
     const reasons = isSame ? problems.map(({ message }) => message) : [];
     return { message: [sentence, ...reasons].join(" "), problems, draft };

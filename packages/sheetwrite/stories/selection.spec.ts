@@ -568,6 +568,28 @@ test("a press on a cell whose merge isn't drawn yet writes nothing into another 
   expect(await mergedTexts(page)).toEqual(["Order 3", "403"]);
 });
 
+for (const text of ["x", "=1+1"]) {
+  test(`a merge across the edge of an area refuses ${text} for all of it, and says why`, async ({
+    page,
+  }) => {
+    await openStory(page);
+    await drag(page, placeOf("B6"), placeOf("D4"));
+    await mergeCells(page);
+    await page.keyboard.type(text);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    const notices = page.locator(first).getByRole("status");
+    await expect(notices).toContainText(
+      `“${text}” was not entered, because the cells have moved or`,
+    );
+    await expect(notices).not.toContainText("revision");
+    expect([...(await mergedTexts(page)), await cellText(page, "B6")]).toEqual([
+      "Order 3",
+      "403",
+      "601",
+    ]);
+  });
+}
+
 test("a merge somewhere else asks nobody to choose anew", async ({ page }) => {
   await openStory(page);
   await pressCell(page, "G9");
