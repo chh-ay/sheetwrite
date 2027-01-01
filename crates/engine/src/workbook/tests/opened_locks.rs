@@ -260,7 +260,7 @@ fn an_undone_name_opens_only_what_its_own_edit_closed() {
         assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Changed);
         if is_closed_by_other {
             make(&mut workbook, &move_state_to("F3"));
-            write_as_other(&mut workbook, (2, 5), Content::Text("Done".into()));
+            write_as_other(&mut workbook, (2, 5), Content::Text("Done"));
         } else {
             make(&mut workbook, &move_state_to("F1"));
         }

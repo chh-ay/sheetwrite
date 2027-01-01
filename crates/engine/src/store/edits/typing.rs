@@ -62,9 +62,10 @@ fn unread_text<'c>(cell: &'c CellInput<'_>, is_kept: bool) -> Option<&'c str> {
 
 /// The header of a table column keeps what the person wrote, also when it is a number.
 fn read_header(text: &str, read: TypedInput) -> TypedInput {
-    let input = match read.input {
-        CellInput::Number(_) => CellInput::Text(Cow::Owned(text.trim().to_owned())),
-        other => other,
+    let input = if matches!(read.input, CellInput::Number(_)) {
+        CellInput::Text(Cow::Owned(text.trim().to_owned()))
+    } else {
+        read.input
     };
     TypedInput {
         input,
