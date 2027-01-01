@@ -1,15 +1,12 @@
 //! What a typed text and a new format make of cells, by what each of them shows.
 
-use std::borrow::Cow;
-use std::iter::repeat_n;
-
 use rustc_hash::FxHashMap;
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, Col};
+use sheetwrite_base::{Area, Col};
 use sheetwrite_document::{
     CellInput, ChangeRefusal, FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId,
     StyleRuns, TypedCells,
 };
+use std::borrow::Cow;
 
 use crate::eval::text_entry::TypedInput;
 use crate::store::cell_look::AlikeCells;
@@ -92,21 +89,19 @@ impl CellStore {
         let mut known: FxHashMap<StyleId, StyleId> = FxHashMap::default();
         let mut after = Vec::new();
         for column in columns_of(cells.area) {
-            for AlikeCells { area, look } in self.looks(cells, column) {
+            for alike in self.looks(cells, column) {
+                let look = alike.look;
                 let entry = known.entry(look.shown);
                 let style = *entry.or_insert_with(|| match change {
                     Some(laid_over) => self.styles.changed(look.shown, laid_over),
                     None => StyleId::NOT_LISTED,
                 });
                 let changed = (style != look.own).then_some(style.number());
-                after.extend(repeat_n(
-                    changed,
-                    usize_from_u32(area.lines(Axis::Row).count()),
-                ));
+                after.push((alike.cell_count(), changed));
             }
         }
 
-        StyleRuns::new(cells.area, after)
+        StyleRuns::from_counts(cells.area, after)
             .ok_or(ChangeRefusal::Fault("the styles after a change of them"))
     }
 

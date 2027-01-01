@@ -471,6 +471,9 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// Empty when it's gone or on no cells.
     fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea>;
 
+    /// As [`crate::Objects::as_they_are`] says, with the parts so far in place.
+    fn objects_now(&self, keys: &[&ObjectKey]) -> ObjectChanges;
+
     /// As [`crate::undo_step::objects_that_hold`] says, with the parts so far in place.
     fn objects_that_hold(&self, theirs: &[ObjectKey], moved: &MoveChange) -> Vec<SheetArea>;
 

@@ -1522,16 +1522,6 @@ export class StoreDataEngine {
     this.wasm.pinViewportBands(handle ?? this.sheets.handleOf(sheet), bands);
   }
 
-  forgetCells(ranges: readonly Range[]): void {
-    if (ranges.length === 0) return;
-    this.wasm.beginMutation();
-    try {
-      for (const range of ranges) this.loads.forget(range);
-    } finally {
-      this.commit_engine_sources();
-    }
-  }
-
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
   requireCompleteQuery(sheet: SheetId): void {
     const capability = this.queryCapability(sheet);
@@ -3379,7 +3369,6 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
-      isRollback = false,
       isHistoryStep = false,
       ownEdit = false,
       keepsSpillHolders = false,
@@ -3390,6 +3379,7 @@ export class StoreDataEngine {
       replayPivotSources = false,
       beforeApply,
       afterApply,
+      unread,
     }: ApplyOptions,
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
@@ -3403,8 +3393,9 @@ export class StoreDataEngine {
     let refused: StoreDataEngineEffects["refused"];
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
     let mutation_revision = 0n;
-    if (remoteLoad) this.wasm.beginRemoteLoad();
-    else if (isRollback) this.wasm.beginRollback();
+    // Somebody else's edit leaves unsaved cells alone, but its rollback has to put them back.
+    if (unread) this.wasm.beginRollback();
+    else if (remoteLoad) this.wasm.beginRemoteLoad();
     else if (isHistoryStep) mutation_revision = this.wasm.beginHistoryStep();
     else mutation_revision = this.wasm.beginMutation();
     const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
@@ -3418,6 +3409,7 @@ export class StoreDataEngine {
         const patch = patches[operation_index];
         if (patch === undefined) continue;
         if (patch.op !== "setRowMeta") this.refresh_row_views();
+        for (const range of unread?.takeBefore(patch) ?? []) this.loads.forget(range);
 
         if (beforeApply && operation_index >= announced_until) {
           announced_until = endOfSets(patches, operation_index);
@@ -3486,6 +3478,7 @@ export class StoreDataEngine {
         }
       }
 
+      if (unread && !refused) for (const range of unread.takeRest()) this.loads.forget(range);
       this.refresh_row_views();
       this.flush_pivots();
       this.range_mutation_stats.documentOperations += applied_patches.length;

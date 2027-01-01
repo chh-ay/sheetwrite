@@ -30,6 +30,7 @@ fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
     let changed = |id: &str| OthersChange::Object {
         key: note(id),
         fields: None,
+        has_new_place: true,
     };
 
     let mut left_after = |id: &str| {

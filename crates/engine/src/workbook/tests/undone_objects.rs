@@ -1,7 +1,7 @@
 use sheetwrite_base::{Area, Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     from_json, Change, DocumentChanges, DocumentObject, EditStatus, MoveChange, ObjectChanges,
-    ObjectScope, ObjectType, ProblemCode, SheetId, TableColumns, UndoOptions,
+    ObjectScope, ObjectType, ProblemCode, SheetId, Table, TableColumns, UndoOptions,
 };
 
 use super::undo::protect_sheet;
@@ -11,6 +11,7 @@ use crate::store::edits::tests::apply;
 use crate::tests::support::formula_text;
 use crate::workbook::Workbook;
 
+mod pairs_around_a_table;
 mod their_fields;
 
 const NOTE: &str = r#"{"id":"o","cell":"B2","text":"Old"}"#;

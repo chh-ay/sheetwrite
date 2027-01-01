@@ -16,6 +16,7 @@ use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::{MovedBy, ObjectType};
+use crate::sheet_area::SheetArea;
 use by_area::IdsByArea;
 use by_name::IdsByName;
 use by_named_sheet::ObjectsByNamedSheet;
@@ -55,6 +56,21 @@ struct ObjectList {
     objects: Vec<SharedObject>,
     by_area: IdsByArea,
     by_name: IdsByName,
+}
+
+/// None for an object of the workbook.
+#[must_use]
+pub fn cells_of_object(key: &ObjectKey, object: &DocumentObject) -> Vec<SheetArea> {
+    let mut cells = Vec::new();
+    if let ObjectScope::Sheet(sheet_id) = &key.scope {
+        for_each_area(object, &mut |area| {
+            cells.push(SheetArea {
+                sheet_id: sheet_id.clone(),
+                area,
+            });
+        });
+    }
+    cells
 }
 
 impl Objects {
@@ -205,6 +221,16 @@ impl Objects {
         }
 
         is_found
+    }
+
+    /// These objects as they are; `None` for one that isn't here.
+    #[must_use]
+    pub fn as_they_are<'k>(&self, keys: impl IntoIterator<Item = &'k ObjectKey>) -> ObjectChanges {
+        let mut all = ObjectChanges::default();
+        for key in keys {
+            all.insert(key.clone(), self.shared(key).cloned());
+        }
+        all
     }
 
     /// The changes without removals of objects that aren't here any more. `None` when that

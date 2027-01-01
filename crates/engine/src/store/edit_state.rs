@@ -55,7 +55,7 @@ pub(crate) struct EditState {
 
 impl EditState {
     pub(super) const fn begin_edit(&mut self) -> u64 {
-        debug_assert!(self.is_idle(), "an edit starts inside another or a load");
+        assert!(self.is_idle(), "an edit starts inside another or a load");
         let revision = self.next_revision();
         self.running = Running::Edit { revision };
         revision
@@ -68,7 +68,7 @@ impl EditState {
     }
 
     pub(super) const fn begin_rollback(&mut self) {
-        debug_assert!(self.is_idle(), "a rollback starts inside an edit or a load");
+        assert!(self.is_idle(), "a rollback starts inside an edit or a load");
         self.running = Running::Edit {
             revision: TAKEN_BACK,
         };
@@ -113,7 +113,7 @@ impl EditState {
     }
 
     pub(super) const fn begin_peer_edit(&mut self) {
-        debug_assert!(
+        assert!(
             self.is_idle(),
             "a peer's edit starts inside another or a load"
         );
@@ -154,11 +154,6 @@ impl EditState {
         };
 
         ended
-    }
-
-    /// A load and an edit of someone else write what is saved already.
-    pub(crate) const fn writes_saved_cells(&self) -> bool {
-        self.load_mode().is_some()
     }
 
     pub(super) const fn has_open_edit(&self) -> bool {

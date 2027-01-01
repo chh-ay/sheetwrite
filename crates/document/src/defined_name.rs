@@ -38,6 +38,13 @@ record! {
     }
 }
 
+/// What a file says about a name besides its target.
+#[derive(Clone, Debug, Default)]
+pub struct NameNotes {
+    pub comment: Option<ShortText>,
+    pub is_hidden: bool,
+}
+
 impl NameTarget {
     /// Not a formula that can be checked, but the one that Excel leaves too.
     fn broken() -> Option<Self> {

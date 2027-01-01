@@ -17,6 +17,8 @@ pub(super) struct Extras<'a> {
     pub(super) settings: &'a str,
     /// A table of the first sheet.
     pub(super) table: Option<&'a str>,
+    /// Every sheet names that table as its own, as only a damaged file does.
+    pub(super) shares_table: bool,
     /// The content of a link to `Budget 2024.xlsx`.
     pub(super) link: &'a str,
     /// The content of a second link, to a file with the same name in another folder.
@@ -60,7 +62,7 @@ pub(super) fn write_workbook_with(sheets: &[&str], extras: &Extras<'_>) -> Vec<u
     package = add_part(package, "workbook", parts, &element("workbook", &workbook));
 
     for (index, rows) in (1..).zip(sheets) {
-        let table = extras.table.filter(|_| index == 1);
+        let table = extras.table.filter(|_| index == 1 || extras.shares_table);
         let parts = table.map(|_| part("table", "table"));
         let list = table.map_or("", |_| {
             "<tableParts><tablePart r:id=\"rId1\"/></tableParts>"

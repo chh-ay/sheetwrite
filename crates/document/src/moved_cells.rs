@@ -412,6 +412,23 @@ impl<'a> MovedCells<'a> {
         }
     }
 
+    /// Whether it is a cut of some of these cells, and not of all.
+    pub(crate) fn cuts_a_part_of(&self, cells: &SheetArea) -> bool {
+        let (from, source) = match self.movement {
+            Movement::OnSheet {
+                sheet_id,
+                shift: Shift::Cut(cut),
+            } => (sheet_id, cut.source()),
+            Movement::ToOtherSheet {
+                source_sheet_id,
+                cut,
+                ..
+            } => (source_sheet_id, cut.source()),
+            Movement::OnSheet { .. } | Movement::Sort { .. } => return false,
+        };
+        *from == cells.sheet_id && source.intersects(cells.area) && !source.covers(cells.area)
+    }
+
     pub(crate) const fn is_cut(&self) -> bool {
         matches!(
             self.movement,
