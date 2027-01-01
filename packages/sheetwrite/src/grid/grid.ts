@@ -111,7 +111,7 @@ export class Grid implements FramePart {
     const typing = typingIn(this.state);
     this.#reveal(typing);
     this.#painter.read(this.#shown, this.state);
-    this.#shown.shownAt = this.workbook.revision;
+    this.#shown.notePicture();
     this.#lastSelection = typing.selection;
     this.#lastDraftId = typing.draft?.id ?? null;
   }
@@ -126,6 +126,7 @@ export class Grid implements FramePart {
   #open(workbook: Workbook): ShownWorkbook {
     const shown = new ShownWorkbook(workbook, this.#parts, this.#viewport, () => {
       this.#painter.forgetCells();
+      this.#viewport.updateSheet(workbook.sheetWithId(shown.state.current.sheetId));
       orderFrame(this);
     });
     this.#painter.clear();
@@ -149,8 +150,7 @@ export class Grid implements FramePart {
     // Newly selected whole lines are in sight already, but Enter and Tab walk through them.
     if (activeAreaOf(selection).whole && selection.areas !== last?.areas) return;
 
-    const isExtended = last !== null && last.activeCell === selection.activeCell;
-    this.#viewport.reveal(isExtended ? selection.corner : selection.activeCell);
+    this.#viewport.reveal(selection.corner);
   }
 
   #scroll(event: WheelEvent): void {
@@ -162,10 +162,10 @@ export class Grid implements FramePart {
 
   /** It lies over the active cell also while nobody types, so that an input method begins there. */
   #placeField(): void {
-    const { activeCell } = typingIn(this.state).selection;
+    const { activeCell, activeBlock } = typingIn(this.state).selection;
     const { editor } = this.#shown;
     const { field } = this.#parts;
-    const { x, y, width, height } = this.#viewport.boxOf(activeCell);
+    const { x, y, width, height } = this.#viewport.boxOfBlock(activeBlock);
     field.style.translate = `${x}px ${y}px`;
     field.style.width = `${width}px`;
     field.style.height = `${height}px`;

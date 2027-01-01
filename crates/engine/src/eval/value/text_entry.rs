@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 use sheetwrite_base::format_code::FormatKind;
-use sheetwrite_document::CellInput;
+use sheetwrite_document::{CellInput, EntryNote};
 
 pub use super::text_value::DateOrder;
 use super::text_value::{
@@ -24,8 +24,7 @@ pub(crate) struct TypedInput {
     pub(crate) input: CellInput<'static>,
     /// The code of the number format that shows it as typed, empty for General.
     pub(crate) entry_code: Cow<'static, str>,
-    /// The number can't hold all digits that the text has before its decimal point.
-    pub(crate) loses_digits: bool,
+    pub(crate) note: Option<EntryNote>,
 }
 
 /// For what needs no format.
@@ -34,7 +33,7 @@ impl From<CellInput<'static>> for TypedInput {
         Self {
             input,
             entry_code: Cow::Borrowed(""),
-            loses_digits: false,
+            note: None,
         }
     }
 }

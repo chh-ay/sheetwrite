@@ -293,6 +293,7 @@ export type ProblemCode =
   | "overlaps-dashboard-item"
   | "image-not-found"
   | "lost-digits"
+  | "calculated-like-a-sum"
   | "rich-text"
   | "phonetic-text"
   | "date-text"

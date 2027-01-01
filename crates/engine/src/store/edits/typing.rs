@@ -6,8 +6,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellPos, Col};
 use sheetwrite_document::{
     BlockError, BlockParts, BroughtStyles, CellBlockBuilder, CellInput, CellOffset, ChangeRefusal,
-    FormatCode, NoTyping, NumberFormat, ReadTexts, SheetArea, Style, StyleId, StyleRuns,
-    TypedCells, UnreadTexts,
+    EntryNote, FormatCode, NoTyping, NumberFormat, ReadTexts, SheetArea, SheetId, Style, StyleId,
+    StyleRuns, TypedCells, UnreadTexts,
 };
 
 use crate::eval::text_entry::{takes_entry_format, ReadText, TextSource, TypedInput};
@@ -15,7 +15,9 @@ use crate::store::cell_look::AlikeCells;
 use crate::store::CellStore;
 
 /// The cell that a pasted text lands in.
-struct PastedInto {
+struct PastedInto<'s> {
+    sheet_id: &'s SheetId,
+    at: CellPos,
     shown: StyleId,
     is_header: bool,
     brought: Option<StyleId>,
@@ -27,28 +29,27 @@ struct PastedInto {
 struct ReadCell<'c> {
     input: CellInput<'c>,
     style: Option<u32>,
-    loses_digits: bool,
+    note: Option<EntryNote>,
 }
 
-/// Cells named down each column, one after the other.
+/// Cells with a note down each column, one after the other.
 #[derive(Default)]
-struct CellRuns(Vec<Area>);
+struct NotedCells(Vec<(Area, EntryNote)>);
 
-impl CellRuns {
-    fn add_if(&mut self, is_named: bool, cell: CellPos) {
-        if !is_named {
+impl NotedCells {
+    fn add(&mut self, cell: CellPos, found: Option<EntryNote>) {
+        let Some(note) = found else {
             return;
-        }
-
-        let above = self.0.last().filter(|last| {
-            let end = last.last();
-            end.col == cell.col && end.row.index() + 1 == cell.row.index()
+        };
+        let above = self.0.last().filter(|(area, own)| {
+            let end = area.last();
+            *own == note && end.col == cell.col && end.row.index() + 1 == cell.row.index()
         });
-        let first = above.map_or(cell, |own| own.first());
+        let first = above.map_or(cell, |(area, _)| area.first());
         if above.is_some() {
             self.0.pop();
         }
-        self.0.push(Area::new(first, cell));
+        self.0.push((Area::new(first, cell), note));
     }
 }
 
@@ -70,7 +71,7 @@ fn read_header(text: &str, read: TypedInput) -> TypedInput {
     TypedInput {
         input,
         entry_code: Cow::Borrowed(""),
-        loses_digits: false,
+        note: None,
     }
 }
 
@@ -93,7 +94,7 @@ impl CellStore {
             for alike in self.looks(cells, column) {
                 let first = known
                     .entry((alike.look.shown, alike.look.is_header))
-                    .or_insert_with(|| self.typed_into(&alike, text, &*reader))
+                    .or_insert_with(|| self.typed_into(&cells.sheet_id, &alike, text, &*reader))
                     .as_ref()
                     .ok_or_else(|| NoTyping::UnknownLocale(locale.clone()))?;
                 typed.push(TypedCells {
@@ -106,8 +107,29 @@ impl CellStore {
         Ok(typed)
     }
 
+    /// A text that the number reader left as one can be a formula behind its sign, but not in the
+    /// header of a table. The sign is asked for first, because nearly every text has none.
+    fn take_sign(
+        &self,
+        read: &mut TypedInput,
+        text: &str,
+        cell: &PastedInto<'_>,
+        runs_words: bool,
+    ) {
+        if !matches!(read.input, CellInput::Text(_)) {
+            return;
+        }
+        let Some(formula) = self.signed_input(text, cell.sheet_id, cell.at, runs_words) else {
+            return;
+        };
+        if self.format_code(cell.brought.unwrap_or(cell.shown)) != Some("@") {
+            *read = formula;
+        }
+    }
+
     fn typed_into(
         &mut self,
+        sheet_id: &SheetId,
         cells: &AlikeCells,
         text: &str,
         reader: &ReadText<'_>,
@@ -116,17 +138,27 @@ impl CellStore {
         let mut read = reader(text, self.format_code(shown), TextSource::Typed)?;
         if cells.look.is_header {
             read = read_header(text, read);
+        } else {
+            let cell = PastedInto {
+                sheet_id,
+                at: cells.area.first(),
+                shown,
+                is_header: false,
+                brought: None,
+                is_written: false,
+            };
+            self.take_sign(&mut read, text, &cell, true);
         }
         let TypedInput {
             input,
             entry_code,
-            loses_digits,
+            note,
         } = read;
         Some(TypedCells {
             area: cells.area,
             input,
             style: self.with_entry_format(shown, &entry_code),
-            loses_digits,
+            note,
         })
     }
 
@@ -151,7 +183,7 @@ impl CellStore {
     fn read_pasted(
         &mut self,
         text: &str,
-        cell: &PastedInto,
+        cell: &PastedInto<'_>,
         runs_formulas: bool,
         reader: &ReadText<'_>,
     ) -> Option<ReadCell<'static>> {
@@ -165,6 +197,8 @@ impl CellStore {
         let mut read = reader(text, code, source)?;
         if cell.is_header {
             read = read_header(text, read);
+        } else {
+            self.take_sign(&mut read, text, cell, runs_formulas);
         }
 
         // A format that came along shows the text as it was written.
@@ -177,7 +211,7 @@ impl CellStore {
         Some(ReadCell {
             input: read.input,
             style,
-            loses_digits: read.loses_digits,
+            note: read.note,
         })
     }
 
@@ -200,7 +234,7 @@ impl CellStore {
         let size = texts.block.size();
         let mut block = CellBlockBuilder::new(size, BlockParts::Content).map_err(refused)?;
         let mut styles = Vec::new();
-        let mut digits_lost = CellRuns::default();
+        let mut noted = NotedCells::default();
         for (column, own_column) in (0..).zip(columns_of(cells.area)) {
             let locale = self.number_locale(cells, own_column);
             let reader = read_typing(&locale);
@@ -213,7 +247,13 @@ impl CellStore {
             for ((row, own_row), look) in (0..).zip(cells.area.rows()).zip(look_of_each) {
                 let (shown, is_header) = look;
                 let along = brought_styles.as_mut().and_then(Iterator::next).flatten();
+                let own_cell = CellPos {
+                    row: own_row,
+                    col: own_column,
+                };
                 let target = PastedInto {
+                    sheet_id: &cells.sheet_id,
+                    at: own_cell,
                     shown,
                     is_header,
                     brought: along.map(StyleId::from_number),
@@ -231,14 +271,10 @@ impl CellStore {
                     None => ReadCell {
                         input: cell,
                         style: None,
-                        loses_digits: false,
+                        note: None,
                     },
                 };
-                let cell = CellPos {
-                    row: own_row,
-                    col: own_column,
-                };
-                digits_lost.add_if(read.loses_digits, cell);
+                noted.add(own_cell, read.note);
                 let content = read.input.source(&mut block).map_err(refused)?;
                 block.set_content(at, content).map_err(refused)?;
                 styles.push(read.style);
@@ -251,7 +287,7 @@ impl CellStore {
             styles: brings_styles
                 .then(|| StyleRuns::new(cells.area, styles).ok_or_else(fault))
                 .transpose()?,
-            digits_lost: digits_lost.0,
+            noted: noted.0,
         })
     }
 
