@@ -409,7 +409,7 @@ const fn is_number(column_type: StoredColumnType) -> bool {
 }
 
 /// Excel takes a relationship only between columns of one type, and a primary key only if each row
-/// has a value of its own.
+/// has a value of its own. So all keys that relationships join, also through others, get one type.
 fn check_keys(tables: &mut [PlannedTable], definitions: &Definitions) -> Result<(), Refused> {
     let place_of = |tables: &[PlannedTable], name: &ColumnName| {
         let table = tables.iter().position(|table| table.name == name.table)?;
@@ -419,6 +419,7 @@ fn check_keys(tables: &mut [PlannedTable], definitions: &Definitions) -> Result<
             columns.position(|column| column.name == name.column)?,
         ))
     };
+    let mut groups: Vec<(Vec<(usize, usize)>, StoredColumnType)> = Vec::new();
     for relationship in &definitions.relationships {
         let names = (&relationship.foreign_key, &relationship.primary_key);
         let places = place_of(tables, names.0).zip(place_of(tables, names.1));
@@ -426,17 +427,29 @@ fn check_keys(tables: &mut [PlannedTable], definitions: &Definitions) -> Result<
             continue;
         };
 
-        let primary_column = &tables[primary.0].columns[primary.1];
-        primary_column.check_key(names.1)?;
-        let common = tables[foreign.0].columns[foreign.1]
-            .common_type(primary_column)
-            .ok_or_else(|| {
-                let (from, to) = names;
-                refused(format!(
-                    "The relationship from {from} to {to} joins values of different types, so Excel's data model can't hold it."
-                ))
-            })?;
-        for (table, column) in [foreign, primary] {
+        tables[primary.0].columns[primary.1].check_key(names.1)?;
+        let mut keys = vec![primary, foreign];
+        groups.retain(|(group, _)| {
+            let is_joined = group.contains(&primary) || group.contains(&foreign);
+            if is_joined {
+                keys.extend(group);
+            }
+            !is_joined
+        });
+        let columns: Vec<_> = keys
+            .iter()
+            .map(|(table, column)| &tables[*table].columns[*column])
+            .collect();
+        let common = common_type(&columns).ok_or_else(|| {
+            let (from, to) = names;
+            refused(format!(
+                "The relationship from {from} to {to} joins values of different types, so Excel's data model can't hold it."
+            ))
+        })?;
+        groups.push((keys, common));
+    }
+    for (keys, common) in groups {
+        for (table, column) in keys {
             tables[table].columns[column].column_type = common;
         }
     }
@@ -462,19 +475,20 @@ fn check_keys(tables: &mut [PlannedTable], definitions: &Definitions) -> Result<
     Ok(())
 }
 
-impl PlannedColumn {
-    /// The type that both keys of a relationship can have.
-    fn common_type(&self, primary: &Self) -> Option<StoredColumnType> {
-        let types = [primary.column_type, self.column_type];
-        if types[0] == types[1] {
-            return Some(types[0]);
-        }
-
-        let are_numbers = types.into_iter().all(is_number);
-        let mut choices = types.into_iter().chain([StoredColumnType::Decimal]);
-        choices.find(|wanted| are_numbers && self.can_be(*wanted) && primary.can_be(*wanted))
+/// The type that all these keys can have. The first one's is taken if it can be.
+fn common_type(keys: &[&PlannedColumn]) -> Option<StoredColumnType> {
+    let types = || keys.iter().map(|key| key.column_type);
+    let first = types().next()?;
+    if types().all(|one| one == first) {
+        return Some(first);
     }
 
+    let are_numbers = types().all(is_number);
+    let mut choices = types().chain([StoredColumnType::Decimal]);
+    choices.find(|wanted| are_numbers && keys.iter().all(|key| key.can_be(*wanted)))
+}
+
+impl PlannedColumn {
     fn can_be(&self, wanted: StoredColumnType) -> bool {
         match &self.rows {
             Rows::Raw(raw) => raw.fits(wanted),
