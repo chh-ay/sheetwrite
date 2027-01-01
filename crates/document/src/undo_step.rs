@@ -469,6 +469,7 @@ impl UndoOfEdit {
     }
 
     /// Returns the move for the edit that was made before this one.
+    #[inline(never)]
     fn go_past_moved(
         &mut self,
         moved: &MoveChange,
@@ -515,6 +516,7 @@ impl UndoOfEdit {
 
     /// Without the cells of this edit that somebody takes to another place with what it wrote
     /// there. Returns where they are then. This edit moves nothing itself.
+    #[inline(never)]
     fn leave_out_moved_cells(&mut self, moved: &MoveChange) -> Result<Vec<SheetArea>, BlockError> {
         let theirs = MarkedAreas::of(&[&moved.moved_areas().into_iter().collect()]);
         let back = moved.reversed();
@@ -566,6 +568,7 @@ impl UndoOfEdit {
 
     /// Without the formulas in these cells that had only followed my moves. Returns where they
     /// are, before anything of this edit is undone.
+    #[inline(never)]
     fn leave_out_repairs(&mut self, cells: &OthersCells) -> Result<Vec<SheetArea>, BlockError> {
         if !self.undo.has_repairs() {
             return Ok(Vec::new());
@@ -606,6 +609,7 @@ impl UndoOfEdit {
         Ok(())
     }
 
+    #[inline(never)]
     fn leave_out_formulas_that_read(
         &mut self,
         cells: &OthersCells,
@@ -640,8 +644,8 @@ impl UndoOfEdit {
         Ok(())
     }
 
-    /// Returns the lines for the edit that was made before this one. Inside its one caller, it
-    /// made a function too large for browsers to optimize.
+    /// Returns the lines for the edit that was made before this one. Like the others marked so,
+    /// inside its one caller it made a function too large for browsers to optimize.
     #[inline(never)]
     fn go_past_lines(
         &mut self,

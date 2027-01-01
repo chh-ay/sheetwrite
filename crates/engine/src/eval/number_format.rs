@@ -465,14 +465,23 @@ fn color_number(inside: &str) -> Option<u8> {
         .filter(|number| (1..=LAST_COLOR).contains(number))
 }
 
-/// The text section is the fourth, or the last one when it holds `@`.
-pub(crate) fn format_text(text: &str, code: &str) -> String {
+/// The fourth section of a code, or the last one when it holds `@`. `None` when texts show as
+/// they are.
+fn text_section(code: &str) -> Option<&str> {
     let (parts, count) = sections(code);
     let section = parts[count - 1];
-    let shows_text = has_text_placeholder(section);
-    if (count < MAX_SECTIONS && !shows_text) || section.eq_ignore_ascii_case("General") {
+    let is_for_texts = count == MAX_SECTIONS || has_text_placeholder(section);
+    (is_for_texts && section != "@" && !section.eq_ignore_ascii_case("General")).then_some(section)
+}
+
+pub(crate) fn changes_texts(code: &str) -> bool {
+    text_section(code).is_some()
+}
+
+pub(crate) fn format_text(text: &str, code: &str) -> String {
+    let Some(section) = text_section(code) else {
         return text.into();
-    }
+    };
 
     let mut shown = String::with_capacity(section.len() + text.len());
     let mut pieces = Pieces::of(section.as_bytes());

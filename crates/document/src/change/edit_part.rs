@@ -1,5 +1,7 @@
 //! An edit in parts, as it is made and as it is taken back.
 
+use std::collections::BTreeSet;
+
 use sheetwrite_base::CellPos;
 
 use super::{CellChange, Change, MoveChange};
@@ -107,7 +109,7 @@ pub(crate) fn objects_after(
 /// Leaves out the objects of `is_out`. Returns whether one was there. A rule that goes does so
 /// because others have taken its cells, so rules of its kind stay in together or not at all.
 fn leave_out_objects(changes: &mut DocumentChanges, is_out: impl Fn(&ObjectKey) -> bool) -> bool {
-    let out: Vec<ObjectKey> = objects_after(changes)
+    let out: BTreeSet<ObjectKey> = objects_after(changes)
         .map(|(key, _)| key)
         .filter(|key| is_out(key))
         .collect();

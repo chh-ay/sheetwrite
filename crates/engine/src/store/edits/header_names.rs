@@ -95,10 +95,12 @@ impl CellStore {
     }
 
     /// What a move leaves to do for the headers: a cut can empty them or bring other
-    /// contents, and an inserted column shows its new name.
+    /// contents, and an inserted column shows its new name. Tables that `arrived` with the move
+    /// have their own names.
     pub(super) fn headers_after_move(
         &self,
         moved: &MoveChange,
+        arrived: &[ObjectKey],
     ) -> Result<NamedHeaders, BlockError> {
         if let MoveChange::Shift { sheet, shift } = moved {
             let inserted = self.document().inserted_headers(sheet, *shift);
@@ -111,7 +113,7 @@ impl CellStore {
         }
 
         let contents = self.headers_after_cut(moved)?;
-        self.headers_named_by(&contents, &[])
+        self.headers_named_by(&contents, arrived)
     }
 
     /// What is left to do where a table among `changed` has other names than its header cells.

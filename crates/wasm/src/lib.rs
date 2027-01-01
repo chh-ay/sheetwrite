@@ -28,6 +28,7 @@ pub mod searching_and_sorting;
 pub mod sheets;
 pub mod styles;
 pub mod undo_steps;
+pub mod view;
 pub mod window;
 pub mod workbook;
 pub mod xlsx;

@@ -191,6 +191,7 @@ class CellStore
     takeSpillHolderChanges: () => Uint32Array | undefined;
     undo: (options: string) => string;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
+    view: (reader: GridReader, sheet_id: string, parts: Uint32Array | number[], theme: Uint32Array | number[]) => Uint8Array;
     static importMemoryState: (bytes: Uint8Array) => CellStore
   }
 
@@ -311,6 +312,12 @@ interface FormulaTables
     readonly holder?: string;
   }
 
+class GridReader
+  class GridReader {
+    [Symbol.dispose]: () => void;
+    free: () => void
+  }
+
 type InitInput
   export type InitInput = RequestInfo
     | URL
@@ -329,6 +336,7 @@ interface InitOutput
     readonly __wbg_csvsheet_free: (a: number, b: number) => void;
     readonly __wbg_distinctcolumn_free: (a: number, b: number) => void;
     readonly __wbg_formulasyntaxerror_free: (a: number, b: number) => void;
+    readonly __wbg_gridreader_free: (a: number, b: number) => void;
     readonly __wbg_lostformulas_free: (a: number, b: number) => void;
     readonly __wbg_movelosses_free: (a: number, b: number) => void;
     readonly __wbg_numberformatter_free: (a: number, b: number) => void;
@@ -583,6 +591,10 @@ interface InitOutput
     readonly cellstore_undo: (a: number, b: number, c: number) => [number,
       number];
     readonly cellstore_unloadRange: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly cellstore_view: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
+      number,
+      number,
+      number];
     readonly checkDaxSyntax: (a: number, b: number) => number;
     readonly checkFormulaSyntax: (a: number, b: number) => number;
     readonly convertXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any) => [number,
@@ -660,6 +672,7 @@ interface InitOutput
     readonly formulasyntaxerror_to: (a: number) => number;
     readonly functionNames: () => [number,
       number];
+    readonly gridreader_new: () => number;
     readonly hasRoomFor: (a: number) => number;
     readonly lostformulas_cells: (a: number) => [number,
       number];
