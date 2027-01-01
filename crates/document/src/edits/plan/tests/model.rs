@@ -899,6 +899,9 @@ impl EditedWorkbook for ModelInSteps<'_> {
 }
 
 impl EditableWorkbook for ModelInSteps<'_> {
+    /// The model has no undo of moves.
+    fn note_closed_by_locks(&mut self, _cells: &[SheetArea]) {}
+
     fn make(&mut self, compared: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal> {
         let changes = compared.into_inner();
         if !self.model.has_memory {

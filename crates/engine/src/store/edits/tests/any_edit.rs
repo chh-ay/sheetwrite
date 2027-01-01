@@ -50,6 +50,15 @@ impl Random {
         }
     }
 
+    /// The name of a row or a column.
+    fn line(&mut self) -> String {
+        if self.below(2) == 0 {
+            self.one_of(&COLUMNS).to_owned()
+        } else {
+            (self.below(10) + 1).to_string()
+        }
+    }
+
     fn cells_or_lines(&mut self, cell: &str, shift: &str) -> String {
         let first = self.below(6) + 1;
         let last = first + self.below(2);
@@ -119,13 +128,7 @@ impl Random {
                 if self.below(2) == 0 {
                     format!(r#""source":"{area}","startCell":"{cell}""#)
                 } else {
-                    let row = self.below(10) + 1;
-                    let column = self.one_of(&COLUMNS);
-                    let line = if self.below(2) == 0 {
-                        row.to_string()
-                    } else {
-                        column.to_owned()
-                    };
+                    let line = self.line();
                     let mode = r#""destinationMode":"insert""#;
                     format!(r#""source":"Data!{line}:{line}","startCell":"{cell}",{mode}"#)
                 }

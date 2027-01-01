@@ -3,6 +3,7 @@
 use sheetwrite_base::{Area, LineShift};
 
 use crate::ids::{ObjectId, SheetId};
+use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetAction;
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -20,6 +21,8 @@ pub(crate) enum Closer {
     Spill,
     /// Cells that aren't blank would leave the sheet.
     EndOfSheet,
+    /// The edit itself has closed these cells, on any sheet: it moved what a lock reads.
+    OwnMove,
 }
 
 /// Without it, undos on a protected sheet were refused although nobody had changed anything:
@@ -56,6 +59,18 @@ impl AlreadyClosed {
 
         let parts = areas.iter().flat_map(|area| area.without_all(&known));
         parts.collect()
+    }
+
+    pub fn add_closed_by_locks(&mut self, cells: &[SheetArea]) {
+        for SheetArea { sheet_id, area } in cells {
+            self.add(&Closer::OwnMove, sheet_id, &[*area]);
+        }
+    }
+
+    /// Those of [`Self::add_closed_by_locks`].
+    pub(crate) fn by_locks(&self) -> Vec<SheetArea> {
+        let own = self.0.iter().find(|(closer, _)| *closer == Closer::OwnMove);
+        own.map_or_else(Vec::new, |(_, cells)| cells.areas())
     }
 
     pub(crate) fn byte_length(&self) -> usize {

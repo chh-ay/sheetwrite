@@ -1,5 +1,4 @@
 use crate::edits::edit::Edit;
-use crate::edits::locks::opened_cells::make_changes;
 use crate::edits::plan::{PlannedList, Planner};
 use crate::edits::problems::change_problem;
 use crate::edits::result::EditResult;
@@ -76,9 +75,10 @@ pub fn check_edits(
     let left = list.take_changes();
     if !list.is_refused {
         // Only making it tells whether a move tears a merge or a table apart.
-        let has_moves = left.iter().any(|allowed| allowed.change().is_structural());
+        let has_moves =
+            list.locks.is_waiting() || left.iter().any(|allowed| allowed.change().is_structural());
         let checked = if has_moves {
-            let made = make_changes(left, &mut workbook, &options.permissions);
+            let made = list.make_rest(left, &mut workbook, options);
             made.and_then(|()| {
                 let checked = workbook.check_changes(Vec::new());
                 checked.map_err(|refusal| Box::new(change_problem(refusal)))
@@ -106,7 +106,7 @@ pub fn apply_edits(
     let mut list = plan_edits(edits, &mut workbook, options);
     let left = list.take_changes();
     if !list.is_refused {
-        if let Err(problem) = make_changes(left, &mut workbook, &options.permissions) {
+        if let Err(problem) = list.make_rest(left, &mut workbook, options) {
             list.refuse(*problem);
         }
     }
@@ -147,11 +147,9 @@ fn plan_edits(
 
     for (index, edit) in (0..).zip(edits) {
         let earlier = list.take_changes();
-        if !earlier.is_empty() {
-            if let Err(problem) = make_changes(earlier, workbook, &options.permissions) {
-                list.refuse(*problem);
-                return list;
-            }
+        if let Err(problem) = list.make_rest(earlier, workbook, options) {
+            list.refuse(*problem);
+            return list;
         }
 
         Planner {

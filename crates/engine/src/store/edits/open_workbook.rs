@@ -447,6 +447,12 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 }
 
 impl EditableWorkbook for OpenWorkbook<'_> {
+    fn note_closed_by_locks(&mut self, cells: &[SheetArea]) {
+        if let Some(newest) = self.steps.get_mut().newest_undo() {
+            newest.already_closed.add_closed_by_locks(cells);
+        }
+    }
+
     fn make(&mut self, compared: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal> {
         let changes = compared.into_inner();
         let part_count = self.steps.get_mut().part_count();

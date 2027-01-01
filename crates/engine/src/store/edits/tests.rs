@@ -1,11 +1,10 @@
 //! The plan of edits on a real store.
 
-use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
+use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
-    DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
-    Formula, MoveChange, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange,
-    SheetArea, SheetId, TriedCell, UndoList,
+    apply_edits, check_edits, edits_from_json, from_json, CellInput, Change, DocumentChanges,
+    EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, Permissions, ProblemCode,
+    RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, TriedCell, UndoList,
 };
 
 use super::changes_in_steps::WholeEdit;
