@@ -102,7 +102,9 @@ A mismatch or malformed pair list returns `#VALUE!`. Matching result-range error
 
 `PV`, `FV`, `PMT`, `NPV`, `IRR`, `RATE`, `IPMT`, and `PPMT` calculate with ordinary JavaScript numbers (64-bit floating point), use Excel's defaults for omitted arguments, and return an error for inputs outside their range. `NPV` discounts its first cash flow at period 1 and adds the discounted values with extra care for rounding error. Range cash flows ignore text and blanks; errors propagate.
 
-`IRR` requires at least one positive and one negative cash flow. `IRR` and `RATE` start from the caller's guess (default `0.1`), first look for a range that holds the answer, then narrow it down in at most 100 steps, until the answer is within `1e-12`. The same inputs always give the same result, on any machine. An input with no answer, or no answer found in 100 steps, returns `#NUM!`.
+`IRR` requires at least one positive and one negative cash flow. `IRR` and `RATE` search from the caller's guess (default `0.1`) with the secant method, as Excel does, `IRR` in at most 100 steps and `RATE` in at most 200. When `IRR` finds no rate, it searches two more times, starting near a rate of 0. The same inputs always give the same result, on any machine.
+
+When several rates fit, the guess decides which one you get. When the search finds none, the result is `#NUM!`, even if a rate exists, which happens after heavy losses. With hundreds of payments and a guess far above the rate, `IRR` can also return `#DIV/0!`; give a guess near the rate that you expect.
 
 ## Lookup semantics
 

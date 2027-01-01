@@ -7350,7 +7350,7 @@
       "divergences": [
         "An empty cell counts as 0 in IMSUM and IMPRODUCT, so one empty cell makes a product 0.",
         "BESSELI, BESSELJ, BESSELK and BESSELY use the rational and polynomial approximations that give Excel's published results. They are accurate to about 1E-8.",
-        "CONVERT uses the exact definition of each unit. A result can differ from Excel in the last digits."
+        "CONVERT uses the exact definition of each unit, except for four where Excel has its own value: the electronvolt, the atomic mass unit, the mmHg (133.322 Pa) and the parsec. As in Excel, a prefix of kelvins is left out from kelvins to degrees Rankine, and between kelvins and degrees Réaumur. A result can differ from Excel in the last digits."
       ]
     },
     "excel-info": {
@@ -7397,8 +7397,8 @@
         "Excel and Sheetwrite compute this distribution with different approximations and, for an inverse, different iterations, so the last digits differ; far in a tail, or with huge degrees of freedom or shape parameters, the gap grows.",
         "Measured against Excel 16 on edge inputs, in units in the last place: BETA.DIST 9,500; BETA.INV 7,898; BETAINV 1; BINOMDIST 20; CHIDIST 16; CHIINV 3; CHISQ.DIST 13; CHISQ.DIST.RT 23; CHISQ.INV 3,234; CHISQ.INV.RT 3; F.DIST.RT 49; F.INV.RT 493; FDIST 15; FINV 11; GAMMA 1,769; GAMMA.INV 1,801; GAMMADIST 19; GAMMAINV 3; GAMMALN 5; LOGINV 1; LOGNORM.DIST 5; LOGNORMDIST 3; NORM.DIST 1; NORM.INV 2; NORM.S.DIST 918; NORM.S.INV 7; NORMDIST 1; NORMSDIST 15; T.DIST.RT 5; TDIST 13; TINV 3.",
         "With a billion trials or a million degrees of freedom the gap reaches a share of the value: BINOM.DIST 3E-6 (BINOM.DIST(1,1E9,1E-9,FALSE)), BINOM.DIST.RANGE 8E-10, F.DIST 8E-10, F.INV 2E-5, GAMMA.DIST 1E-10, T.DIST 2E-7, T.DIST.2T 2E-10, T.INV 2E-6 and T.INV.2T 2E-10.",
-        "GAMMALN(1) is -8.9E-16 where Excel's is 0, and T.INV.2T(1E-300,1) is 1.34E+154 where Excel's is 6.37E+299: Sheetwrite's t quantile stops growing near 1E154.",
-        "Excel returns #NUM! where Sheetwrite returns a value for BETA.INV(1E-10,0.001,0.001), CHISQ.INV.RT(1E-300,1), GAMMA.DIST(0,1,1,FALSE), GAMMA.INV(0.99,0.01,1) and NORM.DIST(1,0,1E-300,FALSE)."
+        "T.INV.2T(1E-300,1) is 1.34E+154 where Excel's is 6.37E+299: Sheetwrite's t quantile stops growing near 1E154.",
+        "Excel returns #NUM! where Sheetwrite returns a value for BETA.INV(1E-10,0.001,0.001), CHISQ.INV.RT(1E-300,1), GAMMA.INV(0.99,0.01,1) and NORM.DIST(1,0,1E-300,FALSE)."
       ]
     },
     "analysis-regression-excel-digits": {
@@ -7424,10 +7424,10 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Excel stops its iteration at its own tolerance and Sheetwrite at the last digits, so the results differ in the last digits, or by more where Excel stops early (XIRR by up to 6E-8 of the rate); with several roots, or a root Excel does not reach, one of them can return another root or #NUM!.",
+        "IRR, RATE and XIRR search for a rate in the same way as Excel. When several rates fit, they give the one that Excel gives, apart from rare cases. They also return an error where Excel's search finds no rate, as in IRR({-2753,-351,119}). Excel's XIRR stops at about the eighth decimal and Sheetwrite's at the last digits.",
         "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ.",
-        "Measured against Excel 16: IRR differs by up to 2E-12 (IRR({-100,0,0,0,0,0,0,0,0,0,101})), RATE by up to 7E-9 where the rate is 0, XIRR by up to 6E-8 of the rate, and YIELD by up to 2E-11 apart from the basis 2 case.",
-        "IRR({-100,230,-132},0.15) is 0.2 in Excel, the root nearest the guess, and 0.1 in Sheetwrite. Excel returns #NUM! where Sheetwrite finds a root for IRR({-1E6,1,1,1}), IRR({-100,1E10}), RATE(1E4,-1,9000), RATE(48,-200,8000,0,0,-0.9) and XIRR({-100,230,-132},{45000,45365,45730})."
+        "Measured against Excel 16: IRR differs by up to 6E-11, or 3E-11 of a rate above 1, RATE by up to 7E-9 where the rate is 0, XIRR by up to 6E-8 of the rate, and YIELD by up to 2E-11 apart from the basis 2 case.",
+        "IRR({-1000,3600,-4310,1716},0.149) is 0.2 in Excel and 0.3 in Sheetwrite; both rates fit. IRR({-3755,-345,-133,114},-0.05) is -0.749 in Excel and #NUM! in Sheetwrite. Excel returns #NUM! for IRR({-100,1E10}) and #VALUE! for a guess of 1E+20 or more, where Sheetwrite finds a rate. When the first amount is 0, Excel's XIRR can show 3E-9, which is no answer; Sheetwrite returns a rate that fits."
       ]
     },
     "excel-math-library": {
