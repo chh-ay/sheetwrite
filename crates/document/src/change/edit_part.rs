@@ -3,6 +3,7 @@
 use super::{CellChange, Change, MoveChange};
 use crate::document::DocumentChanges;
 use crate::object::change::ObjectKey;
+use crate::object_type::ObjectType;
 
 /// What takes a part back is a part again.
 #[derive(Clone, Debug)]
@@ -28,6 +29,9 @@ pub struct MovePart {
 pub enum InPlaceChange {
     Cells(CellChange),
     Objects(DocumentChanges),
+    /// They only changed because a move took them along. For formulas in cells, this is
+    /// [`CellChange::FollowedFormulas`].
+    FollowedObjects(DocumentChanges),
 }
 
 impl From<CellChange> for InPlaceChange {
@@ -46,7 +50,9 @@ impl From<InPlaceChange> for Change {
     fn from(change: InPlaceChange) -> Self {
         match change {
             InPlaceChange::Cells(cells) => Self::Cells(cells),
-            InPlaceChange::Objects(changes) => Self::Document(changes),
+            InPlaceChange::Objects(changes) | InPlaceChange::FollowedObjects(changes) => {
+                Self::Document(changes)
+            }
         }
     }
 }
@@ -55,15 +61,54 @@ impl InPlaceChange {
     pub(crate) const fn as_cells(&self) -> Option<&CellChange> {
         match self {
             Self::Cells(cells) => Some(cells),
-            Self::Objects(_) => None,
+            Self::Objects(_) | Self::FollowedObjects(_) => None,
         }
+    }
+
+    /// Nobody wrote these formulas: they only followed a move.
+    pub(crate) const fn is_repair(&self) -> bool {
+        matches!(self, Self::Cells(CellChange::FollowedFormulas { .. }))
     }
 
     pub(crate) const fn as_objects(&self) -> Option<&DocumentChanges> {
         match self {
             Self::Cells(_) => None,
-            Self::Objects(changes) => Some(changes),
+            Self::Objects(changes) | Self::FollowedObjects(changes) => Some(changes),
         }
+    }
+}
+
+impl MovePart {
+    /// New cells extend the rules above them. Where two are equal by then, one takes the cells
+    /// of the other, which goes with it.
+    fn take_joined_rules(&mut self, taken: &[ObjectKey]) {
+        let mut lists = self.after.iter_mut().filter_map(|change| match change {
+            InPlaceChange::FollowedObjects(changes) => Some(&mut changes.objects),
+            InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => None,
+        });
+        let Some(behind) = lists.next() else {
+            return;
+        };
+        for key in taken {
+            let is_rule = matches!(
+                key.object_type,
+                ObjectType::ConditionalFormat | ObjectType::ValidationRule
+            );
+            let has_extended = behind
+                .iter()
+                .any(|(own, object)| object.is_some() && own.is_in(&key.scope, key.object_type));
+            if is_rule && has_extended {
+                behind.insert(key.clone(), None);
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn brings_content_back(&self) -> bool {
+        let mut cells = self.after.iter().filter_map(InPlaceChange::as_cells);
+        cells.any(|own| {
+            own.parts().has_content() && !matches!(own, CellChange::FollowedFormulas { .. })
+        })
     }
 }
 
@@ -155,9 +200,41 @@ impl EditPart {
         std::iter::once(first).chain(second)
     }
 
-    pub(crate) fn changes_object(&self, key: &ObjectKey) -> bool {
-        let mut changes = self.in_place().filter_map(InPlaceChange::as_objects);
-        changes.any(|own| own.objects.get(key).is_some())
+    /// A move takes formulas and objects along by itself. What it deletes is kept for the way
+    /// back from the sheet, so nobody has to write it first.
+    /// Returns the objects that the move takes away.
+    pub(crate) fn leave_out_what_its_move_does(&mut self) -> Vec<ObjectKey> {
+        let mut taken = Vec::new();
+        let Self::Move(own) = self else {
+            return taken;
+        };
+        let deleted = own.moved.deleted_cells();
+        let is_deleted = |cells: &CellChange| {
+            deleted.as_ref().is_some_and(|gone| {
+                let mut areas = cells.written_areas().into_iter();
+                gone.sheet_id == *cells.sheet_id() && areas.all(|area| gone.area.covers(area))
+            })
+        };
+
+        own.before.retain(|change| match change {
+            InPlaceChange::Cells(CellChange::FollowedFormulas { .. }) => false,
+            InPlaceChange::Cells(cells) => !is_deleted(cells),
+            InPlaceChange::Objects(_) => true,
+            InPlaceChange::FollowedObjects(changes) => {
+                let gone = changes.objects.iter().filter(|(_, now)| now.is_none());
+                taken.extend(gone.map(|(key, _)| key.clone()));
+                false
+            }
+        });
+        if own.moved.inserts_cells() {
+            own.take_joined_rules(&taken);
+        }
+        taken
+    }
+
+    pub(crate) fn changed_objects(&self) -> impl Iterator<Item = &ObjectKey> {
+        let changes = self.in_place().filter_map(InPlaceChange::as_objects);
+        changes.flat_map(|own| own.objects.iter().map(|(key, _)| key))
     }
 
     /// Somebody else has changed this object since. Returns whether the part changes it, too.
@@ -166,7 +243,7 @@ impl EditPart {
         for changes in self.in_place_lists() {
             changes.retain_mut(|change| match change {
                 InPlaceChange::Cells(_) => true,
-                InPlaceChange::Objects(changes) => {
+                InPlaceChange::Objects(changes) | InPlaceChange::FollowedObjects(changes) => {
                     is_in_it |= changes.objects.iter().any(|(own, _)| own == key);
                     changes.objects.remove(key);
                     !changes.is_empty()
@@ -181,7 +258,7 @@ impl EditPart {
         let held = self.in_place().map(|change| {
             let of_cells = match change {
                 InPlaceChange::Cells(cells) => cells.byte_length(),
-                InPlaceChange::Objects(_) => 0,
+                InPlaceChange::Objects(_) | InPlaceChange::FollowedObjects(_) => 0,
             };
             size_of_val(change) + of_cells
         });

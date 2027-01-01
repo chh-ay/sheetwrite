@@ -51,6 +51,9 @@ pub enum AfterEarlier {
     },
     /// Nothing is left, a cut lost a line, or a sort lost a row that it moves.
     NoLongerFits,
+    /// Lines that move together have others between them now, so they have no one place to go
+    /// to.
+    Parted,
 }
 
 /// Lines that stay together: how far the first one is from the start, and where they
@@ -161,9 +164,10 @@ impl EarlierLines<'_> {
             LineShift::Move(moved) => {
                 let from = moved.from();
                 let left = joined(self.runs(from));
-                // Lines that aren't together any more have no one place to go to.
-                let [together] = left.as_slice() else {
-                    return AfterEarlier::NoLongerFits;
+                let together = match left.as_slice() {
+                    [] => return AfterEarlier::NoLongerFits,
+                    [together] => together,
+                    _ => return AfterEarlier::Parted,
                 };
                 let after = self.start_after(start_before_move(moved));
                 let edit = after.and_then(|start| move_before(*together, start));
@@ -214,7 +218,7 @@ impl EarlierLines<'_> {
                     })] => PartShift::new(*left, across),
                     _ => None,
                 },
-                Some(AfterEarlier::NoLongerFits) | None => None,
+                Some(AfterEarlier::NoLongerFits | AfterEarlier::Parted) | None => None,
             }
         };
 

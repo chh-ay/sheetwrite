@@ -7,7 +7,7 @@ pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, CellPos, Cut, Shift};
+use sheetwrite_base::{Area, CellPos, Cut, LineShift, Lines, Row, Shift};
 
 use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
@@ -296,6 +296,124 @@ impl MoveChange {
             },
             Self::Permute(sort) => Self::Permute(sort.reversed()),
         }
+    }
+
+    /// Where an area can change in itself: get longer or shorter, lose cells or be taken apart.
+    /// Any other one only follows the move as a whole.
+    pub(crate) fn cells_beside(&self) -> Vec<SheetArea> {
+        let Self::Shift {
+            sheet,
+            shift: Shift::Lines(edit),
+        } = self
+        else {
+            return self.moved_areas();
+        };
+        let (first, last) = match edit {
+            // Only an area with this line can reach over the new ones.
+            LineShift::Insert(lines) => (lines.first(), lines.first()),
+            LineShift::Remove(lines) => (lines.first(), lines.last()),
+            LineShift::Move(moved) => {
+                let (from, to) = (moved.from(), moved.landing());
+                (from.first().min(to.first()), from.last().max(to.last()))
+            }
+        };
+        let lines = Lines::new(edit.axis(), first, last - first + 1);
+        let cells = lines.and_then(cells_of_lines);
+        cells
+            .map(|area| on_sheet(sheet, area))
+            .into_iter()
+            .collect()
+    }
+
+    pub(crate) const fn inserts_cells(&self) -> bool {
+        let Self::Shift { shift, .. } = self else {
+            return false;
+        };
+        match shift {
+            Shift::Lines(edit) => matches!(edit, LineShift::Insert(_)),
+            Shift::Part(part) => matches!(part.shift(), LineShift::Insert(_)),
+            Shift::Cut(_) => false,
+        }
+    }
+
+    /// Where each of these cells of a sheet is afterwards. `None` for one that is gone or under
+    /// something that was pasted.
+    pub(crate) fn cells_after(
+        &self,
+        sheet: &SheetId,
+        cells: &[CellPos],
+    ) -> Vec<Option<(SheetId, CellPos)>> {
+        let Self::Permute(sort) = self else {
+            let after = cells.iter().map(|&cell| self.cell_after(sheet, cell));
+            return after.collect();
+        };
+
+        let areas = sort.areas();
+        let order = sort.order().reversed();
+        let first = sort.rows().first();
+        let row_after = |cell: CellPos| {
+            let own = Area::new(cell, cell);
+            if sort.sheet_id() != sheet || !areas.iter().any(|area| area.covers(own)) {
+                return Some(cell.row);
+            }
+            let place = usize_from_u32(cell.row.index() - first);
+            Row::new(first + order.as_slice().get(place)?)
+        };
+        let after = cells.iter().map(|&cell| {
+            let row = row_after(cell)?;
+            Some((sheet.clone(), CellPos { row, ..cell }))
+        });
+        after.collect()
+    }
+
+    /// For any move but a sort.
+    fn cell_after(&self, sheet: &SheetId, cell: CellPos) -> Option<(SheetId, CellPos)> {
+        let own = Area::new(cell, cell);
+        let stays = || Some((sheet.clone(), cell));
+        let (source, target, cut) = match self {
+            Self::Permute(_) => return stays(),
+            Self::Shift {
+                sheet: on,
+                shift: Shift::Cut(cut),
+            } => (on, on, cut),
+            Self::CutToSheet {
+                source,
+                target,
+                cut,
+            } => (source, target, cut),
+            Self::Shift { sheet: on, shift } => {
+                if on != sheet {
+                    return stays();
+                }
+                let after = shift.cells_after(own).first().copied()?;
+                return Some((sheet.clone(), after.first()));
+            }
+        };
+
+        let taken = cut.moved_part(own).filter(|_| source == sheet);
+        if let Some(area) = taken {
+            return Some((target.clone(), area.first()));
+        }
+        let is_pasted_over = target == sheet && cut.target().covers(own);
+        (!is_pasted_over).then(stays).flatten()
+    }
+
+    /// What goes with its lines. A cut deletes nothing, it pastes over its target.
+    pub(crate) fn deleted_cells(&self) -> Option<SheetArea> {
+        let Self::Shift { sheet, shift } = self else {
+            return None;
+        };
+        let area = match shift {
+            Shift::Lines(LineShift::Remove(lines)) => cells_of_lines(*lines)?,
+            Shift::Part(part) => {
+                let LineShift::Remove(lines) = part.shift() else {
+                    return None;
+                };
+                cells_of_lines(lines)?.intersection(cells_of_lines(part.across())?)?
+            }
+            Shift::Lines(LineShift::Insert(_) | LineShift::Move(_)) | Shift::Cut(_) => return None,
+        };
+        Some(on_sheet(sheet, area))
     }
 
     /// What a cut, a sort or a shift of cells puts in another place. Empty for whole lines,

@@ -61,9 +61,10 @@ impl CellStore {
     ) -> Result<MadeMove<'p>, ChangeRefusal> {
         let alone = self.make_move(&part.moved, &ObjectChanges::default(), made_by);
         match (alone, part.after.as_slice()) {
-            (Err(ChangeRefusal::Document(_)), [InPlaceChange::Objects(behind), left @ ..])
-                if is_cut(&part.moved) && behind.tabs.is_empty() && behind.settings.is_empty() =>
-            {
+            (
+                Err(ChangeRefusal::Document(_)),
+                [InPlaceChange::Objects(behind) | InPlaceChange::FollowedObjects(behind), left @ ..],
+            ) if is_cut(&part.moved) && behind.tabs.is_empty() && behind.settings.is_empty() => {
                 let back = self.make_move(&part.moved, &behind.objects, made_by)?;
                 Ok(MadeMove { back, left })
             }
@@ -120,7 +121,7 @@ impl CellStore {
         for change in changes {
             match change {
                 InPlaceChange::Cells(cells) => self.write_cells_back(cells),
-                InPlaceChange::Objects(objects) => {
+                InPlaceChange::Objects(objects) | InPlaceChange::FollowedObjects(objects) => {
                     let made = self.make_document_change(objects, MadeBy::Undo);
                     assert!(made.is_ok(), "objects that were there come back: {made:?}");
                 }
@@ -261,7 +262,7 @@ impl CellStore {
     /// The objects that the last move changed and that the move back doesn't restore.
     fn objects_back(&mut self) -> Option<InPlaceChange> {
         let objects = self.take_objects_back()?;
-        Some(InPlaceChange::Objects(objects.into()))
+        Some(InPlaceChange::FollowedObjects(objects.into()))
     }
 
     fn move_lines(&mut self, sheet: SheetHandle, moved: LineMove, made_by: MadeBy) -> u32 {

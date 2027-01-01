@@ -21,8 +21,8 @@ use crate::ids::SheetId;
 use crate::problem::Problem;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
-use crate::undo_step::already_closed::AlreadyClosed;
 use crate::undo_step::each_place_after;
+use crate::undo_step::when_made::WhenMade;
 use crate::undo_steps::others_cells::OthersCells;
 
 /// What is made while the locks are compared.
@@ -119,8 +119,8 @@ pub(in crate::edits) struct LocksOfUndo {
 
 impl LocksOfUndo {
     /// To be called for each part, before it is made.
-    pub(in crate::edits) fn reach(&mut self, already: &AlreadyClosed) {
-        let closed = already.closed_by_own_move();
+    pub(in crate::edits) fn reach(&mut self, when_made: &WhenMade) {
+        let closed = when_made.closed_by_own_move();
         if let Some(kept) = &mut self.kept {
             kept.forget(&closed);
         }
