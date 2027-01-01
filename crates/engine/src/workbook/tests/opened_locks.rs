@@ -84,6 +84,36 @@ fn a_sort_of_the_states_beside_the_rows_opens_none_of_them() {
     assert_eq!(number_in_a1(&workbook), "2");
 }
 
+/// Rows 2 and 4 are done, and would trade their first two cells. Each cell would be as closed as
+/// before, so the comparison of the locks doesn't see it.
+#[test]
+fn a_sort_of_some_columns_mixes_no_locked_rows() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A2:C4", r#"[[1,1,1],[2,2,2],[3,3,3]]"#);
+    write(
+        &mut workbook,
+        "Data!H2:H4",
+        r#"[["Done"],["Open"],["Done"]]"#,
+    );
+    let range = r#"{"id":"r1","areas":["A2:C4"],"lockedWhen":"=$H2=\"Done\""}"#;
+    protect(&mut workbook, range);
+
+    for (cells, expected) in [
+        ("Data!A2:B4", EditStatus::Refused),
+        ("Data!A2:C4", EditStatus::Refused),
+        ("Data!A2:H4", EditStatus::Changed),
+    ] {
+        let sort = SORT_STATUS
+            .replace("Status!A1:B4", cells)
+            .replace(r#""isDescending":false"#, r#""isDescending":true"#);
+        assert_eq!(status_of(&mut workbook, &sort), expected, "{cells}");
+        for row in 1..4 {
+            let held = [0, 1, 2].map(|column| workbook.store().get_cell(0, row, column).num());
+            assert_eq!(held, [held[0]; 3], "{cells}");
+        }
+    }
+}
+
 /// The person has sorted the states with their own locks. Since then, they lock rows of Data.
 #[test]
 fn an_undone_sort_of_states_opens_no_row_that_they_lock_since() {
@@ -332,6 +362,25 @@ fn an_undo_leaves_a_row_closed_that_somebody_else_has_written_to() {
         };
         assert_eq!(undone.status, expected, "{undone:?}");
         assert_eq!(status_of(&mut workbook, &row_2), expected);
+    }
+}
+
+/// As in Excel, only the cell of the formula has to be open. Nobody writes its results.
+#[test]
+fn a_formula_in_an_open_cell_fills_closed_ones() {
+    let mut in_range = empty();
+    protect(&mut in_range, r#"{"id":"r1","areas":["A2:A4"]}"#);
+    let mut on_protected_sheet = empty();
+    make(&mut on_protected_sheet, UNLOCK_A1);
+    protect_sheet(&mut on_protected_sheet);
+
+    for mut workbook in [in_range, on_protected_sheet] {
+        write(&mut workbook, "Data!A1", r#"{"formula":"=SEQUENCE(4)"}"#);
+
+        let shown = [0, 1, 2, 3].map(|row| workbook.store().get_cell(0, row, 0).num());
+        assert_eq!(shown, [1.0, 2.0, 3.0, 4.0]);
+        let typed = WRITE_ROW_1.replace("A1", "A3");
+        assert_eq!(status_of(&mut workbook, &typed), EditStatus::Refused);
     }
 }
 

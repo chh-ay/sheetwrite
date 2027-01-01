@@ -625,7 +625,8 @@ impl<'w> RangeOnSheet<'w> {
         )
     }
 
-    /// Why a locked row would lose its lock in a sort of `cells`.
+    /// Why a locked row would lose its lock in a sort of `cells`, or wouldn't stay whole. A sort
+    /// that leaves out a part of it could mix two locked rows, and no cell would open.
     fn unsorted_by(&self, cells: Area, workbook: &dyn ProtectedWorkbook) -> Vec<Problem> {
         let mut problems = Vec::new();
         let areas = self.range.areas.as_slice().iter().copied();
