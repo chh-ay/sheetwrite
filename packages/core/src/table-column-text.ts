@@ -9,5 +9,5 @@ const PLAIN_COLUMN_NAME = /^[\p{L}\p{N}_]+$/u;
  */
 export function tableColumnText(name: string): string {
   if (PLAIN_COLUMN_NAME.test(name)) return name;
-  return getEngine().renameStructuredReference("=[x]", "", "x", name).slice(2, -1);
+  return getEngine().renameStructuredReference("=[x]", "", ["x"], [name]).slice(2, -1);
 }

@@ -1,50 +1,20 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-const ROW_HEIGHT = 21;
-const COLUMN_WIDTH = 92;
-const TITLE_HEIGHT = 24;
-const NUMBER_WIDTH = 48;
-
-const first = "#first .sheetwrite-grid";
-const second = "#second .sheetwrite-grid";
-
-async function openStory(page: Page, search = ""): Promise<void> {
-  await page.goto(`/${search}`);
-  await expect(page.locator("#status")).toContainText("is locked");
-  await nextFrame(page);
-}
-
-async function nextFrame(page: Page): Promise<void> {
-  await page.evaluate(() => firstLook!.nextFrame());
-}
-
-async function press(page: Page, grid: string, row: number, column: number): Promise<void> {
-  await page.locator(grid).click({ position: middleOf(row, column) });
-}
-
-function middleOf(row: number, column: number): { x: number; y: number } {
-  return {
-    x: NUMBER_WIDTH + (column + 0.5) * COLUMN_WIDTH,
-    y: TITLE_HEIGHT + (row + 0.5) * ROW_HEIGHT,
-  };
-}
-
-const textAt = (page: Page, row: number, column: number): Promise<string> =>
-  page.evaluate(([at, across]) => firstLook!.textAt(at!, across!), [row, column]);
-
-/** The text is copied with real keys, because a page can't fill every browser's clipboard. */
-async function copyText(page: Page, text: string): Promise<void> {
-  await page.locator("#source").fill(text);
-  await page.locator("#source").press("ControlOrMeta+a");
-  await page.locator("#source").press("ControlOrMeta+c");
-}
-
-/** What the canvas of the cells holds, as one text. */
-const pictureOf = (page: Page, grid: string): Promise<string> =>
-  page
-    .locator(`${grid} > canvas`)
-    .first()
-    .evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
+import {
+  COLUMN_WIDTH,
+  copyText,
+  first,
+  middleOf,
+  nextFrame,
+  NUMBER_WIDTH,
+  openStory,
+  pictureOf,
+  press,
+  ROW_HEIGHT,
+  second,
+  textAt,
+  TITLE_HEIGHT,
+} from "./story.js";
 
 test("workbooks that open at the same moment load the engine once", async ({ page }) => {
   const loaded: string[] = [];
@@ -208,7 +178,7 @@ test("what was typed for a cell doesn't go into another one that took its place"
     void firstLook!.workbook.edit([{ action: "insertCells", target: "Data!1:1" }]);
     firstLook!.workbook.releaseAnswers();
   });
-  await expect.poll(() => page.evaluate(() => firstLook!.state.nextCell)).toBeNull();
+  await expect.poll(() => page.evaluate(() => firstLook!.state.next)).toBeNull();
   await page.keyboard.press("Enter");
 
   await expect(page.locator(first).getByRole("status")).toContainText("“9002” was not entered");
@@ -331,7 +301,8 @@ test("Tab, Tab, Enter goes back to the first column, and Escape, Tab leaves the 
   await openStory(page);
   await press(page, first, 4, 0);
   for (const key of ["a", "Tab", "b", "Tab", "c", "Enter"]) await page.keyboard.press(key);
-  const activeCell = (): Promise<unknown> => page.evaluate(() => firstLook!.state.activeCell);
+  const activeCell = (): Promise<unknown> =>
+    page.evaluate(() => firstLook!.state.selection.activeCell);
   expect(await activeCell()).toEqual({ row: 5, column: 0 });
 
   await page.keyboard.type("d");
@@ -422,6 +393,55 @@ test("a paste over a locked cell is refused, then fills the others, and one undo
   await expect.poll(block).toEqual(before);
 });
 
+test("a number that is wider than its cell is shortened or shows #, and never loses digits", async ({
+  page,
+}) => {
+  await openStory(page);
+  await page.evaluate(() => {
+    const drawn: string[] = [];
+    Object.assign(globalThis, { drawn });
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...call) {
+      drawn.push(call[0]);
+      fillText.apply(this, call);
+    };
+  });
+  const drawnFor = async (row: number, text: string): Promise<string[]> => {
+    await press(page, first, row, 19);
+    const before = await textAt(page, row, 19);
+    await page.evaluate(() => Reflect.get(globalThis, "drawn").splice(0));
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => textAt(page, row, 19)).not.toBe(before);
+    await nextFrame(page);
+    const drawn: string[] = await page.evaluate(() => Reflect.get(globalThis, "drawn"));
+    return [...new Set(drawn.filter((shown) => /^-?[\d.]+(E\+\d+)?$|^#+$/.test(shown)))];
+  };
+  const isIn = (drawn: string[], shape: RegExp): boolean => drawn.some((text) => shape.test(text));
+
+  await page.mouse.move(600, 400);
+  const long = await drawnFor(2, "123456789012345");
+  expect(long).not.toContain("123456789012345");
+  expect(isIn(long, /^1\.23\d+E\+14$/)).toBe(true);
+
+  const fraction = await drawnFor(4, "-1234.56789012");
+  expect(fraction).not.toContain("-1234.56789012");
+  expect(isIn(fraction, /^-1234\.5\d+$/)).toBe(true);
+
+  const styled = page.evaluate(() =>
+    firstLook!.workbook.edit([
+      {
+        action: "setCellStyle",
+        target: "Data!T7",
+        style: { numberFormat: { code: "0.0000000000" } },
+      },
+    ]),
+  );
+  expect((await styled).status).toBe("changed");
+  const formatted = await drawnFor(6, "1234");
+  expect(isIn(formatted, /^#{3,}$/)).toBe(true);
+});
+
 for (const pixelRatio of [1, 1.5, 2]) {
   for (const search of ["", "?frozen"]) {
     test(`a scrolled picture equals a fresh one, at ${pixelRatio} pixels${search}`, async ({
@@ -431,25 +451,53 @@ for (const pixelRatio of [1, 1.5, 2]) {
       const viewport = { width: 1940, height: 1960 };
       const page = await browser.newPage({ baseURL, deviceScaleFactor: pixelRatio, viewport });
       await openStory(page, search);
+      const styled = await page.evaluate(async () => {
+        const line = { style: "medium", color: "#cf222e" } as const;
+        const dashed = { style: "dashed" } as const;
+        const { status } = await firstLook!.workbook.edit([
+          {
+            action: "setCellStyle",
+            target: "Data!B5:Z60",
+            style: {
+              font: { bold: true, underline: "double", strikethrough: true, size: 12 },
+              borders: { top: line, left: line, bottom: dashed, right: dashed },
+            },
+          },
+          {
+            action: "setCellStyle",
+            target: "Data!D1:E90",
+            style: { fill: { solid: "#fff8c5" }, alignment: { vertical: "top" } },
+          },
+        ]);
+        return status;
+      });
+      expect(styled).toBe("changed");
+      await nextFrame(page);
       await page.locator(first).hover({ position: middleOf(10, 5) });
+      const { width, height } = (await page.locator(first).boundingBox())!;
+      // A border can only get lost where a strip ends with a row or a column.
+      const toLastRow = ROW_HEIGHT - ((height - TITLE_HEIGHT) % ROW_HEIGHT);
+      const toLastColumn = COLUMN_WIDTH - ((width - NUMBER_WIDTH) % COLUMN_WIDTH);
       for (const [right, down] of [
-        [0, ROW_HEIGHT],
+        [0, toLastRow],
         [0, 250],
-        [0, -33],
-        [COLUMN_WIDTH, 0],
+        [0, -((toLastRow + 250) % ROW_HEIGHT)],
+        [0, -31],
+        [toLastColumn, 0],
         [300, 0],
+        [-((toLastColumn + 300) % COLUMN_WIDTH), 0],
         [-45, 0],
       ] as const) {
         await page.mouse.wheel(right, down);
         await nextFrame(page);
+        const scrolled = await pictureOf(page, first);
+        await page.evaluate(() =>
+          firstLook!.workbook.edit([{ action: "writeCells", target: "Data!CV2000", values: 1 }]),
+        );
+        await nextFrame(page);
+        const isEqual = scrolled === (await pictureOf(page, first));
+        expect(isEqual, `after ${right} to the right and ${down} down`).toBe(true);
       }
-
-      const scrolled = await pictureOf(page, first);
-      await page.evaluate(() =>
-        firstLook!.workbook.edit([{ action: "writeCells", target: "Data!CV2000", values: 1 }]),
-      );
-      await nextFrame(page);
-      expect(scrolled === (await pictureOf(page, first))).toBe(true);
       await page.close();
     });
   }
@@ -567,9 +615,26 @@ test("a text typed and scrolled away from after the engine has stopped is offere
 
   // One presses the cell that one sees in the old picture.
   await press(page, first, 7, 2);
-  expect(await page.evaluate(() => firstLook!.state.activeCell)).toEqual({ row: 7, column: 2 });
+  const { activeCell } = await page.evaluate(() => firstLook!.state.selection);
+  expect(activeCell).toEqual({ row: 7, column: 2 });
   await notice.getByRole("button", { name: "Edit again" }).click();
   await expect(page.locator(`${first} textarea`)).toHaveValue("precious");
+});
+
+test("a workbook whose engine has stopped doesn't show the cells of the one before", async ({
+  page,
+}) => {
+  await openStory(page);
+  const colors = await page.evaluate(async () => {
+    const { first, other } = firstLook!;
+    other.stopEngine();
+    await first.show(other);
+    await firstLook!.nextFrame();
+    const canvas = document.querySelector<HTMLCanvasElement>("#first canvas")!;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    return new Set(new Uint32Array(data.buffer)).size;
+  });
+  expect(colors).toBe(1);
 });
 
 test("a grid that is closed while another workbook waits holds on to none", async ({ page }) => {
@@ -590,6 +655,20 @@ test("a grid that is closed while another workbook waits holds on to none", asyn
   expect(await textAt(page, 4, 1)).toBe("3");
 });
 
+test("what is typed while another workbook waits for a formula goes below it", async ({ page }) => {
+  await openStory(page);
+  await press(page, first, 4, 1);
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+2");
+  const shown = page.evaluate(async () => (await firstLook!.first.show(firstLook!.other)).status);
+  await expect.poll(() => page.evaluate(() => firstLook!.state.next !== null)).toBe(true);
+  await page.keyboard.type("meanwhile");
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  expect(await shown).toBe("changed");
+  expect(await textAt(page, 4, 1)).toBe("3");
+  expect(await textAt(page, 5, 1)).toBe("meanwhile");
+});
+
 test("when another workbook can't be opened, one types on in the old one", async ({ page }) => {
   await openStory(page);
   await press(page, first, 4, 1);
@@ -603,8 +682,6 @@ test("when another workbook can't be opened, one types on in the old one", async
     );
   });
   expect(answer).toBe("threw");
-
-  await page.keyboard.press("ArrowDown");
   await page.keyboard.type("8");
   await page.keyboard.press("Enter");
   await expect.poll(() => textAt(page, 5, 1)).toBe("8");
@@ -661,5 +738,8 @@ test("a press points at cells while a formula waits for them, and else enters th
   await page.keyboard.type(")");
   await press(page, first, 9, 9);
   await expect.poll(() => textAt(page, 5, 4)).toBe("602");
-  expect(await page.evaluate(() => firstLook!.state.activeCell)).toEqual({ row: 9, column: 9 });
+  expect(await page.evaluate(() => firstLook!.state.selection.activeCell)).toEqual({
+    row: 9,
+    column: 9,
+  });
 });

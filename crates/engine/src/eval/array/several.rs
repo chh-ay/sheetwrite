@@ -74,6 +74,10 @@ fn call_gives_several(call: &Ast, func: Func, arguments: &[Ast], shapes: Shapes<
             .iter()
             .any(|argument| gives_several(argument, shapes)),
         Func::Index => !index_gives_one_cell(arguments, shapes),
+        Func::XLookup if looks_down_table_columns(arguments) => {
+            let mut others = arguments.iter().take(1).chain(arguments.iter().skip(3));
+            others.any(|argument| gives_several(argument, shapes))
+        }
         Func::Offset => !matches!(arguments, [start, _, _] if !gives_several(start, shapes)),
 
         // A LAMBDA that isn't called. Excel saves `LAMBDA(x,x)` without the mark.
@@ -90,6 +94,20 @@ const fn is_unknown(argument: &Ast) -> bool {
         argument,
         Ast::Name(_) | Ast::UnknownFunc(_) | Ast::SheetSpan(_)
     )
+}
+
+/// A table's column is one column wide, so it gives one cell for each value looked up, whatever
+/// table it is. The ranges of the tables aren't known here.
+fn looks_down_table_columns(arguments: &[Ast]) -> bool {
+    let is_column = |area: &Ast| {
+        matches!(
+            area,
+            Ast::UnresolvedStructured(reference)
+                if matches!(reference.brackets.columns, TableColumns::One(_))
+        )
+    };
+
+    matches!(arguments, [_, list, returned, ..] if is_column(list) && is_column(returned))
 }
 
 /// Whether INDEX names one cell of a range. A row or column of 0 is all of them, and a cell can

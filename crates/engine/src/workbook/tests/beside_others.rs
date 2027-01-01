@@ -1,9 +1,7 @@
 //! An undo keeps what somebody else has made since, and says what it couldn't take back.
 
 use sheetwrite_base::{Area, CellPos, Cut, PartShift};
-use sheetwrite_document::{
-    from_json, ObjectChanges, PassedEdit, RowOrder, RowSort, SheetArea, StyleRuns,
-};
+use sheetwrite_document::{from_json, PassedEdit, RowOrder, RowSort, SheetArea, StyleRuns};
 
 use self::older_merges::push_down_as_other;
 use super::*;
@@ -13,6 +11,7 @@ mod moved_rows;
 mod older_merges;
 mod redo;
 mod repaired_formulas;
+mod theirs_first;
 
 const BOLD: &str = r#"{"font":{"bold":true}}"#;
 
@@ -156,7 +155,7 @@ fn formula_after_their_cut(moved: MoveChange) -> (String, String) {
         let handle = store.add_sheet(4, 8);
         store.set_sheet_name(handle, id, name);
     }
-    let mut workbook = Workbook::new(store);
+    let mut workbook = workbook_of(store);
     write(&mut workbook, "Data!A1:B1", r#"[[{"formula":"=B1"},7]]"#);
     write(&mut workbook, "Data!A1", "[[9]]");
     workbook.make_confirmed(vec![Change::Move(moved)]).unwrap();
@@ -244,7 +243,7 @@ fn two_sheets() -> Workbook {
         let handle = store.add_sheet(4, 8);
         store.set_sheet_name(handle, id, name);
     }
-    let mut workbook = Workbook::new(store);
+    let mut workbook = workbook_of(store);
     set_style(&mut workbook, "Data!D8", BOLD);
     write_as_other(&mut workbook, (1, 1), Content::Number(1.0));
     workbook
@@ -603,7 +602,7 @@ fn a_merge_that_goes_back_to_its_sheet_is_not_missed() {
         let sheet = store.add_sheet(6, 8);
         store.set_sheet_name(sheet, id, name);
     }
-    let mut workbook = Workbook::new(store);
+    let mut workbook = workbook_of(store);
     write(&mut workbook, "Data!A1", "[[7]]");
     put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"A1:B1"}"#);
     make(
@@ -824,7 +823,7 @@ fn an_undo_does_not_bring_somebodys_merge_into_their_table() {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(6, 14);
         store.set_sheet_name(sheet, "s1", "Data");
-        let mut workbook = Workbook::new(store);
+        let mut workbook = workbook_of(store);
         write(&mut workbook, "Data!A5", "[[5]]");
         if merge_is_older_than_my_move {
             put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"B5:C5"}"#);

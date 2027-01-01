@@ -2,7 +2,7 @@
 
 use sheetwrite_base::Area;
 use sheetwrite_document::{
-    ChangeRefusal, DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope,
+    ChangeRefusal, DocumentObject, NewIds, ObjectChange, ObjectChanges, ObjectKey, ObjectScope,
     ObjectType, SpillHolder,
 };
 
@@ -19,7 +19,10 @@ impl CellStore {
     /// # Errors
     ///
     /// When they can't be made.
-    pub(super) fn marks_of_own_edit(&self) -> Result<Option<ObjectChanges>, ChangeRefusal> {
+    pub(super) fn marks_of_own_edit(
+        &self,
+        new_ids: &NewIds,
+    ) -> Result<Option<ObjectChanges>, ChangeRefusal> {
         let missing = self.missing_spill_holder_changes();
         if missing.is_empty() {
             return Ok(None);
@@ -37,8 +40,7 @@ impl CellStore {
                 .ok_or(ChangeRefusal::Fault("the cell of a spill's mark"))?;
             match change {
                 SpillHolderChange::Mark(_) => {
-                    let id = ObjectId::new(&format!("spill-{:x}", self.random.next_seed()))
-                        .ok_or(ChangeRefusal::Fault("the id of a spill's mark"))?;
+                    let id = new_ids.next();
                     let object = DocumentObject::SpillHolder(SpillHolder { id, cell });
                     list.push(ObjectChange::Put { scope, object });
                 }

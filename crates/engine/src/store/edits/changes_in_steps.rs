@@ -1,15 +1,18 @@
 //! One edit that is made in steps, because a later part depends on what the earlier
 //! ones did, and that can be taken back until it is finished.
 
+use std::collections::BTreeSet;
 use std::iter::from_fn;
 
 use sheetwrite_document::{
-    AllowedChange, Change, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange, MadeBy,
-    MovePart, SheetId, StyleTable, Undo, UndoPart,
+    AllowedChange, CellChange, Change, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange,
+    MadeBy, MoveChange, MovePart, NewIds, ObjectChanges, ObjectKey, ObjectPatch, SheetId,
+    StyleTable, Undo, UndoPart,
 };
 
 use super::carried_along::CarriedAlong;
 use super::cell_writing::{MarksBefore, Origin};
+use super::header_names::{NamedHeaders, NamedLater};
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use crate::cells::StorageSize;
@@ -17,16 +20,17 @@ use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
 use crate::store::circular::SpillLoop;
+use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, CellRange};
 
 /// Whether the whole is a new edit of this person, whoever made its single changes: an
 /// arrival puts this person's waiting edits on again, and they have their marks already.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WholeEdit {
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WholeEdit<'s> {
     /// When two spills want one cell, the one that held it before keeps it, and the edit
-    /// gets the mark that tells the others.
-    New,
+    /// gets the mark that tells the others, with a new id.
+    New(&'s NewIds),
     MadeBefore,
 }
 
@@ -36,10 +40,12 @@ pub(crate) enum WholeEdit {
 #[must_use = "dropping it takes the changes back"]
 pub(crate) struct ChangesInSteps<'s> {
     store: &'s mut CellStore,
-    whole: WholeEdit,
+    whole: WholeEdit<'s>,
     revision: u64,
     /// The first part first.
     made: Vec<MadePart>,
+    /// Of the part that is being made.
+    marks: MarksBefore,
     /// `None` once the edit is finished.
     before: Option<BeforeSteps>,
 }
@@ -47,6 +53,9 @@ pub(crate) struct ChangesInSteps<'s> {
 /// What takes a part back, for the person and for the edit itself.
 struct MadePart {
     undo: UndoPart,
+    /// For the edit itself, if a written header cell gave a column its name. The undo of a
+    /// person works the old name out from the cell, because somebody can have taken it since.
+    with_names: Option<EditPart>,
     formulas: ChangedFormulas,
     /// For a part that moved cells.
     carried: Option<CarriedAlong>,
@@ -57,22 +66,40 @@ struct MadePart {
 type LoopPlaces = (Vec<AbsCellKey>, Option<Vec<CellRange>>);
 
 /// What takes back as much of a part as is made, in the order in which it was made.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct BackSoFar {
-    before: Vec<InPlaceChange>,
+    before: Vec<BackStep>,
     moved: Option<MovePart>,
-    after: Vec<InPlaceChange>,
+    after: Vec<BackStep>,
 }
 
-impl From<BackSoFar> for EditPart {
-    fn from(made: BackSoFar) -> Self {
-        let back = made.before.into_iter().rev();
-        match made.moved {
-            None => Self::InPlace(back.collect()),
+#[derive(Clone)]
+enum BackStep {
+    OfUndo(InPlaceChange),
+    /// The names that table columns had.
+    Names(InPlaceChange),
+}
+
+impl BackSoFar {
+    fn has_names(&self) -> bool {
+        let mut steps = self.before.iter().chain(&self.after);
+        steps.any(|step| matches!(step, BackStep::Names(_)))
+    }
+
+    fn into_part(self, with_names: bool) -> EditPart {
+        let back = |made: Vec<BackStep>| {
+            let steps = made.into_iter().rev();
+            steps.filter_map(move |step| match step {
+                BackStep::OfUndo(change) => Some(change),
+                BackStep::Names(change) => with_names.then_some(change),
+            })
+        };
+        match self.moved {
+            None => EditPart::InPlace(back(self.before).collect()),
             Some(mut own) => {
-                own.before = made.after.into_iter().rev().collect();
-                own.after.extend(back);
-                Self::Move(own)
+                own.before = back(self.after).collect();
+                own.after.extend(back(self.before));
+                EditPart::Move(own)
             }
         }
     }
@@ -98,7 +125,7 @@ struct BeforeSteps {
 
 impl CellStore {
     /// Begins an edit whose parts are made with [`ChangesInSteps::make`].
-    pub(crate) fn changes_in_steps(&mut self, whole: WholeEdit) -> ChangesInSteps<'_> {
+    pub(crate) fn changes_in_steps<'s>(&'s mut self, whole: WholeEdit<'s>) -> ChangesInSteps<'s> {
         let before = BeforeSteps::of(self);
         self.keep_unsaved_cells();
         for sheet in &mut self.sheets {
@@ -116,6 +143,7 @@ impl CellStore {
             whole,
             revision,
             made: Vec::new(),
+            marks: MarksBefore::default(),
             before: Some(before),
         }
     }
@@ -180,20 +208,46 @@ impl ChangesInSteps<'_> {
         made_by: MadeBy,
     ) -> Result<(), ChangeRefusal> {
         let carried = part.moves_cells().then(|| CarriedAlong::of(self.store));
+        if part.moves_cells() {
+            self.store.note_all_marks(&mut self.marks);
+        }
+        self.make_noted(carried, |steps, back| steps.write_part(part, made_by, back))
+    }
+
+    /// Of the tables that the steps so far changed.
+    ///
+    /// # Errors
+    ///
+    /// Why no column got another name.
+    pub(super) fn name_columns_by_headers(&mut self) -> Result<(), ChangeRefusal> {
+        let named = self.store.headers_of_tables(&self.changed_objects())?;
+        if named.is_empty() {
+            return Ok(());
+        }
+
+        self.make_noted(None, |steps, back| {
+            steps.write_with_names(&[], named, MadeBy::Undo, &mut back.before)
+        })
+    }
+
+    /// `write` adds to what it gets whatever it has made, also when the rest can't be.
+    fn make_noted(
+        &mut self,
+        carried: Option<CarriedAlong>,
+        write: impl FnOnce(&mut Self, &mut BackSoFar) -> Result<(), ChangeRefusal>,
+    ) -> Result<(), ChangeRefusal> {
         self.store.formula_slots.begin_saving(std::iter::empty());
         let mut back = BackSoFar::default();
-        let mut marks = MarksBefore::default();
-        if part.moves_cells() {
-            self.store.note_all_marks(&mut marks);
-        }
-        let made = self.write_part(part, made_by, &mut back, &mut marks);
+        let made = write(self, &mut back);
         let formulas = self.store.formula_slots.end_saving();
 
+        let with_names = back.has_names().then(|| back.clone().into_part(true));
         self.made.push(MadePart {
-            undo: UndoPart::from(EditPart::from(back)),
+            undo: UndoPart::from(back.into_part(false)),
+            with_names,
             formulas,
             carried,
-            marks,
+            marks: std::mem::take(&mut self.marks),
         });
         if made.is_err() {
             self.take_back_to(self.made.len() - 1);
@@ -201,20 +255,25 @@ impl ChangesInSteps<'_> {
         made
     }
 
-    /// Adds to `back` whatever it has made, also when the rest can't be.
     fn write_part(
         &mut self,
         part: &EditPart,
         made_by: MadeBy,
         back: &mut BackSoFar,
-        marks: &mut MarksBefore,
     ) -> Result<(), ChangeRefusal> {
         match part {
             EditPart::InPlace(changes) => {
-                self.write_in_place(changes, made_by, &mut back.before, marks)
+                let without = WithoutTable::ItsCells;
+                self.write_in_place(changes, None, made_by, without, &mut back.before)
             }
             EditPart::Move(own) => {
-                self.write_in_place(&own.before, made_by, &mut back.before, marks)?;
+                self.write_in_place(
+                    &own.before,
+                    Some(&own.moved),
+                    made_by,
+                    WithoutTable::Nothing,
+                    &mut back.before,
+                )?;
                 self.store.note_results_before_move(&own.moved);
                 let saved = if made_by == MadeBy::Peer {
                     self.store.saved_sheets_of(&own.moved)
@@ -224,23 +283,39 @@ impl ChangesInSteps<'_> {
                 let made = self.store.make_move_of(own, made_by)?;
                 self.store.mark_sheets_saved(&saved);
                 back.moved = Some(made.back);
-                self.write_in_place(made.left, made_by, &mut back.after, marks)
+                let left_to_do = back.moved.iter().flat_map(|own| &own.after);
+                for objects in left_to_do.filter_map(InPlaceChange::as_objects) {
+                    let before = objects.objects_before();
+                    let lost = self.store.write_lost_references(&before, made_by);
+                    let undo = lost.map_err(ChangeRefusal::Document)?;
+                    let step = undo.map(InPlaceChange::FollowedObjects);
+                    back.after.extend(step.map(BackStep::OfUndo));
+                }
+                let named = self.store.headers_after_move(&own.moved)?;
+                self.write_with_names(&[], named, made_by, &mut back.after)?;
+                let without = WithoutTable::Nothing;
+                self.write_in_place(&made.left, None, made_by, without, &mut back.after)
             }
         }
     }
 
-    /// Cells that stand side by side are all checked before the first is written.
+    /// Cells that stand side by side are all checked before the first is written. `next` is the
+    /// move that comes behind them.
     fn write_in_place(
         &mut self,
         changes: &[InPlaceChange],
+        next: Option<&MoveChange>,
         made_by: MadeBy,
-        back: &mut Vec<InPlaceChange>,
-        marks: &mut MarksBefore,
+        without: WithoutTable,
+        back: &mut Vec<BackStep>,
     ) -> Result<(), ChangeRefusal> {
         let are_cells = |change: &InPlaceChange| matches!(change, InPlaceChange::Cells(_));
+        let mut later = changes;
         for alike in changes.chunk_by(|one, next| are_cells(one) && are_cells(next)) {
+            later = &later[alike.len()..];
             if let [InPlaceChange::Objects(objects)] = alike {
-                back.push(self.store.make_document_change(objects, made_by)?.into());
+                let undo = self.store.make_document_change(objects, made_by, without)?;
+                back.extend(undo.into_iter().rev().map(BackStep::OfUndo));
                 continue;
             }
             if let [InPlaceChange::FollowedObjects(objects)] = alike {
@@ -248,10 +323,17 @@ impl ChangesInSteps<'_> {
                 let now = self.store.objects.document().objects();
                 let left = now
                     .without_gone(&objects.objects)
-                    .map(DocumentChanges::from);
+                    .map(|own| DocumentChanges {
+                        objects: own,
+                        ..objects.clone()
+                    });
                 let changes = left.as_ref().unwrap_or(objects);
-                let before = self.store.make_document_change(changes, made_by)?;
-                back.push(InPlaceChange::FollowedObjects(before));
+                let undo = self.store.make_document_change(changes, made_by, without)?;
+                let followed = undo.into_iter().rev().map(|change| match change {
+                    InPlaceChange::Objects(before) => InPlaceChange::FollowedObjects(before),
+                    other @ (InPlaceChange::Cells(_) | InPlaceChange::FollowedObjects(_)) => other,
+                });
+                back.extend(followed.map(BackStep::OfUndo));
                 continue;
             }
 
@@ -262,19 +344,57 @@ impl ChangesInSteps<'_> {
                     InPlaceChange::Objects(_) | InPlaceChange::FollowedObjects(_) => None,
                 })
                 .collect();
-            let origin = match made_by {
-                MadeBy::ThisPerson | MadeBy::Undo => Origin::Own,
-                MadeBy::Peer => Origin::Others,
+            let objects_later = later.iter().filter_map(InPlaceChange::as_objects);
+            let given_later: Vec<_> = objects_later
+                .flat_map(|own| {
+                    let whole = own.objects.iter().map(|(key, _)| key.clone());
+                    whole.chain(own.patches.iter().map(ObjectPatch::key))
+                })
+                .collect();
+            let later_names = NamedLater {
+                tables: &given_later,
+                next,
             };
-            let checked = self
+            let named = self
                 .store
-                .checked(&side_by_side, UnsavedLimit::OfWholeEdit, origin)?;
-            self.store.grow_for(&checked)?;
-            let before = self.store.changes_back(&checked)?;
-            self.store.note_marks(&checked, marks);
-            self.store.write_checked(checked, origin, self.revision)?;
-            back.extend(before.into_iter().map(InPlaceChange::from));
+                .headers_named_by(side_by_side.iter().copied(), later_names)?;
+            self.write_with_names(&side_by_side, named, made_by, back)?;
         }
+        Ok(())
+    }
+
+    fn write_with_names(
+        &mut self,
+        changes: &[&CellChange],
+        NamedHeaders { tables, cells }: NamedHeaders,
+        made_by: MadeBy,
+        back: &mut Vec<BackStep>,
+    ) -> Result<(), ChangeRefusal> {
+        let all: Vec<_> = changes.iter().copied().chain(&cells).collect();
+        let origin = match made_by {
+            MadeBy::ThisPerson | MadeBy::Undo => Origin::Own,
+            MadeBy::TakingBack => Origin::Back,
+            MadeBy::Peer => Origin::Others,
+        };
+        let checked = self
+            .store
+            .checked(&all, UnsavedLimit::OfWholeEdit, origin)?;
+        self.store.grow_for(&checked)?;
+        let before = self.store.changes_back(&checked)?;
+        self.store.note_marks(&checked, &mut self.marks);
+
+        // Before the cells: a formula beside a new header means the new name.
+        if let Some(renamed) = ObjectChanges::new(tables).filter(|list| !list.is_empty()) {
+            let undo = self
+                .store
+                .change_document(renamed.into(), made_by, WithoutTable::ItsCells);
+            // Formulas follow a new name there and back.
+            let names = undo.map_err(ChangeRefusal::Document)?.changes;
+            back.push(BackStep::Names(names.into()));
+        }
+        self.store.write_checked(checked, origin, self.revision)?;
+        let of_cells = before.into_iter().map(InPlaceChange::from);
+        back.extend(of_cells.map(BackStep::OfUndo));
         Ok(())
     }
 
@@ -303,7 +423,8 @@ impl ChangesInSteps<'_> {
             formula_slots
                 .begin_saving(ids.filter_map(|key| sheets[key.sheet].formulas.id(key.local())));
 
-            self.store.write_part_back(&made.undo.part);
+            let way_back = made.with_names.as_ref().unwrap_or(&made.undo.part);
+            self.store.write_part_back(way_back);
             let changed_on_the_way = self.store.formula_slots.end_saving().before;
             if let Some(carried) = made.carried {
                 carried.restore(self.store);
@@ -331,7 +452,7 @@ impl ChangesInSteps<'_> {
     /// in a cell and put the old one back.
     pub(crate) fn calculated_store(&mut self) -> &mut CellStore {
         match self.whole {
-            WholeEdit::New => self
+            WholeEdit::New(_) => self
                 .store
                 .keeping_spill_holders(CellStore::recompute_changed),
             WholeEdit::MadeBefore => self.store.recompute_changed(),
@@ -340,17 +461,28 @@ impl ChangesInSteps<'_> {
     }
 
     fn add_marks(&mut self) -> Result<Option<Change>, ChangeRefusal> {
-        if self.whole != WholeEdit::New || !self.store.knows_all_spills() {
+        let WholeEdit::New(new_ids) = self.whole else {
+            return Ok(None);
+        };
+        if !self.store.knows_all_spills() {
             return Ok(None);
         }
 
-        let Some(marks) = self.calculated_store().marks_of_own_edit()? else {
+        let Some(marks) = self.calculated_store().marks_of_own_edit(new_ids)? else {
             return Ok(None);
         };
         let changes = DocumentChanges::from(marks);
         let part = EditPart::InPlace(vec![changes.clone().into()]);
         self.make_part(&part, MadeBy::ThisPerson)?;
         Ok(Some(Change::Document(changes)))
+    }
+
+    /// The objects that the edit changed. Those that only followed moved cells aren't all
+    /// among them.
+    fn changed_objects(&self) -> BTreeSet<ObjectKey> {
+        let parts = self.made.iter();
+        let ways_back = parts.map(|own| own.with_names.as_ref().unwrap_or(&own.undo.part));
+        ways_back.flat_map(EditPart::changed_objects).collect()
     }
 
     /// Whether the edit could be finished as it is now.
@@ -377,10 +509,13 @@ impl ChangesInSteps<'_> {
         self.store.stop_noting();
         self.store.commit_sources();
 
+        let objects = self.store.document().objects();
+        let changed_objects = objects.as_changes(self.changed_objects());
         let made = std::mem::take(&mut self.made).into_iter().rev();
         Ok(MadeChanges {
             undo: Undo::new(made.map(|part| part.undo).collect()),
             added,
+            changed_objects,
             revision: self.revision,
         })
     }

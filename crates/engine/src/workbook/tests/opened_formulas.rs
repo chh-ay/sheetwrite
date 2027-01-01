@@ -60,7 +60,7 @@ fn store_with(row: &[(Saved, Option<(&str, Calculation)>)]) -> CellStore {
 fn opened() -> Workbook {
     let own = |text| Some((text, Calculation::OldStyle));
     let outside = |text| Some((text, Calculation::Outside));
-    Workbook::new(store_with(&[
+    super::workbook_of(store_with(&[
         (Saved::Number(2.0), None),
         (Saved::Number(99.0), own("A1*2")),
         (Saved::Nothing, own("A1+1")),

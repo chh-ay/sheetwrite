@@ -3,7 +3,7 @@
 
 use super::names::NameScope;
 use super::CellStore;
-use crate::calc::sheet_name_key;
+use crate::calc::{sheet_name_key, SheetNameKey};
 use crate::sheet_handle::SheetHandle;
 
 impl CellStore {
@@ -44,7 +44,7 @@ impl CellStore {
 impl CellStore {
     /// Points the references back to an unresolved one without `handle`, and recalculates those
     /// formulas.
-    fn relink_external_sheet(&mut self, key: &str, handle: Option<SheetHandle>) {
+    fn relink_external_sheet(&mut self, key: &SheetNameKey, handle: Option<SheetHandle>) {
         let mut affected = Vec::new();
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             if !self.tabs.is_live(formula_sheet) {

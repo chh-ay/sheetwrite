@@ -2,19 +2,86 @@ use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
 use sheetwrite_base::{Area, CellPos};
-use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText};
+use sheetwrite_document::Formula;
+use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText, ObjectFormula};
 
 use super::linked_workbooks::LinkedWorkbooks;
 use super::outside_data::reads_outside_data;
 use crate::eval::analysis;
+use crate::formula_binding::spell_and_parse;
 use crate::formula_xlsx::{formula_from_file, old_formula_from_file};
+use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{called_functions, Calculation, UnreadFormulas};
+use crate::store::names::NamesByValues;
+use crate::store::CellStore;
 use crate::types::CellKey;
 
 #[derive(Debug)]
 pub(super) struct SheetTable {
     pub(super) name: String,
     pub(super) area: Area,
+}
+
+/// Reads the formulas of objects, such as a table's column. The names and tables of the workbook
+/// are in the store.
+pub(super) struct ObjectFormulaReader<'a> {
+    links: &'a LinkedWorkbooks,
+    store: &'a CellStore,
+    names: NamesByValues,
+}
+
+impl<'a> ObjectFormulaReader<'a> {
+    pub(super) fn new(links: &'a LinkedWorkbooks, store: &'a CellStore) -> Self {
+        Self {
+            links,
+            store,
+            names: store.names_by_values(),
+        }
+    }
+
+    /// The formula as the document has it. `at` is the cell it is written for, and `table` the one
+    /// that `[@Price]` means. `None` for one that Sheetwrite can't calculate.
+    pub(super) fn read(
+        &self,
+        formula: &ObjectFormula,
+        table: &str,
+        sheet: SheetHandle,
+        at: CellPos,
+    ) -> Option<Formula> {
+        let calculation = if formula.is_array {
+            Calculation::WholeRanges
+        } else {
+            Calculation::OldStyle
+        };
+        let (spelled, found) = spell(&formula.text, table, calculation, self.links);
+        let place = (at.row.index(), at.col.index());
+        let names = self.names.on_sheet(sheet);
+        let (text, entry) = spell_and_parse(&spelled, found, place, self.store, names);
+        entry?.ast.as_ref()?;
+
+        Formula::new(&format!("={text}"))
+    }
+}
+
+/// The text in the editor's spelling.
+fn spell<'t>(
+    written: &'t str,
+    table: &str,
+    calculation: Calculation,
+    links: &LinkedWorkbooks,
+) -> (Cow<'t, str>, Calculation) {
+    let linked = links.spell(written);
+    let is_outside = linked.has_unread_link || reads_outside_data(written);
+    let found = if is_outside {
+        Calculation::Outside
+    } else {
+        calculation
+    };
+    let changed = match found {
+        Calculation::OldStyle => old_formula_from_file(&linked.text, table),
+        Calculation::Outside | Calculation::WholeRanges => formula_from_file(&linked.text, table),
+    };
+    (changed.map_or(linked.text, Cow::Owned), found)
 }
 
 #[derive(Debug, Default)]
@@ -38,7 +105,6 @@ impl FormulaReader<'_> {
         holder.map_or("", |table| &table.name)
     }
 
-    /// The text in the editor's spelling.
     fn spell<'t>(
         &self,
         written: &'t str,
@@ -50,20 +116,7 @@ impl FormulaReader<'_> {
         } else {
             ""
         };
-        let linked = self.links.spell(written);
-        let is_outside = linked.has_unread_link || reads_outside_data(written);
-        let found = if is_outside {
-            Calculation::Outside
-        } else {
-            calculation
-        };
-        let changed = match found {
-            Calculation::OldStyle => old_formula_from_file(&linked.text, table),
-            Calculation::Outside | Calculation::WholeRanges => {
-                formula_from_file(&linked.text, table)
-            }
-        };
-        (changed.map_or(linked.text, Cow::Owned), found)
+        spell(written, table, calculation, self.links)
     }
 }
 

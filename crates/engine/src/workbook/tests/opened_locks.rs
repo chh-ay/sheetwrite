@@ -19,7 +19,7 @@ fn with_status() -> Workbook {
         let sheet = store.add_sheet(8, 12);
         store.set_sheet_name(sheet, id, name);
     }
-    let mut workbook = Workbook::new(store);
+    let mut workbook = Workbook::new(store, NewIds::new(1));
     write(&mut workbook, "Data!A1:A4", "[[1],[2],[3],[4]]");
     let states = r#"[["Done",1],["Active",2],["Waiting",3],["Active",4]]"#;
     write(&mut workbook, "Status!A1:B4", states);
@@ -145,7 +145,7 @@ fn cells_that_come_to_an_open_row_are_locked_with_it() {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(8, 12);
         store.set_sheet_name(sheet, "s1", "Data");
-        let mut workbook = Workbook::new(store);
+        let mut workbook = Workbook::new(store, NewIds::new(1));
         write(&mut workbook, "Data!A10:H10", "1");
         let range = r#"{"id":"r1","areas":["A1:D6"],"lockedWhen":"=$H1=\"Done\""}"#;
         protect(&mut workbook, range);
@@ -211,6 +211,113 @@ fn an_undo_opens_a_cell_that_its_own_edit_locked() {
     assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Changed);
 }
 
+/// H1 is closed and reads the name `State`, which is F1, and A1 is locked by what H1 says.
+fn with_lock_behind_a_name() -> Workbook {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!F1:F2", r#"[["Done"],["Done"]]"#);
+    put_on_sheet(&mut workbook, "s1", "name", &state_in("F1"));
+    write(&mut workbook, "Data!H1", r#"{"formula":"=State"}"#);
+    protect(&mut workbook, r#"{"id":"r1","areas":["F1:H1"]}"#);
+    let lock = r#"{"id":"r2","areas":["A1:C1"],"lockedWhen":"=$H1=\"Done\""}"#;
+    protect(&mut workbook, lock);
+    assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Refused);
+    workbook
+}
+
+fn state_in(cell: &str) -> String {
+    format!(
+        r#"{{"id":"n","name":"State","target":{{"cells":{{"sheetId":"s1","area":"{cell}"}}}}}}"#
+    )
+}
+
+fn move_state_to(cell: &str) -> String {
+    let fields = format!(r#"{{"target":{{"cells":{{"sheetId":"s1","area":"{cell}"}}}}}}"#);
+    format!(
+        r#"{{"action":"setObject","sheetName":"Data","type":"name","id":"n","object":{fields}}}"#
+    )
+}
+
+#[test]
+fn no_changed_name_opens_a_cell_that_is_locked_through_it() {
+    let to_empty = move_state_to("G9");
+    for edits in [to_empty.clone(), format!("{to_empty},{WRITE_ROW_1}")] {
+        let mut workbook = with_lock_behind_a_name();
+
+        let status = status_of(&mut workbook, &edits);
+
+        assert_eq!(status, EditStatus::Refused, "{edits}");
+        assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Refused);
+        let still_done = status_of(&mut workbook, &move_state_to("F2"));
+        assert_eq!(still_done, EditStatus::Changed);
+    }
+}
+
+/// As above, but H1 counts the rows of a table.
+#[test]
+fn no_changed_table_opens_a_cell_that_is_locked_through_it() {
+    for edit in [
+        r#"{"action":"resizeTable","name":"Sales","target":"Data!F1:F2"}"#,
+        r#"{"action":"writeCells","target":"Data!F1","values":"Other"}"#,
+        r#"{"action":"tableToCells","name":"Sales"}"#,
+    ] {
+        let mut workbook = empty();
+        write(
+            &mut workbook,
+            "Data!F1:F3",
+            r#"[["State"],["Done"],["Done"]]"#,
+        );
+        let table =
+            r#"{"id":"t","name":"Sales","area":"F1:F3","columns":[{"id":"a","name":"State"}]}"#;
+        put_on_sheet(&mut workbook, "s1", "table", table);
+        write(
+            &mut workbook,
+            "Data!H1",
+            r#"{"formula":"=COUNTA(Sales[State])"}"#,
+        );
+        protect(&mut workbook, r#"{"id":"r1","areas":["F1:H3"]}"#);
+        protect(
+            &mut workbook,
+            r#"{"id":"r2","areas":["A1:C1"],"lockedWhen":"=$H1=2"}"#,
+        );
+        assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Refused);
+
+        assert_eq!(
+            status_of(&mut workbook, edit),
+            EditStatus::Refused,
+            "{edit}"
+        );
+        assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Refused);
+    }
+}
+
+#[test]
+fn an_undone_name_opens_only_what_its_own_edit_closed() {
+    for is_closed_by_other in [false, true] {
+        let mut workbook = with_lock_behind_a_name();
+        write(&mut workbook, "Data!F2:F3", r#"[["Open"],["Open"]]"#);
+        put_on_sheet(&mut workbook, "s1", "name", &state_in("F2"));
+        assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Changed);
+        if is_closed_by_other {
+            make(&mut workbook, &move_state_to("F3"));
+            write_as_other(&mut workbook, (2, 5), Content::Text("Done"));
+        } else {
+            make(&mut workbook, &move_state_to("F1"));
+        }
+        assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Refused);
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        let expected = if is_closed_by_other {
+            EditStatus::Refused
+        } else {
+            EditStatus::Changed
+        };
+        assert_eq!(undone.status, expected, "{undone:?}");
+        let another_value = WRITE_ROW_1.replace('7', "8");
+        assert_eq!(status_of(&mut workbook, &another_value), expected);
+    }
+}
+
 /// D1 is closed and repeats B1, which the owner has left open. The locks count as they stand
 /// before an edit, so opening the row and writing to it takes two of them.
 #[test]
@@ -250,7 +357,7 @@ fn an_edit_in_several_places_is_asked_as_a_whole() {
             let sheet = store.add_sheet(8, 12);
             store.set_sheet_name(sheet, id, name);
         }
-        let mut workbook = Workbook::new(store);
+        let mut workbook = Workbook::new(store, NewIds::new(1));
         let is_twelve = r#"{"formula":"=ROWS(Data!$A$1:$A$12)=12"}"#;
         write(&mut workbook, "Status!B1", is_twelve);
         if has_table {
@@ -450,7 +557,7 @@ fn a_sort_of_thousands_of_locked_rows_is_followed_row_by_row() {
         }
     }
     store.commit_sources();
-    let mut workbook = Workbook::new(store);
+    let mut workbook = Workbook::new(store, NewIds::new(1));
     protect(
         &mut workbook,
         r#"{"id":"r1","areas":["A1:H3000"],"lockedWhen":"=$H1"}"#,
@@ -483,7 +590,7 @@ fn no_whole_line_opens_a_row_whose_lock_reads_over_several_cells() {
             let mut store = CellStore::new();
             let sheet = store.add_sheet(12, 12);
             store.set_sheet_name(sheet, "s1", "Data");
-            let mut workbook = Workbook::new(store);
+            let mut workbook = Workbook::new(store, NewIds::new(1));
             write(&mut workbook, "Data!F2:H2", "[[1,2,3]]");
             write(&mut workbook, "Data!G3:G4", "[[1],[1]]");
             let range = format!(r#"{{"id":"r1","areas":["A2:H4"],"lockedWhen":"{lock}"}}"#);

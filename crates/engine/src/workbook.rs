@@ -6,8 +6,8 @@ mod steps;
 use sheetwrite_document::{
     apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, steps_lost,
     AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions,
-    EditResult, EditStatus, OthersChange, Permissions, Problem, SheetArea, StepAfter, Undo,
-    UndoList, UndoOptions, UndoStep,
+    EditResult, EditStatus, NewIds, OthersChange, Permissions, Problem, SheetArea, StepAfter,
+    TablesAround, Undo, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -26,16 +26,18 @@ pub struct Workbook {
     /// Those of the person or the program that uses it.
     permissions: Permissions,
     numbers: NumberFormatter,
+    new_ids: NewIds,
     steps: Steps,
 }
 
 impl Workbook {
     #[must_use]
-    pub fn new(store: CellStore) -> Self {
+    pub fn new(store: CellStore, new_ids: NewIds) -> Self {
         Self {
             store: OpenedStore::new(store),
             permissions: Permissions::default(),
             numbers: NumberFormatter::default(),
+            new_ids,
             steps: Steps::default(),
         }
     }
@@ -88,13 +90,18 @@ impl Workbook {
             return EditResult::unchanged(self.local_revision());
         }
         let completed = options.completes.map(|first| self.steps.place_of(first));
+        let tables_before = self.store.bound().saved_tables();
 
-        let (mut result, made) = self.open(WholeEdit::New, |workbook| {
-            apply_edits(edits, workbook, options)
-        });
+        let (mut result, made) = self.open(
+            |new_ids| WholeEdit::New(new_ids),
+            |workbook| apply_edits(edits, workbook, options),
+        );
         if let Some(MadeEdit { changes, undo_list }) = made {
             see(&changes.undo);
-            let step = UndoStep::new(changes.undo, result.local_revision);
+            let step = UndoStep::new(changes.undo, result.local_revision).between(TablesAround {
+                before: tables_before,
+                after: self.store.bound().saved_tables(),
+            });
             let finished = match (undo_list, completed) {
                 (UndoList::Added, None) => Finished::NewStep(step),
                 (UndoList::Added, Some(StepPlace::Newest)) => Finished::RestOfNewest(step),
@@ -122,9 +129,10 @@ impl Workbook {
             return EditResult::unchanged(self.local_revision());
         }
 
-        self.open(WholeEdit::New, |workbook| {
-            check_edits(edits, workbook, options)
-        })
+        self.open(
+            |new_ids| WholeEdit::New(new_ids),
+            |workbook| check_edits(edits, workbook, options),
+        )
         .0
     }
 
@@ -156,10 +164,12 @@ impl Workbook {
         let Some(step) = self.steps.take(direction) else {
             return EditResult::unchanged(self.local_revision());
         };
+        let tables_before = self.store.bound().saved_tables();
 
-        let ((mut result, after), made) = self.open(WholeEdit::MadeBefore, |workbook| {
-            apply_undo(&step, workbook, options)
-        });
+        let ((mut result, after), made) = self.open(
+            |_| WholeEdit::MadeBefore,
+            |workbook| apply_undo(&step, workbook, options),
+        );
         let stays = match after {
             StepAfter::Kept => {
                 self.steps.put(direction, step);
@@ -199,7 +209,11 @@ impl Workbook {
                     UndoStep::new(changes.undo, step.revision()),
                 ),
             };
-            self.steps.put(back, step_back);
+            let tables = TablesAround {
+                before: tables_before,
+                after: self.store.bound().saved_tables(),
+            };
+            self.steps.put(back, step_back.between(tables));
         }
         let formulas = self.store.bound().object_formulas();
         let lost = self.steps.go_past_rest(direction, stays, &formulas);
@@ -237,7 +251,7 @@ impl Workbook {
 
     fn open<T>(
         &mut self,
-        whole: WholeEdit,
+        whole: impl FnOnce(&NewIds) -> WholeEdit<'_>,
         then: impl FnOnce(OpenWorkbook<'_>) -> T,
     ) -> (T, Option<MadeEdit>) {
         let numbers = &self.numbers;
@@ -245,9 +259,9 @@ impl Workbook {
 
         let mut made = None;
         let answer = then(OpenWorkbook::new(
-            self.store.bound(),
-            whole,
+            self.store.bound().changes_in_steps(whole(&self.new_ids)),
             &self.permissions,
+            &self.new_ids,
             &read_typing,
             &mut made,
         ));

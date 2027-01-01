@@ -14,7 +14,6 @@ const raw_named = (...names: string[]) =>
 describe("XLSX worksheet lifecycle fidelity", () => {
   it("rejects colliding, blank, forbidden-character, apostrophe-edge and over-long worksheet names", async () => {
     const invalid = [
-      ["Café", "Cafe\u0301"],
       ["Data", "data"],
       [""],
       ["Bad/Name"],
@@ -34,6 +33,13 @@ describe("XLSX worksheet lifecycle fidelity", () => {
     const imported = await backend.fromXlsxWorkbook(raw_named(boundary_name));
     expect(imported.sheets[0]?.name).toBe(boundary_name);
     await expect(backend.toXlsxWorkbook(imported)).resolves.toBeInstanceOf(Uint8Array);
+  });
+
+  it("keeps two sheets whose names differ only in how é is written, as Excel does", async () => {
+    const names = ["Café", "Cafe\u0301"];
+    const imported = await backend.fromXlsxWorkbook(raw_named(...names));
+    const again = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(imported));
+    expect(again.sheets.map(({ name }) => name)).toEqual(names);
   });
 
   it("opens and saves a sheet named History, which only a rename refuses", async () => {

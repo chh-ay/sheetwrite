@@ -23,14 +23,14 @@ fn rename(columns: &[(&str, &str)]) -> QuerySteps {
         .iter()
         .map(|(id, name)| format!(r#"{{"columnId":"{id}","name":"{name}"}}"#))
         .collect();
-    steps(&format!(r#"{{"rename":[{}]}}"#, renames.join(",")))
+    steps(&[format!(r#"{{"rename":[{}]}}"#, renames.join(","))])
 }
 
 #[expect(
     clippy::unwrap_used,
     reason = "a test helper: a failed run fails the test"
 )]
-fn query(source: &str, list: &str) -> Batch {
+fn query<S: AsRef<str>>(source: &str, list: &[S]) -> Batch {
     let batch = json_batch(source, KEY_AND_VALUE);
 
     execute(batch, &steps(list), &[], &Limits::default()).unwrap()
@@ -46,7 +46,7 @@ fn filter_project_rename_and_convert_preserve_identity() {
     ];
     let output = query(
         r#"[{"Key":"b","Value":2},{"Key":null,"Value":4},{"Key":"a","Value":3}]"#,
-        &list.join(","),
+        &list,
     );
 
     assert_eq!(output.row_count(), 2);
@@ -92,14 +92,14 @@ fn renames_may_swap_names_but_not_clash() {
 fn grouping_keeps_null_keys_and_empty_aggregates() {
     let output = query(
         r#"[{"Key":null,"Value":null},{"Key":null,"Value":null},{"Key":"a","Value":2},{"Key":"a","Value":4}]"#,
-        r#"{"group":{"keyColumnIds":["key"],"aggregates":[
+        &[r#"{"group":{"keyColumnIds":["key"],"aggregates":[
             {"id":"sum","name":"Sum","summary":{"sum":"value"}},
             {"id":"avg","name":"Mean","summary":{"average":"value"}},
             {"id":"count","name":"Count","summary":{"rowCount":true}},
             {"id":"nonNull","name":"NonNull","summary":{"valueCount":"value"}},
             {"id":"min","name":"Minimum","summary":{"min":"value"}},
             {"id":"max","name":"Maximum","summary":{"max":"value"}}
-        ]}}"#,
+        ]}}"#],
     );
 
     assert_eq!(output.row_count(), 2);
@@ -143,12 +143,10 @@ fn min_and_max_order_mixed_values_as_excel_does() {
         r#"[{"Value":false},{"Value":"a"},{"Value":3}]"#,
         &[("value", "Value", "mixed")],
     );
-    let fold = steps(
-        r#"{"group":{"keyColumnIds":[],"aggregates":[
+    let fold = steps(&[r#"{"group":{"keyColumnIds":[],"aggregates":[
             {"id":"min","name":"Minimum","summary":{"min":"value"}},
             {"id":"max","name":"Maximum","summary":{"max":"value"}}
-        ]}}"#,
-    );
+        ]}}"#]);
 
     let output = execute(source, &fold, &[], &Limits::default()).unwrap();
 
@@ -163,7 +161,7 @@ fn a_change_of_type_can_clear_earlier_errors() {
             change_type("key", "number", false),
             change_type("key", kind, true),
         ];
-        let output = query(r#"[{"Key":"bad","Value":1}]"#, &list.join(","));
+        let output = query(r#"[{"Key":"bad","Value":1}]"#, &list);
 
         assert_eq!(output.value(0, 0).unwrap(), Value::Null, "{kind}");
     }
@@ -173,7 +171,9 @@ fn a_change_of_type_can_clear_earlier_errors() {
 fn unpivot_omits_nulls_and_preserves_mixed_types() {
     let output = query(
         r#"[{"Key":"a","Value":2},{"Key":null,"Value":null}]"#,
-        r#"{"unpivot":{"columnIds":["key","value"],"nameColumn":{"id":"attribute","name":"Attribute"},"valueColumn":{"id":"result","name":"Result"}}}"#,
+        &[
+            r#"{"unpivot":{"columnIds":["key","value"],"nameColumn":{"id":"attribute","name":"Attribute"},"valueColumn":{"id":"result","name":"Result"}}}"#,
+        ],
     );
 
     assert_eq!(output.row_count(), 2);
@@ -190,7 +190,7 @@ fn conversion_errors_are_values_unless_null_is_asked_for() {
     {
         let output = query(
             r#"[{"Key":"bad","Value":1}]"#,
-            &change_type("key", "number", turns_errors_into_null),
+            &[change_type("key", "number", turns_errors_into_null)],
         );
 
         assert_eq!(output.value(0, 0).unwrap(), expected);
@@ -218,11 +218,11 @@ fn conversion_has_no_language_or_time_zone() {
         ),
     ] {
         let source = format!(r#"[{{"Key":"{input}","Value":1}}]"#);
-        let typed = query(&source, &change_type("key", kind, false));
+        let typed = query(&source, &[change_type("key", kind, false)]);
 
         assert_eq!(typed.value(0, 0).unwrap(), expected);
 
-        let to_text = steps(&change_type("key", "text", false));
+        let to_text = steps(&[change_type("key", "text", false)]);
         let output = execute(typed, &to_text, &[], &Limits::default()).unwrap();
 
         assert_eq!(output.value(0, 0).unwrap(), Value::Text(text));
@@ -240,12 +240,10 @@ fn incompatible_json_cells_remain_errors_when_aggregated() {
         assert_eq!(source.value(1, row).unwrap(), Value::Error("conversion"));
     }
 
-    let grouped = steps(
-        r#"{"group":{"keyColumnIds":["key"],"aggregates":[
+    let grouped = steps(&[r#"{"group":{"keyColumnIds":["key"],"aggregates":[
             {"id":"rows","name":"Rows","summary":{"rowCount":true}},
             {"id":"sum","name":"Sum","summary":{"sum":"value"}}
-        ]}}"#,
-    );
+        ]}}"#]);
     let output = execute(source, &grouped, &[], &Limits::default()).unwrap();
 
     assert_eq!(output.value(1, 0).unwrap(), Value::Number(3.0));
@@ -260,7 +258,7 @@ fn nested_conditions_preserve_null_until_row_selection() {
     );
     let output = query(
         r#"[{"Key":null,"Value":null},{"Key":"a","Value":1},{"Key":"b","Value":3}]"#,
-        &condition,
+        &[condition],
     );
 
     assert_eq!(output.row_count(), 1);
@@ -271,7 +269,7 @@ fn nested_conditions_preserve_null_until_row_selection() {
 fn invalid_columns_and_output_growth_are_rejected() {
     let source = json_source(&[("key", "Key", "text")]);
     let batch = parse_source(br#"[{"Key":"a"}]"#, &source, &Limits::default()).unwrap();
-    let missing = steps(r#"{"select":["missing"]}"#);
+    let missing = steps(&[r#"{"select":["missing"]}"#]);
 
     assert_eq!(
         execute(batch, &missing, &[], &Limits::default())
@@ -295,7 +293,7 @@ fn invalid_columns_and_output_growth_are_rejected() {
 #[test]
 fn a_run_takes_no_more_steps_than_its_limit() {
     let batch = json_batch(r#"[{"Key":"a","Value":1}]"#, KEY_AND_VALUE);
-    let two = steps(r#"{"select":["key"]},{"select":["key"]}"#);
+    let two = steps(&[r#"{"select":["key"]}"#; 2]);
     let limits = Limits {
         max_steps: 1,
         ..Limits::default()

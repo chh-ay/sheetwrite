@@ -2,6 +2,8 @@
 //! string that holds no escape from the input.
 
 use std::borrow::Cow;
+use std::num::{ParseFloatError, ParseIntError};
+use std::str::Utf8Error;
 
 const DEPTH_MAX: usize = 128;
 const HEX_DIGITS: usize = 4;
@@ -18,6 +20,24 @@ const CONTROL_CHARACTER_END: u8 = 0x1f;
 /// which can be private.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JsonError;
+
+impl From<Utf8Error> for JsonError {
+    fn from(_: Utf8Error) -> Self {
+        Self
+    }
+}
+
+impl From<ParseFloatError> for JsonError {
+    fn from(_: ParseFloatError) -> Self {
+        Self
+    }
+}
+
+impl From<ParseIntError> for JsonError {
+    fn from(_: ParseIntError) -> Self {
+        Self
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JsonKind {
@@ -184,6 +204,19 @@ impl<'a> JsonReader<'a> {
         self.require(b':')?;
 
         Ok(Some(key))
+    }
+
+    /// The next value as the text has it.
+    ///
+    /// # Errors
+    ///
+    /// When there is no value.
+    pub fn raw(&mut self) -> Result<&'a str, JsonError> {
+        self.kind()?;
+        let start = self.offset;
+        self.skip()?;
+
+        self.text_from(start)
     }
 
     pub fn skip(&mut self) -> Result<(), JsonError> {

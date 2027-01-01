@@ -3,7 +3,7 @@
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockCells, BlockError, BlockParts, CellBlock, CellChange, Change, ChangeRefusal, NoRoom,
-    ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    ObjectChanges, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cell_writing::{MarksBefore, Origin, ReservedWrite};
@@ -27,6 +27,8 @@ pub(crate) struct MadeChanges {
     /// Marks of spills that a new edit needed, made already and in the undo. They are
     /// sent behind its changes.
     pub added: Option<Change>,
+    /// Those that changed, as they are now.
+    pub changed_objects: ObjectChanges,
     /// A data source that has saved the cells says so with this number.
     pub revision: u64,
 }

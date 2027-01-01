@@ -7,8 +7,9 @@
 use sheetwrite_base::{Area, Axis, Lines, Shift};
 
 use crate::area_index::AreaIndex;
-use crate::change::edit_part::EditPart;
+use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::{on_sheet, Change, ChangeRefusal, MoveChange};
+use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
 use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::locks::closed_cells::{
@@ -73,7 +74,11 @@ impl LocksOfEdit {
     ) -> Result<(), Box<Problem>> {
         let asked = Asked::for_edit(given);
         let is_open = self.is_waiting() || !workbook.closes_cells();
-        if !is_open && !are_harmless(&moves_of(&changes), workbook, &asked) {
+        let is_harmless = || {
+            !change_what_formulas_read(&changes)
+                && are_harmless(&moves_of(&changes), workbook, &asked)
+        };
+        if !is_open && !is_harmless() {
             self.0 = Some(Box::new(ClosedCellsKept::now(workbook, &asked)));
         }
         self.make(changes, workbook)?;
@@ -94,6 +99,7 @@ impl LocksOfEdit {
         }
         if let Some(kept) = &mut self.0 {
             kept.follow(&moves_of(&changes));
+            kept.can_open |= change_what_formulas_read(&changes);
         }
         let made = workbook.make(Compared(changes));
         made.map_err(|refusal| Box::new(change_problem(refusal)))
@@ -106,6 +112,13 @@ fn moves_of(changes: &[AllowedChange]) -> Vec<&MoveChange> {
         Change::Cells(_) | Change::Document(_) => None,
     });
     moves.collect()
+}
+
+fn change_what_formulas_read(changes: &[AllowedChange]) -> bool {
+    changes.iter().any(|allowed| match allowed.change() {
+        Change::Document(changes) => changes.changes_what_formulas_read(),
+        Change::Cells(_) | Change::Move(_) => false,
+    })
 }
 
 /// The same for the parts of an undo. Moves that follow each other are compared together, because
@@ -130,6 +143,7 @@ impl LocksOfUndo {
 
     /// Says when the moves before this part have opened a cell. Then the workbook has to be
     /// taken back.
+    #[inline(never)]
     pub(in crate::edits) fn make(
         &mut self,
         part: AllowedUndo,
@@ -149,17 +163,26 @@ impl LocksOfUndo {
             if let Some(kept) = &mut self.kept {
                 kept.follow(&moves);
                 // They are closed, too, whoever did it.
-                kept.has_moved |= own_after != self.own;
+                kept.can_open |= own_after != self.own;
             }
             self.own = own_after;
-        } else if let Some(problem) = self.finish(workbook, given) {
-            return Ok(Some(problem));
+        } else {
+            if let Some(problem) = self.finish(workbook, given) {
+                return Ok(Some(problem));
+            }
+            let mut objects = part.part().in_place().filter_map(InPlaceChange::as_objects);
+            if workbook.closes_cells() && objects.any(DocumentChanges::changes_what_formulas_read) {
+                let mut kept = ClosedCellsKept::now(workbook, &Asked::for_edit(given));
+                kept.forget(&self.own);
+                kept.can_open = true;
+                self.kept = Some(kept);
+            }
         }
         workbook.make_undo(Compared(part))?;
         Ok(None)
     }
 
-    /// The same for the last moves, when all parts are made.
+    /// The same for the last parts, when all are made.
     pub(in crate::edits) fn finish(
         &mut self,
         workbook: &mut impl UndoableWorkbook,
@@ -184,9 +207,10 @@ struct ClosedCellsKept {
     in_ranges: Vec<SheetArea>,
     /// Locked by a protected sheet. They stay locked wherever they go.
     on_sheets: Vec<SheetArea>,
-    /// Whether a closed cell has another place. If none has, the moves changed only cells that
-    /// this person may write, and whoever may write what a lock reads may open it.
-    has_moved: bool,
+    /// Whether a closed cell has another place, or a name or a table has changed. If not, the
+    /// edit changed only cells that this person may write, and whoever may write what a lock
+    /// reads may open it.
+    can_open: bool,
 }
 
 impl ClosedCellsKept {
@@ -209,14 +233,14 @@ impl ClosedCellsKept {
             sheets,
             in_ranges,
             on_sheets,
-            has_moved: false,
+            can_open: false,
         }
     }
 
     fn follow(&mut self, moves: &[&MoveChange]) {
         for cells in [&mut self.in_ranges, &mut self.on_sheets] {
             let after = each_place_after(moves, cells.clone());
-            self.has_moved |= after != *cells;
+            self.can_open |= after != *cells;
             *cells = after;
         }
     }
@@ -239,7 +263,7 @@ impl ClosedCellsKept {
             .iter()
             .flat_map(|sheet| closed_on(sheet, workbook, asked));
         let closed = in_order(now);
-        if self.has_moved {
+        if self.can_open {
             let opened = without(&self.in_ranges, &closed);
             let problem = self.sheets.iter().find_map(|sheet| {
                 let own = opened

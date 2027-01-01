@@ -112,7 +112,7 @@ fn dax_syntax_family(text: &str) -> Result<(), DaxFault> {
 
 #[inline(never)]
 fn dax_rename_family(source: &str, [table, column]: [&str; 2], to: &str) -> Option<String> {
-    let same = |name: &str, wanted: &str| crate::calc::same_name(name, wanted);
+    let same = |name: &str, wanted: &str| sheetwrite_base::same_name(name, wanted);
     names::with_names(source, &mut |name| {
         let is_renamed = match name {
             DaxName::Table(found) | DaxName::TableOrVariable(found) => {

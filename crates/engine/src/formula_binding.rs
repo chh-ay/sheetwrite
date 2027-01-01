@@ -218,7 +218,7 @@ impl WaitingSheet {
 
 /// `None` for a formula that Sheetwrite can't calculate. Only here are the names and tables of the
 /// workbook known, so an old-style formula gets its `@` and `[@Price]` now, in its text too.
-fn spell_and_parse<'t>(
+pub(crate) fn spell_and_parse<'t>(
     written: &'t str,
     calculation: Calculation,
     at: CellKey,

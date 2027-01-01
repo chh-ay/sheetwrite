@@ -6,7 +6,7 @@ use serde::Serialize;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     change_problem, edits_from_json, A1Reference, BlockCell, CellInputs, ClearedPart,
-    CopiedContent, CopiedParts, Edit, EditOptions, EditStatus, Problem, ProblemCode,
+    CopiedContent, CopiedParts, Edit, EditOptions, EditStatus, NewIds, Problem, ProblemCode,
     ProblemSeverity, SheetArea,
 };
 
@@ -69,7 +69,8 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let start = Start::of(&asked.calculation);
     let reached = reached_cells(&workbook, &edits);
     let rooms = rooms_for_formats(&workbook, &reached);
-    let mut cells = open(&workbook, &rooms, &start).map_err(refused)?;
+    let new_ids = NewIds::new(asked.calculation.seed);
+    let mut cells = open(&workbook, &rooms, &start, new_ids).map_err(refused)?;
     let (result, changed) = cells.edit_cells(edits, &EditOptions::default());
     let problems = result.problems.into_iter().map(with_own_hint);
     let mut list = listed(problems.collect());
@@ -175,9 +176,18 @@ fn reached_cells(workbook: &WorkbookFile, edits: &[Edit]) -> Vec<ReachedCells> {
             | Edit::SetCellStyle { target, .. }
             | Edit::InsertCells { target, .. }
             | Edit::DeleteCells { target, .. }
-            | Edit::SortRows { target, .. } => (target, Vec::new()),
-            // These can write to several sheets.
-            Edit::MoveCells { .. } | Edit::NotSupported(_) => {
+            | Edit::SortRows { target, .. }
+            | Edit::MergeCells { target }
+            | Edit::CreateTable { target, .. }
+            | Edit::ResizeTable { target, .. } => (target, Vec::new()),
+            // These can write to several sheets, or name none.
+            Edit::MoveCells { .. }
+            | Edit::SetObject(_)
+            | Edit::RemoveObject(_)
+            | Edit::SetQueryResult(_)
+            | Edit::TableToCells { .. }
+            | Edit::SetTableRows { .. }
+            | Edit::NotSupported(_) => {
                 for cells in &mut reached {
                     cells.is_written = true;
                 }
@@ -241,31 +251,39 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
 fn not_saved_yet(edit: &Edit) -> Option<Problem> {
     let (action, target) = match edit {
         Edit::CopyCells { target, parts, .. } if takes_results(parts.as_ref()) => {
-            ("copyCells with values", target)
+            ("copyCells with values", Some(target))
         }
         Edit::FillCells { target, parts, .. } if takes_results(parts.as_ref()) => {
-            ("fillCells with values", target)
+            ("fillCells with values", Some(target))
         }
         Edit::WriteCells {
             target,
             styles: Some(_),
             ..
-        } => ("writeCells with styles", target),
-        Edit::SetCellStyle { target, .. } => ("setCellStyle", target),
+        } => ("writeCells with styles", Some(target)),
+        Edit::SetCellStyle { target, .. } => ("setCellStyle", Some(target)),
         Edit::CopyCells { target, parts, .. } if takes_formats(parts.as_ref()) => {
-            ("copyCells with formats", target)
+            ("copyCells with formats", Some(target))
         }
         Edit::FillCells { target, parts, .. } if takes_formats(parts.as_ref()) => {
-            ("fillCells with formats", target)
+            ("fillCells with formats", Some(target))
         }
         Edit::ClearCells {
             target,
             parts: Some(parts),
-        } if parts.has(ClearedPart::Styles) => ("clearCells with formats", target),
-        Edit::InsertCells { target, .. } => ("insertCells", target),
-        Edit::DeleteCells { target, .. } => ("deleteCells", target),
-        Edit::MoveCells { source, .. } => ("moveCells", source),
-        Edit::SortRows { target, .. } => ("sortRows", target),
+        } if parts.has(ClearedPart::Styles) => ("clearCells with formats", Some(target)),
+        Edit::InsertCells { target, .. } => ("insertCells", Some(target)),
+        Edit::DeleteCells { target, .. } => ("deleteCells", Some(target)),
+        Edit::MoveCells { source, .. } => ("moveCells", Some(source)),
+        Edit::SortRows { target, .. } => ("sortRows", Some(target)),
+        Edit::MergeCells { target } => ("mergeCells", Some(target)),
+        Edit::CreateTable { target, .. } => ("createTable", Some(target)),
+        Edit::ResizeTable { target, .. } => ("resizeTable", Some(target)),
+        Edit::SetObject(_) => ("setObject", None),
+        Edit::RemoveObject(_) => ("removeObject", None),
+        Edit::SetQueryResult(_) => ("setQueryResult", None),
+        Edit::TableToCells { .. } => ("tableToCells", None),
+        Edit::SetTableRows { .. } => ("setTableRows", None),
         Edit::WriteCells { .. }
         | Edit::EnterText { .. }
         | Edit::CopyCells { .. }
@@ -275,8 +293,12 @@ fn not_saved_yet(edit: &Edit) -> Option<Problem> {
     };
 
     let message = format!("The edit {action} can't be saved to a file yet.");
-    let problem = Problem::new(ProblemCode::EditNotSupported, message).at(target.clone());
-    Some(problem.with_hint("Only the content of cells can be changed here."))
+    let problem = Problem::new(ProblemCode::EditNotSupported, message)
+        .with_hint("Only the content of cells can be changed here.");
+    Some(match target {
+        Some(cells) => problem.at(cells.clone()),
+        None => problem,
+    })
 }
 
 /// Such a copy writes what the engine calculates in place of a formula. It would be saved as fixed

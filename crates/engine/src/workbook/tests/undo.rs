@@ -1,9 +1,10 @@
 //! What an undo does when somebody else has changed or closed cells since.
 
-use sheetwrite_document::{from_json, Direction, ObjectChanges, SheetProtection};
+use sheetwrite_document::{from_json, Direction, SheetProtection};
 
 use super::*;
 use crate::sheet_handle::SheetHandle;
+use crate::{NameInput, NameTarget};
 
 /// 4 columns and 8 rows with a data source, all loaded except column D.
 fn paged() -> Workbook {
@@ -17,7 +18,7 @@ fn paged() -> Workbook {
         }
     }
     store.commit_sources();
-    Workbook::new(store)
+    Workbook::new(store, NewIds::new(1))
 }
 
 fn unsaved(workbook: &Workbook) -> usize {
@@ -93,7 +94,7 @@ fn two_sheets() -> Workbook {
         let sheet = store.add_sheet(6, 12);
         store.set_sheet_name(sheet, id, name);
     }
-    let mut workbook = Workbook::new(store);
+    let mut workbook = Workbook::new(store, NewIds::new(1));
     write(&mut workbook, "Data!A1:B3", "[[1,2],[3,4],[5,6]]");
     write(&mut workbook, "Data!D5:E7", "[[1,2],[3,4],[5,6]]");
     workbook
@@ -683,4 +684,78 @@ fn the_row_order_of_a_sort_counts_in_the_memory_of_the_steps() {
     };
 
     assert!(bytes_of_sort(8) > bytes_of_sort(2));
+}
+
+/// `Total` is B2:B6, and `Sum` adds the same cells up. A1 shows how many rows `Total` has and
+/// where it begins, and C1 shows the sum. B8 reads `Total` from below: a name that stays too
+/// large makes it circular.
+fn with_names() -> Workbook {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!B2:B6", "[[1],[1],[1],[1],[1]]");
+    let names = [
+        ("Total", "=Data!$B$2:$B$6"),
+        ("Sum", "=SUM(Data!$B$2:$B$6)+0"),
+    ];
+    let inputs = names.map(|(name, formula)| NameInput {
+        name,
+        scope: -1,
+        target: NameTarget::Formula(formula),
+    });
+    assert!(workbook.store.bound().set_names(&inputs).is_empty());
+    let range = NameInput {
+        name: "Total",
+        scope: -1,
+        target: NameTarget::Range {
+            sheet: 0,
+            corners: [1, 1, 5, 1],
+        },
+    };
+    assert!(workbook.store.bound().set_names(&[range]).is_empty());
+    let size_and_place = r#"{"formula":"=ROWS(Total)*10+MIN(ROW(Total))"}"#;
+    write(&mut workbook, "Data!A1", size_and_place);
+    write(&mut workbook, "Data!C1", r#"{"formula":"=Sum"}"#);
+    write(
+        &mut workbook,
+        "Data!B8",
+        r#"{"formula":"=INDEX(Total,1,1)"}"#,
+    );
+    workbook
+}
+
+fn names_seen_from(workbook: &Workbook, first_row: usize) -> [f64; 3] {
+    [(first_row, 0), (first_row, 2), (first_row + 7, 1)]
+        .map(|(row, column)| workbook.store().get_cell(0, row, column).num())
+}
+
+#[test]
+fn a_name_gets_its_cells_back() {
+    let options = UndoOptions::default();
+    let edits = [
+        r#"{"action":"deleteCells","target":"Data!3:4"}"#,
+        r#"{"action":"deleteCells","target":"Data!5:7"}"#,
+        r#"{"action":"deleteCells","target":"Data!2:6"}"#,
+        r#"{"action":"deleteCells","target":"Data!B:B"}"#,
+        r#"{"action":"deleteCells","target":"Data!B2:B6","shift":"up"}"#,
+        r#"{"action":"moveCells","source":"Data!D2:D6","startCell":"Data!B2"}"#,
+        r#"{"action":"moveCells","source":"Data!6:6","startCell":"Data!A10","destinationMode":"insert"}"#,
+        r#"{"action":"moveCells","source":"Data!2:2","startCell":"Data!A10","destinationMode":"insert"}"#,
+        r#"{"action":"moveCells","source":"Data!4:4","startCell":"Data!A10","destinationMode":"insert"}"#,
+        r#"{"action":"moveCells","source":"Data!9:9","startCell":"Data!A4","destinationMode":"insert"}"#,
+    ];
+    for edit in edits {
+        let mut workbook = with_names();
+        assert_eq!(names_seen_from(&workbook, 0), [52.0, 5.0, 1.0]);
+        make(&mut workbook, edit);
+        let cut = shown(&workbook);
+
+        workbook.undo(&options);
+        assert_eq!(names_seen_from(&workbook, 0), [52.0, 5.0, 1.0], "{edit}");
+        workbook.redo(&options);
+        assert_eq!(shown(&workbook), cut, "{edit}");
+
+        // The rest of the way back goes past somebody else's row.
+        change_row_as_other(&mut workbook, 0, LineShift::Insert);
+        workbook.undo(&options);
+        assert_eq!(names_seen_from(&workbook, 1), [53.0, 5.0, 1.0], "{edit}");
+    }
 }
