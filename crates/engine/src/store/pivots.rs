@@ -40,6 +40,7 @@ use source::{SourceRect, StoreSource};
 mod answers;
 mod moved;
 mod payload;
+mod removed_sheet;
 pub(super) mod shown;
 pub(super) mod source;
 
@@ -1350,30 +1351,6 @@ impl CellStore {
             self.show_output_error(owner, pivot.saved.anchor, error, attempt);
         pivot.attempt = shown_attempt;
         changed
-    }
-
-    /// Pivots that read the sheet show `#REF!`. Returns those that the sheet had.
-    pub(super) fn forget_pivot_sheet(&mut self, sheet: SheetHandle) -> Vec<Pivot> {
-        let Some(registry) = self.pivots.as_deref_mut() else {
-            return Vec::new();
-        };
-        let forgotten = registry.sheets.remove(&sheet).unwrap_or_default();
-        for pivot in registry.pivots_mut() {
-            pivot.pending.rebuild = true;
-        }
-        if registry.sheets.is_empty() && registry.before_edit.is_none() {
-            self.pivots = None;
-        }
-
-        forgotten
-    }
-
-    /// For a sheet whose edit is taken back.
-    pub(super) fn put_pivots_back(&mut self, sheet: SheetHandle, pivots: Vec<Pivot>) {
-        if !pivots.is_empty() {
-            let registry = self.pivots.get_or_insert_default();
-            registry.sheets.insert(sheet, pivots);
-        }
     }
 
     /// Returns whether any pivot reads a model source.
