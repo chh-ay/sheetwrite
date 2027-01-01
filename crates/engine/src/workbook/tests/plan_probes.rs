@@ -1,5 +1,7 @@
 //! Probes of a reader for the plan of a refresh. They print what happens.
 
+use sheetwrite_document::from_json;
+
 use super::query_probes::*;
 use super::*;
 use crate::tests::support::shown as cell_text;
