@@ -151,6 +151,10 @@ pub enum AffectedFormulas {
 }
 
 impl ProblemCode {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one line for each code, best read as one list"
+    )]
     #[must_use]
     pub const fn severity(self) -> ProblemSeverity {
         match self {
@@ -263,6 +267,10 @@ impl ProblemCode {
         })
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one line for each code, best read as one list"
+    )]
     #[must_use]
     pub const fn hint(self) -> &'static str {
         match self {

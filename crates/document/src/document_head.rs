@@ -13,14 +13,14 @@ use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{
-    decimal_number, from_json_with, record, whole_number, write_list, Fields, Input, ObjectWriter,
-    OnDemandCode, Record,
+    from_json_with, record, write_list, Fields, Input, ObjectWriter, OnDemandCode, Record,
 };
 use crate::sheet_name::SheetName;
 use crate::sheet_settings::SheetSettings;
-use crate::style::Style;
+use crate::style::{Style, StyleId, StyleTable};
 use crate::tabs::{SheetVisibility, Tab, TabChange};
 use crate::unreadable::unreadable;
+use crate::workbook_settings::WorkbookSettings;
 
 /// Raise it after a release with every new field. A writer then gives each document the lowest
 /// version that can read it.
@@ -31,9 +31,9 @@ const FORM: &str = "an object such as {\"version\":1,\"sheets\":[…]}";
 record! {
     DocumentHead {
         version: u32 = "version",
-        /// Without it, circular formulas aren't calculated.
-        calculation: Option<CircularCalculation> = "calculation",
-        /// The first is the plain one. Cells name them by [`crate::StyleId`].
+        settings: WorkbookSettings = "settings",
+        /// The first is the plain one. Cells, in their blocks, name them by their place here,
+        /// counted from 1; 0 is for none. See [`Self::take_styles`].
         styles: Several<Style> = "styles",
         /// In the order of their tabs.
         sheets: Several<SheetHead> = "sheets",
@@ -52,10 +52,8 @@ record! {
         name: SheetName = "name",
         /// Visible without it.
         visibility: Option<SheetVisibility> = "visibility",
-        rows: RowCount = "rows",
-        columns: ColumnCount = "columns",
         /// Only chooses the storage. Nothing is reserved by it: a file can say anything.
-        filled_cells: u32 = "filledCells",
+        filled_cells: Option<u32> = "filledCells",
         /// The first cell of each block that has to come.
         cells: Several<CellPos> = "cells",
         /// Rows that the app's source has and the document hasn't. A block can lie in them: its
@@ -67,28 +65,11 @@ record! {
 }
 
 record! {
-    CircularCalculation {
-        iterations_max: IterationsMax = "iterationsMax",
-        change_max: ChangeMax = "changeMax",
-    }
-}
-
-record! {
     RowRange {
         first: u32 = "firstIndex",
         last: u32 = "lastIndex",
     }
 }
-
-whole_number! { IterationsMax(u16), 1..=32_767 }
-decimal_number! { ChangeMax, 0.0..=f64::MAX }
-whole_number! { RowCount(u32), 1..=1_048_576 }
-whole_number! { ColumnCount(u32), 1..=16_384 }
-
-const _: () = assert!(
-    Axis::Row.length() == 1_048_576 && Axis::Column.length() == 16_384,
-    "a sheet can have Excel's size"
-);
 
 /// A list that is left out when it's empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -164,6 +145,20 @@ impl DocumentHead {
         }
     }
 
+    /// The styles, and for each style number of a block the one that it has in the table. Equal
+    /// styles have one number there, so the place in the list isn't it.
+    pub fn take_styles(&mut self) -> (StyleTable, Vec<StyleId>) {
+        let mut table = StyleTable::default();
+        let mut ids = vec![StyleId::NOT_LISTED];
+        let mut styles = std::mem::take(&mut self.styles).0.into_iter();
+        if let Some(plain) = styles.next() {
+            table.set_plain(plain);
+            ids.push(StyleId::PLAIN);
+        }
+        ids.extend(styles.map(|style| table.add(style)));
+        (table, ids)
+    }
+
     /// Takes out of the head what the document holds from now on. Only an empty document can
     /// take these changes, and it checks them like any others.
     pub fn take_changes(&mut self) -> DocumentChanges {
@@ -216,20 +211,12 @@ impl DocumentHead {
 impl SheetHead {
     /// The rest of a sentence that starts with the sheet.
     fn fault(&self) -> Option<String> {
-        let is_outside = |cell: &CellPos| {
-            cell.row.index() >= self.rows.get() || cell.col.index() >= self.columns.get()
-        };
         let mut known = BTreeSet::new();
-        for cell in &self.cells.0 {
-            let reason = if is_outside(cell) {
-                "is outside the sheet"
-            } else if !known.insert((cell.row.index(), cell.col.index())) {
-                "is there twice"
-            } else {
-                continue;
-            };
-            let name = A1Reference::new(None, Area::new(*cell, *cell));
-            return Some(format!("cells: {name} {reason}."));
+        let mut cells = self.cells.0.iter();
+        let twice = cells.find(|cell| !known.insert((cell.row.index(), cell.col.index())));
+        if let Some(&cell) = twice {
+            let name = A1Reference::new(None, Area::new(cell, cell));
+            return Some(format!("cells: {name} is there twice."));
         }
 
         let ranges = &self.rows_to_come.0;
@@ -241,9 +228,9 @@ impl SheetHead {
         }
         if ranges
             .last()
-            .is_some_and(|range| range.last >= self.rows.get())
+            .is_some_and(|range| range.last >= Axis::Row.length())
         {
-            return Some("rowsToCome has rows outside the sheet.".to_owned());
+            return Some("rowsToCome has rows that no sheet has.".to_owned());
         }
 
         fault_in_objects(&ObjectScope::Sheet(self.sheet_id.clone()), &self.objects.0)

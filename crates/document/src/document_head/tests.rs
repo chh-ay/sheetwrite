@@ -2,7 +2,7 @@ use super::*;
 use crate::document::Document;
 use crate::record::to_json;
 
-const ORDERS: &str = r#"{"version":1,"calculation":{"iterationsMax":100,"changeMax":0.001},"styles":[{},{"font":{"bold":true}}],"sheets":[{"sheetId":"s1","name":"Orders","rows":250001,"columns":6,"filledCells":1500000,"cells":["A1","A50002"],"rowsToCome":[{"firstIndex":200,"lastIndex":89999},{"firstIndex":90200,"lastIndex":250000}],"settings":{"frozen":{"rowCount":1}},"objects":[{"type":"note","object":{"id":"n1","cell":"B2","text":"Paid"}}]},{"sheetId":"s2","name":"Rates","visibility":"hidden","rows":1,"columns":1,"filledCells":0}],"objectPieces":2,"optional":["sheetwrite/undo"]}"#;
+const ORDERS: &str = r#"{"version":1,"settings":{"calculation":{"iterates":true,"maxIterations":50,"maxChange":0.01}},"styles":[{},{"font":{"bold":true}}],"sheets":[{"sheetId":"s1","name":"Orders","filledCells":1500000,"cells":["A1","A50002"],"rowsToCome":[{"firstIndex":200,"lastIndex":89999},{"firstIndex":90200,"lastIndex":250000}],"settings":{"frozen":{"rowCount":1}},"objects":[{"type":"note","object":{"id":"n1","cell":"B2","text":"Paid"}}]},{"sheetId":"s2","name":"Rates","visibility":"hidden"}],"objectPieces":2,"optional":["sheetwrite/undo"]}"#;
 
 fn read(text: &str) -> Result<DocumentHead, Box<Problem>> {
     DocumentHead::from_json(text, OnDemandCode::Loaded)
@@ -10,9 +10,7 @@ fn read(text: &str) -> Result<DocumentHead, Box<Problem>> {
 
 /// A workbook with one sheet that has these fields, too.
 fn with_sheet(fields: &str) -> String {
-    format!(
-        r#"{{"version":1,"sheets":[{{"sheetId":"s1","name":"Data","rows":10,"columns":3,"filledCells":0,{fields}}}]}}"#
-    )
+    format!(r#"{{"version":1,"sheets":[{{"sheetId":"s1","name":"Data",{fields}}}]}}"#)
 }
 
 #[test]
@@ -67,12 +65,8 @@ fn a_wrong_head_is_refused_with_its_place() {
             "document.sheets[0].color doesn't exist.",
         ),
         (
-            with_sheet(r#""cells":["A1","D1"]"#),
-            "document.sheets[0].cells: D1 is outside the sheet.",
-        ),
-        (
-            with_sheet(r#""cells":["A1","A11"]"#),
-            "document.sheets[0].cells: A11 is outside the sheet.",
+            with_sheet(r#""cells":["A1","XFE1"]"#),
+            "document.sheets[0].cells[1] has a value that isn't allowed there, or is there twice.",
         ),
         (
             with_sheet(r#""cells":["A1","B2","A1"]"#),
@@ -89,8 +83,8 @@ fn a_wrong_head_is_refused_with_its_place() {
             "document.sheets[0].rowsToCome has ranges that overlap or aren't in order.",
         ),
         (
-            with_sheet(r#""rowsToCome":[{"firstIndex":1,"lastIndex":10}]"#),
-            "document.sheets[0].rowsToCome has rows outside the sheet.",
+            with_sheet(r#""rowsToCome":[{"firstIndex":1,"lastIndex":1048576}]"#),
+            "document.sheets[0].rowsToCome has rows that no sheet has.",
         ),
         (
             with_sheet(&format!(r#""objects":[{note},{note}]"#)),
@@ -104,6 +98,24 @@ fn a_wrong_head_is_refused_with_its_place() {
     for (text, message) in cases {
         assert_eq!(read(&text).unwrap_err().message, message, "{text}");
     }
+}
+
+/// The table holds equal styles once, so those behind them have other numbers than places.
+#[test]
+fn each_cell_keeps_its_look_when_styles_of_the_list_are_equal() {
+    let size = |points: u32| format!(r#"{{"font":{{"size":{points}}}}}"#);
+    let list = [size(10), size(12), size(12), size(10), size(14)].join(",");
+    let mut head = read(&format!(r#"{{"version":1,"styles":[{list}]}}"#)).unwrap();
+    let said = head.styles.0.clone();
+
+    let (table, ids) = head.take_styles();
+
+    assert_eq!(ids[0], StyleId::NOT_LISTED);
+    assert_eq!(ids.len(), said.len() + 1);
+    for (style, &id) in said.iter().zip(&ids[1..]) {
+        assert_eq!(table.get(id).unwrap().font.size, style.font.size);
+    }
+    assert_eq!([ids[1], ids[4]], [StyleId::PLAIN; 2]);
 }
 
 /// An older app says so, whatever else it doesn't know in the document.
