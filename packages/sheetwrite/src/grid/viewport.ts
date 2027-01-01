@@ -191,10 +191,22 @@ export class Viewport {
 
     const isCorner = isRowNumber && isColumnTitle;
     const line = isRowNumber ? "rows" : "columns";
+    const inSight = this.#firstInSight;
     return {
-      cell: { row: isColumnTitle ? 0 : row, column: isRowNumber ? 0 : column },
+      cell: {
+        row: isColumnTitle ? inSight.row : row,
+        column: isRowNumber ? inSight.column : column,
+      },
       whole: isRowNumber || isColumnTitle ? line : null,
       isCorner,
+    };
+  }
+
+  /** The first that isn't cut off. In a pressed line, typing goes there, as in Excel. */
+  get #firstInSight(): Cell {
+    return {
+      row: this.frozen.rows > 0 ? 0 : Math.ceil(this.scrollTop / ROW_HEIGHT),
+      column: this.frozen.columns > 0 ? 0 : Math.ceil(this.scrollLeft / COLUMN_WIDTH),
     };
   }
 
