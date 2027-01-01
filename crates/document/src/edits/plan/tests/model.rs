@@ -11,16 +11,16 @@ use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{CellChange, Change, ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
-use crate::edits::cell_input::CellInput;
+use crate::edits::cell_input::{CellInput, UnreadTexts};
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::locks::allowed_change::AllowedChange;
 use crate::edits::locks::opened_cells::Compared;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    NoCells, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, SeriesCells, TriedCell,
-    TypedCells, UndoList,
+    BroughtStyles, CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook,
+    LockState, NoCells, NoOrder, NoTyping, ProtectedWorkbook, ReadTexts, RuleAnswer, RuleValue,
+    SeriesCells, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -593,7 +593,21 @@ impl EditedWorkbook for Model {
         };
 
         let area = cells.area;
-        Ok(vec![TypedCells { area, input, style }])
+        Ok(vec![TypedCells {
+            area,
+            input,
+            style,
+            loses_digits: false,
+        }])
+    }
+
+    fn read_texts(
+        &self,
+        _cells: &SheetArea,
+        _texts: &UnreadTexts,
+        _brought: Option<BroughtStyles<'_>>,
+    ) -> Result<ReadTexts, NoTyping> {
+        Err(NoTyping::Refused(self.refusal.clone()))
     }
 
     fn styles_after(
@@ -823,6 +837,15 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
         self.model.typed_cells(cells, text)
+    }
+
+    fn read_texts(
+        &self,
+        cells: &SheetArea,
+        texts: &UnreadTexts,
+        brought: Option<BroughtStyles<'_>>,
+    ) -> Result<ReadTexts, NoTyping> {
+        self.model.read_texts(cells, texts, brought)
     }
 
     fn styles_after(
