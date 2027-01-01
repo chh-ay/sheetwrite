@@ -99,6 +99,7 @@ function snapshot(part?: Uint8Array): WorkbookSnapshot {
                     ],
                     relationships: [],
                     names: [],
+                    columns: [],
                     needs: [],
                     pivots: [],
                   },

@@ -3,6 +3,7 @@
 use super::{leave_out, FormulaDefinition, LeftOut, LeftOuts};
 
 const CREATE_MEASURE: &str = "CREATE MEASURE";
+const CREATE_KPI: &str = "CREATE KPI";
 /// Stands before the table of a measure that a pivot made for a value field, as in
 /// `[Model].'Table'[Sum of Amount]`.
 pub(super) const MODEL: &str = "[Model].";
@@ -18,6 +19,7 @@ pub(super) fn read_script(
     measures: &mut Vec<FormulaDefinition>,
     left_out: &mut LeftOuts,
 ) {
+    let mut helpers = Vec::new();
     let mut rest = after_space(script);
     while !rest.is_empty() {
         let end = statement_end(rest);
@@ -31,9 +33,35 @@ pub(super) fn read_script(
                 None => leave_out(left_out, unread(statement)),
             },
             None if USUAL.iter().any(|usual| statement.starts_with(usual)) => {}
-            None => leave_out(left_out, unread(statement)),
+            None => {
+                if statement.starts_with(CREATE_KPI) {
+                    helpers.extend(helpers_of_kpi(statement));
+                }
+                leave_out(left_out, unread(statement));
+            }
         }
     }
+
+    let (own, others): (Vec<_>, Vec<_>) = std::mem::take(measures)
+        .into_iter()
+        .partition(|measure| helpers.contains(&measure.name));
+    let is_used = |measure: &FormulaDefinition| {
+        let name = dax_column(&measure.name);
+        others.iter().any(|one| one.formula.contains(&name))
+    };
+    let used: Vec<_> = own.into_iter().filter(is_used).collect();
+    measures.extend(others);
+    measures.extend(used);
+}
+
+/// The hidden measures that Excel makes for a KPI, such as `_Total Goal` in `CREATE KPI
+/// CURRENTCUBE.[Total] AS Measures.[Total], GOAL = Measures.[_Total Goal]`.
+fn helpers_of_kpi(statement: &str) -> Vec<String> {
+    let named = statement.split("Measures.").skip(1);
+    named
+        .filter_map(|rest| rest.starts_with("[_").then(|| enclosed(rest, ']'))?)
+        .map(|(name, _)| name)
+        .collect()
 }
 
 fn unread(statement: &str) -> LeftOut {

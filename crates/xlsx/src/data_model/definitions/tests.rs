@@ -103,6 +103,20 @@ fn a_measure_that_excel_made_for_a_pivot_is_no_measure() {
         .any(|what| matches!(what, LeftOut::Statement(_))));
 }
 
+#[test]
+fn the_hidden_measures_of_a_kpi_belong_to_it() {
+    // As Excel's Power Pivot window writes one.
+    let script = "CREATE MEASURE 'Sales'[Total]=SUM(Sales[Amount]);\nCREATE MEASURE 'Sales'[_Total Goal] = 100; \nCREATE MEASURE 'Sales'[_Total Status] = if(ISBLANK('Sales'[Total]),BLANK(),1);\nCREATE KPI CURRENTCUBE.[Total] AS Measures.[Total], ASSOCIATED_MEASURE_GROUP = 'Sales', GOAL = Measures.[_Total Goal], STATUS = Measures.[_Total Status];";
+    let names = |script: &str| -> Vec<String> {
+        let (found, _) = read(&[], script);
+        found.measures.into_iter().map(|one| one.name).collect()
+    };
+    assert_eq!(names(script), ["Total"]);
+
+    let used = format!("{script}CREATE MEASURE 'Sales'[Left]=[_Total Goal]-[Total];");
+    assert_eq!(names(&used), ["Total", "Left", "_Total Goal"]);
+}
+
 /// The search for a word needs them in the order of their names.
 #[test]
 fn every_word_is_found() {

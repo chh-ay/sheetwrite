@@ -1631,7 +1631,9 @@ it("reads and writes a column of Excel's type Currency with its real values", as
     };
     const store = SheetwriteStore.fromSnapshot({
       ...opened,
-      sheets: opened.sheets.map((sheet) => ({ ...sheet, pivots: [prices] })),
+      sheets: opened.sheets.map((sheet, index) =>
+        index === 0 ? { ...sheet, pivots: [prices] } : sheet,
+      ),
     });
     const loaded = Promise.withResolvers<void>();
     const check = () => {
@@ -1641,7 +1643,7 @@ it("reads and writes a column of Excel's type Currency with its real values", as
     check();
     await loaded.promise;
     stop();
-    const cells = store.getPivotResult(opened.workbook.activeSheet, prices.id)?.cells;
+    const cells = store.getPivotResult(sheetAt(opened).id, prices.id)?.cells;
     store.dispose();
     return cells?.slice(2, 8);
   };
