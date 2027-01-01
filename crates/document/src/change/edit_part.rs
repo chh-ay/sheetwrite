@@ -1,5 +1,7 @@
 //! An edit in parts, as it is made and as it is taken back.
 
+use std::collections::BTreeSet;
+
 use super::{CellChange, Change, MoveChange};
 use crate::document::DocumentChanges;
 use crate::object::change::{ObjectChanges, ObjectKey};
@@ -90,7 +92,7 @@ pub(crate) const fn is_joined_when_equal(key: &ObjectKey) -> bool {
 /// Leaves out the objects of `is_out`. Returns whether one was there. A rule that goes does so
 /// because others have taken its cells, so rules of its kind stay in together or not at all.
 fn leave_out_objects(changes: &mut ObjectChanges, is_out: impl Fn(&ObjectKey) -> bool) -> bool {
-    let out: Vec<ObjectKey> = changes
+    let out: BTreeSet<ObjectKey> = changes
         .iter()
         .filter(|(key, _)| is_out(key))
         .map(|(key, _)| key.clone())
