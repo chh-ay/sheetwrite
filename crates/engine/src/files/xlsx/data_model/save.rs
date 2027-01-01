@@ -226,11 +226,17 @@ fn plan_table(
         );
     }
 
-    let planned = model
+    let mut planned = model
         .columns
         .iter()
         .map(|column| plan_column(model, column, known, rows))
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
+    if let (false, Some((place, table))) = (has_rows, known) {
+        // The workbook knows only the columns of a deleted table that something names.
+        let mut others = old_columns(place, &table.layout);
+        others.retain(|old| !planned.iter().any(|one| same_name(&one.name, &old.name)));
+        planned.append(&mut others);
+    }
     Ok(Some(PlannedTable {
         id: Some(model.id.as_str().to_owned()),
         name: model.excel_name.clone(),
@@ -286,21 +292,24 @@ fn plan_old_table(
         TableSource::Sheet => None,
         TableSource::Query(_) | TableSource::Other => return None,
     };
-    let columns = layout
-        .columns()
-        .enumerate()
+    Some(PlannedTable {
+        id: None,
+        name: known.name.clone(),
+        query,
+        columns: old_columns(place, layout),
+    })
+}
+
+fn old_columns(place: usize, layout: &TableLayout) -> Vec<PlannedColumn> {
+    let columns = layout.columns().enumerate();
+    columns
         .map(|(index, (name, column_type))| PlannedColumn {
             id: None,
             name: name.to_owned(),
             column_type,
             rows: Rows::Old(place, index),
-        });
-    Some(PlannedTable {
-        id: None,
-        name: known.name.clone(),
-        query,
-        columns: columns.collect(),
-    })
+        })
+        .collect()
 }
 
 fn add_calculated_columns(

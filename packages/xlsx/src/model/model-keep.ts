@@ -1,5 +1,6 @@
 import type {
   WorkbookSnapshot,
+  XlsxSourceDataModel,
   XlsxSourceDefinedName,
   XlsxSourceModelTable,
   XlsxSourcePart,
@@ -84,6 +85,27 @@ export async function modelFilledTables(
   return filled;
 }
 
+/** The worksheet columns that the model's objects and the pivots over it name, as they are called now. */
+function named_columns(
+  { sheets, workbook }: WorkbookSnapshot,
+  needs: XlsxSourceDataModel["needs"],
+): XlsxSourceDataModel["columns"] {
+  const { relationships = [], dateTables = [], hierarchies = [] } = workbook.dataModel ?? {};
+  const wanted = [
+    ...relationships.flatMap(({ from, to }) => [from, to]),
+    ...dateTables,
+    ...hierarchies.flatMap(({ table, levels }) => levels.map((column) => ({ table, column }))),
+    ...needs,
+  ];
+  return sheets
+    .flatMap((sheet) => sheet.tables ?? [])
+    .flatMap(({ id: table, columns }) => {
+      const ids = new Set(wanted.flatMap((one) => (one.table === table ? [one.column] : [])));
+      const named = columns.filter(({ id }) => ids.has(id));
+      return named.map(({ id: column, name }) => ({ table, column, name }));
+    });
+}
+
 /**
  * Keep the workbook's Excel data model part, which Sheetwrite's data model
  * cannot express, with what the workbook part says of the model: its
@@ -144,6 +166,7 @@ export async function keepExcelModel(
     (entry) => Object.values(entry).every((name) => name !== ""),
   );
 
+  const needs = modelNeeds(snapshot);
   const entry = await package_file.archive.stored(target);
   const part: XlsxSourcePart = Object.freeze({
     name: target,
@@ -167,7 +190,8 @@ export async function keepExcelModel(
           tables: kept_tables,
           relationships,
           names,
-          needs: modelNeeds(snapshot),
+          columns: named_columns(snapshot, needs),
+          needs,
           pivots: [...pivotTables.values()].flatMap(({ pivot }) =>
             "model" in pivot.source ? [{ id: pivot.id }] : [],
           ),

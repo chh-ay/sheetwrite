@@ -278,7 +278,17 @@ function named_tables(
     [...worksheet.values()].map((table) => [excel_names.get(table.id) ?? table.name, table]),
   );
   const stored = snapshot.workbook.dataModel?.storedTables ?? [];
-  return { tables: slopModelTables(excel_tables, stored), worksheet };
+  const tables = slopModelTables(excel_tables, stored);
+  // The tables of deleted sheets. Excel's model keeps them, and its relationships and pivots too.
+  const present = new Set(on_sheets.map((table) => table.id));
+  for (const { worksheetTable: id, worksheetTableName: name, name: excelName } of kept?.tables ??
+    []) {
+    if (id === undefined || name === undefined || present.has(id)) continue;
+    const known = kept?.columns.filter((column) => column.table === id) ?? [];
+    const columns = known.map((column) => ({ id: column.column, name: column.name }));
+    tables.push({ id, name, excelName, columns });
+  }
+  return { tables, worksheet };
 }
 
 /**

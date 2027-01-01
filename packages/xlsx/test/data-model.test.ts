@@ -1542,7 +1542,7 @@ it.each([
       { op: "removeTable", sheet: "data", tableId: "customers" },
       { op: "setMeasure", measure },
     ]),
-  ).toEqual(expect.arrayContaining([replaced, "PivotTable By region over Excel's data model"]));
+  ).toEqual([]);
 });
 
 it("keeps Excel's data model and its pivot when the sheet table is deleted", async () => {
@@ -1573,15 +1573,47 @@ it("keeps Excel's data model and its pivot when the sheet table is deleted", asy
   }
 
   // Only Excel's model has the rows now, and a model that is written anew gets them from there.
-  const changed = SheetwriteStore.fromSnapshot(reopened);
   const measure = { id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Customers)" };
-  changed.applyTransaction({ patches: [{ op: "setMeasure", measure }] });
-  const anew = await fromXlsxWorkbook(withoutSidecar(await toXlsxWorkbook(changed)));
-  changed.dispose();
-  expect(anew.workbook.dataModel?.storedTables?.map(({ name, rows }) => [name, rows])).toEqual([
-    ["Customers", reopened.workbook.dataModel?.storedTables?.[0]?.rows ?? 0],
-  ]);
-  expect(anew.workbook.dataModel?.measures?.map(({ name }) => name)).toContain("Rows");
+  const with_measure: DocumentOp = { op: "setMeasure", measure };
+  const removal: DocumentOp = { op: "removeTable", sheet: "data", tableId: "customers" };
+  const opened = await fromXlsxWorkbook(file);
+  const cases: [WorkbookSnapshot, ...DocumentOp[][]][] = [
+    [reopened, [with_measure]],
+    [opened, [removal, with_measure]],
+    [opened, [with_measure], [removal]],
+  ];
+  for (const [snapshot, ...steps] of cases) {
+    const changed = SheetwriteStore.fromSnapshot(snapshot);
+    for (const patches of steps) {
+      expect(changed.applyTransaction({ patches }).status).toBe("applied");
+    }
+    const written = await toXlsxWorkbook(changed, { onWarning: on_warning });
+    changed.dispose();
+    const anew = await fromXlsxWorkbook(withoutSidecar(written));
+    const model = anew.workbook.dataModel;
+    expect(warnings).toEqual([]);
+    expect(model?.storedTables?.map(({ name, rows }) => [name, rows])).toEqual([
+      ["Customers", reopened.workbook.dataModel?.storedTables?.[0]?.rows ?? 0],
+    ]);
+    expect(model?.relationships).toHaveLength(1);
+    expect(model?.measures?.map(({ name }) => name)).toContain("Rows");
+    expect(anew.sheets.flatMap((sheet) => sheet.pivots ?? [])).toHaveLength(1);
+  }
+});
+
+it("keeps Excel's data model when a new measure is taken back", async () => {
+  const file = by_excel(
+    await sheetwriteWorkbookBackend.toXlsxWorkbook(
+      authored({ relationships: [orders_to_customers] }, [by_region]),
+    ),
+  );
+  const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(file));
+  const measure = { id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Orders)" };
+  store.applyTransaction({ patches: [{ op: "setMeasure", measure }] });
+  store.applyTransaction({ patches: [{ op: "removeMeasure", id: measure.id }] });
+  const saved = await toXlsxWorkbook(store);
+  store.dispose();
+  expect(unzipSync(saved)[MODEL_PART]).toEqual(unzipSync(file)[MODEL_PART]!);
 });
 
 it("names a currency column that becomes a decimal one in a changed data model", async () => {
