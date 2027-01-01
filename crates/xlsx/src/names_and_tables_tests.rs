@@ -206,6 +206,37 @@ fn reads_a_table() {
     assert_eq!(problems(&workbook), [ProblemCode::UnknownTotal]);
 }
 
+/// XML spells a truth value in two ways, and programs other than Excel use the words.
+#[test]
+fn a_table_says_in_any_spelling_whether_it_ever_had_totals() {
+    for (attribute, expected) in [
+        ("", true),
+        ("totalsRowShown=\"1\"", true),
+        ("totalsRowShown=\"true\"", true),
+        ("totalsRowShown=\"0\"", false),
+        ("totalsRowShown=\"false\"", false),
+    ] {
+        let table = format!(
+            "displayName=\"T\" ref=\"A1:A2\" {attribute}>\
+             <tableColumns><tableColumn name=\"a\"/></tableColumns>"
+        );
+        let workbook = Parts {
+            table: &table,
+            ..Parts::default()
+        }
+        .open()
+        .unwrap();
+
+        let had_totals: Vec<_> = workbook
+            .tables()
+            .iter()
+            .map(|found| found.table.had_totals)
+            .collect();
+        assert_eq!(had_totals, [expected], "{attribute}");
+        assert_eq!(problems(&workbook), [], "{attribute}");
+    }
+}
+
 /// While the totals row is shown, its cells say what it holds, and a second answer could differ.
 #[test]
 fn a_shown_totals_row_leaves_its_totals_to_the_cells() {

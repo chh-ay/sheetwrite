@@ -11,8 +11,9 @@ use crate::error::Result;
 use crate::escaped_text::decode_escapes;
 use crate::file_words::FileWord;
 use crate::input::Input;
-use crate::number::{parse_flag, parse_index, parse_number};
+use crate::number::{parse_index, parse_number};
 use crate::problem::FILTER_SETTING;
+use crate::spreadsheet::{flag_or, has_flag};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -49,7 +50,7 @@ pub(crate) fn read_filter(
             Token::Start(tag) if tag.local_name() == b"filterColumn" => {
                 let written_place = small(tag, b"colId");
                 let hides_button =
-                    flag(tag, b"hiddenButton", false) || !flag(tag, b"showButton", true);
+                    has_flag(tag, b"hiddenButton") || !flag_or(tag, b"showButton", true);
 
                 let found = read_condition(xml, changes)?;
                 filter.is_active |= found != Found::Nothing;
@@ -115,7 +116,7 @@ impl SortedColumn {
         Some(Self {
             column: area.first().col,
             by,
-            is_descending: flag(tag, b"descending", false),
+            is_descending: has_flag(tag, b"descending"),
         })
     }
 }
@@ -144,11 +145,11 @@ fn read_condition(xml: &mut XmlReader<impl Input>, changes: &[Style]) -> Result<
     loop {
         match xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"filters" => {
-                let includes_blanks = flag(tag, b"blank", false);
+                let includes_blanks = has_flag(tag, b"blank");
                 found = read_values(xml, includes_blanks)?.into();
             }
             Token::Start(tag) if tag.local_name() == b"customFilters" => {
-                let needs_both = flag(tag, b"and", false);
+                let needs_both = has_flag(tag, b"and");
                 found = read_comparisons(xml, needs_both)?.into();
             }
             Token::Start(tag) if tag.local_name() != b"extLst" => {
@@ -167,13 +168,13 @@ fn parse_condition(tag: StartTag<'_>, changes: &[Style]) -> Option<FilterConditi
     Some(match tag.local_name() {
         b"top10" => FilterCondition::Top(TopValues {
             count: TopCount::new(small(tag, b"val")?)?,
-            counts_percent: flag(tag, b"percent", false),
-            takes_lowest: !flag(tag, b"top", true),
+            counts_percent: has_flag(tag, b"percent"),
+            takes_lowest: !flag_or(tag, b"top", true),
         }),
         b"dynamicFilter" => {
             FilterCondition::Dynamic(DynamicFilter::from_word(tag.attribute(b"type")?.bytes())?)
         }
-        b"colorFilter" if flag(tag, b"cellColor", true) => {
+        b"colorFilter" if flag_or(tag, b"cellColor", true) => {
             FilterCondition::FillColor(fill_color(tag, changes)?)
         }
         b"colorFilter" => FilterCondition::FontColor(font_color(tag, changes)?),
@@ -326,11 +327,6 @@ fn font_color(tag: StartTag<'_>, changes: &[Style]) -> Option<FilterColor> {
 
 fn change_of<'s>(tag: StartTag<'_>, changes: &'s [Style]) -> Option<&'s Style> {
     changes.get(usize::from(small::<u16>(tag, b"dxfId")?))
-}
-
-fn flag(tag: StartTag<'_>, name: &[u8], default: bool) -> bool {
-    let written = tag.attribute(name);
-    written.map_or(default, |value| parse_flag(value.bytes()))
 }
 
 fn small<N: TryFrom<u32>>(tag: StartTag<'_>, name: &[u8]) -> Option<N> {
