@@ -184,6 +184,8 @@ describe.each([
   const header_alone = area("a", TOP, 1, TOP + Number(totals), 2);
   const read = (store: SheetwriteStore) =>
     [0, 1].map((row) => store.getCell(at("b", row, 0)).resolved);
+  /** As over the one blank row that Excel keeps. */
+  const AS_ONE_BLANK_ROW = [0, 1];
 
   test("keeps its header, its name and its formulas, also in the saved document", () => {
     const { store, controller } = table_document(totals);
@@ -192,8 +194,7 @@ describe.each([
     const [table] = store.getWorkbook().sheets[0]!.tables!;
     expect(table).toMatchObject({ name: "Sales", range: header_alone, totalsRow: totals });
     expect(store.getFormula(at("b", 0, 0))).toBe("=SUM(Sales[Qty])");
-    // The same error as for `Sales[#Totals]` without a totals row. The next row ends it.
-    expect(read(store)).toEqual(["#REF!", "#REF!"]);
+    expect(read(store)).toEqual(AS_ONE_BLANK_ROW);
 
     const opened = SheetwriteStore.fromSnapshot(store.exportSnapshot());
     expect(opened.getWorkbook().sheets[0]!.tables).toEqual([table!]);
@@ -203,6 +204,50 @@ describe.each([
     store.dispose();
   });
 
+  test("reads like one with a blank row, which a person's own delete leaves", () => {
+    const sources = [
+      "=SUM(Sales[Qty])",
+      "=AVERAGE(Sales[Qty])",
+      "=MAX(Sales[Qty])",
+      "=ROWS(Sales)",
+      "=COLUMNS(Sales)",
+      "=COUNTA(Sales)",
+      "=COUNTBLANK(Sales[Qty])",
+      '=SUMIFS(Sales[Qty],Sales[Item],"pen")',
+      '=COUNTIF(Sales[Item],"pen")',
+      "=SUBTOTAL(109,Sales[Qty])",
+      "=SUMPRODUCT(Sales[Qty]*2)",
+      "=INDEX(Sales[Qty],1)",
+      '=XLOOKUP("pen",Sales[Item],Sales[Qty],"none")',
+      '=VLOOKUP("pen",Sales,2,FALSE)',
+      "=Sales[Qty]",
+      "=Sales[Qty]+1",
+      "=Sales",
+      '=TEXTJOIN(",",TRUE,Sales)',
+      '=FILTER(Sales[Qty],Sales[Qty]>0,"none")',
+      "=COUNTA(Sales[[#Data],[#Totals]])",
+    ];
+    const place = (index: number) => at("c", index % ROWS, Math.floor(index / ROWS) * 3);
+    const answers_after = (who: "this person" | "somebody else") => {
+      const { store, controller, edit } = table_document(totals);
+      const written = sources.map((source, index) => formula(place(index), source));
+      expect(edit(...written)).toBe("applied");
+
+      const sheet = store.getWorkbook().sheets[0]!;
+      const status =
+        who === "this person"
+          ? edit(...deleteRowsOperations(sheet, TOP + 1, 3))
+          : controller.applyRemoteOperations([remove(TOP + 1, 3)]).status;
+      expect(status).toBe("applied");
+
+      const shown = sources.map((source, index) => [source, store.getCell(place(index)).resolved]);
+      controller.destroy();
+      store.dispose();
+      return shown;
+    };
+
+    expect(answers_after("somebody else")).toEqual(answers_after("this person"));
+  });
   test("gets its row back when a person undoes his own delete", () => {
     const { store, controller, edit } = table_document(totals);
     expect(edit(remove(TOP + 3, 1))).toBe("applied");

@@ -179,6 +179,20 @@ impl<'a> WrittenTableRef<'a> {
     }
 }
 
+impl TableRows {
+    /// Whether the section reads the rows between header and totals.
+    pub(crate) const fn has_data(self) -> bool {
+        match self {
+            Self::Unwritten
+            | Self::Data
+            | Self::All
+            | Self::HeadersAndData
+            | Self::DataAndTotals => true,
+            Self::Headers | Self::Totals | Self::ThisRow => false,
+        }
+    }
+}
+
 /// The rows a bound reference covers, from the first on. None when the table
 /// has no such rows: no totals row, or a formula beside no data row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,20 +267,28 @@ impl StructuredRef {
     /// The cells the reference covers, or the error it reads as when the
     /// table has none of its rows.
     pub(crate) fn cells(&self) -> Result<CellRange, FormulaError> {
-        if self.rows.count == 0 {
-            return Err(if self.section == TableRows::ThisRow {
-                FormulaError::Value
-            } else {
-                FormulaError::Ref
-            });
-        }
+        let rows = self.covered_rows()?;
         Ok(CellRange::new(
             self.sheet,
-            self.rows.first,
+            rows.first,
             u32::from(self.col_start.min(self.col_end)),
-            self.rows.first + self.rows.count - 1,
+            rows.first + rows.count - 1,
             u32::from(self.col_start.max(self.col_end)),
         ))
+    }
+
+    /// A table whose last row somebody else deleted reads like Excel's, which keeps one
+    /// blank row: a sum is 0. No cell can be in the row after a sheet's last one.
+    const fn covered_rows(&self) -> Result<RowSpan, FormulaError> {
+        match self.section {
+            _ if self.rows.count > 0 => Ok(self.rows),
+            _ if self.section.has_data() => Ok(RowSpan {
+                first: Axis::Row.length(),
+                count: 1,
+            }),
+            TableRows::ThisRow => Err(FormulaError::Value),
+            _ => Err(FormulaError::Ref),
+        }
     }
 
     /// The columns as they are written, by sheet column.
@@ -282,7 +304,10 @@ impl StructuredRef {
 
     /// Whether the reference covers more than one cell.
     pub(crate) const fn covers_many(&self) -> bool {
-        self.rows.count > 1 || (self.rows.count == 1 && self.col_start != self.col_end)
+        match self.covered_rows() {
+            Ok(rows) => rows.count > 1 || self.col_start != self.col_end,
+            Err(_) => false,
+        }
     }
 }
 

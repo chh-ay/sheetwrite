@@ -301,7 +301,7 @@ fn carried_table_ref(shift: LineShift, mut reference: StructuredRef) -> Option<S
             let rows = shift.carry(Lines::new(Axis::Row, first, count)?);
             reference.rows = match (rows, reference.section) {
                 (Some(rows), _) => RowSpan::through(rows.first(), rows.last()),
-                (None, TableRows::Unwritten | TableRows::Data) => RowSpan::NONE,
+                (None, section) if section.has_data() => RowSpan::NONE,
                 (None, _) => return None,
             };
         }
