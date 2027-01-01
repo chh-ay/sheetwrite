@@ -237,6 +237,7 @@ import type {
   PagedStoreStats,
   QueryCapability,
   ResolvedCell,
+  Store,
   TransientResourcePeak,
   VisibleWindowView,
 } from "../types/store.js";
@@ -492,6 +493,15 @@ function store_failure(
   context?: SheetwriteErrorContext,
 ): SheetwriteError {
   return new SheetwriteError(code, "store", message, context === undefined ? {} : { context });
+}
+
+/**
+ * Whatever takes the values of `sheet` out of the grid asks this first: a cell that isn't loaded,
+ * also because the engine stopped, reads as `#GETTING_DATA`, which only the screen may show.
+ */
+export function requireAllCells(store: Store, sheet: SheetId): void {
+  const capability = store.queryCapability?.(sheet);
+  if (capability?.status === "incomplete") throw new IncompleteDataError(sheet, capability);
 }
 
 /** Error thrown when an operation requires datasource cells that are not loaded. */
@@ -5745,6 +5755,37 @@ export class StoreDataEngine {
     this.snapshot_authoritative = true;
   }
 
+  /**
+   * After the engine stopped: until the cells are back, none counts as loaded. So whoever still
+   * asks gets the answer of a sheet whose rows are on their way, and nobody calls the stopped engine.
+   */
+  answerNotLoaded(): void {
+    const replacement = new (getEngine().CellStore)();
+    for (const id of this.sheets.idsByHandle) {
+      const sheet = this.sheets.find(id);
+      replacement.addPagedSheet(
+        sheet?.columns.length ?? 0,
+        sheet?.rowCount ?? 0,
+        DEFAULT_PAGED_CHUNK_ROWS,
+        DEFAULT_PAGED_CACHE_BYTES,
+        DEFAULT_PAGED_DIRTY_CELL_LIMIT,
+      );
+    }
+    this.take_cells(replacement);
+    this.loads.forgetAll();
+  }
+
+  private take_cells(replacement: CellStore): void {
+    this.wasm = replacement;
+    for (const sheet of this.workbook.sheets) this.objects.frozenLinesChanged(sheet);
+    if (this.chart_recalculation_tracked) replacement.setRecalculationTracking(true);
+    this.hostFunctions?.adopt(replacement, this.sheets);
+    this.view.replaceEngine(replacement);
+    this.window_reader.replaceEngine(replacement);
+    this.loads.replaceEngine(replacement);
+    this.unsaved.replaceEngine(replacement);
+  }
+
   private prepare_state(instance: EngineInstance, state: Uint8Array): PreparedEngineMemoryRelease {
     const replacement = instance.CellStore.importMemoryState(state);
     const history: Array<{
@@ -5790,14 +5831,7 @@ export class StoreDataEngine {
       },
       commit: () => {
         const previous = this.wasm;
-        this.wasm = replacement;
-        for (const sheet of this.workbook.sheets) this.objects.frozenLinesChanged(sheet);
-        if (this.chart_recalculation_tracked) replacement.setRecalculationTracking(true);
-        this.hostFunctions?.adopt(replacement, this.sheets);
-        this.view.replaceEngine(replacement);
-        this.window_reader.replaceEngine(replacement);
-        this.loads.replaceEngine(replacement);
-        this.unsaved.replaceEngine(replacement);
+        this.take_cells(replacement);
 
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
 
