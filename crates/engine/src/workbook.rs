@@ -3,9 +3,9 @@
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, Change, ChangeRefusal,
-    Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, Problem, StepAfter,
-    UndoList, UndoOptions, UndoStep,
+    apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, CellBlock, Change,
+    ChangeRefusal, ChangedCells, Direction, Edit, EditOptions, EditResult, OthersChange,
+    Permissions, Problem, SheetArea, StepAfter, Undo, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -38,6 +38,42 @@ impl Workbook {
 
     /// Makes all the edits, or none of them when one is refused.
     pub fn edit(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
+        self.edit_and_see(edits, options, |_| ())
+    }
+
+    /// As [`Self::edit`], for a host that keeps the cells in another form, such as a file.
+    /// [`Self::typed_content`] gives it what the edited cells hold then.
+    pub fn edit_cells(
+        &mut self,
+        edits: Vec<Edit>,
+        options: &EditOptions,
+    ) -> (EditResult, ChangedCells) {
+        let mut edited = ChangedCells::default();
+        let result = self.edit_and_see(edits, options, |undo| edited = undo.changed_cells());
+        (result, edited)
+    }
+
+    /// What was typed into the cells. One that a formula elsewhere fills is blank.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such sheet, or no memory for so many cells at once.
+    pub fn typed_content(&self, cells: &SheetArea) -> Result<CellBlock, ChangeRefusal> {
+        self.store.typed_content(cells)
+    }
+
+    /// Ends the editing and keeps the calculated cells.
+    #[must_use]
+    pub fn into_store(self) -> CellStore {
+        self.store
+    }
+
+    fn edit_and_see(
+        &mut self,
+        edits: Vec<Edit>,
+        options: &EditOptions,
+        see: impl FnOnce(&Undo),
+    ) -> EditResult {
         if self.completes_undone(options) {
             return EditResult::unchanged(self.store.local_revision());
         }
@@ -47,6 +83,7 @@ impl Workbook {
             apply_edits(edits, workbook, options)
         });
         if let Some(MadeEdit { changes, undo_list }) = made {
+            see(&changes.undo);
             let step = UndoStep::new(changes.undo, result.local_revision);
             let finished = match (undo_list, completed) {
                 (UndoList::Added, None) => Finished::NewStep(step),

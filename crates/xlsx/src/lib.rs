@@ -24,6 +24,9 @@ mod names_and_tables_tests;
 mod number;
 mod package;
 mod part_name;
+mod pivot_areas;
+#[cfg(test)]
+mod pivot_areas_tests;
 mod problem;
 mod rich_errors;
 mod rows;
@@ -65,6 +68,7 @@ pub use limits::Limits;
 pub use linked_workbooks::{LinkedCell, LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 pub use package::relationships::{Relationship, Target};
 pub use package::{NewPart, PackageReader, PackageWriter};
+pub use pivot_areas::PivotAreas;
 pub use rows::{RowHeight, RowSettings};
 pub use sheet::{
     CellChange, ErrorReason, FileFormula, FormulaKind, FormulaText, NewContent, PlacedBlock,

@@ -122,6 +122,46 @@ function reachable(graph: CallGraph, roots: Iterable<string>, stop: Set<string>)
   return seen;
 }
 
+/** The module path of an evaluator hook's family, such as `eval::analysis::finance::`. */
+function hook_path(name: string): string | undefined {
+  const rust_family = EVALUATOR_HOOK.exec(readable_name(name))?.[1];
+  return rust_family === undefined ? undefined : `eval::analysis::${rust_family}::`;
+}
+
+/** `(a|b)_family$` as `a_family$` and `b_family$`, so that each name can be asked for alone. */
+function alternatives(pattern: string): string[] {
+  // The innermost group first. One with a `?` behind it stays, so a wrong name in it isn't noticed.
+  const group = /\((?!\?)([^()]*\|[^()]*)\)(?![?*+{])/u.exec(pattern);
+  if (group?.[1] === undefined) return [pattern];
+  const before = pattern.slice(0, group.index);
+  const after = pattern.slice(group.index + group[0].length);
+  return group[1].split("|").flatMap((part) => alternatives(`${before}${part}${after}`));
+}
+
+/**
+ * Fails for each path and each name in a rule that finds no function, which would otherwise go into
+ * the primary module without a word.
+ */
+function check_rules_find_functions(graph: CallGraph, rules: FamilyRules): void {
+  const functions = [...graph.defined, ...graph.table];
+  const names = [...functions.map(readable_name), ...functions.flatMap((n) => hook_path(n) ?? [])];
+  const stale = Object.entries(rules).flatMap(([family, rule]) =>
+    [
+      ...rule.paths.filter((path) => !names.some((name) => name.includes(path))),
+      ...(rule.entries ?? []).flatMap(alternatives).filter((pattern) => {
+        const matcher = new RegExp(pattern, "u");
+        return !names.some((name) => matcher.test(name));
+      }),
+    ].map((rule_text) => `${family}: ${rule_text}`),
+  );
+  if (stale.length > 0) {
+    const lines = [...new Set(stale)].join("\n");
+    throw new Error(
+      `these names in families.json match no function (renamed, moved or inlined):\n${lines}`,
+    );
+  }
+}
+
 /**
  * The evaluator hooks and the functions the rules name, with their families. The linker makes one
  * function of two with the same code, so a function can have an export that belongs to nobody's
@@ -134,9 +174,9 @@ function guarded_entries(
 ): Map<string, string> {
   const entries = new Map<string, string>();
   for (const name of graph.table) {
-    const rust_family = EVALUATOR_HOOK.exec(readable_name(name))?.[1];
-    if (rust_family === undefined) continue;
-    const family = family_of_path(`eval::analysis::${rust_family}::`, rules);
+    const path = hook_path(name);
+    if (path === undefined) continue;
+    const family = family_of_path(path, rules);
     if (family === undefined) throw new Error(`No family module for hook ${name}`);
     entries.set(name, family);
   }
@@ -234,6 +274,7 @@ export function familyManifest(
     const roots = [...graph.exported, ...graph.table].filter((name) => !stops.has(name));
     return reachable(graph, roots, new Set(stops.keys()));
   };
+  check_rules_find_functions(graph, rules);
   const guarded = guarded_entries(graph, rules, joined_exports);
   const entries = new Map([...guarded, ...closure_entries(graph, rules, primary_of(guarded))]);
   const primary = primary_of(entries);
@@ -273,7 +314,7 @@ export function familyManifest(
       manifest.shared.get(name)?.push(family);
     }
   }
-  // A family without functions means its rules matched no name: the engine would wait for a
+  // The rules can match only functions that the primary keeps: the engine would wait for a
   // module that computes nothing.
   const empty = Object.keys(rules).filter((family) => !manifest.families.has(family));
   if (empty.length > 0) throw new Error(`no functions match the families ${empty.join(", ")}`);

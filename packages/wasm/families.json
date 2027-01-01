@@ -45,7 +45,7 @@
   },
   "lambda": {
     "paths": ["eval::analysis::lambda::"],
-    "entries": ["eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"]
+    "entries": ["eval::analysis::lambda::(evaluate|evaluate_matrix)_family$"]
   },
   "text": {
     "paths": [
@@ -126,7 +126,7 @@
       "^<sheetwrite_document::on_demand_object::OnDemandObject as sheetwrite_document::on_demand_object::OnDemand>::",
       "^core::ptr::drop_glue::<sheetwrite_document::on_demand_object::OnDemandObject>$",
       "^sheetwrite_document::(on_demand_object::read|rules::check_on_demand|document::on_demand_move::follow)_family$",
-      "^<{0,2}(sheetwrite_engine::store::object_formulas::|sheetwrite_document::document::(moved_formulas|moved_rules)::|dyn sheetwrite_document::formula::FormulaReferences>::)"
+      "^<{0,2}(sheetwrite_document::document::moved_formulas::|dyn sheetwrite_document::formula::FormulaReferences>::)"
     ]
   },
   "search": {
@@ -140,7 +140,7 @@
     "entries": [
       "^(__wbg_)?xlsx(export|cells)_",
       "workbook_cells::WorkbookCells as sheetwrite_wasm::cell_store::Reader>::before_change",
-      "^core::ptr::drop_glue::<sheetwrite_engine::files::xlsx::export::workbook_cells::WorkbookCells>"
+      "^core::ptr::drop_glue::<files::xlsx::export::workbook_cells::WorkbookCells>"
     ],
     "requires": ["xlsx"]
   },
