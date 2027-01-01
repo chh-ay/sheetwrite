@@ -34,7 +34,7 @@ use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::style::Style;
-use crate::style_runs::StyleRuns;
+use crate::style_runs::{StyleRuns, StylesByPlace};
 use crate::validation_rule::{AlertStyle, ValidationRule};
 
 /// As many as the largest sheet that the engine holds in memory.
@@ -259,13 +259,13 @@ impl Planner<'_> {
         };
         let added = self.workbook.add_styles(&styles.styles);
         let numbers = added.map_err(|reason| no_answer(EditAction::SetCellStyle, reason))?;
-        let style_at = |at| {
-            let place = styles.place(offset_in(target.area, at))?;
-            numbers.get(place).copied()
-        };
+        let of_cells = styles.places().map(|place| numbers.get(place?).copied());
+        let found = StyleRuns::new(target.area, of_cells);
+        let runs = found.ok_or_else(|| fault("the styles of written cells"))?;
+        let by_place = StylesByPlace::new(&runs);
 
         let action = EditAction::WriteCells;
-        let new = self.new_styles(&target, action, Some(CopiedStyles::Whole), &style_at);
+        let new = self.new_styles(&target, action, CopiedStyles::Whole, &by_place);
         let is_all_there = if let Some(CellInputs::Block(block)) = values {
             self.write_block(&target, block, new)?
         } else {

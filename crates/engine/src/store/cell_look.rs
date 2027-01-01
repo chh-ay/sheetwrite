@@ -1,5 +1,8 @@
 //! Which style a cell shows: its own, else that of its link on that of its column.
 
+use std::borrow::Cow;
+
+use sheetwrite_base::number_conversion::u64_from_usize;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
 use sheetwrite_document::{
     Color, DocumentObject, Font, ObjectScope, ObjectType, Rgb, SheetArea, SheetId, Style, StyleId,
@@ -7,6 +10,7 @@ use sheetwrite_document::{
 };
 
 use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,6 +25,12 @@ pub(in crate::store) struct AlikeCells {
     pub look: Look,
 }
 
+impl AlikeCells {
+    pub(in crate::store) fn cell_count(&self) -> u64 {
+        u64::from(self.area.lines(Axis::Row).count())
+    }
+}
+
 impl CellStore {
     pub(in crate::store) fn looks(&mut self, cells: &SheetArea, column: Col) -> Vec<AlikeCells> {
         let Some(sheet) = self.tabs.with_id(&cells.sheet_id) else {
@@ -31,40 +41,57 @@ impl CellStore {
             col: column,
             ..corner
         });
-        let is_stored = usize_from_u32(column.index()) < self.col_count(sheet.raw());
-        let row_count = if is_stored {
-            u32_from_usize(self.row_count(sheet.raw()))
+        let asked = Area::new(first, last);
+
+        // From below: what the column gives, the links on it, and the cells' own styles.
+        let row_count = u64::from(asked.lines(Axis::Row).count());
+        let linked = linked_cells(asked, &self.linked_areas(&cells.sheet_id, asked));
+        let mut of_link = None;
+        let beneath: Vec<_> = overlaps([(row_count, of_column)], linked)
+            .map(|(count, given, is_linked)| {
+                let mut as_link = || self.styles.changed(given, &link_style());
+                let shown = is_linked.then(|| *of_link.get_or_insert_with(&mut as_link));
+                (count, shown.unwrap_or(given))
+            })
+            .collect();
+        alike_cells(asked, overlaps(self.own_styles(sheet, asked), beneath))
+    }
+
+    /// Of one column, from the top: how many cells have a style of their own. Most of a sheet's
+    /// rows aren't stored, and have none.
+    fn own_styles(&self, sheet: SheetHandle, asked: Area) -> Vec<(u64, StyleId)> {
+        let cells = &self.sheets[sheet].cells;
+        let column = usize_from_u32(asked.first().col.index());
+        let rows = asked.lines(Axis::Row);
+        let end_of_stored = if column < cells.n_cols() {
+            u32_from_usize(cells.row_count())
         } else {
             0
         };
-        let mut looks: Vec<_> = (first.row.index()..row_count.min(last.row.index() + 1))
-            .map(|row| {
-                let place = (usize_from_u32(row), usize_from_u32(column.index()));
-                let cell = self.get_cell(sheet.raw(), place.0, place.1);
-                let own = StyleId::from_number(cell.style());
-                let shown = if own == StyleId::NOT_LISTED {
-                    of_column
-                } else {
-                    own
-                };
-                Look { own, shown }
-            })
-            .collect();
+        let stored_count = end_of_stored
+            .min(rows.last() + 1)
+            .saturating_sub(rows.first());
 
-        let asked = Area::new(first, last);
-        let linked = self.linked_areas(&cells.sheet_id, asked);
-        let mut of_link = of_column;
-        if !linked.is_empty() {
-            of_link = self.styles.changed(of_column, &link_style());
-            for &area in &linked {
-                show_as_link(&mut looks, asked, area, of_link);
+        let mut own = Vec::new();
+        if stored_count > 0 {
+            let first = usize_from_u32(rows.first());
+            let stored = first..=first + usize_from_u32(stored_count) - 1;
+            let styles: Cow<'_, [u32]> = match cells.dense_column(column) {
+                Some(dense) => dense.styles(stored).into(),
+                None => stored
+                    .map(|row| self.cell_style_id(sheet.raw(), row, column))
+                    .collect(),
+            };
+            for run in styles.chunk_by(|above, below| above == below) {
+                let style = run.first().copied().map(StyleId::from_number);
+                own.extend(style.map(|number| (u64_from_usize(run.len()), number)));
             }
         }
-
-        let mut alike = alike_cells(&looks, asked);
-        let below = first.row.index() + u32_from_usize(looks.len());
-        alike.extend(blank_cells(asked, below, &linked, [of_column, of_link]));
-        alike
+        if stored_count < rows.count() {
+            let blank_count = u64::from(rows.count() - stored_count);
+            own.push((blank_count, StyleId::NOT_LISTED));
+        }
+        own
     }
 
     /// What a cell without a format of its own shows there.
@@ -144,65 +171,83 @@ fn link_style() -> Style {
     }
 }
 
-fn show_as_link(looks: &mut [Look], asked: Area, linked: Area, of_link: StyleId) {
-    let start = usize_from_u32(linked.first().row.index() - asked.first().row.index());
-    let row_count = usize_from_u32(linked.lines(Axis::Row).count());
-
-    let rows = looks.iter_mut().skip(start).take(row_count);
-    for look in rows.filter(|look| look.own == StyleId::NOT_LISTED) {
-        look.shown = of_link;
-    }
-}
-
-/// `looks` has one for each row of `asked`, which is one column.
-fn alike_cells(looks: &[Look], asked: Area) -> Vec<AlikeCells> {
-    let mut start = asked.first().row.index();
-    looks
-        .chunk_by(|above, below| above == below)
-        .filter_map(|alike| {
-            let rows = Lines::new(Axis::Row, start, u32_from_usize(alike.len()))?;
-            start += rows.count();
-            Some(AlikeCells {
-                area: asked.with_lines(rows),
-                look: *alike.first()?,
-            })
-        })
-        .collect()
-}
-
-/// The rows of `asked` from `start` on, which the sheet doesn't store. There can be a million
-/// of them, so they are not looked up one by one.
-fn blank_cells(
+/// The cells of `asked`, which is one column, by what they have and what is beneath.
+fn alike_cells(
     asked: Area,
-    start: u32,
-    links: &[Area],
-    [of_column, of_link]: [StyleId; 2],
+    looks: impl Iterator<Item = (u64, StyleId, StyleId)>,
 ) -> Vec<AlikeCells> {
-    let part = |from: u32, end: u32, shown: StyleId| {
-        let rows = Lines::new(Axis::Row, from, end.checked_sub(from)?)?;
-        let own = StyleId::NOT_LISTED;
-        Some(AlikeCells {
-            area: asked.with_lines(rows),
-            look: Look { own, shown },
-        })
-    };
+    let mut alike: Vec<AlikeCells> = Vec::new();
+    let mut start = asked.first().row.index();
+    for (row_count, own, beneath) in looks {
+        let shown = if own == StyleId::NOT_LISTED {
+            beneath
+        } else {
+            own
+        };
+        let look = Look { own, shown };
+        let found = u32::try_from(row_count).ok();
+        let Some(rows) = found.and_then(|count| Lines::new(Axis::Row, start, count)) else {
+            continue;
+        };
+        start += rows.count();
+
+        let area = asked.with_lines(rows);
+        match alike.last_mut() {
+            // A link begins or ends beneath cells with a style of their own.
+            Some(above) if above.look == look => {
+                above.area = Area::new(above.area.first(), area.last());
+            }
+            _ => alike.push(AlikeCells { area, look }),
+        }
+    }
+    alike
+}
+
+/// Of one column, from the top: how many cells have a link, or none.
+fn linked_cells(asked: Area, links: &[Area]) -> Vec<(u64, bool)> {
     let mut linked: Vec<_> = links.iter().map(|area| area.lines(Axis::Row)).collect();
     linked.sort_unstable_by_key(|rows| rows.first());
 
     let mut cells = Vec::new();
-    let mut next = start;
+    let mut next = asked.first().row.index();
     for rows in linked {
         let from = rows.first().max(next);
         let end = rows.last() + 1;
         if from < end {
-            cells.extend(part(next, from, of_column));
-            cells.extend(part(from, end, of_link));
+            cells.push((u64::from(from - next), false));
+            cells.push((u64::from(end - from), true));
             next = end;
         }
     }
 
-    cells.extend(part(next, asked.last().row.index() + 1, of_column));
+    cells.push((u64::from(asked.last().row.index() + 1 - next), false));
     cells
+}
+
+/// Two lists of how many cells have something, about the same cells: how many have both.
+pub(in crate::store) fn overlaps<A: Copy, B: Copy>(
+    one: impl IntoIterator<Item = (u64, A)>,
+    other: impl IntoIterator<Item = (u64, B)>,
+) -> impl Iterator<Item = (u64, A, B)> {
+    let [mut left_of_one, mut left_of_other] = [0, 0];
+    let mut runs_of_one = one.into_iter().filter(|run| run.0 > 0);
+    let mut runs_of_other = other.into_iter().filter(|run| run.0 > 0);
+    let (mut of_one, mut of_other) = (None, None);
+    std::iter::from_fn(move || {
+        if left_of_one == 0 {
+            let (count, next) = runs_of_one.next()?;
+            (left_of_one, of_one) = (count, Some(next));
+        }
+        if left_of_other == 0 {
+            let (count, next) = runs_of_other.next()?;
+            (left_of_other, of_other) = (count, Some(next));
+        }
+
+        let count = left_of_one.min(left_of_other);
+        left_of_one -= count;
+        left_of_other -= count;
+        Some((count, of_one?, of_other?))
+    })
 }
 
 /// Each area by the part at its right side.
@@ -231,3 +276,6 @@ fn joined_rows(areas: impl Iterator<Item = Area>) -> Vec<Area> {
 
     joined
 }
+
+#[cfg(test)]
+mod tests;
