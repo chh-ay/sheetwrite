@@ -14,6 +14,9 @@ use crate::eval::*;
 use crate::store::circular::SpillLoop;
 use crate::types::CellKey;
 
+/// How many rounds a ring through sizes may take to come to rest.
+const TRIAL_ROUNDS: u32 = 10;
+
 /// The cells that a spill fills, and their values.
 pub(in crate::eval) type SpilledValues = (Option<CellRange>, Vec<Value>);
 
@@ -345,13 +348,14 @@ impl CellStore {
             for &id in chain {
                 self.take_back(id, affected, results);
             }
-            // What the group did without them doesn't count. One in the group itself is no
-            // reason: it starts again with the group, and would be found anew each time.
-            let waits = &results.spill_pass().waits;
-            let is_outside = |&id: &FormulaId| !waits.are_together(chain[0], id);
-            let group = waits.group_of(chain[0]);
-            if let Some(known) = group.filter(|_| beside.iter().all(is_outside)) {
-                self.run_group_again(known, affected, results);
+            // The loop ran without formulas that it reads, so nothing of that counts. One
+            // in the group itself is no reason: it starts again with the group, and would
+            // be found anew each time.
+            affected.extend(formulas.iter().copied());
+            let waits = &mut results.spill_pass().waits;
+            let (group, _) = waits.join(&formulas);
+            if !beside.iter().any(|&id| waits.are_together(chain[0], id)) {
+                self.run_group_again(group, affected, results);
             }
             results.run_first(chain[0], beside);
             return;
@@ -366,17 +370,62 @@ impl CellStore {
             formulas = known;
         }
         let open = self.open_loop(formulas, results);
-        let is_swept = !open.is_of_arrays && !results.spill_pass().waits.has_given_up;
-        if let Some(limits) = self.circular.limits().filter(|_| is_swept) {
-            self.sweep_spill_loop(open, limits, results);
+        let limits = if self.circular.is_iterating() {
+            self.circular.limits().filter(|_| !open.is_of_arrays)
+        } else {
+            self.trial_limits(&open)
+        };
+        let can_sweep = !results.spill_pass().waits.has_given_up;
+        if let Some(known) = limits.filter(|_| can_sweep) {
+            self.sweep_spill_loop(open, known, results);
             return;
         }
+        self.show_as_loop(open, affected, results);
+    }
+
+    /// Has the loop `open` show 0, and lists it.
+    fn show_as_loop(
+        &mut self,
+        open: OpenLoop,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) {
         for &id in &open.spills {
             self.give_up_cells(id, results.spill_pass());
             self.take_back(id, affected, results);
         }
         self.show_loop(&open, results);
         self.end_spill_loop(open, affected, results);
+    }
+
+    /// How long the loop `open` is swept without iteration, to see whether it comes to
+    /// rest: not at all, unless one of its spills has a size that only a run tells. A
+    /// constant, so that everybody sees the same.
+    fn trial_limits(&self, open: &OpenLoop) -> Option<IterationLimits> {
+        let is_open = |&id: &FormulaId| self.fillable_cells(id).is_none();
+        let has_open_size = open.has_array && open.spills.iter().any(is_open);
+        has_open_size.then(|| IterationLimits::new(TRIAL_ROUNDS, 0.0))?
+    }
+
+    /// Ends the sweeps of a ring without iteration. If it came to rest and its last sizes
+    /// no longer close it, it is no loop, and its formulas keep their values.
+    pub(in crate::eval) fn end_ring(
+        &mut self,
+        open: OpenLoop,
+        rests: bool,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        let mut formulas = FormulaWork::default();
+        formulas.extend(open.formulas.iter().copied());
+        if !rests || !self.loops_among(&formulas, LoopStart::Shown).is_empty() {
+            self.show_as_loop(open, affected, results);
+            return;
+        }
+        let waits = &mut results.spill_pass().waits;
+        waits.note_ended_loop();
+        waits.has_spill_loop = true;
+        self.send_readers_back(affected, results);
     }
 
     /// Lists the loop `open`, which shows its values now, and has its readers run.
