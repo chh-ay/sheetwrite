@@ -257,6 +257,7 @@ impl ProblemCode {
         })
     }
 
+    #[expect(clippy::too_many_lines, reason = "one table with a hint for each code")]
     #[must_use]
     pub const fn hint(self) -> &'static str {
         match self {

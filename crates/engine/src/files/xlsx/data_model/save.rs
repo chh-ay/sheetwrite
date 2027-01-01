@@ -353,53 +353,9 @@ fn add_unread(
     losses: &mut FileProblems,
 ) {
     for table in unread.tables {
-        let Some(known) = definitions
-            .tables
-            .iter_mut()
-            .find(|one| one.name == table.name)
-        else {
-            continue;
-        };
-        for column in table.calculated_columns {
-            let mut now = known.calculated_columns.iter();
-            if !now.any(|one| same_name(&one.name, &column.name)) {
-                // Its values aren't in the file in a form that can be read.
-                let what = format!("the calculated column {}[{}]", column.table, column.name);
-                lose(losses, &what);
-            }
-        }
-        for hierarchy in table.hierarchies {
-            let mut now = known.hierarchies.iter();
-            if now.any(|one| same_name(&one.name, &hierarchy.name)) {
-                continue;
-            }
-            let has_level = |level: &String| {
-                let name = ColumnName {
-                    table: table.name.clone(),
-                    column: level.clone(),
-                };
-                has_column(tables, &name)
-            };
-            if hierarchy.levels.iter().all(has_level) {
-                known.hierarchies.push(hierarchy);
-            } else {
-                let what = format!("the hierarchy {}[{}]", table.name, hierarchy.name);
-                lose(losses, &what);
-            }
-        }
-        if let (Some(column), None) = (table.date_column, &known.date_column) {
-            let name = ColumnName {
-                table: table.name.clone(),
-                column,
-            };
-            if has_column(tables, &name) {
-                known.date_column = Some(name.column);
-            } else {
-                lose(
-                    losses,
-                    &format!("the mark of the date table {}", table.name),
-                );
-            }
+        let mut known_tables = definitions.tables.iter_mut();
+        if let Some(known) = known_tables.find(|one| one.name == table.name) {
+            add_unread_of_table(table, tables, known, losses);
         }
     }
 
@@ -437,6 +393,47 @@ fn add_unread(
             definitions.measures.push(measure);
         } else {
             lose(losses, &format!("the measure {name}"));
+        }
+    }
+}
+
+fn add_unread_of_table(
+    unread: TableDefinition,
+    tables: &[PlannedTable],
+    known: &mut TableDefinition,
+    losses: &mut FileProblems,
+) {
+    let named = |column: String| ColumnName {
+        table: unread.name.clone(),
+        column,
+    };
+    for column in unread.calculated_columns {
+        let mut now = known.calculated_columns.iter();
+        if !now.any(|one| same_name(&one.name, &column.name)) {
+            // Its values aren't in the file in a form that can be read.
+            let what = format!("the calculated column {}", named(column.name));
+            lose(losses, &what);
+        }
+    }
+    for hierarchy in unread.hierarchies {
+        let mut now = known.hierarchies.iter();
+        if now.any(|one| same_name(&one.name, &hierarchy.name)) {
+            continue;
+        }
+        let mut levels = hierarchy.levels.iter();
+        if levels.all(|level| has_column(tables, &named(level.clone()))) {
+            known.hierarchies.push(hierarchy);
+        } else {
+            lose(losses, &format!("the hierarchy {}", named(hierarchy.name)));
+        }
+    }
+    if let (Some(column), None) = (unread.date_column, &known.date_column) {
+        let marked = named(column);
+        if has_column(tables, &marked) {
+            known.date_column = Some(marked.column);
+        } else {
+            let what = format!("the mark of the date table {}", marked.table);
+            lose(losses, &what);
         }
     }
 }

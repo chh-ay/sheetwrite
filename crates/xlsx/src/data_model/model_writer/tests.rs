@@ -91,6 +91,19 @@ fn heads(names: &[&str], columns: &[PackedColumn]) -> Vec<(String, StoredColumnT
         .collect()
 }
 
+fn written(model: &NewModel<'_>, rows: &[&[PackedColumn]]) -> ModelReader<Vec<u8>> {
+    let rows_of = |place: ColumnPlace| Ok(Cow::Borrowed(&rows[place.table][place.column]));
+    let mut part = Vec::new();
+    let built = model.build(&rows_of).unwrap();
+    built
+        .write_to(|bytes| {
+            part.extend_from_slice(bytes);
+            Ok(())
+        })
+        .unwrap();
+    ModelReader::open(part, &Limits::default()).unwrap()
+}
+
 #[test]
 fn a_written_model_reads_back_as_it_was() {
     let known = definitions();
@@ -131,19 +144,7 @@ fn a_written_model_reads_back_as_it_was() {
         }],
     };
     let stored = [sales.as_slice(), &regions];
-    let rows_of = |place: ColumnPlace| Ok(Cow::Borrowed(&stored[place.table][place.column]));
-    let written = |model: &NewModel<'_>| {
-        let mut part = Vec::new();
-        let built = model.build(&rows_of).unwrap();
-        built
-            .write_to(|bytes| {
-                part.extend_from_slice(bytes);
-                Ok(())
-            })
-            .unwrap();
-        ModelReader::open(part, &Limits::default()).unwrap()
-    };
-    let mut reader = written(&model);
+    let mut reader = written(&model, &stored);
     let (read, left_out) = reader.definitions().unwrap();
     assert_eq!(read, known);
     assert!(left_out.is_empty(), "{left_out:?}");
@@ -167,10 +168,11 @@ fn a_written_model_reads_back_as_it_was() {
         }
     }
 
-    let other = written(&NewModel {
+    let other_id = NewModel {
         id: 0x0b00_0000_0000_4000_8000_0000_0000_0000,
         ..model
-    });
+    };
+    let other = written(&other_id, &stored);
     let mut shared = ids_of(&reader);
     shared.retain(|id| ids_of(&other).contains(id));
     let query_id = "0A000000-0000-4000-8000-000000000001".to_owned();
