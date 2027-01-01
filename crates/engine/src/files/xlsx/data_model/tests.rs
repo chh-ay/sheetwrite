@@ -1,8 +1,10 @@
 use sheetwrite_document::{
-    DaxFormula, HierarchyLevels, MadeBy, ModelColumn, ModelName, ObjectChange, ObjectChanges,
+    CalculatedColumn, DateTable, DaxFormula, Hierarchy, HierarchyLevels, MadeBy, Measure,
+    ModelColumn, ModelName, ObjectChange, ObjectChanges, ObjectScope, OnDemandObject, Relationship,
 };
 use sheetwrite_xlsx::{ColumnName, FormulaDefinition, RelationshipDefinition};
 
+use super::objects::{ExcelObject, ModelObject};
 use super::save::for_excel::definitions_for_excel;
 use super::*;
 
@@ -46,72 +48,61 @@ fn tables() -> Vec<ModelTable> {
     ]
 }
 
-fn objects() -> ModelObjects {
-    ModelObjects {
-        relationships: vec![Relationship {
-            id: id("mine"),
-            foreign_key: column("t1", "c0"),
-            primary_key: column("t2", "c0"),
-            is_inactive: true,
-        }],
-        measures: vec![Measure {
-            id: id("measure-1"),
-            name: name("Total"),
-            table_id: id("t2"),
-            formula: dax("=VAR Loaded2 = 1 RETURN SUMX(Loaded, Loaded2) + COUNTA(Loaded[Area])"),
-            position: 0,
-        }],
-        calculated_columns: vec![CalculatedColumn {
-            id: id("double"),
-            name: name("Double"),
-            table_id: id("t1"),
-            formula: dax("=Sales[Units] * 2"),
-            position: 0,
-        }],
-        date_tables: vec![DateTable {
-            id: id("t2"),
-            column_id: ColumnId::new("c1").unwrap(),
-        }],
-        hierarchies: vec![Hierarchy {
-            id: id("places"),
-            name: name("Places"),
-            table_id: id("t1"),
-            levels: HierarchyLevels::new(vec![
-                ColumnId::new("c0").unwrap(),
-                ColumnId::new("double").unwrap(),
-            ])
-            .unwrap(),
-        }],
-    }
+fn places(own_name: &str) -> OnDemandObject {
+    let levels = ["c0", "double"].map(|level| ColumnId::new(level).unwrap());
+    OnDemandObject::Hierarchy(Hierarchy {
+        id: id("places"),
+        name: name(own_name),
+        table_id: id("t1"),
+        levels: HierarchyLevels::new(levels.to_vec()).unwrap(),
+    })
 }
 
 /// What this program saved beside Excel's model.
 fn saved() -> Document {
-    let ModelObjects {
-        relationships,
-        measures,
-        calculated_columns,
-        date_tables,
-        hierarchies,
-    } = objects();
-    let objects = relationships
-        .into_iter()
-        .map(OnDemandObject::Relationship)
-        .chain(measures.into_iter().map(OnDemandObject::Measure))
-        .chain(
-            calculated_columns
-                .into_iter()
-                .map(OnDemandObject::CalculatedColumn),
-        )
-        .chain(date_tables.into_iter().map(OnDemandObject::DateTable))
-        .chain(hierarchies.into_iter().map(OnDemandObject::Hierarchy));
+    let mut document = Document::default();
+    let total = "=VAR Loaded2 = 1 RETURN SUMX(Loaded, Loaded2) + COUNTA(Loaded[Area])";
+    put(
+        &mut document,
+        vec![
+            OnDemandObject::CalculatedColumn(CalculatedColumn {
+                id: id("double"),
+                name: name("Double"),
+                table_id: id("t1"),
+                formula: dax("=Sales[Units] * 2"),
+                position: 0,
+            }),
+            places("Places"),
+            OnDemandObject::DateTable(DateTable {
+                id: id("t2"),
+                column_id: ColumnId::new("c1").unwrap(),
+            }),
+            OnDemandObject::Relationship(Relationship {
+                id: id("mine"),
+                foreign_key: column("t1", "c0"),
+                primary_key: column("t2", "c0"),
+                is_inactive: true,
+            }),
+            OnDemandObject::Measure(Measure {
+                id: id("measure-1"),
+                name: name("Total"),
+                table_id: id("t2"),
+                formula: dax(total),
+                position: 0,
+            }),
+        ],
+    );
+    document
+}
+
+fn put(document: &mut Document, objects: Vec<OnDemandObject>) {
     let changes = objects
+        .into_iter()
         .map(|object| ObjectChange::Put {
             scope: ObjectScope::Workbook,
             object: object.into(),
         })
         .collect();
-    let mut document = Document::default();
     document
         .change_tabs_and_objects(
             Vec::new(),
@@ -119,7 +110,6 @@ fn saved() -> Document {
             MadeBy::ThisPerson,
         )
         .unwrap();
-    document
 }
 
 fn messages(problems: &[Problem]) -> Vec<&str> {
@@ -129,27 +119,28 @@ fn messages(problems: &[Problem]) -> Vec<&str> {
 #[test]
 fn a_model_comes_back_from_the_names_of_a_file_as_it_was() {
     let tables = tables();
-    let written = definitions_for_excel(&objects(), &tables).unwrap();
+    let saved = saved();
+    let written = definitions_for_excel(&ModelObject::all(&saved), &tables).unwrap();
     assert_eq!(
         written.measures[0].formula,
         "VAR Loaded2 = 1 RETURN SUMX('Größe', Loaded2) + COUNTA('Größe'[Area])"
     );
 
-    let read = read_model(&written, &tables, &saved());
-    assert_eq!(ModelObjects::of(&read.document), objects());
+    let read = read_model(&written, &tables, &saved);
+    let objects = ModelObject::all(&read.document);
+    assert_eq!(objects, ModelObject::all(&saved));
     assert_eq!(messages(&read.problems), [""; 0]);
 }
 
 #[test]
 fn saved_objects_of_tables_that_excel_does_not_know_stay() {
     // Excel's model has only `Loaded`, whose mark as a date table somebody removed there.
-    let read = read_model(&Definitions::default(), &tables()[1..], &saved());
+    let (definitions, tables, saved) = (Definitions::default(), tables(), saved());
+    let read = read_model(&definitions, &tables[1..], &saved);
 
-    let expected = ModelObjects {
-        date_tables: Vec::new(),
-        ..objects()
-    };
-    assert_eq!(ModelObjects::of(&read.document), expected);
+    let mut expected = ModelObject::all(&saved);
+    expected.retain(|object| !matches!(object, ModelObject::DateTable(_)));
+    assert_eq!(ModelObject::all(&read.document), expected);
     assert_eq!(messages(&read.problems), [""; 0]);
 }
 
@@ -184,13 +175,16 @@ fn an_object_of_a_file_that_cannot_be_used_costs_only_itself() {
         ],
         ..Definitions::default()
     };
-    let read = read_model(&definitions, &tables(), &saved());
+    let (tables, saved) = (tables(), saved());
+    let read = read_model(&definitions, &tables, &saved);
 
     // `measure-1` was saved beside the model, which doesn't have it.
-    let measures: Vec<_> = ModelObjects::of(&read.document)
-        .measures
-        .iter()
-        .map(|one| one.id.as_str().to_owned() + one.formula.as_str())
+    let measures: Vec<_> = ModelObject::all(&read.document)
+        .into_iter()
+        .filter_map(|object| match object {
+            ModelObject::Measure(one) => Some(one.id.as_str().to_owned() + one.formula.as_str()),
+            _ => None,
+        })
         .filter(|one| !one.starts_with("measure-1"))
         .collect();
     assert_eq!(
@@ -205,37 +199,39 @@ fn an_object_of_a_file_that_cannot_be_used_costs_only_itself() {
             "The measure Odd uses the function NOSUCHFUNCTION, which isn't available here, so it was left out.",
         ]
     );
-    let unread = &definitions.relationships;
+    let relationships = &definitions.relationships;
     assert_eq!(
-        read.unread.relationships,
-        [unread[0].clone(), unread[2].clone()]
+        read.unread,
+        [
+            ExcelObject::Relationship(&relationships[0]),
+            ExcelObject::Relationship(&relationships[2]),
+            ExcelObject::Measure(&definitions.measures[1]),
+        ]
     );
-    assert_eq!(read.unread.measures, [definitions.measures[1].clone()]);
 }
 
 #[test]
 fn everything_that_excel_cannot_hold_is_told() {
-    let mut model = objects();
-    let mut tables = tables();
+    let (mut tables, mut model) = (tables(), saved());
     tables[0].columns[1].name = "Units/day".to_owned();
-    model.measures.push(Measure {
+    let region = OnDemandObject::Measure(Measure {
         id: id("m2"),
         name: name("region"),
         table_id: id("t1"),
         formula: dax("=COUNTROWS('Gone')"),
         position: 1,
     });
-    model.hierarchies[0].name = name("In $");
+    put(&mut model, vec![region, places("In $")]);
 
-    let refused = definitions_for_excel(&model, &tables).unwrap_err();
+    let refused = definitions_for_excel(&ModelObject::all(&model), &tables).unwrap_err();
     assert_eq!(
         messages(&refused),
         [
             "Units/day has a character that Excel doesn't take there, so Excel's data model can't hold it.",
-            "region is also the name of a column, so Excel's data model can't hold it.",
             "In $ has a dollar sign in its name or in a level's, so Excel's data model can't hold it.",
+            "region is also the name of a column, so Excel's data model can't hold it.",
             "region names Gone, which isn't a table, so Excel's data model can't hold it.",
         ]
     );
-    assert_eq!(refused[1].object.as_ref().unwrap().id, id("m2"));
+    assert_eq!(refused[2].object.as_ref().unwrap().id, id("m2"));
 }

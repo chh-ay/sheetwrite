@@ -1,46 +1,56 @@
 //! Finds the tables and columns that the definitions of an Excel file name.
 
+use std::fmt;
+
 use sheetwrite_document::{
-    CalculatedColumn, ColumnId, DateTable, DaxFormula, Document, DocumentObject, DocumentRefusal,
-    Hierarchy, HierarchyLevels, MadeBy, Measure, ModelColumn, ModelName, ObjectChange,
-    ObjectChanges, ObjectId, ObjectRefusal, ObjectScope, ObjectType, OnDemandObject, Problem,
-    ProblemCode, Relationship,
+    CalculatedColumn, ColumnId, DateTable, DaxFormula, Document, DocumentRefusal, Hierarchy,
+    HierarchyLevels, MadeBy, Measure, ModelColumn, ModelName, ObjectChange, ObjectChanges,
+    ObjectId, ObjectRefusal, ObjectScope, ObjectType, OnDemandObject, Problem, ProblemCode,
+    Relationship,
 };
 use sheetwrite_xlsx::{
     ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, RelationshipDefinition,
-    TableDefinition,
 };
 
-use super::{checked_dax, objects_of, ModelTable, MODEL_TYPES, UNREADABLE_DAX};
+use super::objects::{calculated_column, ExcelObject, ModelObject};
+use super::{checked_dax, ModelTable, UNREADABLE_DAX};
 use crate::calc::same_name;
 use crate::dax::names::DaxName;
 use crate::dax::with_dax_names;
 
 /// The model of a file. An object that can't be used costs only itself.
 #[derive(Debug, Default)]
-pub(super) struct ReadModel {
+pub(super) struct ReadModel<'a> {
     /// Has the objects and nothing else. Its rules decide what can be used.
     pub(super) document: Document,
     /// What can't be used, as the file has it. A file that is written anew has to have it again.
-    pub(super) unread: Definitions,
+    pub(super) unread: Vec<ExcelObject<'a>>,
     /// Why, for each of them.
     pub(super) problems: Vec<Problem>,
 }
 
 /// `saved` has what this program saved beside Excel's model: from there an object has its old id,
 /// and what Excel's model can't say anything about stays.
-pub(super) fn read_model(
-    definitions: &Definitions,
-    tables: &[ModelTable],
-    saved: &Document,
-) -> ReadModel {
+pub(super) fn read_model<'a>(
+    definitions: &'a Definitions,
+    tables: &'a [ModelTable],
+    saved: &'a Document,
+) -> ReadModel<'a> {
     let mut reader = FromExcel {
         tables,
         saved,
         read: ReadModel::default(),
     };
-    reader.read(definitions);
-    reader.keep_unknown_to_excel(definitions);
+    for (position, found) in ExcelObject::all(definitions) {
+        if !reader.put(reader.object(found, position), &found) {
+            reader.read.unread.push(found);
+        }
+    }
+    for object in ModelObject::all(saved) {
+        if !reader.is_known_to_excel(object, definitions) {
+            reader.put(Ok(object.to_object()), &object);
+        }
+    }
     reader.read
 }
 
@@ -50,106 +60,40 @@ type Translated<T> = Result<T, String>;
 struct FromExcel<'a> {
     tables: &'a [ModelTable],
     saved: &'a Document,
-    read: ReadModel,
+    read: ReadModel<'a>,
 }
 
 impl FromExcel<'_> {
-    fn read(&mut self, definitions: &Definitions) {
-        // Hierarchies can name calculated columns, so those come first.
-        for table in &definitions.tables {
-            let mut unread = TableDefinition {
-                name: table.name.clone(),
-                ..TableDefinition::default()
-            };
-            for (position, column) in (0..).zip(&table.calculated_columns) {
-                let what = format!("The calculated column {}[{}]", column.table, column.name);
-                if !self.put(self.calculated_column(column, position), &what) {
-                    unread.calculated_columns.push(column.clone());
-                }
-            }
-            self.read.unread.tables.push(unread);
+    fn object(&self, found: ExcelObject<'_>, position: u32) -> Translated<OnDemandObject> {
+        match found {
+            ExcelObject::CalculatedColumn(column) => self.calculated_column(column, position),
+            ExcelObject::Hierarchy(table, hierarchy) => self.hierarchy(table, hierarchy),
+            ExcelObject::DateTable(table, column) => self.date_table(table, column),
+            ExcelObject::Relationship(relationship) => self.relationship(relationship),
+            ExcelObject::Measure(measure) => self.measure(measure, position),
         }
+    }
 
-        for (index, table) in definitions.tables.iter().enumerate() {
-            for hierarchy in &table.hierarchies {
-                let what = format!("The hierarchy {}[{}]", table.name, hierarchy.name);
-                if !self.put(self.hierarchy(&table.name, hierarchy), &what) {
-                    let unread = &mut self.read.unread.tables[index];
-                    unread.hierarchies.push(hierarchy.clone());
-                }
+    /// If Excel's model has the table of a saved object and not the object, somebody deleted it
+    /// in Excel. A measure stays, because an older version may have saved it only beside the model.
+    fn is_known_to_excel(&self, saved: ModelObject<'_>, definitions: &Definitions) -> bool {
+        let has_table = |id: &ObjectId| self.tables.iter().any(|table| table.id == *id);
+        match saved {
+            ModelObject::CalculatedColumn(one) => has_table(&one.table_id),
+            ModelObject::Hierarchy(one) => has_table(&one.table_id),
+            ModelObject::DateTable(one) => has_table(&one.id),
+            ModelObject::Relationship(one) => {
+                has_table(&one.foreign_key.table_id) && has_table(&one.primary_key.table_id)
             }
-            if let Some(column) = &table.date_column {
-                let what = format!("The mark of the date table {}", table.name);
-                if !self.put(self.date_table(&table.name, column), &what) {
-                    self.read.unread.tables[index].date_column = Some(column.clone());
-                }
-            }
-        }
-        for relationship in &definitions.relationships {
-            let (foreign, primary) = (&relationship.foreign_key, &relationship.primary_key);
-            let what = format!("The relationship from {foreign} to {primary}");
-            if !self.put(self.relationship(relationship), &what) {
-                self.read.unread.relationships.push(relationship.clone());
-            }
-        }
-        for (position, measure) in (0..).zip(&definitions.measures) {
-            let what = format!("The measure {}", measure.name);
-            if !self.put(self.measure(measure, position), &what) {
-                self.read.unread.measures.push(measure.clone());
+            ModelObject::Measure(one) => {
+                let mut measures = definitions.measures.iter();
+                measures.any(|known| same_name(one.name.as_str(), &known.name))
             }
         }
     }
 
-    /// Adds the saved objects of tables that Excel's model doesn't have. If it has the table,
-    /// somebody deleted the object in Excel. A measure stays in both cases, because an older
-    /// version may have saved it only beside the model.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "the model has no other types"
-    )]
-    fn keep_unknown_to_excel(&mut self, definitions: &Definitions) {
-        let tables = self.tables;
-        let is_unknown = |id: &ObjectId| tables.iter().all(|table| table.id != *id);
-        let has_measure = |name: &str| {
-            let mut measures = definitions.measures.iter();
-            measures.any(|one| same_name(name, &one.name))
-        };
-        for object in MODEL_TYPES
-            .into_iter()
-            .flat_map(|object_type| objects_of(self.saved, object_type))
-            .filter_map(DocumentObject::on_demand)
-        {
-            let (stays, what) = match object {
-                OnDemandObject::CalculatedColumn(one) => (
-                    is_unknown(&one.table_id),
-                    format!("The calculated column {}", one.name.as_str()),
-                ),
-                OnDemandObject::Hierarchy(one) => (
-                    is_unknown(&one.table_id),
-                    format!("The hierarchy {}", one.name.as_str()),
-                ),
-                OnDemandObject::DateTable(one) => (
-                    is_unknown(&one.id),
-                    format!("The mark of the date table {}", one.id.as_str()),
-                ),
-                OnDemandObject::Relationship(one) => (
-                    is_unknown(&one.foreign_key.table_id) || is_unknown(&one.primary_key.table_id),
-                    format!("The relationship {}", one.id.as_str()),
-                ),
-                OnDemandObject::Measure(one) => (
-                    !has_measure(one.name.as_str()),
-                    format!("The measure {}", one.name.as_str()),
-                ),
-                _ => continue,
-            };
-            if stays {
-                self.put(Ok(object.clone()), &what);
-            }
-        }
-    }
-
-    /// Notes why an object can't be used. `what` is its name for a person.
-    fn put(&mut self, object: Translated<OnDemandObject>, what: &str) -> bool {
+    /// Notes why an object can't be used.
+    fn put(&mut self, object: Translated<OnDemandObject>, what: &dyn fmt::Display) -> bool {
         let put = object.and_then(|object| {
             let change = ObjectChange::Put {
                 scope: ObjectScope::Workbook,
@@ -162,7 +106,7 @@ impl FromExcel<'_> {
                 .map_err(|refusal| reason(&refusal).to_owned())
         });
         if let Err(why) = &put {
-            let message = format!("{what} {why}, so it was left out.");
+            let message = format!("The {what} {why}, so it was left out.");
             let problem = Problem::new(ProblemCode::ModelObjectNotLoaded, message);
             self.read.problems.push(problem);
         }
@@ -176,7 +120,7 @@ impl FromExcel<'_> {
     ) -> Translated<OnDemandObject> {
         let table_id = self.table(&column.table)?.id.clone();
         let id = self.id_of(ObjectType::CalculatedColumn, "calculated-column", |saved| {
-            matches!(saved, OnDemandObject::CalculatedColumn(one)
+            matches!(saved, ModelObject::CalculatedColumn(one)
                 if one.table_id == table_id && one.name.as_str() == column.name)
         })?;
         Ok(OnDemandObject::CalculatedColumn(CalculatedColumn {
@@ -190,7 +134,7 @@ impl FromExcel<'_> {
 
     fn measure(&self, measure: &FormulaDefinition, position: u32) -> Translated<OnDemandObject> {
         let id = self.id_of(ObjectType::Measure, "measure", |saved| {
-            matches!(saved, OnDemandObject::Measure(one)
+            matches!(saved, ModelObject::Measure(one)
                 if same_name(one.name.as_str(), &measure.name))
         })?;
         Ok(OnDemandObject::Measure(Measure {
@@ -206,7 +150,7 @@ impl FromExcel<'_> {
         let foreign_key = self.column(&relationship.foreign_key)?;
         let primary_key = self.column(&relationship.primary_key)?;
         let id = self.id_of(ObjectType::Relationship, "relationship", |saved| {
-            matches!(saved, OnDemandObject::Relationship(one)
+            matches!(saved, ModelObject::Relationship(one)
                 if one.foreign_key == foreign_key && one.primary_key == primary_key)
         })?;
         Ok(OnDemandObject::Relationship(Relationship {
@@ -235,7 +179,7 @@ impl FromExcel<'_> {
         let columns = levels.map(|level| self.column_of(table, level));
         let columns = columns.collect::<Translated<Vec<_>>>()?;
         let id = self.id_of(ObjectType::Hierarchy, "hierarchy", |saved| {
-            matches!(saved, OnDemandObject::Hierarchy(one)
+            matches!(saved, ModelObject::Hierarchy(one)
                 if one.table_id == table.id && one.name.as_str() == hierarchy.name)
         })?;
         Ok(OnDemandObject::Hierarchy(Hierarchy {
@@ -263,12 +207,9 @@ impl FromExcel<'_> {
     fn column_of(&self, table: &ModelTable, name: &str) -> Translated<ColumnId> {
         let of_table = table.columns.iter().find(|one| one.name == name);
         let calculated = || {
-            let mut columns = objects_of(&self.read.document, ObjectType::CalculatedColumn);
-            let found = columns.find(|object| {
-                matches!(object.on_demand(), Some(OnDemandObject::CalculatedColumn(one))
-                    if one.table_id == table.id && one.name.as_str() == name)
-            })?;
-            ColumnId::new(found.id().as_str())
+            let columns = ModelObject::of_type(&self.read.document, ObjectType::CalculatedColumn);
+            let found = calculated_column(columns, &table.id, |one| one.name.as_str() == name)?;
+            ColumnId::new(found.id.as_str())
         };
         let id = of_table.map(|one| one.id.clone()).or_else(calculated);
         id.ok_or_else(|| "names a column that isn't there".to_owned())
@@ -292,17 +233,17 @@ impl FromExcel<'_> {
         &self,
         object_type: ObjectType,
         kind: &str,
-        is_it: impl Fn(&OnDemandObject) -> bool,
+        is_it: impl Fn(ModelObject<'_>) -> bool,
     ) -> Translated<ObjectId> {
-        let mut saved = objects_of(self.saved, object_type);
-        if let Some(known) = saved.find(|object| object.on_demand().is_some_and(&is_it)) {
+        let mut saved = ModelObject::of_type(self.saved, object_type);
+        if let Some(known) = saved.find(|object| is_it(*object)) {
             return Ok(known.id().clone());
         }
 
         let is_free = |id: &ObjectId| {
             let mut known = [self.saved, &self.read.document]
                 .into_iter()
-                .flat_map(|document| objects_of(document, object_type));
+                .flat_map(|document| ModelObject::of_type(document, object_type));
             known.all(|object| object.id() != id)
         };
         let mut ids = (1_u32..).filter_map(|number| ObjectId::new(&format!("{kind}-{number}")));

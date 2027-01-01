@@ -1,8 +1,8 @@
 //! Writes the objects of a workbook's data model with the names that they have in Excel's.
 
 use sheetwrite_document::{
-    CalculatedColumn, ColumnId, DaxFormula, Measure, ModelColumn, ObjectId, ObjectType, Problem,
-    ProblemCode, ProblemObject,
+    CalculatedColumn, ColumnId, DateTable, DaxFormula, Hierarchy, Measure, ModelColumn, ObjectId,
+    ObjectType, Problem, ProblemCode, ProblemObject, Relationship,
 };
 use sheetwrite_xlsx::{
     ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, RelationshipDefinition,
@@ -12,56 +12,44 @@ use sheetwrite_xlsx::{
 use crate::calc::same_name;
 use crate::dax::names::DaxName;
 use crate::dax::with_dax_names;
-use crate::files::xlsx::data_model::{checked_dax, ModelObjects, ModelTable};
+use crate::files::xlsx::data_model::objects::{calculated_column, ModelObject};
+use crate::files::xlsx::data_model::{checked_dax, ModelTable};
 
 /// Characters that the names of Excel's files inside the model can't have.
 const NOT_IN_FILE_NAMES: [char; 10] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|', '.'];
 
 /// The model in the file's names, or everything that Excel can't hold. A part of a model could give
 /// other numbers in Excel without an error, so it's all or nothing.
-pub(crate) fn definitions_for_excel(
-    objects: &ModelObjects,
+pub(in crate::files::xlsx::data_model) fn definitions_for_excel(
+    objects: &[ModelObject<'_>],
     tables: &[ModelTable],
 ) -> Result<Definitions, Vec<Problem>> {
+    let named = tables.iter().map(|table| TableDefinition {
+        name: table.excel_name.clone(),
+        ..TableDefinition::default()
+    });
     let mut writer = ForExcel {
         tables,
-        calculated_columns: &objects.calculated_columns,
+        objects,
+        written: Definitions {
+            tables: named.collect(),
+            ..Definitions::default()
+        },
         problems: Vec::new(),
     };
     writer.check_tables();
-    writer.check_measure_names(&objects.measures);
-
-    let mut definitions = Definitions::default();
-    for table in tables {
-        definitions.tables.push(writer.table(table, objects));
-    }
-    for one in &objects.relationships {
-        let keys = writer
-            .full_name(&one.foreign_key)
-            .zip(writer.full_name(&one.primary_key));
-        let subject = Subject::new(ObjectType::Relationship, &one.id, "A relationship");
-        let named = keys.ok_or("names a table or a column that isn't there");
-        if let Some((foreign_key, primary_key)) = writer.allowed(subject, named) {
-            definitions.relationships.push(RelationshipDefinition {
-                foreign_key,
-                primary_key,
-                is_inactive: one.is_inactive,
-            });
+    for object in objects {
+        match object {
+            ModelObject::CalculatedColumn(one) => writer.calculated_column(one),
+            ModelObject::Hierarchy(one) => writer.hierarchy(one),
+            ModelObject::DateTable(one) => writer.date_table(one),
+            ModelObject::Relationship(one) => writer.relationship(one),
+            ModelObject::Measure(one) => writer.measure(one),
         }
-    }
-    for one in &objects.measures {
-        let subject = Subject::new(ObjectType::Measure, &one.id, one.name.as_str());
-        let table = tables.iter().find(|table| table.id == one.table_id);
-        let found = table.ok_or("belongs to a table that isn't there");
-        let Some(table) = writer.allowed(subject, found) else {
-            continue;
-        };
-        let formula = writer.formula(table, subject, &one.formula);
-        definitions.measures.extend(formula);
     }
 
     if writer.problems.is_empty() {
-        Ok(definitions)
+        Ok(writer.written)
     } else {
         Err(writer.problems)
     }
@@ -69,7 +57,8 @@ pub(crate) fn definitions_for_excel(
 
 struct ForExcel<'a> {
     tables: &'a [ModelTable],
-    calculated_columns: &'a [CalculatedColumn],
+    objects: &'a [ModelObject<'a>],
+    written: Definitions,
     problems: Vec<Problem>,
 }
 
@@ -91,7 +80,7 @@ impl<'a> Subject<'a> {
     }
 }
 
-impl ForExcel<'_> {
+impl<'a> ForExcel<'a> {
     /// Notes why Excel can't hold an object. The error is the rest of a sentence about it.
     fn allowed<T>(
         &mut self,
@@ -144,68 +133,93 @@ impl ForExcel<'_> {
         );
     }
 
-    /// Excel says that the whole model is damaged if a measure has the name of a column. The
-    /// document's rules know only the names of the calculated ones.
-    fn check_measure_names(&mut self, measures: &[Measure]) {
-        for measure in measures {
-            let name = measure.name.as_str();
-            let mut columns = self.tables.iter().flat_map(|table| &table.columns);
-            let is_column = columns.any(|one| same_name(&one.name, name));
-            let subject = Subject::new(ObjectType::Measure, &measure.id, name);
-            self.refuse_if(is_column, subject, "is also the name of a column");
+    /// With its place. `None` for a table that Excel doesn't get, which is told by itself.
+    fn table(&self, id: &ObjectId) -> Option<(usize, &'a ModelTable)> {
+        let mut tables = self.tables.iter().enumerate();
+        tables.find(|(_, table)| table.id == *id)
+    }
+
+    fn calculated_column(&mut self, one: &CalculatedColumn) {
+        let Some((place, table)) = self.table(&one.table_id) else {
+            return;
+        };
+        let subject = Subject::new(ObjectType::CalculatedColumn, &one.id, one.name.as_str());
+        self.check_name(subject);
+        let formula = self.formula(table, subject, &one.formula);
+        self.written.tables[place]
+            .calculated_columns
+            .extend(formula);
+    }
+
+    fn hierarchy(&mut self, one: &Hierarchy) {
+        let Some((place, table)) = self.table(&one.table_id) else {
+            return;
+        };
+        let name = one.name.as_str();
+        let subject = Subject::new(ObjectType::Hierarchy, &one.id, name);
+        self.check_name(subject);
+        // A level whose column is gone is skipped, as everywhere.
+        let levels = one.levels.as_slice().iter();
+        let levels: Vec<String> = levels
+            .filter_map(|level| self.column_name(table, level))
+            .collect();
+        // Excel lists the levels between dollar signs.
+        let has_dollar = name.contains('$') || levels.iter().any(|one| one.contains('$'));
+        let reason = "has a dollar sign in its name or in a level's";
+        self.refuse_if(has_dollar, subject, reason);
+        if !levels.is_empty() {
+            let hierarchies = &mut self.written.tables[place].hierarchies;
+            hierarchies.push(HierarchyDefinition {
+                name: name.to_owned(),
+                levels,
+            });
         }
     }
 
-    fn table(&mut self, table: &ModelTable, objects: &ModelObjects) -> TableDefinition {
-        let mut definition = TableDefinition {
-            name: table.excel_name.clone(),
-            ..TableDefinition::default()
+    fn date_table(&mut self, one: &DateTable) {
+        let Some((place, table)) = self.table(&one.id) else {
+            return;
         };
-        // They are in the order of their positions.
-        for one in &objects.calculated_columns {
-            if one.table_id == table.id {
-                let name = one.name.as_str();
-                let subject = Subject::new(ObjectType::CalculatedColumn, &one.id, name);
-                self.check_name(subject);
-                let formula = self.formula(table, subject, &one.formula);
-                definition.calculated_columns.extend(formula);
-            }
+        let subject = Subject::new(ObjectType::DateTable, &one.id, &table.excel_name);
+        let column = self.column_name(table, &one.column_id);
+        let named = column.ok_or("is marked by a column that isn't there");
+        self.written.tables[place].date_column = self.allowed(subject, named);
+    }
+
+    fn relationship(&mut self, one: &Relationship) {
+        let keys = self
+            .full_name(&one.foreign_key)
+            .zip(self.full_name(&one.primary_key));
+        let subject = Subject::new(ObjectType::Relationship, &one.id, "A relationship");
+        let named = keys.ok_or("names a table or a column that isn't there");
+        if let Some((foreign_key, primary_key)) = self.allowed(subject, named) {
+            self.written.relationships.push(RelationshipDefinition {
+                foreign_key,
+                primary_key,
+                is_inactive: one.is_inactive,
+            });
         }
-        if let Some(mark) = objects.date_tables.iter().find(|one| one.id == table.id) {
-            let subject = Subject::new(ObjectType::DateTable, &mark.id, &table.excel_name);
-            let column = self.column_name(table, &mark.column_id);
-            let named = column.ok_or("is marked by a column that isn't there");
-            definition.date_column = self.allowed(subject, named);
+    }
+
+    /// Excel says that the whole model is damaged if a measure has the name of a column. The
+    /// document's rules know only the names of the calculated ones.
+    fn measure(&mut self, one: &Measure) {
+        let name = one.name.as_str();
+        let subject = Subject::new(ObjectType::Measure, &one.id, name);
+        let mut columns = self.tables.iter().flat_map(|table| &table.columns);
+        let is_column = columns.any(|column| same_name(&column.name, name));
+        self.refuse_if(is_column, subject, "is also the name of a column");
+
+        let found = self.table(&one.table_id);
+        let found = found.ok_or("belongs to a table that isn't there");
+        if let Some((_, table)) = self.allowed(subject, found) {
+            let formula = self.formula(table, subject, &one.formula);
+            self.written.measures.extend(formula);
         }
-        for one in &objects.hierarchies {
-            if one.table_id != table.id {
-                continue;
-            }
-            let name = one.name.as_str();
-            let subject = Subject::new(ObjectType::Hierarchy, &one.id, name);
-            self.check_name(subject);
-            // A level whose column is gone is skipped, as everywhere.
-            let levels = one.levels.as_slice().iter();
-            let levels: Vec<String> = levels
-                .filter_map(|level| self.column_name(table, level))
-                .collect();
-            // Excel lists the levels between dollar signs.
-            let has_dollar = name.contains('$') || levels.iter().any(|one| one.contains('$'));
-            let reason = "has a dollar sign in its name or in a level's";
-            self.refuse_if(has_dollar, subject, reason);
-            if !levels.is_empty() {
-                definition.hierarchies.push(HierarchyDefinition {
-                    name: name.to_owned(),
-                    levels,
-                });
-            }
-        }
-        definition
     }
 
     fn full_name(&self, column: &ModelColumn) -> Option<ColumnName> {
-        let mut tables = self.tables.iter();
-        let table = tables.find(|table| table.id == column.table_id)?;
+        let (_, table) = self.table(&column.table_id)?;
         Some(ColumnName {
             table: table.excel_name.clone(),
             column: self.column_name(table, &column.column_id)?,
@@ -216,9 +230,8 @@ impl ForExcel<'_> {
         if let Some(column) = table.columns.iter().find(|column| column.id == *id) {
             return Some(column.name.clone());
         }
-        let mut columns = self.calculated_columns.iter();
-        let found =
-            columns.find(|one| one.table_id == table.id && one.id.as_str() == id.as_str())?;
+        let objects = self.objects.iter().copied();
+        let found = calculated_column(objects, &table.id, |one| one.id.as_str() == id.as_str())?;
         Some(found.name.as_str().to_owned())
     }
 

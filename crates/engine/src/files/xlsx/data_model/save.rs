@@ -7,13 +7,13 @@ use std::hash::{Hash, Hasher};
 
 use rustc_hash::FxHasher;
 use sheetwrite_document::{
-    ChangeError, Document, FileProblems, PackedColumn, PackedValue, Problem, ProblemCode,
+    ChangeError, Document, FileProblems, PackedColumn, PackedValues, Problem, ProblemCode,
     StoredColumnType,
 };
 pub use sheetwrite_xlsx::{BuiltModel, PivotMeasure, Summary, TableQuery};
 use sheetwrite_xlsx::{
-    ColumnName, ColumnPlace, Definitions, Error, FormulaDefinition, ModelReader, NewModel,
-    PlacedTable, RelationshipDefinition, TableDefinition, TableLayout, TableSource,
+    ColumnName, ColumnPlace, Definitions, Error, ModelReader, NewModel, PlacedTable,
+    TableDefinition, TableLayout, TableSource,
 };
 
 use self::for_excel::definitions_for_excel;
@@ -21,14 +21,17 @@ use self::model_rows::RawColumn;
 pub use self::model_rows::{ModelRows, WantedTable};
 pub use self::old_model::OldModel;
 use self::old_model::OldTable;
+use self::put_back::PutBack;
 use super::from_excel::read_model;
-use super::{ModelObjects, ModelTable, TableColumn};
+use super::objects::{calculated_column, ModelObject};
+use super::{ModelTable, TableColumn};
 use crate::calc::same_name;
 use crate::families::{is_loaded, is_resident, Module};
 
 pub(super) mod for_excel;
 mod model_rows;
 mod old_model;
+mod put_back;
 
 /// A new model whose names and types are decided. Its rows are packed by [`Self::build`].
 #[derive(Debug)]
@@ -138,7 +141,7 @@ fn plan(
         ));
     }
 
-    let objects = ModelObjects::of(document);
+    let objects = ModelObject::all(document);
     let mut definitions = definitions_for_excel(&objects, &models)?;
     add_calculated_columns(&mut tables, &definitions, &objects, &models, &mut rows)?;
     if let Some(file) = &old {
@@ -157,21 +160,12 @@ fn plan(
                 None => lose(&mut losses, &format!("the table {}", table.name)),
             }
         }
-        let unread = read_model(&file.definitions, &models, document).unread;
-        add_unread_relationships(
-            unread.relationships,
-            &file.definitions.relationships,
-            &tables,
-            &mut definitions.relationships,
-            &mut losses,
-        );
-        add_unread(
-            unread.tables,
-            unread.measures,
-            &tables,
-            &mut definitions,
-            &mut losses,
-        );
+        let mut put_back = PutBack::new(&file.definitions, &tables, &mut definitions);
+        for object in read_model(&file.definitions, &models, document).unread {
+            if !put_back.keeps(object) {
+                lose(&mut losses, &format!("the {object}"));
+            }
+        }
         for what in &file.left_out {
             lose(&mut losses, what);
         }
@@ -324,16 +318,16 @@ fn old_columns(place: usize, layout: &TableLayout) -> Vec<PlannedColumn> {
 fn add_calculated_columns(
     tables: &mut [PlannedTable],
     definitions: &Definitions,
-    objects: &ModelObjects,
+    objects: &[ModelObject<'_>],
     models: &[ModelTable],
     rows: &mut ModelRows,
 ) -> Result<(), Refused> {
     for ((table, model), definition) in tables.iter_mut().zip(models).zip(&definitions.tables) {
         for column in &definition.calculated_columns {
-            let mut known = objects.calculated_columns.iter();
-            let object = known
-                .find(|one| one.table_id == model.id && one.name.as_str() == column.name)
-                .map(|one| one.id.as_str().to_owned());
+            let known = objects.iter().copied();
+            let object =
+                calculated_column(known, &model.id, |one| one.name.as_str() == column.name)
+                    .map(|one| one.id.as_str().to_owned());
             let key = ids(model, object.as_deref().unwrap_or_default());
             let raw = rows.columns.remove(&key).ok_or_else(|| {
                 refused(format!(
@@ -350,122 +344,6 @@ fn add_calculated_columns(
         }
     }
     Ok(())
-}
-
-fn has_column(tables: &[PlannedTable], name: &ColumnName) -> bool {
-    let of_table = tables.iter().find(|table| table.name == name.table);
-    of_table.is_some_and(|table| {
-        table
-            .columns
-            .iter()
-            .any(|column| column.name == name.column)
-    })
-}
-
-/// Puts back the relationships that were never read, as Excel wrote them. Two tables can have
-/// several. If a column got another name, the document has a relationship between the same tables
-/// that `old` hasn't: each of those takes the place of one.
-fn add_unread_relationships(
-    unread: Vec<RelationshipDefinition>,
-    old: &[RelationshipDefinition],
-    tables: &[PlannedTable],
-    relationships: &mut Vec<RelationshipDefinition>,
-    losses: &mut FileProblems,
-) {
-    let mut new: Vec<_> = relationships
-        .iter()
-        .filter(|one| !old.iter().any(|known| known.joins_columns_of(one)))
-        .cloned()
-        .collect();
-    for relationship in unread {
-        let (foreign, primary) = (&relationship.foreign_key, &relationship.primary_key);
-        let replaced_by = new.iter().position(|one| {
-            one.foreign_key.table == foreign.table && one.primary_key.table == primary.table
-        });
-        if let Some(place) = replaced_by {
-            new.swap_remove(place);
-        } else if has_column(tables, foreign) && has_column(tables, primary) {
-            relationships.push(relationship);
-        } else {
-            let what = format!("the relationship from {foreign} to {primary}");
-            lose(losses, &what);
-        }
-    }
-}
-
-/// Puts back what else was never read. An object of the document with the same name has replaced it.
-fn add_unread(
-    unread_tables: Vec<TableDefinition>,
-    unread_measures: Vec<FormulaDefinition>,
-    tables: &[PlannedTable],
-    definitions: &mut Definitions,
-    losses: &mut FileProblems,
-) {
-    for table in unread_tables {
-        let mut known_tables = definitions.tables.iter_mut();
-        if let Some(known) = known_tables.find(|one| one.name == table.name) {
-            add_unread_of_table(table, tables, known, losses);
-        }
-    }
-
-    for measure in unread_measures {
-        let FormulaDefinition { table, name, .. } = &measure;
-        if definitions
-            .measures
-            .iter()
-            .any(|one| same_name(&one.name, name))
-        {
-            continue;
-        }
-        let mut columns = tables.iter().flat_map(|table| &table.columns);
-        let is_free = !columns.any(|column| same_name(&column.name, name));
-        if is_free && tables.iter().any(|one| one.name == *table) {
-            definitions.measures.push(measure);
-        } else {
-            lose(losses, &format!("the measure {name}"));
-        }
-    }
-}
-
-fn add_unread_of_table(
-    unread: TableDefinition,
-    tables: &[PlannedTable],
-    known: &mut TableDefinition,
-    losses: &mut FileProblems,
-) {
-    let named = |column: String| ColumnName {
-        table: unread.name.clone(),
-        column,
-    };
-    for column in unread.calculated_columns {
-        let mut now = known.calculated_columns.iter();
-        if !now.any(|one| same_name(&one.name, &column.name)) {
-            // Its values aren't in the file in a form that can be read.
-            let what = format!("the calculated column {}", named(column.name));
-            lose(losses, &what);
-        }
-    }
-    for hierarchy in unread.hierarchies {
-        let mut now = known.hierarchies.iter();
-        if now.any(|one| same_name(&one.name, &hierarchy.name)) {
-            continue;
-        }
-        let mut levels = hierarchy.levels.iter();
-        if levels.all(|level| has_column(tables, &named(level.clone()))) {
-            known.hierarchies.push(hierarchy);
-        } else {
-            lose(losses, &format!("the hierarchy {}", named(hierarchy.name)));
-        }
-    }
-    if let (Some(column), None) = (unread.date_column, &known.date_column) {
-        let marked = named(column);
-        if has_column(tables, &marked) {
-            known.date_column = Some(marked.column);
-        } else {
-            let what = format!("the mark of the date table {}", marked.table);
-            lose(losses, &what);
-        }
-    }
 }
 
 const fn is_number(column_type: StoredColumnType) -> bool {
@@ -588,20 +466,21 @@ impl PlannedColumn {
         Ok(())
     }
 
-    /// For the id of the model: all rows, and the values of the first ones.
     fn hash_content(&self, hasher: &mut FxHasher) {
-        const ROWS_MAX: u32 = 1_000;
         self.id.hash(hasher);
         let Rows::Packed(packed) = &self.rows else {
             return;
         };
         packed.ids().hash(hasher);
-        for row in 0..ROWS_MAX {
-            match packed.value(row) {
-                PackedValue::Blank => {}
-                PackedValue::Text(text) => text.hash(hasher),
-                PackedValue::Number(number) => number.to_bits().hash(hasher),
-                PackedValue::Logical(is_true) => is_true.hash(hasher),
+        match packed.values() {
+            PackedValues::Texts(texts) => texts.hash(hasher),
+            PackedValues::Numbers(numbers) => {
+                for number in numbers {
+                    number.to_bits().hash(hasher);
+                }
+            }
+            PackedValues::Scaled { base, magnitude } => {
+                [base.to_bits(), magnitude.to_bits()].hash(hasher);
             }
         }
     }
@@ -651,7 +530,7 @@ impl PlannedModel {
     }
 
     /// The same workbook gives the same file. Another one has another id, unless it differs only in
-    /// the values of late rows.
+    /// rows that are still in the old model.
     fn id(&self) -> u128 {
         let half = |seed: u64| {
             let mut hasher = FxHasher::default();

@@ -2,12 +2,10 @@
 //! Excel file, which has only names. Only the engine can do it, because the names stand in DAX, too.
 
 mod from_excel;
+mod objects;
 pub mod save;
 
-use sheetwrite_document::{
-    CalculatedColumn, ChangeError, ColumnId, DateTable, Document, DocumentObject, Hierarchy,
-    Measure, ObjectId, ObjectScope, ObjectType, OnDemandObject, Problem, Relationship,
-};
+use sheetwrite_document::{ChangeError, ColumnId, Document, ObjectId, Problem};
 use sheetwrite_xlsx::Definitions;
 
 use self::from_excel::{read_model, ReadModel};
@@ -30,60 +28,6 @@ pub struct ModelTable {
 pub struct TableColumn {
     pub id: ColumnId,
     pub name: String,
-}
-
-/// The calculated columns first, because hierarchies can name them.
-const MODEL_TYPES: [ObjectType; 5] = [
-    ObjectType::CalculatedColumn,
-    ObjectType::Hierarchy,
-    ObjectType::DateTable,
-    ObjectType::Relationship,
-    ObjectType::Measure,
-];
-
-fn objects_of(
-    document: &Document,
-    object_type: ObjectType,
-) -> impl Iterator<Item = &DocumentObject> {
-    let scope = ObjectScope::Workbook;
-    document.objects().iter(&scope, object_type)
-}
-
-/// What a workbook's data model holds besides its tables.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct ModelObjects {
-    pub(crate) relationships: Vec<Relationship>,
-    pub(crate) measures: Vec<Measure>,
-    pub(crate) calculated_columns: Vec<CalculatedColumn>,
-    pub(crate) date_tables: Vec<DateTable>,
-    pub(crate) hierarchies: Vec<Hierarchy>,
-}
-
-impl ModelObjects {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "the lists have no other types"
-    )]
-    fn of(document: &Document) -> Self {
-        let mut all = Self::default();
-        for object in MODEL_TYPES
-            .into_iter()
-            .flat_map(|object_type| objects_of(document, object_type))
-            .filter_map(DocumentObject::on_demand)
-        {
-            match object {
-                OnDemandObject::Relationship(one) => all.relationships.push(one.clone()),
-                OnDemandObject::Measure(one) => all.measures.push(one.clone()),
-                OnDemandObject::CalculatedColumn(one) => all.calculated_columns.push(one.clone()),
-                OnDemandObject::DateTable(one) => all.date_tables.push(one.clone()),
-                OnDemandObject::Hierarchy(one) => all.hierarchies.push(one.clone()),
-                _ => {}
-            }
-        }
-        all.measures.sort_by_key(|one| one.position);
-        all.calculated_columns.sort_by_key(|one| one.position);
-        all
-    }
 }
 
 /// The model of a file as a document that has nothing else, and what of it can't be used here.
