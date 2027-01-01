@@ -63,6 +63,17 @@ pub(super) struct NewStyles<'s> {
     parts: CopiedStyles,
 }
 
+impl NewStyles<'_> {
+    /// Also of the whole target.
+    pub(super) const fn with<'s>(self, styles: &'s StylesByPlace<'s>) -> NewStyles<'s> {
+        NewStyles {
+            action: self.action,
+            styles,
+            parts: self.parts,
+        }
+    }
+}
+
 impl CopiedPiece {
     /// `None` for a formula without a result.
     fn input(&self, at: CellPos) -> Option<CellInput<'_>> {

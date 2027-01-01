@@ -1,9 +1,9 @@
 {
-  "reason": "The sizes CI measured on develop at 4cbe5f0f3, plus the headroom of 8,192 B until 0.9.0. It was 4,096 B: more of the engine moves to Rust, and an engine that stops after a mistake of ours will say why, which alone needs about 4,000 B. Raised since: primary by 3,588 B and the first load by 3,802 B, for that stop with its reason and the restart after it (#2400). Raised again: primary by 251,271 B and the first load by 252,031 B, because the file holds two ways to edit, today's and the new grid's (#2472). Raised again: primary by 10,607 B and the first load by 10,701 B, for the view of a sheet that the new grid draws from (#2471). Raised again: both by 47,760 B, for an undo beside other people's edits (#2447). Both limits come down again before 0.9.0: a part goes with the old way to edit, and the rest moves into a second file that loads later.",
+  "reason": "The sizes CI measured on develop at 4cbe5f0f3, plus the headroom of 8,192 B until 0.9.0. It was 4,096 B: more of the engine moves to Rust, and an engine that stops after a mistake of ours will say why, which alone needs about 4,000 B. Raised since: primary by 3,588 B and the first load by 3,802 B, for that stop with its reason and the restart after it (#2400). Raised again: primary by 251,271 B and the first load by 252,031 B, because the file holds two ways to edit, today's and the new grid's (#2472). Raised again: primary by 10,607 B and the first load by 10,701 B, for the view of a sheet that the new grid draws from (#2471). Raised again: both by 47,760 B, for an undo beside other people's edits (#2447). Raised again: both by 8,806 B, for reading pasted texts as Excel does, with the kinds of number formats and the warning about lost digits (#2473). Both limits come down again before 0.9.0: a part goes with the old way to edit, and the rest moves into a second file that loads later.",
   "engine": {
-    "firstLoadBrotliBytes": 1000865,
+    "firstLoadBrotliBytes": 1009671,
     "modules": {
-      "primary": 980984,
+      "primary": 989790,
       "stats": 34566,
       "finance": 29688,
       "engineering": 23840,

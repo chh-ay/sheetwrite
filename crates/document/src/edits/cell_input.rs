@@ -13,8 +13,7 @@ use crate::record::{Fields, Input, Record};
 use crate::scalar_value::CellText;
 use crate::text_rules::is_within;
 
-const CELL_FORMS: &str =
-    r##"a number, a text, true, false, null, {"formula": "=A1"} or {"error": "#N/A"}"##;
+const CELL_FORMS: &str = r##"a number, a text, true, false, null, {"text": "007"}, {"formula": "=A1"} or {"error": "#N/A"}"##;
 
 /// What is written to one cell.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,8 +33,43 @@ pub enum CellInputs {
     /// For every cell. A formula follows each cell, as when Excel fills one.
     One(CellInput<'static>),
     Block(CellBlock),
+    Unread(UnreadTexts),
     /// Rows without cells, such as those of a query without results.
     Nothing,
+}
+
+/// Cells from another program. Their texts are read for the cells where they land, as if
+/// someone typed them there.
+#[derive(Clone, Debug)]
+pub struct UnreadTexts {
+    pub block: CellBlock,
+    /// Row by row, the texts that stay letter for letter.
+    pub kept: Vec<CellOffset>,
+    pub runs_formulas: bool,
+}
+
+/// How an edit wants its texts read.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ParseTexts {
+    /// For an app that lets formulas from other programs run.
+    runs_formulas: bool,
+}
+
+impl ParseTexts {
+    /// `None` leaves each text as it is.
+    pub(super) fn read(input: &mut Input<'_, '_>) -> Option<Self> {
+        if input.kind() != Some(JsonKind::Object) {
+            return bool::read(input).then_some(Self {
+                runs_formulas: false,
+            });
+        }
+
+        let fields = Fields::open(input, &["runFormulas"]);
+        let runs_formulas: Option<bool> = fields.field("runFormulas");
+        Some(Self {
+            runs_formulas: runs_formulas.unwrap_or(false),
+        })
+    }
 }
 
 impl<'t> CellInput<'t> {
@@ -83,7 +117,9 @@ impl<'t> CellInput<'t> {
         }
     }
 
-    pub(crate) fn from_block(cell: BlockCell<'t>) -> Option<Self> {
+    /// `None` for a cell that isn't loaded.
+    #[must_use]
+    pub fn from_block(cell: BlockCell<'t>) -> Option<Self> {
         Some(match cell {
             BlockCell::Blank => Self::Blank,
             BlockCell::Number(number) => Self::Number(number),
@@ -95,7 +131,10 @@ impl<'t> CellInput<'t> {
         })
     }
 
-    pub(super) fn source(&self, block: &mut CellBlockBuilder) -> Result<CellSource, BlockError> {
+    /// # Errors
+    ///
+    /// The block has no room for its text.
+    pub fn source(&self, block: &mut CellBlockBuilder) -> Result<CellSource, BlockError> {
         Ok(match self {
             Self::Blank => CellSource::Blank,
             Self::Number(number) => CellSource::Number(*number),
@@ -119,7 +158,7 @@ impl<'t> CellInput<'t> {
             Some(JsonKind::Number) => Self::Number(input.number()),
             Some(JsonKind::String) => Self::Text(input.string()),
             Some(JsonKind::Object) => {
-                let fields = Fields::open(input, &["formula", "error"]);
+                let fields = Fields::open(input, &["text", "formula", "error"]);
                 Self::named(&fields, input)
             }
             Some(JsonKind::Array) => {
@@ -142,15 +181,17 @@ impl<'t> CellInput<'t> {
         }
     }
 
-    /// `{"formula":"=A1"}` or `{"error":"#N/A"}`. A text is never taken for a formula,
-    /// so a value from a customer that starts with `=` can't become one.
+    /// `{"text":"007"}`, `{"formula":"=A1"}` or `{"error":"#N/A"}`. A text is never taken for
+    /// a formula, so a value from a customer that starts with `=` can't become one.
     fn named(fields: &Fields<'_, '_>, input: &Input<'_, '_>) -> Self {
+        let text: Option<String> = fields.field("text");
         let formula: Option<String> = fields.field("formula");
         let error: Option<String> = fields.field("error");
 
-        match (formula, error) {
-            (Some(text), None) => Self::Formula(Cow::Owned(text)),
-            (None, Some(shown)) => CellError::from_shown_text(&shown).map_or_else(
+        match (text, formula, error) {
+            (Some(kept), None, None) => Self::Text(Cow::Owned(kept)),
+            (None, Some(written), None) => Self::Formula(Cow::Owned(written)),
+            (None, None, Some(shown)) => CellError::from_shown_text(&shown).map_or_else(
                 || {
                     input.explain(|| "names no error, and Excel's look like #N/A".to_owned());
                     Self::Blank
@@ -158,7 +199,7 @@ impl<'t> CellInput<'t> {
                 Self::Error,
             ),
             _ => {
-                input.explain(|| "needs either formula or error".to_owned());
+                input.explain(|| "needs one of text, formula and error".to_owned());
                 Self::Blank
             }
         }
@@ -166,12 +207,16 @@ impl<'t> CellInput<'t> {
 }
 
 impl CellInputs {
-    pub(super) fn read(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Self {
+    pub(super) fn read(
+        input: &mut Input<'_, '_>,
+        blocks: &mut ReceivedBlocks,
+        parse: Option<ParseTexts>,
+    ) -> Self {
         if input.kind() == Some(JsonKind::Object) {
-            return Self::read_named(input, blocks);
+            return Self::read_named(input, blocks, parse);
         }
         if input.kind() != Some(JsonKind::Array) {
-            return Self::One(CellInput::read(input).into_owned());
+            return Self::one(CellInput::read(input), input, parse);
         }
 
         let size = size_of_rows(&mut input.copy(), "values").filter(|_| !input.has_fault());
@@ -179,21 +224,55 @@ impl CellInputs {
             return Self::Nothing;
         };
 
-        let block = read_rows(input, rows_and_columns).ok();
-        input.checked(block.map(Self::Block), || Self::Nothing)
+        let found = read_rows(input, rows_and_columns).ok();
+        let values = found.map(|(block, kept)| Self::of_block(block, kept, parse));
+        input.checked(values, || Self::Nothing)
+    }
+
+    fn one(cell: CellInput<'_>, input: &Input<'_, '_>, parse: Option<ParseTexts>) -> Self {
+        if parse.is_some() {
+            input.explain(|| "needs rows such as [[\"1/2\"]] when parseTexts is there".to_owned());
+        }
+        Self::One(cell.into_owned())
+    }
+
+    fn of_block(block: CellBlock, kept: Vec<CellOffset>, parse: Option<ParseTexts>) -> Self {
+        match parse {
+            None => Self::Block(block),
+            Some(ParseTexts { runs_formulas }) => Self::Unread(UnreadTexts {
+                block,
+                kept,
+                runs_formulas,
+            }),
+        }
+    }
+
+    /// `None` for a value that isn't in rows.
+    pub(super) const fn size(&self) -> Option<BlockSize> {
+        match self {
+            Self::Block(block) | Self::Unread(UnreadTexts { block, .. }) => Some(block.size()),
+            Self::One(_) | Self::Nothing => None,
+        }
     }
 
     /// `{"block":0}`, or one cell as in [`CellInput::named`].
-    fn read_named(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Self {
-        let fields = Fields::open(input, &["formula", "error", "block"]);
+    fn read_named(
+        input: &mut Input<'_, '_>,
+        blocks: &mut ReceivedBlocks,
+        parse: Option<ParseTexts>,
+    ) -> Self {
+        let fields = Fields::open(input, &["text", "formula", "error", "block"]);
         let block: Option<u32> = fields.field("block");
         let Some(place) = block else {
             let cell = CellInput::named(&fields, input).without_fault(input);
-            return Self::One(cell.into_owned());
+            return Self::one(cell, input, parse);
         };
 
-        let content = if fields.has("formula") || fields.has("error") {
-            Err("needs one of formula, error and block".to_owned())
+        let names_cell = ["text", "formula", "error"]
+            .into_iter()
+            .any(|name| fields.has(name));
+        let content = if names_cell {
+            Err("needs one of text, formula, error and block".to_owned())
         } else {
             blocks.take(place)
         };
@@ -202,7 +281,7 @@ impl CellInputs {
                 input.explain(|| reason);
                 Self::Nothing
             },
-            Self::Block,
+            |block| Self::of_block(block, Vec::new(), parse),
         )
     }
 }
@@ -256,15 +335,24 @@ pub(super) const fn name_of(kind: Option<JsonKind>) -> &'static str {
     }
 }
 
-fn read_rows(input: &mut Input<'_, '_>, size: BlockSize) -> Result<CellBlock, BlockError> {
+/// With the cells given as `{"text": …}`.
+fn read_rows(
+    input: &mut Input<'_, '_>,
+    size: BlockSize,
+) -> Result<(CellBlock, Vec<CellOffset>), BlockError> {
     let mut block = CellBlockBuilder::new(size, BlockParts::Content)?;
+    let mut kept = Vec::new();
     let mut outcome = Ok(());
     let mut at = CellOffset { row: 0, column: 0 };
 
     input.each_entry(usize::MAX, |row| {
         at.column = 0;
         row.each_entry(usize::MAX, |cell| {
+            let is_named = cell.kind() == Some(JsonKind::Object);
             let content = CellInput::read(cell);
+            if is_named && matches!(content, CellInput::Text(_)) {
+                kept.push(at);
+            }
             if outcome.is_ok() {
                 outcome = content
                     .source(&mut block)
@@ -275,7 +363,7 @@ fn read_rows(input: &mut Input<'_, '_>, size: BlockSize) -> Result<CellBlock, Bl
         at.row += 1;
     });
 
-    outcome.map(|()| block.finish())
+    outcome.map(|()| (block.finish(), kept))
 }
 
 #[cfg(test)]
