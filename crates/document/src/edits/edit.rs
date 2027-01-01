@@ -315,13 +315,22 @@ fn read_copied_parts(fields: &Fields<'_, '_>) -> Option<CopiedParts> {
     has_parts.then(|| fields.read("parts", CopiedParts::read))?
 }
 
+/// Reads a list of edits that comes alone.
+///
+/// # Errors
+///
+/// As [`edits_with_blocks`].
+pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
+    edits_with_blocks(text, Vec::new())
+}
+
 /// Reads a list of edits. `{"block":0}` as `values` names the first of the blocks that
 /// came with it.
 ///
 /// # Errors
 ///
 /// One problem for each edit that can't be read, or for a block that no edit names.
-pub fn edits_from_json(text: &str, blocks: Vec<ReceivedBlock>) -> Result<Vec<Edit>, Problems> {
+pub fn edits_with_blocks(text: &str, blocks: Vec<ReceivedBlock>) -> Result<Vec<Edit>, Problems> {
     let mut unnamed = ReceivedBlocks::new(blocks);
     let read = |input: &mut Input<'_, '_>| Edit::read(input, &mut unnamed);
     let entries = entries_from_json(text, Edit::COUNT_MAX, read)
@@ -370,7 +379,8 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
         UnknownAction::Word(word) => format!("{place}.action is \"{word}\", which doesn't exist."),
     };
 
-    Problem::new(ProblemCode::UnknownEdit, message)
+    let actions = EditAction::WORDS.join(", ");
+    Problem::new(ProblemCode::UnknownEdit, message).with_hint(format!("The actions are {actions}."))
 }
 
 /// `place` holds something else than `form`, or something is wrong inside it.

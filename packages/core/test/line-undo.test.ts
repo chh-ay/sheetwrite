@@ -271,7 +271,7 @@ test("a note, merge, link and protected range set right after a row insert are t
   expect(sheet!.protectedRanges!.map(({ ranges }) => ranges[0]!.start.row)).toEqual([4, 9]);
 });
 
-test("a cut that moves a protected cell along can be undone without permission for that cell", () => {
+test("cells deleted above a blank protected cell leave it in place, and undo needs no permission", () => {
   const store = new SheetwriteStore({
     activeSheet: "a",
     sheets: [
@@ -294,16 +294,20 @@ test("a cut that moves a protected cell along can be undone without permission f
   });
   const protected_range = { id: "p", ranges: [area("a", 15, 2, 15, 3)] };
   controller.commit(
-    [{ op: "setProtectedRange", sheet: "a", protectedRange: protected_range }],
+    [
+      { op: "setProtectedRange", sheet: "a", protectedRange: protected_range },
+      formula(at("a", 10, 3), "=7"),
+    ],
     "api",
   );
   const before = documentState(store);
 
-  // Everything below in columns D to F moves up, so the protected D16 becomes D11.
+  // D11 moves up to D6. Only a part of C16:D16 would move, so it stays.
   const range = area("a", 9, 3, 10, 5);
   controller.commit([{ op: "moveCells", range, to: at("a", 4, 3), shift: true }], "api");
   const after = documentState(store);
   expect(after).not.toEqual(before);
+  expect(store.getWorkbook().sheets[0]!.protectedRanges).toEqual([protected_range]);
 
   controller.undo();
   expect(documentState(store)).toEqual(before);

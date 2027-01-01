@@ -4,7 +4,7 @@ use sheetwrite_base::Area;
 
 /// Areas of one sheet, by their first row.
 #[derive(Debug, Default)]
-pub(crate) struct AreaIndex {
+pub struct AreaIndex {
     areas: Vec<Area>,
     /// The last row of all the areas up to this one.
     last_rows: Vec<u32>,
@@ -29,11 +29,11 @@ impl FromIterator<Area> for AreaIndex {
 }
 
 impl AreaIndex {
-    pub(crate) fn all(&self) -> impl Iterator<Item = Area> + '_ {
+    pub fn all(&self) -> impl Iterator<Item = Area> + '_ {
         self.areas.iter().copied()
     }
 
-    pub(crate) fn meeting(&self, area: Area) -> impl Iterator<Item = Area> + '_ {
+    pub fn meeting(&self, area: Area) -> impl Iterator<Item = Area> + '_ {
         let end = self
             .areas
             .partition_point(|own| own.first().row.index() <= area.last().row.index());

@@ -2,7 +2,8 @@
 
 use js_sys::Uint8Array;
 use sheetwrite_document::{
-    blocks_from_bytes, edits_from_json, options_from_json, Edit, EditOptions, EditResult, Problems,
+    blocks_from_bytes, edits_with_blocks, options_from_json, Edit, EditOptions, EditResult,
+    Problems,
 };
 use sheetwrite_engine::Workbook;
 use wasm_bindgen::prelude::*;
@@ -116,7 +117,7 @@ fn read_call(
 ) -> Result<(Vec<Edit>, EditOptions), Problems> {
     let received = blocks_from_bytes(blocks.iter().map(Uint8Array::to_vec))?;
     Ok((
-        edits_from_json(edits, received)?,
+        edits_with_blocks(edits, received)?,
         options_from_json(options)?,
     ))
 }

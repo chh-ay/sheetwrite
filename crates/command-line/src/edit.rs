@@ -137,8 +137,7 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
         let problem = Problem::new(ProblemCode::FileAccess, message);
         Failure::new(ExitStatus::FileFailed, vec![problem])
     })?;
-    edits_from_json(&list, Vec::new())
-        .map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems))
+    edits_from_json(&list).map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems))
 }
 
 /// The file keeps formats, the places of cells and objects as they are, so an edit of these can't

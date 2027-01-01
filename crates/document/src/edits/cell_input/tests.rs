@@ -3,12 +3,12 @@ use sheetwrite_base::CellError;
 use super::{CellInput, CellInputs};
 use crate::cell_block::builder::{BlockParts, CellBlockBuilder};
 use crate::cell_block::BlockSize;
-use crate::edits::edit::{edits_from_json, Edit};
+use crate::edits::edit::{edits_from_json, edits_with_blocks, Edit};
 use crate::edits::received_block::blocks_from_bytes;
 
 fn values(json: &str) -> Option<CellInputs> {
     let text = format!(r#"[{{"action":"writeCells","target":"Data!A1","values":{json}}}]"#);
-    let Edit::WriteCells { values, .. } = edits_from_json(&text, Vec::new()).ok()?.pop()? else {
+    let Edit::WriteCells { values, .. } = edits_from_json(&text).ok()?.pop()? else {
         return None;
     };
     values
@@ -90,7 +90,7 @@ fn a_block_beside_the_text_is_named_exactly_once() {
     };
     let read = |edits: &[&str], count: usize| {
         let blocks = blocks_from_bytes(vec![bytes(BlockParts::Content); count])?;
-        edits_from_json(&format!("[{}]", edits.join(",")), blocks)
+        edits_with_blocks(&format!("[{}]", edits.join(",")), blocks)
     };
 
     let named = &edit(r#"{"block":0}"#);

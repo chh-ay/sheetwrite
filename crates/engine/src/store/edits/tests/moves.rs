@@ -3,11 +3,11 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, DocumentObject, EditResult, EditStatus, ObjectType,
-    ProblemCode, SettingsChange, SheetId,
+    apply_edits, edits_from_json, from_json, Change, DocumentChanges, DocumentObject, EditOptions,
+    EditResult, EditStatus, ObjectType, OnRefusedCell, ProblemCode, SettingsChange, SheetId,
 };
 
-use super::{apply, check, codes, put, store};
+use super::{apply, check, codes, open, put, store, write};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
@@ -326,6 +326,67 @@ fn a_table_that_loses_all_rows_keeps_an_empty_one() {
         // The first line counts the edits, and an undo is one.
         assert_eq!(whole_store(&store)[1..], before[1..], "undo {rows}");
     }
+}
+
+/// "Long" stores more rows than "Data".
+#[test]
+fn a_whole_column_is_moved_whole_whatever_the_sheets_store() {
+    let mut store = numbered();
+    let long = store.add_sheet(8, 36);
+    store.set_sheet_name(long, "s2", "Long");
+    apply(&mut store, &write("Long!B:B", "9"));
+
+    let cut = r#"[{"action":"moveCells","source":"Data!A:A","startCell":"Long!B1"}]"#;
+    let result = apply(&mut store, cut).0;
+    assert_eq!(result.status, EditStatus::Changed);
+    let left: Vec<_> = (5..36)
+        .filter(|&row| store.get_cell(long, row, 1).kind() != KIND_EMPTY)
+        .collect();
+    assert_eq!(
+        left,
+        [],
+        "nothing of the old column stays below the new one"
+    );
+}
+
+/// How many rows the sheet stores must not matter.
+#[test]
+fn cells_deleted_at_the_end_of_the_sheet_are_gone_too() {
+    for (row, cell) in [(10, "A11"), (11, "A12")] {
+        let mut store = numbered();
+        let note = format!(r#"{{"id":"n1","cell":"{cell}","text":"Mine"}}"#);
+        put(&mut store, &[("note", &note)]);
+        store.begin_mutation();
+        store.set_number(0, row, 0, 7.0, 0);
+        store.set_formula(0, 1, 7, &format!("={cell}"), 0);
+        store.commit_sources();
+
+        let delete = format!(r#"[{{"action":"deleteCells","target":"Data!{cell}","shift":"up"}}]"#);
+        let result = apply(&mut store, &delete).0;
+        assert_eq!(result.status, EditStatus::Changed, "{cell}");
+        assert_eq!(store.formula_source(0, 1, 7).unwrap(), "=#REF!", "{cell}");
+        let notes = store.sheet_objects(0, "note").unwrap();
+        assert!(!notes.contains("Mine"), "{cell}: {notes}");
+    }
+}
+
+/// A table keeps one empty row, so row 2 is cleared and rows 3 and 4 go. Row 3 is locked.
+#[test]
+fn rows_are_deleted_all_or_not_at_all() {
+    let table = r#"{"id":"t1","name":"Sales","area":"A1:B4","columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}"#;
+    let lock = r#"{"id":"r1","areas":["A3:B3"]}"#;
+    let mut store = numbered();
+    put(&mut store, &[("table", table), ("protectedRange", lock)]);
+    let before = whole_store(&store);
+
+    let list = edits_from_json(r#"[{"action":"deleteCells","target":"Data!2:4"}]"#).unwrap();
+    let options = EditOptions {
+        on_refused_cell: OnRefusedCell::Skip,
+        ..EditOptions::default()
+    };
+    let (result, _) = open(&mut store, |workbook| apply_edits(list, workbook, &options));
+    assert_eq!(codes(&result)[0].0, ProblemCode::Protected);
+    assert_eq!(whole_store(&store)[1..], before[1..]);
 }
 
 /// It does what an edit for each area does, from the end of the sheet.

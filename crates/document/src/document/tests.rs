@@ -484,10 +484,10 @@ fn a_refused_move_leaves_every_object_where_it_was() {
 }
 
 #[test]
-fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
+fn a_range_that_goes_to_another_sheet_has_its_id_again_when_it_comes_back() {
     let (sheet, other) = (on_sheet("s1"), on_sheet("s2"));
     let whole = range("p1", "Totals", vec![area((2, 2), (5, 3))]);
-    // It has the id on the other sheet, so the part gets a new one there.
+    // It has the id on the other sheet, so the range gets a new one there.
     let resident = range("p1", "Taxes", vec![area((0, 0), (1, 0))]);
     let mut document = with(vec![
         put_on(&sheet, whole.clone()),
@@ -495,7 +495,7 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     ]);
 
     let (source_id, target_id) = (SheetId::new("s1").unwrap(), SheetId::new("s2").unwrap());
-    let cut = Cut::new(area((2, 2), (3, 3)), cell(8, 5)).unwrap();
+    let cut = Cut::new(area((2, 2), (5, 3)), cell(8, 5)).unwrap();
     let there = MovedCells::cut(&source_id, &target_id, cut);
     let moved = document
         .move_cells(&there, ObjectChanges::default(), &A1Text)
@@ -504,10 +504,9 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     let ranges = |document: &Document, scope: &ObjectScope| {
         listed(document, scope, ObjectType::ProtectedRange)
     };
-    let rest = range("p1", "Totals", vec![area((4, 2), (5, 3))]);
-    let part = range("p1-2", "Totals", vec![area((8, 5), (9, 6))]);
-    assert_eq!(ranges(&document, &sheet), [rest]);
-    assert_eq!(ranges(&document, &other), [resident.clone(), part]);
+    let arrived = range("p1-2", "Totals", vec![area((8, 5), (11, 6))]);
+    assert_eq!(ranges(&document, &sheet), []);
+    assert_eq!(ranges(&document, &other), [resident.clone(), arrived]);
 
     document
         .move_cells(

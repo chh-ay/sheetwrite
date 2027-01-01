@@ -1,11 +1,10 @@
 //! The plan of edits on a real store.
 
-use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
+use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
-    DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
-    Formula, MoveChange, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange,
-    SheetArea, SheetId, TriedCell, UndoList,
+    apply_edits, check_edits, edits_from_json, from_json, CellInput, Change, DocumentChanges,
+    EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, Permissions, ProblemCode,
+    RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, TriedCell, UndoList,
 };
 
 use super::changes_in_steps::WholeEdit;
@@ -17,8 +16,10 @@ use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
+mod any_edit;
 mod copies;
 mod fills;
+mod locks;
 mod moves;
 mod past_the_end;
 
@@ -90,7 +91,7 @@ fn open<T>(
 }
 
 fn check(store: &mut CellStore, edits: &str) -> EditResult {
-    let list = edits_from_json(edits, Vec::new()).unwrap();
+    let list = edits_from_json(edits).unwrap();
     let (result, made) = open(store, |workbook| {
         check_edits(list, workbook, &EditOptions::default())
     });
@@ -99,7 +100,7 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
 }
 
 pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
-    let list = edits_from_json(edits, Vec::new()).unwrap();
+    let list = edits_from_json(edits).unwrap();
     open(store, |workbook| {
         without_fault(apply_edits(list, workbook, &EditOptions::default()))
     })
@@ -356,19 +357,9 @@ fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
     store.set_string(0, 2, 7, "Done", 0);
 
     let mut write_after_insert = |cell: &str| {
-        let list = edits_from_json(&write(cell, "7"), Vec::new()).unwrap();
-        let first_row = Lines::new(Axis::Row, 0, 1).unwrap();
-        let insert = Change::Move(MoveChange::Shift {
-            sheet: SheetId::new("s1").unwrap(),
-            shift: Shift::Lines(LineShift::Insert(first_row)),
-        });
-
-        let (result, _) = open(&mut store, |mut workbook| {
-            workbook
-                .make(vec![AllowedChange::confirmed(insert)])
-                .unwrap();
-            check_edits(list, workbook, &EditOptions::default())
-        });
+        let insert = r#"{"action":"insertCells","target":"Data!1:1"}"#;
+        let edit = format!(r#"{{"action":"writeCells","target":"{cell}","values":7}}"#);
+        let result = check(&mut store, &format!("[{insert},{edit}]"));
         (result.status, codes(&result))
     };
 
