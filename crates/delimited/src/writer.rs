@@ -2,7 +2,7 @@ use crate::dialect::separator_line;
 use crate::encoding::Encoding;
 use crate::problem::{Occurrences, Place};
 use crate::scanner::{CARRIAGE_RETURN, LINE_FEED, QUOTE};
-use crate::windows_1252;
+use sheetwrite_base::windows_1252;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineEnd {

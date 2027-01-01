@@ -14,6 +14,7 @@ use sheetwrite_engine::files::xlsx::export::{
     RowHeight, RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter, Target,
     Visibility, WorkbookCells, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
 };
+use sheetwrite_engine::files::xlsx::save::BuiltModel;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::{CellStore, Reader};
@@ -192,6 +193,24 @@ fn replaced_cells(
     };
 
     listed.iter().zip(numbers).map(replaced).collect()
+}
+
+impl XlsxExport {
+    pub(crate) fn add_data_model(
+        &mut self,
+        name: &str,
+        content_type: &str,
+        model: &BuiltModel,
+    ) -> Result<(), JsValue> {
+        self.start()?;
+        let Stage::BetweenSheets(workbook) = self.take_stage() else {
+            return Err(misuse("no open sheet"));
+        };
+
+        let added = workbook.add_data_model(name, content_type, model);
+        self.stage = Stage::BetweenSheets(Box::new(added.map_err(failure)?));
+        Ok(())
+    }
 }
 
 /// All cells of a store as they are now. The store may change while they are written, and only frees

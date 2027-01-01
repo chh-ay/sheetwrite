@@ -1,4 +1,7 @@
+mod beside_others;
 mod copies;
+mod locked_by_status;
+mod opened_locks;
 mod undo;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};

@@ -179,10 +179,7 @@ const SUBJECTS: [Subject; 43] = [
     },
     Subject {
         sheet_elements: &[b"sheetProtection"],
-        handling: Handling::Lost((
-            ProblemCode::SheetProtectionNotRead,
-            "Sheet protection can't be read here.",
-        )),
+        handling: Handling::Read,
         ..NOTHING
     },
     Subject {

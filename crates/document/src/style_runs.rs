@@ -84,6 +84,17 @@ impl StyleRuns {
         areas
     }
 
+    /// The cells that get a style, one area for each column.
+    pub fn styled_columns(&self) -> impl Iterator<Item = (u32, Area)> + '_ {
+        let mut end = 0;
+        let runs = self.runs.iter().filter_map(move |run| {
+            let start = end;
+            end += run.cell_count;
+            run.style.map(|style| (style, start..end))
+        });
+        runs.flat_map(|(style, cells)| self.areas_of(cells).map(move |area| (style, area)))
+    }
+
     /// One area for each column.
     fn areas_of(&self, cells: Range<u64>) -> impl Iterator<Item = Area> + '_ {
         let [rows, columns] = [Axis::Row, Axis::Column].map(|axis| self.area.lines(axis));

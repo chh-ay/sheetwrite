@@ -6,6 +6,7 @@ use super::super::recorded_edits::{area, cell, edit, empty_document, sheet};
 use super::super::tests::Random;
 use super::super::Document;
 use crate::areas::Areas;
+use crate::block_area::cells_of;
 use crate::formula::a1_text::A1Text;
 use crate::formula::{Formula, FormulaReference, FormulaReferences};
 use crate::ids::{ObjectId, ObjectScope, SheetId};
@@ -190,10 +191,44 @@ fn can_keep_its_lock(
     })
 }
 
+/// Whether all cells of the range went to one other place together.
+fn moved_as_a_whole(range: &ProtectedRange, now: &BTreeMap<CellPos, Place>) -> bool {
+    let own = range.areas.as_slice().iter();
+    let mut distances = own.flat_map(|&area| cells_of(area)).map(|before| {
+        let (sheet_id, at) = now.get(&before)?;
+        let rows = at.row.index().wrapping_sub(before.row.index());
+        let columns = at.col.index().wrapping_sub(before.col.index());
+        Some((sheet_id.clone(), rows, columns))
+    });
+
+    let first = distances.next().flatten();
+    first.is_some_and(|distance| {
+        distance != (sheet("s1"), 0, 0) && distances.all(|other| other.as_ref() == Some(&distance))
+    })
+}
+
+/// The areas are the same, and so is what is read in the row or the column of each cell.
+fn assert_stays(range: &ProtectedRange, document: &Document, context: &str) {
+    let after = ranges(document);
+    let [(sheet_id, own)] = after.as_slice() else {
+        panic!("{context}: {after:?}");
+    };
+    assert_eq!(
+        (sheet_id, &own.areas),
+        (&sheet("s1"), &range.areas),
+        "{context}"
+    );
+    let [before, now] = [range, own].map(|one| read_for(one, cell("B2")));
+    for (old, new) in before.iter().zip(&now) {
+        let is_relative = old.rows.first.is_relative || old.columns.first.is_relative;
+        assert!(!is_relative || old == new, "{context}: {new:?}");
+    }
+}
+
 #[test]
 fn each_cell_keeps_the_cells_that_lock_it_or_the_edit_is_refused() {
     let mut random = Random(41);
-    let (mut made, mut refused) = (0, 0);
+    let (mut made, mut refused, mut stayed) = (0, 0, 0);
 
     for _ in 0..1_500 {
         let lock = [
@@ -218,6 +253,14 @@ fn each_cell_keeps_the_cells_that_lock_it_or_the_edit_is_refused() {
 
         // The cells of the range that are still there, and those they read.
         let now = places(&unlocked);
+        let moves_lines = words.contains("rows") || words.contains("columns");
+        if !moves_lines && !moved_as_a_whole(&range, &now) {
+            outcome.unwrap();
+            assert_stays(&range, &document, &context);
+            stayed += 1;
+            continue;
+        }
+
         let own_cells: Vec<_> = now
             .iter()
             .filter(|(before, _)| {
@@ -264,17 +307,28 @@ fn each_cell_keeps_the_cells_that_lock_it_or_the_edit_is_refused() {
     }
 
     assert!(
-        made > 250 && refused > 125,
-        "{made} made, {refused} refused"
+        made > 300 && refused > 25 && stayed > 400,
+        "{made} made, {refused} refused, {stayed} stayed"
     );
+}
+
+/// The way back of the first cut moves all cells of the range.
+#[test]
+fn a_range_under_a_cut_stays_when_the_cut_is_undone_and_made_again() {
+    let mut document = document_with(&locked_range("A5:D5", "=$H5=1"));
+    let before = ranges(&document);
+
+    // Each edit is taken back and undone in there as well.
+    edit(&mut document, "cut A9:G9 to A5").unwrap();
+    assert_eq!(ranges(&document), before);
 }
 
 /// All cells would read another line then, and one formula could say so.
 #[test]
 fn a_lock_never_reads_another_line_than_that_of_its_cell() {
     for (lock, words) in [
-        ("=B$1=1", "insert B1:D1 right"),
-        ("=$F2=1", "insert F2:F7 down"),
+        ("=B$1=1", "insert B2:D7 right"),
+        ("=$F2=1", "insert B1:D1 down"),
     ] {
         let mut document = document_with(&locked_range("B2:D7", lock));
         let outcome = edit(&mut document, words);

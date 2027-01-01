@@ -12,8 +12,8 @@ use super::{
     Stored,
 };
 
-/// Gives the new text of a formula.
-type FormulaAfter<'f> = dyn FnMut(&str) -> String + 'f;
+/// Gives the new text of a formula. The number says at which of the selected places it is.
+type FormulaAfter<'f> = dyn FnMut(usize, &str) -> String + 'f;
 
 /// Copies cells of one block into the lists of another.
 struct Copied<'c> {
@@ -79,14 +79,14 @@ impl Content {
             known_texts: BTreeMap::new(),
         };
 
-        for &at in positions {
+        for (number, &at) in positions.iter().enumerate() {
             let (Some(&kind), Some(&payload)) = (self.kinds.get(at), self.payloads.get(at)) else {
                 return Err(BlockError::OutsideBlock);
             };
 
             let stored = Stored { kind, payload };
             let after = if kind == BlockKind::Loaded(CellKind::Formula) {
-                copied.formula(stored, formula_after)?
+                copied.formula(stored, &mut |text| formula_after(number, text))?
             } else {
                 copied.value(stored)?
             };
@@ -122,7 +122,7 @@ impl Copied<'_> {
     fn formula(
         &mut self,
         stored: Stored,
-        formula_after: &mut FormulaAfter<'_>,
+        formula_after: &mut dyn FnMut(&str) -> String,
     ) -> Result<Stored, BlockError> {
         let place = usize::try_from(stored.payload).ok();
         let found = place.and_then(|index| self.from.formulas.get(index));

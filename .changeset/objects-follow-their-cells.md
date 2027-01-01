@@ -8,7 +8,7 @@ Notes, links, merged cells and protected ranges always follow their cells, and u
 
 **What you have to change:**
 
-- `ProtectedRange` and `CellHyperlink` have `ranges`, a list, in place of `range`. Write `ranges: [range]`. When a part of the cells moves away, one protected range or link keeps several areas.
+- `ProtectedRange` and `CellHyperlink` have `ranges`, a list, in place of `range`. Write `ranges: [range]`. When a part of a link's cells moves away, or a row out of the middle of a protected range, it stays one link or range with several areas.
 - `CellHyperlink` has no `style`. Format the cells of the link instead; without a format of their own they look like a link, as before.
 - The target of a link keeps its address when rows, columns or cells are inserted, deleted or moved, as in Excel. It used to follow its cells. The link itself still moves with its own cell. A link whose target ends up past the sheet's last row or column stays, but can't be followed.
 - A link to a sheet that is removed stays, with `target: { kind: "broken" }`. It used to disappear.

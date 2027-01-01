@@ -4,7 +4,8 @@ use sheetwrite_base::{Area, CellPos, Row};
 
 use crate::address::parse_area;
 use crate::error::SheetFault;
-use crate::number::{parse_flag, parse_index};
+use crate::number::parse_index;
+use crate::rows::has_own_format;
 use crate::sheet::{parse_row, CellTag, FormulaKind, FormulaTag};
 use crate::xml::tag::{Attribute, StartTag};
 use crate::xml::text::push_escaped;
@@ -205,11 +206,8 @@ pub(super) fn push_attribute(target: &mut String, attribute: Attribute<'_>) {
 
 /// The format of a row's cells that aren't in the file.
 pub(super) fn row_style(tag: StartTag<'_>) -> Option<u32> {
-    let has_format = tag
-        .attribute(b"customFormat")
-        .is_some_and(|flag| parse_flag(flag.bytes()));
     let style = tag.attribute(b"s")?;
-    has_format.then(|| parse_index(style.bytes()))?
+    has_own_format(tag).then(|| parse_index(style.bytes()))?
 }
 
 pub(super) fn text_of(name: &[u8]) -> String {

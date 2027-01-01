@@ -73,4 +73,9 @@ impl Record for A1Reference {
     fn write(&self, out: &mut String) {
         write_string(out, &self.to_string());
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "string".to_owned()
+    }
 }

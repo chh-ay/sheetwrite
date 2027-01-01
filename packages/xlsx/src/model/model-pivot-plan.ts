@@ -7,7 +7,11 @@
 
 import type { PivotDefinition, WorkbookSnapshot } from "@sheetwrite/core";
 
-import { type ModelAggregation, type ModelImplicitMeasure, type ModelNames } from "./item-data.js";
+import {
+  type ModelAggregation,
+  type ModelImplicitMeasure,
+  type ModelNames,
+} from "./model-names.js";
 import type { ModelPivot, ModelPivotField, ModelPivotValue } from "./model-pivot.js";
 
 /** Definition properties an OLAP model pivot writes; any other one keeps the pivot in metadata. */

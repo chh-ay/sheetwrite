@@ -15,8 +15,9 @@ use crate::cells::StorageSize;
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
+use crate::store::circular::SpillLoop;
 use crate::store::CellStore;
-use crate::types::AbsCellKey;
+use crate::types::{AbsCellKey, CellRange};
 
 /// Whether the whole is a new edit of this person, whoever made its single changes: an
 /// arrival puts this person's waiting edits on again, and they have their marks already.
@@ -50,6 +51,9 @@ struct MadePart {
     carried: Option<CarriedAlong>,
 }
 
+/// The cells of a loop, and the areas that its spills want.
+type LoopPlaces = (Vec<AbsCellKey>, Option<Vec<CellRange>>);
+
 /// What takes back as much of a part as is made, in the order in which it was made.
 #[derive(Default)]
 struct BackSoFar {
@@ -81,7 +85,7 @@ struct BeforeSteps {
     /// Of each sheet. A write past the end or a spill can have made it larger.
     sizes: Vec<StorageSize>,
     circular: Vec<AbsCellKey>,
-    spill_loops: Vec<Vec<AbsCellKey>>,
+    spill_loops: Vec<LoopPlaces>,
     circular_revision: u32,
     random_state: u64,
     spill_holder_changes: Vec<SpillHolderChange>,
@@ -228,12 +232,23 @@ impl ChangesInSteps<'_> {
                 back.push(self.store.make_document_change(objects, made_by)?.into());
                 continue;
             }
+            if let [InPlaceChange::FollowedObjects(objects)] = alike {
+                // The move can have taken some of them away already.
+                let now = self.store.objects.document().objects();
+                let left = now
+                    .without_gone(&objects.objects)
+                    .map(DocumentChanges::from);
+                let changes = left.as_ref().unwrap_or(objects);
+                let before = self.store.make_document_change(changes, made_by)?;
+                back.push(InPlaceChange::FollowedObjects(before));
+                continue;
+            }
 
             let side_by_side: Vec<_> = alike
                 .iter()
                 .filter_map(|change| match change {
                     InPlaceChange::Cells(cells) => Some(cells),
-                    InPlaceChange::Objects(_) => None,
+                    InPlaceChange::Objects(_) | InPlaceChange::FollowedObjects(_) => None,
                 })
                 .collect();
             let checked = self
@@ -417,7 +432,7 @@ impl BeforeSteps {
                 .circular
                 .spill_loops()
                 .iter()
-                .map(|ids| places(ids))
+                .map(|known| (places(&known.formulas), known.wanted.clone()))
                 .collect(),
             circular_revision: store.circular.revision(),
             random_state: store.random.state(),
@@ -437,10 +452,13 @@ impl BeforeSteps {
         let id_at = |key: AbsCellKey| sheets[key.sheet].formulas.id(key.local());
         let ids = self.circular.into_iter().filter_map(id_at);
         let loops = self.spill_loops.into_iter();
-        let spill_loops = loops.map(|places| places.into_iter().filter_map(id_at).collect());
+        let spill_loops = loops.map(|(places, wanted)| SpillLoop {
+            formulas: places.into_iter().filter_map(id_at).collect(),
+            wanted,
+        });
         store
             .circular
-            .restore(ids, spill_loops.collect(), self.circular_revision);
+            .restore(ids, spill_loops, self.circular_revision);
 
         store.random = RandomSource::from_state(self.random_state);
         store.objects.moved_merges = self.moved_merges;

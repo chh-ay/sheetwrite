@@ -349,6 +349,16 @@ impl CellStore {
         Ok(room)
     }
 
+    /// Whether this would leave everything as it is.
+    pub(crate) fn is_already(&self, undo: &Undo) -> bool {
+        undo.changes_nothing(|cells| {
+            let Ok(write) = self.cell_write(cells) else {
+                return false;
+            };
+            matches!(self.change_back(&write), Ok(Some(now)) if now == *cells)
+        })
+    }
+
     /// `None` for a clear of cells that are blank already.
     fn change_back(&self, write: &CellWrite<'_>) -> Result<Option<CellChange>, BlockError> {
         let sheet = write.sheet_id.clone();

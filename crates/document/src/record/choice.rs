@@ -47,6 +47,13 @@ macro_rules! choice {
             fn write(&self, out: &mut String) {
                 $crate::record::write_string(out, self.word());
             }
+
+            #[cfg(test)]
+            fn typescript(types: &mut $crate::record::TypeScript) -> String {
+                use $crate::record::Choice;
+
+                types.union_of_words(stringify!($choice), Self::WORDS)
+            }
         }
     };
 }

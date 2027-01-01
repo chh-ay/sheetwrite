@@ -307,8 +307,12 @@ describe("engine families", () => {
       columnTotals: false,
     };
     const columns = makeWorkbook(1).sheets[0]?.columns ?? [];
+    const region = { table: "regions", column: "name" };
     const workbook: Workbook = {
       activeSheet: "report",
+      dataModel: {
+        relationships: [{ id: "region", from: { table: "sales", column: "region" }, to: region }],
+      },
       sheets: [
         { id: "report", name: "Report", rowCount: 10, columns, pivots: [pivot] },
         { id: "data", name: "Data", rowCount: 10, columns },
@@ -336,6 +340,7 @@ describe("engine families", () => {
         cells: [],
       });
       expect(store.getPivots("report")).toEqual([pivot]);
+      expect(store.getRelationshipStatus("region")).toEqual({ status: "unavailable" });
 
       // A store with pivots asks for their family while it is built. Nothing but these events
       // would answer the promises, so nothing else holds the stores.
@@ -346,7 +351,8 @@ describe("engine families", () => {
 
       await arrival;
       await Promise.all(others);
-      await loadEngineFamilies(["pivot"]);
+      await loadEngineFamilies(["pivot", "objects"]);
+      expect(store.getRelationshipStatus("region")).toEqual({ status: "missingTable" });
       expect(store.getPivotResult("report", "sales")).toMatchObject({
         status: "ok",
         cells: ["Row Labels", "Sum of Amount", "East", 15, "West", 20, "Grand Total", 35],

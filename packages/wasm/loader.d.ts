@@ -144,7 +144,8 @@ export type EngineFamily =
   | "objects"
   | "search"
   | "xlsxImport"
-  | "xlsxExport";
+  | "xlsxExport"
+  | "dataModel";
 
 /** Every family, by its bit in the engine's masks. */
 export declare const FAMILY_NAMES: readonly EngineFamily[];
@@ -340,6 +341,23 @@ export declare function packTexts(texts: readonly string[]): {
   textBuf: Uint8Array;
   textOffsets: Uint32Array;
 };
+
+/** The cells of a block for {@link packCellBlock}, column by column. */
+export type PackedCells = Omit<CellBlock, "row" | "col" | "styles">;
+
+/**
+ * Pack the content of a block of cells for `CellStore.edit` and `check`. An
+ * edit names the block by its place in their list of blocks, and says where
+ * the cells go: `{ "action": "writeCells", "target": "Data!A1", "values":
+ * { "block": 0 } }`. All blocks of one call hold at most 20,000,000 cells together.
+ *
+ * Throws a `RangeError` when the lists don't fit together, such as a formula
+ * without a cell of its own. What a cell holds is checked by the engine.
+ *
+ * @param cells - The block's size and its cells, column by column.
+ * @returns The bytes that `CellStore.edit` and `check` take.
+ */
+export declare function packCellBlock(cells: PackedCells): Uint8Array;
 
 /**
  * What a formula conversion between editor and XLSX spelling needs to know of

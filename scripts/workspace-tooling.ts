@@ -173,6 +173,7 @@ export const BENCH_TYPECHECK_NODES: readonly CommandNode[] = [
 
 export const TYPECHECK_NODES: readonly CommandNode[] = [
   ...PACKAGE_TYPECHECK_NODES,
+  package_node("sheetwrite", "typecheck"),
   ...BENCH_TYPECHECK_NODES,
   ...EXAMPLE_TYPECHECK_NODES,
   ...VERIFICATION_TYPECHECK_NODES,

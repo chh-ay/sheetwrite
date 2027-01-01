@@ -14,14 +14,14 @@ const LIST_PARTS: usize = 3;
 
 /// How a pass finds what it knows about a range.
 #[derive(Clone, Copy)]
-pub(crate) enum KnownList {
-    /// A range several formulas read: its group and the number of groups.
-    Shared(usize, usize),
-    /// A range one formula reads, which can still search it many times.
-    Alone(CellRange),
+pub(crate) struct KnownList {
+    pub(in crate::eval) range: CellRange,
+    /// The group of a range that several formulas read, and the number of groups. One
+    /// formula alone can still search its range many times.
+    pub(in crate::eval) group: Option<(usize, usize)>,
 }
 
-/// The ranges of [`KnownList::Alone`] a pass remembers: enough for one formula
+/// The ranges without a group that a pass remembers: enough for one formula
 /// with a second lookup in case the first finds nothing.
 const REMEMBERED_LISTS: usize = 4;
 
