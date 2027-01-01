@@ -459,37 +459,79 @@ fn every_kind_comes_back_beside_other_edits() {
 }
 
 /// `Sales` in A1:C3 with Item, Units and Price. Column E reads them from outside, and B5 stands
-/// in a deleted column itself.
+/// in a deleted column itself. The table has no totals row, so E5 reads no cells. E6 reads
+/// Item through a name.
 #[test]
 fn formulas_read_a_deleted_table_column_again_after_the_undo() {
-    for letter in ["A", "B", "C"] {
+    let delete = |cells: &str| format!(r#"{{"action":"deleteCells","target":"Data!{cells}"}}"#);
+    let pull = |cells: &str, shift: &str| {
+        format!(r#"{{"action":"deleteCells","target":"Data!{cells}","shift":"{shift}"}}"#)
+    };
+    let push = |cells: &str| {
+        format!(r#"{{"action":"insertCells","target":"Data!{cells}","shift":"right"}}"#)
+    };
+    let name_b1 =
+        |name: &str| format!(r#"{{"action":"writeCells","target":"Data!B1","values":"{name}"}}"#);
+    for edits in [
+        vec![delete("A:A")],
+        vec![delete("B:B")],
+        vec![delete("C:C")],
+        vec![pull("A1:A3", "left")],
+        vec![pull("B1:B3", "left")],
+        vec![pull("C1:C3", "left")],
+        // The whole table.
+        vec![delete("A:C")],
+        vec![delete("1:3")],
+        vec![pull("A1:C3", "up")],
+        // Several times in one edit.
+        vec![delete("B:B"), delete("A:A")],
+        vec![delete("A:A"), delete("A:A")],
+        vec![pull("A1:A3", "left"), pull("A1:A3", "left")],
+        vec![push("A1:A3"), pull("B1:B3", "left")],
+        vec![push("A1:A3"), pull("B1:B3", "left"), pull("B1:B3", "left")],
+        vec![push("B1:B3"), pull("C1:C3", "left")],
+        vec![
+            r#"{"action":"insertCells","target":"Data!B:B"}"#.to_owned(),
+            delete("C:C"),
+        ],
+        vec![name_b1("Count"), pull("B1:B3", "left")],
+        vec![pull("B1:B3", "left"), name_b1("Units")],
+    ] {
         let mut workbook = empty();
         let values = r#"[["Item","Units","Price"],[1,2,3],[10,20,30]]"#;
         write(&mut workbook, "Data!A1:C3", values);
         let table = r#"[{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A1:C3","columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Units"},{"id":"c3","name":"Price"}]}}]"#;
-        let answer = workbook.store.change_objects(table);
-        assert!(!answer.contains("\"code\""), "{answer}");
-        let formulas = r#"[[{"formula":"=SUM(Sales[Item])"}],[{"formula":"=SUM(Sales[Units])"}],[{"formula":"=SUM(Sales[Price])"}],[{"formula":"=SUM(B2:B3)"}]]"#;
-        write(&mut workbook, "Data!E1:E4", formulas);
+        let name = r#"[{"type":"name","sheetId":"s1","put":{"id":"n1","name":"Total","target":{"formula":"=SUM(Sales[Item])"}}}]"#;
+        for object in [table, name] {
+            let answer = workbook.store.change_objects(object);
+            assert!(!answer.contains("\"code\""), "{answer}");
+        }
+        let formulas = r#"[[{"formula":"=SUM(Sales[Item])"}],[{"formula":"=SUM(Sales[Units])"}],[{"formula":"=SUM(Sales[Price])"}],[{"formula":"=SUM(B2:B3)"}],[{"formula":"=IFERROR(SUM(Sales[#Totals]),7)"}],[{"formula":"=Total"}]]"#;
+        write(&mut workbook, "Data!E1:E6", formulas);
         write(
             &mut workbook,
             "Data!B5",
             r#"{"formula":"=SUM(Sales[Units])"}"#,
         );
         let seen = |workbook: &Workbook| {
-            [(0, 4), (1, 4), (2, 4), (3, 4), (4, 1)].map(|(row, column)| {
+            let places = (0..6).flat_map(|row| (0..6).map(move |column| (row, column)));
+            let cells = places.map(|(row, column)| {
                 let text = formula_text(workbook.store(), 0, row, column);
-                (text, workbook.store().get_cell(0, row, column).num())
-            })
+                let cell = workbook.store().get_cell(0, row, column);
+                (text, cell.string(), cell.num())
+            });
+            let names = workbook.store().sheet_objects(0, "name");
+            (cells.collect::<Vec<_>>(), names)
         };
         let before = seen(&workbook);
 
-        let delete = format!(r#"{{"action":"deleteCells","target":"Data!{letter}:{letter}"}}"#);
-        make(&mut workbook, &delete);
+        make(&mut workbook, &edits.join(","));
+        let edited = seen(&workbook);
         for _ in 0..2 {
             workbook.undo(&UndoOptions::default());
-            assert_eq!(seen(&workbook), before, "{letter} deleted");
+            assert_eq!(seen(&workbook), before, "{edits:?}");
             workbook.redo(&UndoOptions::default());
+            assert_eq!(seen(&workbook), edited, "{edits:?}");
         }
     }
 }

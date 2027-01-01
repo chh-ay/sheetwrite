@@ -260,7 +260,9 @@ impl ChangesInSteps<'_> {
         back: &mut Vec<BackStep>,
     ) -> Result<(), ChangeRefusal> {
         let are_cells = |change: &InPlaceChange| matches!(change, InPlaceChange::Cells(_));
+        let mut later = changes;
         for alike in changes.chunk_by(|one, next| are_cells(one) && are_cells(next)) {
+            later = &later[alike.len()..];
             if let [InPlaceChange::Objects(objects)] = alike {
                 let undo = self.store.make_document_change(objects, made_by, without)?;
                 back.extend(undo.into_iter().rev().map(BackStep::OfUndo));
@@ -274,7 +276,17 @@ impl ChangesInSteps<'_> {
                     InPlaceChange::Objects(_) => None,
                 })
                 .collect();
-            let named = self.store.headers_named_by(side_by_side.iter().copied())?;
+            let given_later: Vec<_> = later
+                .iter()
+                .filter_map(|change| match change {
+                    InPlaceChange::Cells(_) => None,
+                    InPlaceChange::Objects(objects) => Some(objects.objects.iter()),
+                })
+                .flat_map(|objects| objects.map(|(key, _)| key))
+                .collect();
+            let named = self
+                .store
+                .headers_named_by(side_by_side.iter().copied(), &given_later)?;
             self.write_with_names(&side_by_side, named, made_by, back)?;
         }
         Ok(())
