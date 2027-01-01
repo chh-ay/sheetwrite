@@ -4,16 +4,17 @@ use sheetwrite_base::{Area, Axis, CellError, CellPos, LineShift, Lines, PartShif
 
 use crate::block_area::area_of_block;
 use crate::cell_block::{BlockSize, CellBlock};
-use crate::change::ChangeRefusal;
+use crate::change::{ChangeRefusal, MoveChange};
 use crate::document::RowsToRemove;
 use crate::edits::apply::Permissions;
-use crate::edits::cell_input::CellInput;
+use crate::edits::cell_input::{CellInput, UnreadTexts};
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::locks::opened_cells::Compared;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
@@ -139,6 +140,28 @@ pub struct TypedCells {
     pub input: CellInput<'static>,
     /// The number of the format that shows it as typed. `None` keeps the cells' own.
     pub style: Option<u32>,
+    /// The number can't hold all digits of the text.
+    pub loses_digits: bool,
+}
+
+/// The formats that come along with texts from another program.
+#[derive(Clone, Copy, Debug)]
+pub struct BroughtStyles<'s> {
+    /// `None` for a cell that brings none.
+    pub styles: &'s StyleRuns,
+    /// A text is read for its format also where a protected sheet doesn't take the format.
+    pub is_written: bool,
+}
+
+/// What texts from another program are in the cells where they land.
+#[derive(Clone, Debug)]
+pub struct ReadTexts {
+    pub block: CellBlock,
+    /// For the cells that only show an entry as it was written with another format, such as
+    /// a date. `None` leaves a cell alone.
+    pub styles: Option<StyleRuns>,
+    /// The cells whose number can't hold all digits of its text, down each column.
+    pub digits_lost: Vec<Area>,
 }
 
 /// What a fill writes, down one column of its target after the other. `None` is a copy of
@@ -331,6 +354,19 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// shows.
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping>;
 
+    /// What texts from another program are in the cells, by the format that comes along with
+    /// each, or by what the cell shows where none does. The block has the size of the cells.
+    ///
+    /// # Errors
+    ///
+    /// Why nobody can read them.
+    fn read_texts(
+        &self,
+        cells: &SheetArea,
+        texts: &UnreadTexts,
+        brought: Option<BroughtStyles<'_>>,
+    ) -> Result<ReadTexts, NoTyping>;
+
     /// The styles of the cells after a change of what they show, or without a style of
     /// their own.
     ///
@@ -440,6 +476,21 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// The cells that these styles would unlock, or whose hidden formula they would show.
     /// Asked only on a protected sheet.
     fn less_protected_by(&self, sheet_id: &SheetId, styles: &StyleRuns) -> Vec<Area>;
+
+    /// Empty when it's gone or on no cells.
+    fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea>;
+
+    /// As [`crate::Objects::as_they_are`] says, with the parts so far in place.
+    fn objects_now(&self, keys: &[&ObjectKey]) -> ObjectChanges;
+
+    /// As [`crate::undo_step::objects_that_hold`] says, with the parts so far in place.
+    fn objects_that_hold(&self, theirs: &[ObjectKey], moved: &MoveChange) -> Vec<SheetArea>;
+
+    /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
+    fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
+
+    /// As [`crate::undo_step::merges_beside`] says.
+    fn merges_beside(&self, moved: &MoveChange) -> Vec<ObjectKey>;
 
     /// Makes a part of an undo. It doesn't finish the edit.
     ///

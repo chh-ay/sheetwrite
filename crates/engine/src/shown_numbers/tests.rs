@@ -2,6 +2,7 @@ use sheetwrite_document::CellInput;
 
 use super::{NumberFormat, NumberFormatter};
 use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::eval::text_entry::TextSource;
 use crate::tests::support::test_clock;
 
 /// Cuts a block as the host does.
@@ -121,6 +122,8 @@ fn typed_entries_read_as_in_excel() {
 #[test]
 fn a_percent_fraction_needs_a_cell_with_a_number_format() {
     let formatter = NumberFormatter::default();
+    let reader = formatter.text_reader("");
+    let typed = |text: &str, format| reader.input_for(text, format, TextSource::Typed);
     for (text, number) in [
         ("1/2%", 0.005),
         ("3/4%", 0.0075),
@@ -129,7 +132,7 @@ fn a_percent_fraction_needs_a_cell_with_a_number_format() {
         ("-1/2%", -0.005),
     ] {
         let as_text = CellInput::Text(text.into());
-        let read = |format| formatter.typed_input(text, format, "").unwrap().0;
+        let read = |format| typed(text, format).unwrap().input;
         assert_eq!(read(None), as_text, "{text}");
         assert_eq!(read(Some("@")), as_text, "{text}");
         for format in ["0%", "0.00", "# ?/?"] {
@@ -142,8 +145,63 @@ fn a_percent_fraction_needs_a_cell_with_a_number_format() {
     }
 
     for text in ["1/2/2026%", "1-2%", "12:30%"] {
-        let read = formatter.typed_input(text, Some("0%"), "").unwrap().0;
+        let read = typed(text, Some("0%")).unwrap().input;
         assert_eq!(read, CellInput::Text(text.into()));
+    }
+}
+
+/// Recorded in Excel 16.0 with real keys and as plain text on the clipboard.
+#[test]
+fn a_text_with_a_blank_in_front_is_read_only_as_a_number() {
+    let formatter = NumberFormatter::default();
+    let reader = formatter.text_reader("");
+    let pasted = TextSource::Pasted {
+        brings_format: false,
+        runs_formulas: false,
+    };
+    for source in [TextSource::Typed, pasted] {
+        let read = |text: &str| {
+            let read = reader.input_for(text, None, source).unwrap();
+            (read.input, read.entry_code)
+        };
+        for (text, number, code) in [
+            (" 5", 5.0, ""),
+            (" 1,234", 1234.0, "#,##0"),
+            (" 15%", 0.15, "0%"),
+            (" 1E3", 1000.0, "0.00E+00"),
+            (" 0 1/2", 0.5, "# ?/?"),
+        ] {
+            assert_eq!(
+                read(text),
+                (CellInput::Number(number), code.into()),
+                "{text}"
+            );
+        }
+
+        for date in [" 2-Jan", " 2 Jan", " 15-Jan"] {
+            let (input, code) = read(date);
+            assert!(matches!(input, CellInput::Number(_)), "{date}");
+            assert_eq!(code, "d-mmm", "{date}");
+        }
+        for text in [
+            " 1/2",
+            " -1/2",
+            " 1/15/2026",
+            " 2026-01-15",
+            " Jan 15, 2026",
+            " Jan-26",
+            " Jan 2",
+            " 2-Jan-2026",
+            " 10:30",
+            " TRUE",
+            " #N/A",
+        ] {
+            assert_eq!(
+                read(text),
+                (CellInput::Text(text.into()), "".into()),
+                "{text}"
+            );
+        }
     }
 }
 
@@ -168,5 +226,6 @@ fn a_locale_that_was_not_added_shows_and_reads_nothing() {
         None
     );
     assert_eq!(formatter.entry_formats("it-IT"), None);
-    assert_eq!(formatter.typed_input("1,5", None, "it-IT"), None);
+    let reader = formatter.text_reader("it-IT");
+    assert_eq!(reader.input_for("1,5", None, TextSource::Typed), None);
 }

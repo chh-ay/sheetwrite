@@ -88,6 +88,7 @@ export type ProblemCode =
   | "workbook-changed"
   | "validation"
   | "validation-alert"
+  | "lost-digits"
   | "rich-text"
   | "phonetic-text"
   | "date-text"

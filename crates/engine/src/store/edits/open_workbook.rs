@@ -3,15 +3,17 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Lines, Row};
 use sheetwrite_document::{
-    AllowedChange, AllowedUndo, AlreadyClosed, AreaIndex, BlockSize, CalculatedCells, CellBlock,
-    ChangeRefusal, Compared, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
-    EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState,
-    MadeBy, MoveChange, NoCells, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject,
-    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
-    SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
-    TypedCells, UndoList, UndoPart, UndoableWorkbook, ValidationRule,
+    cells_of_object, covered_cells, merges_beside, objects_that_hold, AllowedChange, AllowedUndo,
+    AlreadyClosed, AreaIndex, BlockSize, BroughtStyles, CalculatedCells, CellBlock, ChangeRefusal,
+    Compared, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook, EditedSheet,
+    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, MadeBy,
+    MoveChange, NoCells, NoOrder, NoTyping, ObjectChanges, ObjectKey, ObjectScope, ObjectType,
+    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, ReadTexts, RowOrder,
+    RowsToRemove, RuleAnswer, RuleValue, SeriesCells, SheetArea, SheetId, SheetProtection,
+    SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook,
+    UnreadTexts, ValidationRule, WhenMade,
 };
 
 use crate::calc::parse;
@@ -74,8 +76,8 @@ impl<'s> OpenWorkbook<'s> {
     }
 
     /// Asked while the part is the newest one: an undo meets its cells where they are now.
-    /// Nearly every workbook closes nothing, and then this costs nothing.
-    fn note_already_closed(&mut self) {
+    /// Nearly every workbook closes nothing and has no merges, and then this costs nothing.
+    fn note_when_made(&mut self) {
         let steps = self.steps.get_mut();
         let document = steps.store().objects.document();
         let closes_cells = document.closes_cells() || steps.store().pivots.is_some();
@@ -86,20 +88,27 @@ impl<'s> OpenWorkbook<'s> {
         // An array can fill cells only once they are sorted.
         let is_sorted_spill = can_have_spills
             && matches!(&newest.part, EditPart::Move(own) if matches!(own.moved, MoveChange::Permute(_)));
-        if !closes_cells && !is_sorted_spill {
+        let can_be_closed = closes_cells || is_sorted_spill;
+        let can_be_hidden =
+            matches!(&newest.part, EditPart::Move(own) if own.brings_content_back());
+        let has_followed =
+            newest.part.moves_cells() && newest.part.followed_objects().next().is_some();
+        if !can_be_closed && !can_be_hidden && !has_followed {
             return;
         }
 
         // The questions read the workbook, so the part can't stay in it meanwhile.
         let part = std::mem::replace(&mut newest.part, EditPart::InPlace(Vec::new()));
-        let already_closed = AlreadyClosed::right_after(&part, self);
+        let closed = if can_be_closed {
+            AlreadyClosed::right_after(&part, self)
+        } else {
+            AlreadyClosed::default()
+        };
+        let when_made = WhenMade::right_after(closed, &part, self);
         let Some(newest) = self.steps.get_mut().newest_undo() else {
             unreachable!("questions don't change the steps")
         };
-        *newest = UndoPart {
-            part,
-            already_closed,
-        };
+        *newest = UndoPart { part, when_made };
     }
 }
 
@@ -114,6 +123,10 @@ impl FormulaReferences for OpenWorkbook<'_> {
         replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
     ) -> String {
         self.read(|store| store.object_formulas().with_references(formula, replace))
+    }
+
+    fn sorted_formula(&self, formula: &str, from: Row, to: Row) -> String {
+        self.read(|store| store.object_formulas().sorted_formula(formula, from, to))
     }
 }
 
@@ -378,6 +391,15 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.typed_cells(cells, text, self.read_typing))
     }
 
+    fn read_texts(
+        &self,
+        cells: &SheetArea,
+        texts: &UnreadTexts,
+        brought: Option<BroughtStyles<'_>>,
+    ) -> Result<ReadTexts, NoTyping> {
+        self.read_results(|store| store.read_texts(cells, texts, brought, self.read_typing))
+    }
+
     fn styles_after(
         &self,
         cells: &SheetArea,
@@ -458,7 +480,7 @@ impl EditableWorkbook for OpenWorkbook<'_> {
         let Some(newest) = self.steps.get_mut().newest_undo() else {
             unreachable!("only a part that was made closes cells")
         };
-        newest.already_closed.add_closed_by_own_move(cells);
+        newest.when_made.add_closed_by_own_move(cells);
     }
 
     fn make(&mut self, compared: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal> {
@@ -470,7 +492,7 @@ impl EditableWorkbook for OpenWorkbook<'_> {
                 steps.take_back_to(part_count);
                 return Err(refusal);
             }
-            self.note_already_closed();
+            self.note_when_made();
         }
         Ok(())
     }
@@ -496,10 +518,42 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.less_protected_by(sheet_id, styles))
     }
 
+    fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea> {
+        self.read(|store| {
+            let object = store.objects.document().objects().object(key);
+            object.map_or_else(Vec::new, |own| cells_of_object(key, own))
+        })
+    }
+
+    fn objects_now(&self, keys: &[&ObjectKey]) -> ObjectChanges {
+        self.read(|store| {
+            let objects = store.objects.document().objects();
+            objects.as_they_are(keys.iter().copied())
+        })
+    }
+
+    fn objects_that_hold(&self, theirs: &[ObjectKey], moved: &MoveChange) -> Vec<SheetArea> {
+        self.read(|store| {
+            let objects = store.objects.document().objects();
+            objects_that_hold(objects, theirs, moved, &store.object_formulas())
+        })
+    }
+
+    fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea> {
+        self.read(|store| {
+            let objects = store.objects.document().objects();
+            covered_cells(objects, theirs, moved, &store.object_formulas())
+        })
+    }
+
+    fn merges_beside(&self, moved: &MoveChange) -> Vec<ObjectKey> {
+        self.read(|store| merges_beside(store.objects.document().objects(), moved))
+    }
+
     fn make_undo(&mut self, compared: Compared<AllowedUndo>) -> Result<(), ChangeRefusal> {
         let steps = self.steps.get_mut();
         steps.make_part(&compared.into_inner().into_part(), MadeBy::Undo)?;
-        self.note_already_closed();
+        self.note_when_made();
         Ok(())
     }
 }

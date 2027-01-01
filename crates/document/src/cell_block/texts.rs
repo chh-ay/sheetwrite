@@ -1,6 +1,6 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Texts {
     joined: String,
     ends: Vec<u32>,

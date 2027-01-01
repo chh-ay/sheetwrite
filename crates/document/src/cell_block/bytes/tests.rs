@@ -337,7 +337,7 @@ fn copied_cells_keep_what_their_formulas_fill() {
     let places: Vec<_> = offsets(block.size()).collect();
 
     let copied = block
-        .selected(block.size(), &places, &mut str::to_owned)
+        .selected(block.size(), &places, &mut |_, text| text.to_owned())
         .unwrap();
 
     assert_eq!(all_a_reader_sees(&copied), all_a_reader_sees(&block));

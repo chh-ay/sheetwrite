@@ -285,6 +285,17 @@ impl LineShift {
         })
     }
 
+    /// Whether `area` stays where it is or moves as one. Lines put in right below it or right of
+    /// it count as a part of it, because an insert extends the rules there.
+    #[must_use]
+    pub fn leaves_whole(self, area: Area) -> bool {
+        let lines = area.lines(self.axis());
+        let is_at_its_end =
+            matches!(self, Self::Insert(inserted) if inserted.first == lines.last + 1);
+        lines.is_whole_sheet()
+            || (!is_at_its_end && self.split(area).any(|(before, _)| before == area))
+    }
+
     fn cells_after(self, area: Area) -> impl Iterator<Item = Area> {
         self.split(area).map(|(_, after)| after)
     }
