@@ -424,6 +424,85 @@ fn zz_tables_beside_larger_changes() {
     for (head, (times, example)) in &kinds { println!("=== {times} x {head}\n{example}\n"); }
 }
 
+/// The smallest cases: only lines of mine, and a change of the whole table by somebody else.
+#[test]
+fn zz_whole_table_of_others() {
+    let told = |workbook: &Workbook| {
+        let store = workbook.store();
+        let table = store.sheet_objects(0, "table").unwrap_or_default();
+        let only: String = table.split(r#","columns""#).next().unwrap_or("").chars().take(110).collect();
+        let sums: Vec<_> = (0..4).flat_map(|row| (5..9).map(move |column| (row, column))).filter(|&(row, column)| formula_text(store, 0, row, column).contains("SUM(")).map(|(row, column)| format!("{}={}", formula_text(store, 0, row, column), value(store, 0, row, column))).take(1).collect();
+        let hides = if table.contains("hideHeader") { " no header" } else { "" };
+        format!("{only}{hides} {sums:?}")
+    };
+    for mine in [
+        r#"{"action":"deleteCells","target":"Data!5:5"}"#,
+        r#"{"action":"deleteCells","target":"Data!9:9"}"#,
+        r#"{"action":"deleteCells","target":"Data!1:1"}"#,
+        r#"{"action":"deleteCells","target":"Data!4:4"}"#,
+        r#"{"action":"deleteCells","target":"Data!7:7"}"#,
+        r#"{"action":"deleteCells","target":"Data!7:8"}"#,
+        r#"{"action":"deleteCells","target":"Data!6:7"}"#,
+        r#"{"action":"deleteCells","target":"Data!A:A"}"#,
+        r#"{"action":"deleteCells","target":"Data!B:B"}"#,
+        r#"{"action":"deleteCells","target":"Data!C:C"}"#,
+        r#"{"action":"deleteCells","target":"Data!D:D"}"#,
+        r#"{"action":"deleteCells","target":"Data!B3:B7","shift":"left"}"#,
+        r#"{"action":"deleteCells","target":"Data!A5:C5","shift":"up"}"#,
+        r#"{"action":"deleteCells","target":"Data!A7:C7","shift":"up"}"#,
+        r#"{"action":"insertCells","target":"Data!8:8"}"#,
+        r#"{"action":"insertCells","target":"Data!B3:B7","shift":"right"}"#,
+        r#"{"action":"insertCells","target":"Data!A5:C5","shift":"down"}"#,
+        r#"{"action":"moveCells","source":"Data!A3:C7","startCell":"Data!A14"}"#,
+        r#"{"action":"resizeTable","name":"Sales","target":"Data!A3:C6"}"#,
+        r#"{"action":"setTableRows","name":"Sales","totals":true}"#,
+        r#"{"action":"writeCells","target":"Data!B3","values":"Count"}"#,
+        r#"{"action":"insertCells","target":"Data!5:5"}"#,
+        r#"{"action":"insertCells","target":"Data!B:B"}"#,
+        r#"{"action":"insertCells","target":"Data!1:1"}"#,
+    ] {
+        for theirs in [
+            r#"{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{"name":"Orders"}}"#,
+            r#"{"action":"setTableRows","name":"Sales","header":false}"#,
+            r#"{"action":"setTableRows","name":"Sales","totals":true}"#,
+            r#"{"action":"resizeTable","name":"Sales","target":"Data!A3:B8"}"#,
+            r#"{"action":"moveCells","source":"WHOLE","startCell":"Data!A12"}"#,
+        ] {
+            let mut own = start(&[]);
+            edit(&mut own, mine, false);
+            let both = { let mut copy = start(&[]); edit(&mut copy, mine, false); copy };
+            let table = both.store().sheet_objects(0, "table").unwrap();
+            let area = table.split(r#""area":""#).nth(1).unwrap().split('"').next().unwrap().to_owned();
+            let theirs = theirs.replace("WHOLE", &format!("Data!{area}"));
+            let (_, Some(reply)) = sent(both, &theirs, false) else { println!("WHOLE {mine} | {theirs}: refused"); continue };
+            own.make_confirmed(reply).unwrap();
+            let before = told(&own);
+            let undone = own.undo(&UndoOptions::default());
+            let middle = told(&own);
+            let redone = own.redo(&UndoOptions::default());
+            let after = told(&own);
+            // What is only theirs must still be there between my undo and my redo.
+            let is_theirs_there = if theirs.contains("Orders") { middle.contains("Orders") }
+                else if theirs.contains("header") { middle.contains("hideHeader") || middle.contains("no header") }
+                else if theirs.contains("totals") { middle.contains("totals\":true") }
+                else if theirs.contains("moveCells") { !middle.contains("\"area\":\"A3") && !middle.contains("\"area\":\"A2") }
+                else { !middle.contains(":C7\"") };
+            let is_said = undone.status != EditStatus::Changed || !undone.problems.is_empty();
+            let verdict = match (is_theirs_there, is_said, before == after) {
+                (true, _, true) => "SAME",
+                (true, _, false) => "REDO DIFFERS",
+                (false, true, _) => "SAID",
+                (false, false, _) => "LOST IN UNDO",
+            };
+            if verdict == "LOST IN UNDO" { println!("LOSS {mine} | {}", theirs.split("\"action\":\"").nth(1).unwrap()); }
+            println!("WHOLE {verdict} {mine} | {theirs}");
+            if before != after {
+                println!("    with theirs {before}\n    undo {:?} {:?} {middle}\n    redo {:?} {:?} {after}", undone.status, codes(&undone), redone.status, codes(&redone));
+            }
+        }
+    }
+}
+
 fn kind(mine: &str, theirs: &str) -> String {
     let actions = |edits: &str| {
         let names: Vec<_> = edits.split("\"action\":\"").skip(1).filter_map(|rest| rest.split('"').next().map(str::to_owned)).collect();
