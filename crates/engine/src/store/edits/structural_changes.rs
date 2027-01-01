@@ -22,7 +22,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::{CellBefore, MoveLosses};
 use crate::store::objects::{status_of_move, REFUSED_BY_OBJECT};
 use crate::store::tables::WithoutTable;
-use crate::store::{CellStore, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
+use crate::store::{CellStore, BLOCK_RESOURCE_LIMIT};
 
 const fn is_cut(moved: &MoveChange) -> bool {
     matches!(
@@ -281,12 +281,7 @@ impl CellStore {
             }
             LineShift::Move(moved) => self.move_lines(sheet, moved, made_by),
         };
-        if status != BLOCK_OK {
-            return Err(self.why_not_moved(status));
-        }
-
-        back.after.extend(self.objects_back());
-        Ok(back)
+        self.finish_move(status, back)
     }
 
     /// The objects that the last move changed and that the move back doesn't restore.

@@ -11,17 +11,17 @@ use std::borrow::Cow;
 
 use crate::calc::{
     area, bind_defined_names, lex_token, parse, parse_a1, refresh_table_refs, rename_tables_in,
-    resolve_structured_refs, same_name, sheet_name_key, sheet_name_needs_quotes,
-    translate_relative_refs, write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef,
-    Ast, CellRef, Func, NewColumnName, NewTableName, NodeVisit, StructuredRef, TableBinder, Tok,
-    WrittenNames, WrittenTableRef, LAMBDA_CALL,
+    resolve_structured_refs, sheet_name_key, sheet_name_needs_quotes, translate_relative_refs,
+    write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func,
+    NewColumnName, NewTableName, NodeVisit, StructuredRef, TableBinder, Tok, WrittenNames,
+    WrittenTableRef, LAMBDA_CALL,
 };
 use crate::cell_area::{area_at, area_between};
 use crate::cell_move::{shifted_cells, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
-use sheetwrite_base::{Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
+use sheetwrite_base::{same_name, Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
 
 #[must_use]
 pub fn translate_formula(source: &str, row_delta: i32, col_delta: i32) -> String {

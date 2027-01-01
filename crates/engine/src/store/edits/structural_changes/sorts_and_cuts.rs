@@ -46,7 +46,7 @@ impl CellStore {
             objects.splice(0..0, self.objects_back());
         }
 
-        back.after.append(&mut objects);
+        back.after.splice(0..0, objects);
         Ok(back)
     }
 
@@ -170,7 +170,8 @@ impl CellStore {
             return Err(self.why_not_moved(status));
         }
 
-        // First, so that the move back can be made together with them.
+        // First, so that the move back can be made together with them, and because formulas name
+        // a table's columns as they were.
         back.after.splice(0..0, self.objects_back());
         Ok(back)
     }

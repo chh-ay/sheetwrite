@@ -7,14 +7,13 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::{Area, CellPos, Shift};
+use sheetwrite_base::{same_name, Area, CellPos, Shift};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockCells, BlockError, BlockParts, BlockSize, CellBlockBuilder,
     CellChange, CellOffset, CellSource, Change, DocumentObject, HeaderText, MoveChange,
     ObjectChange, ObjectScope, ObjectType, ScatteredCells, SheetArea, SheetId, TypedHeaders,
 };
 
-use crate::calc::same_name;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::rename_columns;
 use crate::store::tables::header_text;

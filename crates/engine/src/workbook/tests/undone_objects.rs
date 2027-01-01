@@ -4,6 +4,7 @@ use super::undo::protect_sheet;
 use super::{codes, empty, make, protect, skipping, write};
 use crate::store::edits::confirmed_changes::changes_of;
 use crate::store::edits::tests::apply;
+use crate::tests::support::formula_text;
 use crate::workbook::Workbook;
 
 const NOTE: &str = r#"{"id":"o","cell":"B2","text":"Old"}"#;
@@ -453,6 +454,42 @@ fn every_kind_comes_back_beside_other_edits() {
                 "[]",
                 "{object_type}: removed by them"
             );
+        }
+    }
+}
+
+/// `Sales` in A1:C3 with Item, Units and Price. Column E reads them from outside, and B5 stands
+/// in a deleted column itself.
+#[test]
+fn formulas_read_a_deleted_table_column_again_after_the_undo() {
+    for letter in ["A", "B", "C"] {
+        let mut workbook = empty();
+        let values = r#"[["Item","Units","Price"],[1,2,3],[10,20,30]]"#;
+        write(&mut workbook, "Data!A1:C3", values);
+        let table = r#"[{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A1:C3","columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Units"},{"id":"c3","name":"Price"}]}}]"#;
+        let answer = workbook.store.change_objects(table);
+        assert!(!answer.contains("\"code\""), "{answer}");
+        let formulas = r#"[[{"formula":"=SUM(Sales[Item])"}],[{"formula":"=SUM(Sales[Units])"}],[{"formula":"=SUM(Sales[Price])"}],[{"formula":"=SUM(B2:B3)"}]]"#;
+        write(&mut workbook, "Data!E1:E4", formulas);
+        write(
+            &mut workbook,
+            "Data!B5",
+            r#"{"formula":"=SUM(Sales[Units])"}"#,
+        );
+        let seen = |workbook: &Workbook| {
+            [(0, 4), (1, 4), (2, 4), (3, 4), (4, 1)].map(|(row, column)| {
+                let text = formula_text(workbook.store(), 0, row, column);
+                (text, workbook.store().get_cell(0, row, column).num())
+            })
+        };
+        let before = seen(&workbook);
+
+        let delete = format!(r#"{{"action":"deleteCells","target":"Data!{letter}:{letter}"}}"#);
+        make(&mut workbook, &delete);
+        for _ in 0..2 {
+            workbook.undo(&UndoOptions::default());
+            assert_eq!(seen(&workbook), before, "{letter} deleted");
+            workbook.redo(&UndoOptions::default());
         }
     }
 }
