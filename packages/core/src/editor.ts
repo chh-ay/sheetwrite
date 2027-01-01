@@ -615,6 +615,11 @@ export class EditController {
     return { text: this.value, caret, isPointing: this.isPointing };
   }
 
+  /** Where the selected text begins, such as what AutoComplete added; the caret without any. */
+  get selectionStart(): number {
+    return this.textarea?.selectionStart ?? 0;
+  }
+
   /**
    * Insert (or, while dragging, replace) an A1 reference at the caret — the
    * "point mode" a spreadsheet enters after you type `=`. A formula bar that

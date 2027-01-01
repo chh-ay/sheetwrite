@@ -133,6 +133,14 @@ export class FirstFailure {
   }
 }
 
+/** What goes wrong in `run`, such as in an app's listener, is reported, and the caller goes on. */
+export function runApart(run: () => void): void {
+  try {
+    run();
+  } catch (error) {
+    reportError(error);
+  }
+}
 /**
  * One operation of a kind at a time: `next()` closes the scope of the
  * running operation before it opens a new one, so a newer operation aborts

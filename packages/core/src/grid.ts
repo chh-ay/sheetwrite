@@ -174,7 +174,7 @@ import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.j
 import type { Ribbon } from "./ribbon/ribbon.js";
 import { createRowSelection, type RowSelection, rowCheckWidth } from "./row-selection.js";
 import { registerSheetViews, type SavedSheetView, withSheetViews } from "./saved-sheet-views.js";
-import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
+import { FirstFailure, runApart, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
 import { SelectionModel, type SelRect } from "./selection.js";
 import {
@@ -1590,7 +1590,12 @@ export class GridImpl implements Grid {
         this.apply_layout();
         this.schedule_render();
       },
-      dataEdge: (row, col, d_row, d_col) => this.dataEdge(row, col, d_row, d_col),
+      dataEdge: (row, col, d_row, d_col) => {
+        const capability = this.loadable?.queryCapability(this.active_sheet);
+        // While rows are on their way, nobody knows where the data ends.
+        if (capability?.status === "incomplete") return d_row === 0 ? col : row;
+        return this.dataEdge(row, col, d_row, d_col);
+      },
       keyboard: () => this.keyboard_policy,
       keymap: () => this.keymap,
       contentXAt: (viewport_x) => this.content_x_at(viewport_x),
@@ -1994,6 +1999,7 @@ export class GridImpl implements Grid {
     const was_read_only = this.read_only;
     this.read_only = true;
     this.read_windows.freeze();
+    runApart(() => this.loadable?.answerNotLoaded());
     // A microtask cannot be cancelled, so it reads the closed state instead.
     queueMicrotask(() => {
       if (this.lifetime.closed) return;
@@ -2010,11 +2016,8 @@ export class GridImpl implements Grid {
           is_prevented = true;
         },
       };
-      try {
-        this.sync_read_only_chrome(true, this.interactions.openEditor !== null);
-      } finally {
-        for (const fn of this.listeners["engine-failed"]) fn(event);
-      }
+      runApart(() => this.sync_read_only_chrome(true, this.interactions.openEditor !== null));
+      for (const fn of this.listeners["engine-failed"]) runApart(() => fn(event));
       // A listener may have destroyed the grid to make a new one.
       if (this.lifetime.closed) return;
       if (is_prevented) this.interactions.reconcile("read-only");
@@ -2043,7 +2046,7 @@ export class GridImpl implements Grid {
           signal: this.lifetime.signal,
           resume: () => this.resume(read_only),
           tellRestarted: (notMade) => {
-            for (const fn of this.listeners["engine-restarted"]) fn({ notMade });
+            for (const fn of this.listeners["engine-restarted"]) runApart(() => fn({ notMade }));
           },
           notify: (options) => this.notify(options),
           sayStopped: (action) => this.say_stopped(action),
@@ -2072,7 +2075,12 @@ export class GridImpl implements Grid {
   private resume(read_only: boolean): void {
     const editor = this.interactions.openEditor;
     const draft = editor?.draft;
-    const has_focus = editor?.isFocused === true;
+    const edited = this.interactions.editedCell;
+    const selection_start = editor?.selectionStart ?? 0;
+    const root = this.host.getRootNode() as Document | ShadowRoot;
+    const focused = root.activeElement ?? document.activeElement;
+    // He may be typing in the formula bar or in another part of the page.
+    const is_elsewhere = !this.host.contains(focused) && focused?.contains(this.host) === false;
     this.engine_failure = null;
     this.engine_generation = engineGeneration();
     this.read_only = read_only;
@@ -2087,12 +2095,15 @@ export class GridImpl implements Grid {
     this.window_content_revision += 1;
     this.restarted_at = this.store_epoch;
 
-    this.sync_read_only_chrome(read_only);
+    runApart(() => this.sync_read_only_chrome(read_only));
     this.view_states.leave(this.geometry.splitView);
-    this.show_sheet(this.active_sheet);
-    if (!draft) return;
-    this.interactions.setEditText(draft.text, draft.caret, draft.caret);
-    if (has_focus) this.interactions.openEditor?.focus();
+    runApart(() => this.show_sheet(this.active_sheet));
+    if (!draft || !edited) return;
+    // A click may have moved the selection while nothing could be stored.
+    this.setSelection({ kind: "cell", addr: edited });
+    this.interactions.setEditText(draft.text, selection_start, draft.caret);
+    if (is_elsewhere && focused instanceof HTMLElement) focused.focus();
+    else this.interactions.openEditor?.focus();
   }
 
   /**
@@ -4134,6 +4145,8 @@ export class GridImpl implements Grid {
       (id === this.active_sheet && !reset)
     )
       return;
+    // The open text can't be stored until the new engine is there, and it would be lost.
+    if (this.engine_failure && this.interactions.openEditor) return;
 
     if (reset) {
       this.view_states.clear();

@@ -5023,6 +5023,7 @@ class SheetwriteStore
     [Symbol.dispose]: () => void;
     acknowledgeOperations: (operations: readonly DocumentOp[], storageRevision?: bigint) => void;
     aggregate: (sheet: SheetId, col: number, op: AggregateOp) => number;
+    answerNotLoaded: () => void;
     applyTransaction: (tx: Transaction, reasonOrOptions?: CommitReason | TransactionApplicationOptions) => ApplyTransactionResult;
     areColumnsFullyLoaded: (sheet: SheetId, startRow: number, endRow: number, columns: readonly number[]) => boolean;
     captureRangeHistory: (input: Range) => CompactRangeHistory | null;

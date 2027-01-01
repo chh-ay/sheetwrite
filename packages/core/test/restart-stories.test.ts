@@ -134,7 +134,7 @@ const OTHER_CHANGES: Record<string, (store: SheetwriteStore) => unknown> = {
 
 /** The calls that only read, apply a transaction, or belong to the store and not to its workbook. */
 const NO_OTHER_CHANGES = `
-  aggregate applyTransaction areColumnsFullyLoaded captureRangeHistory cellValues
+  aggregate answerNotLoaded applyTransaction areColumnsFullyLoaded captureRangeHistory cellValues
   circularReferences clearView columnFilters dataEdge dataRowAt dispose distinctValues exportSnapshot filterBy
   getCalculatedColumns getCell getCellLoadState getClipboardWindow getDashboard getDataWindow
   getFormula getFormulaMatrixResourcePeak getHierarchies getMeasureStatus getMeasures getPagedStats

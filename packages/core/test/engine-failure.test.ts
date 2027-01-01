@@ -2,9 +2,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } f
 
 import { families } from "@sheetwrite/wasm";
 
+import { parseCellEntry } from "../src/cell-input.js";
 import { releaseEngineMemory } from "../src/engine-memory.js";
 import { getEngine, loadEngineFamilies } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
+import { formulaTokens } from "../src/formula-syntax.js";
 import { buildGrid } from "../src/grid-start.js";
 import { GridImpl, initSheetwrite, isSheetwriteReady } from "../src/grid.js";
 import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
@@ -687,7 +689,83 @@ describe("restart after an engine failure", () => {
     await import("../src/engine-restart.js");
 
     expect(restart).not.toHaveBeenCalled();
-    expect(isSheetwriteReady()).toBe(false);
+    grid.destroy();
+  });
+
+  it("answers whoever asks before the cells are back", async () => {
+    const { grid, store } = await mount_kept_grid();
+    const asked = Promise.withResolvers<void>();
+    const addr = { sheet: "s1", row: 1, col: 0 };
+    // As the toolbar does, in the middle of the stop.
+    grid.on("command-state-change", () => void grid.getFocusCellStyle());
+    grid.on("engine-failed", () => {
+      expect(store.getCellLoadState(addr)).toBe("unloaded");
+      expect(store.queryCapability("s1").status).toBe("incomplete");
+      expect(parseCellEntry("12.5").value).toEqual({ kind: "literal", value: 12.5 });
+      expect(formulaTokens("=A1+1").length).toBeGreaterThan(0);
+      expect_engine_failed(caught(() => store.exportSnapshot()));
+      expect_engine_failed(caught(() => store.applyTransaction({ patches: [set_text("no")] })));
+      asked.resolve();
+    });
+    const report_error = spyOn(globalThis, "reportError").mockImplementation(() => undefined);
+
+    const notice = notice_with(grid, "had to restart");
+    stop_through(grid);
+    await asked.promise;
+    await notice;
+
+    expect(report_error).not.toHaveBeenCalled();
+    expect(store.queryCapability("s1").status).toBe("complete");
+    grid.destroy();
+  });
+
+  it("restarts although every listener throws, and the app hears of it", async () => {
+    const { grid } = await mount_kept_grid();
+    const mistake = new Error("the app's own");
+    const throws = () => {
+      throw mistake;
+    };
+    const report_error = spyOn(globalThis, "reportError").mockImplementation(() => undefined);
+    const notice = notice_with(grid, "had to restart");
+    const listening = [
+      grid.on("engine-failed", throws),
+      grid.on("engine-restarted", throws),
+      grid.on("command-state-change", throws),
+      grid.on("selection", throws),
+    ];
+
+    expect_engine_failed(stop_through(grid));
+    await notice;
+
+    for (const stop_listening of listening) stop_listening();
+    expect(report_error).toHaveBeenCalledWith(mistake);
+    expect(grid.applyTransaction({ patches: [set_text("after")] }).status).toBe("applied");
+    expect(text_at(grid, 0)).toBe("after");
+    grid.destroy();
+  });
+
+  it("stores an open text in its own cell after clicks on another cell and sheet", async () => {
+    const { grid } = await mount_kept_grid();
+    grid.addSheet({ id: "s2", name: "Other" });
+    grid.setActiveSheet("s1");
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 2, col: 0 } });
+    grid.beginEdit(2, 0, "mine");
+    const elsewhere = { sheet: "s1", row: 4, col: 1 };
+    const value_there = grid.store.getCell(elsewhere).resolved;
+    grid.on("engine-failed", () => {
+      grid.setSelection({ kind: "cell", addr: elsewhere });
+      grid.setActiveSheet("s2");
+    });
+
+    const notice = notice_with(grid, "had to restart");
+    stop_through(grid.store);
+    await notice;
+    document
+      .querySelector("textarea.sheetwrite-editor")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    expect(text_at(grid, 2)).toBe("mine");
+    expect(grid.store.getCell(elsewhere).resolved).toBe(value_there);
     grid.destroy();
   });
 
@@ -759,7 +837,6 @@ describe("engine failure", () => {
 
     const error = expect_engine_failed(stop_through(first));
     expect(error.cause).toBeInstanceOf(WebAssembly.RuntimeError);
-    expect(isSheetwriteReady()).toBe(false);
 
     // Edits are refused at once; the event follows one microtask later.
     expect(first.applyTransaction({ patches: [set_text("refused")] })).toMatchObject({
@@ -798,7 +875,7 @@ describe("engine failure", () => {
     expect(first_events).toHaveLength(1);
   });
 
-  it("refuses work on stores of a stopped engine and restarts from a document", async () => {
+  it("refuses work on stores of a stopped engine, and makes new ones at once", () => {
     const stopped = new SheetwriteStore(makeWorkbook(5), makeColumnarData(5));
     const snapshot = stopped.exportSnapshot();
 
@@ -806,18 +883,14 @@ describe("engine failure", () => {
     expect_engine_failed(caught(() => stopped.applyTransaction({ patches: [set_text("again")] })));
     expect_engine_failed(caught(() => stopped.recalculateVolatile()));
     expect_engine_failed(caught(() => stopped.loadPage("s1", { start: 0, columns: [], rows: [] })));
-    expect(() => buildGrid(mountHost(), { workbook: makeWorkbook(5) })).toThrow(
-      expect.objectContaining({ code: "initialization-required" }),
-    );
     // Disposal does not call the stuck cell store, so it cannot throw.
     expect(() => stopped.dispose()).not.toThrow();
 
-    await initSheetwrite();
-
+    expect(isSheetwriteReady()).toBe(true);
+    buildGrid(mountHost(), { workbook: makeWorkbook(5) }).destroy();
     const restarted = SheetwriteStore.fromSnapshot(snapshot);
     expect(restarted.applyTransaction({ patches: [set_text("kept")] }).status).toBe("applied");
     expect(restarted.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe("kept");
-    expect(isSheetwriteReady()).toBe(true);
     restarted.dispose();
   });
 
@@ -832,7 +905,6 @@ describe("engine failure", () => {
     try {
       expect_engine_failed(caught(() => file.writePlainSheet([]).next()));
       expect(() => file.dispose()).not.toThrow();
-      expect(isSheetwriteReady()).toBe(false);
     } finally {
       start_sheet.mockRestore();
       free.mockRestore();
@@ -856,7 +928,6 @@ describe("engine failure", () => {
 
     expect(events).toHaveLength(1);
     expect_engine_failed(events[0]?.error);
-    expect(isSheetwriteReady()).toBe(false);
     expect(grid.applyTransaction({ patches: [set_text("refused")] })).toMatchObject({
       status: "noop",
       reason: "read-only",
@@ -938,7 +1009,6 @@ describe("engine failure", () => {
 
     prepare.mockImplementation(trap);
     expect_engine_failed(await releaseEngineMemory().catch((error: unknown) => error));
-    expect(isSheetwriteReady()).toBe(false);
     expect_engine_failed(caught(() => store.applyTransaction({ patches: [set_text("lost")] })));
   });
 });

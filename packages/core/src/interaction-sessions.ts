@@ -997,6 +997,11 @@ export class InteractionSessions {
     else this.detach_drag();
   }
 
+  /** The cell whose text is being edited. */
+  get editedCell(): Readonly<CellAddress> | null {
+    return this.editing_address;
+  }
+
   /**
    * Open the cell editor on `row`, `col`. With `focus` false it opens as the
    * cell's view of a draft another edit surface types (see `setEditText`).
