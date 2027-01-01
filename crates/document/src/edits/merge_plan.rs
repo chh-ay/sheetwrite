@@ -151,7 +151,8 @@ impl Planner<'_> {
         let parts = parts_of(&covered)?;
 
         // A note never moves along.
-        self.remove_notes(target.sheet, place, &merged.area().without(at_corner));
+        let beside_corner = merged.area().without(at_corner);
+        self.remove_objects_on(target.sheet, place, ObjectType::Note, &beside_corner);
         let open: Vec<_> = parts
             .iter()
             .map(|part| AskedCells::Content(part.open()))
@@ -202,22 +203,24 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// Returns whether there was one.
-    pub(super) fn remove_notes(
+    /// For objects that go whole, also when only some of their cells are named. Returns whether
+    /// there was one.
+    pub(super) fn remove_objects_on(
         &mut self,
         sheet: &EditedSheet,
         place: &ObjectPlace,
+        object_type: ObjectType,
         cells: &[Area],
     ) -> bool {
-        let notes = self
+        let objects = self
             .workbook
-            .objects_on(&sheet.sheet_id, ObjectType::Note, cells);
-        let has_notes = !notes.is_empty();
-        for note in notes {
-            self.keep_object(place, EditedObject::Removed(note));
+            .objects_on(&sheet.sheet_id, object_type, cells);
+        let has_objects = !objects.is_empty();
+        for object in objects {
+            self.keep_object(place, EditedObject::Removed(object));
         }
 
-        has_notes
+        has_objects
     }
 }
 

@@ -264,6 +264,8 @@ impl Planner<'_> {
         if clears(ClearedPart::Styles) {
             is_all_there &= self.add_style(address, None)?;
             is_all_there &= !self.clear_conditional_formats(address)?;
+            // Recorded in Excel: merged cells come apart, and the content stays in the first one.
+            is_all_there &= !self.clear_whole_objects(address, ObjectType::Merge)?;
         }
         let clears_content = parts.is_none() || clears(ClearedPart::Content);
         if clears_content {
@@ -274,7 +276,7 @@ impl Planner<'_> {
             is_all_there &= !self.clear_objects(address, ObjectType::Link)?;
         }
         if clears(ClearedPart::Notes) {
-            is_all_there &= !self.clear_notes(address)?;
+            is_all_there &= !self.clear_whole_objects(address, ObjectType::Note)?;
         }
         if clears(ClearedPart::ValidationRules) {
             is_all_there &= !self.clear_objects(address, ObjectType::ValidationRule)?;
@@ -381,11 +383,15 @@ impl Planner<'_> {
     }
 
     /// Returns whether there was one.
-    fn clear_notes(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
+    fn clear_whole_objects(
+        &mut self,
+        address: &A1Reference,
+        object_type: ObjectType,
+    ) -> Result<bool, Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let place = ObjectPlace::on_sheet(sheet.clone());
 
-        Ok(self.remove_notes(&sheet, &place, address.areas()))
+        Ok(self.remove_objects_on(&sheet, &place, object_type, address.areas()))
     }
 
     /// Returns whether one was on these cells.
