@@ -4,7 +4,7 @@ use crate::edits::problems::change_problem;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{EditableWorkbook, EditedWorkbook, UndoList};
 use crate::problem::{Problem, ProblemCode};
-use crate::record::{checked_list, choice, record};
+use crate::record::{checked_list, choice, options};
 use crate::short_text::KeptText;
 
 choice! {
@@ -22,7 +22,7 @@ checked_list! {
     Permissions of KeptText, up to 1_000
 }
 
-record! {
+options! {
     EditOptions {
         on_refused_cell: OnRefusedCell = "onRefusedCell",
         /// For this call, besides those of the workbook. An app uses them for what

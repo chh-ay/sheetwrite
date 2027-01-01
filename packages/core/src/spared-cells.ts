@@ -15,7 +15,13 @@ import {
 } from "./others-cells.js";
 import { cellCount, operationPieces, type RangePiece, wholeRange } from "./range-pieces.js";
 import { decodeRestoreBlock } from "./restore-block.js";
-import { cellRange, normalizedRange, rangesIntersect, SHEET_LAST } from "./store/ranges.js";
+import {
+  cellRange,
+  normalizedRange,
+  partInSheet,
+  rangesIntersect,
+  SHEET_LAST,
+} from "./store/ranges.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 import type { Store } from "./types/store.js";
@@ -170,15 +176,15 @@ interface FilledCell extends CellAddress {
 const is_before = (a: CellAddress, b: CellAddress) =>
   a.row < b.row || (a.row === b.row && a.col < b.col);
 
-function* filled_cells(store: Store, { sheet, start, end }: Range): Generator<FilledCell> {
+function* filled_cells(store: Store, range: Range): Generator<FilledCell> {
+  const { sheet } = range;
   const meta = store.getWorkbook().sheets.find(({ id }) => id === sheet);
-  if (!meta) return;
+  const part = meta && partInSheet(range, meta);
+  if (!part) return;
 
-  const last_row = Math.min(end.row, meta.rowCount - 1);
-  const last_col = Math.min(end.col, meta.columns.length - 1);
-
-  for (let row = start.row; row <= last_row; row++) {
-    for (let col = start.col; col <= last_col; col++) {
+  const { start, end } = part;
+  for (let row = start.row; row <= end.row; row++) {
+    for (let col = start.col; col <= end.col; col++) {
       const addr = { sheet, row, col };
       if (store.getCell(addr).resolved !== null || store.getFormula(addr) !== null) {
         yield { ...addr, name: meta.name };
