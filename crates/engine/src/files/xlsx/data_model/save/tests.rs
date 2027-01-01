@@ -58,6 +58,14 @@ fn keyed<const COUNT: usize>(
     (planned_tables, definitions)
 }
 
+#[test]
+fn only_a_number_that_no_decimal_has_loses_digits() {
+    let exact = [0, -5, 1 << 53, 10_i64.pow(16), i64::MIN];
+    assert!(!exact.into_iter().any(old_model::loses_digits));
+    assert!(old_model::loses_digits((1 << 53) + 1));
+    assert!(old_model::loses_digits(-(1 << 60) - 1));
+}
+
 /// The account numbers of `Lines` and `Sales` would lose digits if `Orders` joined them too.
 #[test]
 fn a_relationship_that_costs_digits_is_left_out_by_name() {
@@ -71,7 +79,8 @@ fn a_relationship_that_costs_digits_is_left_out_by_name() {
     let short = PackedValues::Numbers([1.5, 1.0].into());
     let short_column = PackedColumn::new(decimal, vec![3, 4], short).unwrap();
     let keys = [("Lines", whole), ("Sales", whole), ("Orders", decimal)];
-    let (mut planned_tables, mut wanted) = keyed(keys, &[("Lines", "Sales"), ("Orders", "Sales")]);
+    // The new one can stand first.
+    let (mut planned_tables, mut wanted) = keyed(keys, &[("Orders", "Sales"), ("Lines", "Sales")]);
 
     let of_file = Definitions {
         tables: keys
@@ -80,6 +89,7 @@ fn a_relationship_that_costs_digits_is_left_out_by_name() {
                 ..TableDefinition::default()
             })
             .into(),
+        relationships: vec![wanted.relationships[1].clone()],
         ..Definitions::default()
     };
     let placed = of_file
@@ -124,11 +134,11 @@ fn a_relationship_that_costs_digits_is_left_out_by_name() {
     .unwrap();
     assert_eq!(
         losses.as_slice()[0].message,
-        "Excel's data model loses the relationship from Orders[Key] to Sales[Key], because the numbers in Sales[Key] are too long for decimal numbers."
+        "Excel's data model loses the relationship from Orders[Key] to Sales[Key], because the numbers in Sales[Key] are too long for decimal numbers. PivotTables and measures that need it will show other values."
     );
     let types = planned_tables.map(|table| table.columns[0].column_type);
     assert_eq!(types, [whole, whole, decimal]);
-    assert_eq!(wanted.relationships.len(), 1);
+    assert_eq!(wanted.relationships, of_file.relationships);
 }
 
 /// `Lines` and `Sales` are whole numbers and `Orders` needs decimals, all joined through `Products`.

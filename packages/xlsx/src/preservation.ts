@@ -879,6 +879,7 @@ function select_preserved(
   context: XlsxCodecContext,
   tracked: boolean,
   loading = false,
+  has_other_measures = false,
 ): PreservedSelection | undefined {
   const source: XlsxSourceSnapshot | undefined = snapshot.workbook.xlsxSource;
   if (!source) return undefined;
@@ -911,7 +912,12 @@ function select_preserved(
       continue;
     }
     // Excel's data model changed since import, so the export writes Sheetwrite's.
-    if (graph.dataModel !== undefined && !loading && !kept_model_fresh(graph.dataModel, snapshot)) {
+    if (
+      graph.dataModel !== undefined &&
+      !loading &&
+      !has_other_measures &&
+      !kept_model_fresh(graph.dataModel, snapshot)
+    ) {
       model_loss(context, graph, snapshot);
       continue;
     }
@@ -1112,13 +1118,17 @@ export function withoutModelConnections(
   return { ...snapshot, workbook: { ...snapshot.workbook, xlsxSource: xlsx_source } };
 }
 
-/** The writer hook for the retained graphs a save writes back; see `select_preserved`. */
+/**
+ * The writer hook for the retained graphs a save writes back; see `select_preserved`. With
+ * `hasOtherMeasures`, Excel's data model stays although its measures changed: the caller writes them.
+ */
 export function preparePreserved(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
   tracked: boolean,
+  hasOtherMeasures = false,
 ): WorkbookWriteHook | undefined {
-  const selection = select_preserved(snapshot, context, tracked);
+  const selection = select_preserved(snapshot, context, tracked, false, hasOtherMeasures);
   if (!selection) return undefined;
   const {
     graphs,

@@ -30,7 +30,7 @@ pub struct TableQuery {
 }
 
 /// A measure that Excel makes when a pivot summarizes a column.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct PivotMeasure {
     pub name: String,
     pub column: ColumnName,

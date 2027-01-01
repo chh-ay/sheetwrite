@@ -65,7 +65,9 @@ class PivotResolver {
     private readonly positions: ReadonlyMap<string, number>,
     private readonly measureNames: ReadonlyMap<string, string>,
   ) {
-    for (const measure of model.measures) this.taken.add(measure.name.toLowerCase());
+    for (const measure of [...model.measures, ...(model.implicitMeasures ?? [])]) {
+      this.taken.add(measure.name.toLowerCase());
+    }
     for (const table of model.tables) {
       for (const column of table.columns) this.taken.add(column.name.toLowerCase());
     }
@@ -98,11 +100,12 @@ class PivotResolver {
       measure.aggregation === kind.aggregation;
     const existing = this.implicit.find(same);
     if (existing) return existing.name;
-    if (this.model.implicitMeasures) {
-      const in_model = this.model.implicitMeasures.find(same);
-      if (in_model) this.implicit.push(in_model);
-      return in_model?.name;
+    const in_model = this.model.implicitMeasures?.find(same);
+    if (in_model) {
+      this.implicit.push(in_model);
+      return in_model.name;
     }
+    if (this.model.implicitMeasures && !this.model.takesMeasures) return undefined;
     // Excel numbers a caption another name already has: Sum of Amount 2.
     let name = `${kind.prefix} ${column.name}`;
     for (let suffix = 2; this.taken.has(name.toLowerCase()); suffix++) {

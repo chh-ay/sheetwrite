@@ -15,20 +15,22 @@ use crate::xml::reader::{Token, XmlReader};
 use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u64};
 
 /// The one file that the directory lists by a name of its own.
-const LOG: &str = "LOG";
+pub(super) const LOG: &str = "LOG";
+/// What the directory says about a file.
+pub(super) const DIRECTORY_FIELDS: [&[u8]; 3] = [b"Path", b"m_cbOffsetHeader", b"Size"];
 /// What errors in the archive's lists name as their place.
 const LISTS: &str = "the data model";
 
 #[derive(Debug)]
 pub(in crate::data_model) struct Backup<B> {
-    part: B,
-    files: Vec<StoredFile>,
+    pub(super) part: B,
+    pub(super) files: Vec<StoredFile>,
     pub(in crate::data_model) is_from_sheetwrite: bool,
 }
 
 #[derive(Debug)]
-struct StoredFile {
-    path: String,
+pub(super) struct StoredFile {
+    pub(super) path: String,
     place: Range<usize>,
 }
 
@@ -126,8 +128,7 @@ fn stored_places(part: &[u8]) -> Result<StoredPlaces> {
     let directory = list_xml(slice(part, &place(directory_offset, directory_size)?)?)?;
 
     let mut places = StoredPlaces::default();
-    let fields = [b"Path".as_slice(), b"m_cbOffsetHeader", b"Size"];
-    for [name, offset, size] in records(&directory, b"BackupFile", fields)? {
+    for [name, offset, size] in records(&directory, b"BackupFile", DIRECTORY_FIELDS)? {
         let mut content = place(&offset, &size)?;
         content.end = content
             .end
@@ -140,7 +141,7 @@ fn stored_places(part: &[u8]) -> Result<StoredPlaces> {
     Ok(places)
 }
 
-fn slice<'a>(part: &'a [u8], place: &Range<usize>) -> Result<&'a [u8]> {
+pub(super) fn slice<'a>(part: &'a [u8], place: &Range<usize>) -> Result<&'a [u8]> {
     part.get(place.clone())
         .ok_or_else(|| ModelFault::Archive.into())
 }
@@ -149,7 +150,7 @@ fn slice<'a>(part: &'a [u8], place: &Range<usize>) -> Result<&'a [u8]> {
     clippy::map_err_ignore,
     reason = "the fault already says that a place is wrong"
 )]
-fn place(offset: &str, size: &str) -> Result<Range<usize>> {
+pub(super) fn place(offset: &str, size: &str) -> Result<Range<usize>> {
     let number = |digits: &str| digits.parse::<u64>().map_err(|_| ModelFault::Archive);
     let start = number(offset)?;
     let end = start
@@ -158,17 +159,25 @@ fn place(offset: &str, size: &str) -> Result<Range<usize>> {
     Ok(usize_from_u64(start)..usize_from_u64(end))
 }
 
-/// The XML of a list, which is UTF-16 and can have a signature before it and zeros after it.
 fn list_xml(bytes: &[u8]) -> Result<String> {
-    let text = text_from_utf16(bytes.as_chunks().0.iter().copied());
+    split_list(bytes).map(|(_, xml)| xml)
+}
+
+/// What stands before the XML of a list, such as a signature, and the XML. The list is UTF-16 and
+/// can have zeros after it.
+pub(super) fn split_list(bytes: &[u8]) -> Result<(String, String)> {
+    let mut text = text_from_utf16(bytes.as_chunks().0.iter().copied());
     let ends = text.find('<').zip(text.rfind('>'));
-    let xml = ends.and_then(|(start, end)| text.get(start..=end));
-    xml.map(str::to_owned)
-        .ok_or_else(|| ModelFault::Archive.into())
+    let (start, end) = ends
+        .filter(|(start, end)| start < end)
+        .ok_or(ModelFault::Archive)?;
+    text.truncate(end + 1);
+    let xml = text.split_off(start);
+    Ok((text, xml))
 }
 
 /// The texts of `fields` in each element `record`, empty for a field it lacks.
-fn records<const COUNT: usize>(
+pub(super) fn records<const COUNT: usize>(
     xml: &str,
     record: &[u8],
     fields: [&[u8]; COUNT],

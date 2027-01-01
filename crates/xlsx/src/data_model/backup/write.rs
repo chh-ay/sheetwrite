@@ -244,7 +244,7 @@ fn header_xml(directory_offset: usize, directory_bytes: usize, file_count: usize
     xml
 }
 
-fn utf16(text: &str) -> Vec<u8> {
+pub(super) fn utf16(text: &str) -> Vec<u8> {
     text.encode_utf16().flat_map(u16::to_le_bytes).collect()
 }
 
@@ -254,7 +254,10 @@ fn stored_bytes(content_bytes: usize) -> usize {
     content_bytes + block_count * BLOCK_HEADER_BYTES
 }
 
-fn write_blocks(out: &mut impl FnMut(&[u8]) -> Result<()>, content: &[u8]) -> Result<()> {
+pub(super) fn write_blocks(
+    out: &mut impl FnMut(&[u8]) -> Result<()>,
+    content: &[u8],
+) -> Result<()> {
     let mut checksum = Checksum::new();
     let empty = content.is_empty().then_some(content);
     for block in content.chunks(BLOCK_BYTES).chain(empty) {
@@ -269,26 +272,29 @@ fn write_blocks(out: &mut impl FnMut(&[u8]) -> Result<()>, content: &[u8]) -> Re
     out(&checksum.finish())
 }
 
-fn write_with_checksum(out: &mut impl FnMut(&[u8]) -> Result<()>, content: &[u8]) -> Result<()> {
+pub(super) fn write_with_checksum(
+    out: &mut impl FnMut(&[u8]) -> Result<()>,
+    content: &[u8],
+) -> Result<()> {
     let mut checksum = Checksum::new();
     checksum.add(content);
     out(content)?;
     out(&checksum.finish())
 }
 
-fn fill_page(out: &mut impl FnMut(&[u8]) -> Result<()>, written: usize) -> Result<()> {
+pub(super) fn fill_page(out: &mut impl FnMut(&[u8]) -> Result<()>, written: usize) -> Result<()> {
     let missing = written.next_multiple_of(PAGE_BYTES) - written;
     out(&[0; PAGE_BYTES][..missing])
 }
 
 /// CRC-32 with the highest bit first, as in bzip2. The ZIP format's has the lowest bit first.
-struct Checksum(u32);
+pub(super) struct Checksum(u32);
 
 impl Checksum {
     const POLYNOMIAL: u32 = 0x04c1_1db7;
     const TABLE: [u32; 256] = Self::table();
 
-    const fn new() -> Self {
+    pub(super) const fn new() -> Self {
         Self(u32::MAX)
     }
 
@@ -309,14 +315,14 @@ impl Checksum {
         table
     }
 
-    fn add(&mut self, bytes: &[u8]) {
+    pub(super) fn add(&mut self, bytes: &[u8]) {
         for byte in bytes {
             let [highest, ..] = self.0.to_be_bytes();
             self.0 = self.0 << 8 ^ Self::TABLE[usize::from(highest ^ byte)];
         }
     }
 
-    const fn finish(self) -> [u8; 4] {
+    pub(super) const fn finish(self) -> [u8; 4] {
         (!self.0).to_le_bytes()
     }
 }

@@ -38,8 +38,9 @@ export interface ModelNames {
     readonly active: boolean;
   }[];
   readonly measures: readonly { readonly name: string; readonly table: number }[];
-  /** In Excel's own model, all it has: a pivot can name no other. */
+  /** In Excel's own model, all it has: a pivot can name others only if `takesMeasures` is set. */
   readonly implicitMeasures?: readonly ModelImplicitMeasure[];
+  readonly takesMeasures?: boolean;
 }
 
 /** The DAX function of each implicit aggregation. */

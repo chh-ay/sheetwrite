@@ -21,6 +21,7 @@ import type {
 import {
   type ExcelModelPlan,
   type ExcelModelQuery,
+  type ExcelModelSummary,
   isDamagedModel,
   type NewExcelModel,
   OpenExcelModel,
@@ -555,6 +556,83 @@ export function slopPivotsOverKeptModel(
   return { ...preserved, ...pivots };
 }
 
+/** Whether the save writes the queries of the opened file as they were, and no others. */
+function queries_stay(snapshot: WorkbookSnapshot): boolean {
+  const digest = queriesDigest(snapshot.workbook.queries);
+  const kept = (snapshot.workbook.xlsxSource?.graphs ?? []).filter(({ queries }) => queries);
+  return kept.length === 0
+    ? !snapshot.workbook.queries?.length
+    : kept.every(({ queries }) => queries === digest);
+}
+
+/** The columns that pivots summarize, by the names of the model. */
+function summaries_of(
+  tables: readonly { readonly name: string; readonly columns: readonly { name: string }[] }[],
+  measures: readonly ModelImplicitMeasure[] | undefined,
+): ExcelModelSummary[] {
+  return (measures ?? []).map(({ name, table, column, aggregation: summary }) => ({
+    name,
+    table: tables[table]?.name ?? "",
+    column: tables[table]?.columns[column]?.name ?? "",
+    summary,
+  }));
+}
+
+/**
+ * `preserved` with other measures in Excel's data model, whose other files stay as Excel wrote
+ * them. Undefined if something else of the model was changed too.
+ */
+// Really wanted: the XLSX writer in Rust, which decides this by itself.
+export function slopWithChangedMeasures(
+  preserved: WorkbookWriteHook,
+  snapshot: WorkbookSnapshot,
+  content: XlsxWorkbookExportContext,
+  context: XlsxCodecContext,
+  cells: XlsxStoreCells,
+  excel: SlopExcelModel,
+): WorkbookWriteHook | undefined {
+  const { keptDataModel: kept } = preserved;
+  const source = snapshot.workbook.xlsxSource;
+  const part = excel_model_part(snapshot);
+  const connection = retainedModelConnections(snapshot, context)?.modelConnectionId;
+  const is_possible =
+    kept && source && part !== undefined && excel.columns && connection !== undefined;
+  if (!is_possible || !queries_stay(snapshot)) return undefined;
+  const model = cells.newModel(
+    retainedPartBytes(source, part),
+    context.limits.maxEntryUncompressedBytes,
+  );
+  if (model === undefined) return undefined;
+
+  const names = model_of_names(kept, excel.columns, excel.summaries, snapshot);
+  const { model: written, ...pivots } = written_pivots(
+    snapshot,
+    content,
+    { ...names.model, takesMeasures: true },
+    names.positions,
+    connection,
+  );
+  const lost = model.changeMeasures(
+    named_tables(snapshot, cells).tables,
+    snapshot.workbook.dataModel,
+    model.queries().filter((query) => query_written(snapshot, context, query)),
+    summaries_of(written.tables, written.implicitMeasures),
+  );
+  if (lost === undefined) return undefined;
+  for (const name of lost) {
+    model_loss(context, `Excel's data model loses the key performance indicator of ${name}.`);
+  }
+  return {
+    ...preserved,
+    ...pivots,
+    *parts() {
+      for (const kept_part of preserved.parts?.() ?? []) {
+        yield kept_part.name === part ? { name: part, written: model } : kept_part;
+      }
+    },
+  };
+}
+
 const COLUMN_TYPES = {
   text: "text",
   whole: "wholeNumber",
@@ -642,15 +720,7 @@ export function withDataModel(
     positions,
     connection_id,
   );
-  model.build(
-    (written.implicitMeasures ?? []).map(({ name, table, column, aggregation: summary }) => ({
-      name,
-      table: plan.tables[table]?.name ?? "",
-      column: plan.tables[table]?.columns[column]?.name ?? "",
-      summary,
-    })),
-    new_queries,
-  );
+  model.build(summaries_of(plan.tables, written.implicitMeasures), new_queries);
   const connections = connections_xml(
     tables,
     connection_id,

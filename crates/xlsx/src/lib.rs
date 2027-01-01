@@ -56,6 +56,7 @@ pub use data_model::new_model::{
     ColumnPlace, NewModel, PivotMeasure, PlacedTable, RowsOf, Summary, TableQuery,
 };
 pub use data_model::table_sources::TableSource;
+pub use data_model::MeasureChange;
 pub use data_model::{ModelReader, TableLayout};
 pub use date_system::DateSystem;
 pub use defined_names::DefinedName;

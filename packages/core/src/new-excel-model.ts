@@ -121,6 +121,10 @@ export function modelRowsOf(
   return new (availableEngine().ExcelModelRows)(store, ids, date_columns);
 }
 
+function summary_texts(summaries: readonly ExcelModelSummary[]): string[] {
+  return summaries.flatMap(({ name, table, column, summary }) => [name, table, column, summary]);
+}
+
 /** A new `xl/model/item.data`, written by the engine. */
 export class NewExcelModel implements XlsxWrittenPart {
   readonly #model: EngineModel;
@@ -137,6 +141,32 @@ export class NewExcelModel implements XlsxWrittenPart {
   /** The queries that load the tables of the opened file's model. */
   queries(): string[] {
     return this.#model.queries();
+  }
+
+  /**
+   * Changes the measures of the opened file's model, if nothing else of it was changed, and leaves
+   * everything else in it as Excel wrote it. Gives the measures that lose their key performance
+   * indicator, or undefined if `plan` has to make the model.
+   */
+  changeMeasures(
+    tables: readonly SlopModelTable[],
+    model: DataModel | undefined,
+    writtenQueries: readonly string[],
+    summaries: readonly ExcelModelSummary[],
+  ): readonly string[] | undefined {
+    const known = slopEngineTables(tables);
+    try {
+      return this.#model.changeMeasures(
+        this.rows,
+        this.store,
+        known,
+        slopModelChanges(model),
+        [...writtenQueries],
+        summary_texts(summaries),
+      );
+    } finally {
+      known.free();
+    }
   }
 
   /**
@@ -166,7 +196,7 @@ export class NewExcelModel implements XlsxWrittenPart {
     queries: ReadonlyMap<string, ExcelModelQuery>,
   ): void {
     this.#model.build(
-      summaries.flatMap(({ name, table, column, summary }) => [name, table, column, summary]),
+      summary_texts(summaries),
       [...queries].flatMap(([table, query]) => [
         table,
         query.name,

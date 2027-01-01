@@ -41,7 +41,10 @@ function has_data_model(snapshot: WorkbookSnapshot): boolean {
   const model = snapshot.workbook.dataModel;
   if ((model?.relationships.length ?? 0) > 0 || (model?.measures?.length ?? 0) > 0) return true;
   if ((model?.storedTables?.length ?? 0) > 0) return true;
-  return has_model_pivot(snapshot);
+  if (has_model_pivot(snapshot)) return true;
+  // Excel's own model stays without measures, too, for its tables and hierarchies.
+  const has_excel_model = snapshot.workbook.xlsxSource?.graphs.some((graph) => graph.dataModel);
+  return has_excel_model === true && !keptDataModelFresh(snapshot);
 }
 
 function has_model_pivot(snapshot: WorkbookSnapshot): boolean {
@@ -84,6 +87,20 @@ async function write_hook(
       const queried =
         power_query?.withPowerQuery(preserved, validated, context, undefined) ?? preserved;
       return data_model.slopPivotsOverKeptModel(queried, kept, validated, content, context, excel);
+    }
+
+    if (!fresh && data_model && excel && cells) {
+      const stays = preparePreserved(validated, first, source_tracked, true);
+      const queried =
+        stays && (power_query?.withPowerQuery(stays, validated, first, undefined) ?? stays);
+      const changed =
+        queried &&
+        data_model.slopWithChangedMeasures(queried, validated, content, first, cells, excel);
+      if (changed) {
+        tell();
+        return changed;
+      }
+      told.length = 0;
     }
 
     // A kept model that this save can't write back, such as one over its size limit, is written anew.

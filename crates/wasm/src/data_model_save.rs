@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use sheetwrite_document::{refusal_answer, write_string, ObjectWriter};
 use sheetwrite_engine::files::xlsx::save::{
-    plan_model, BuiltModel, ModelRows, OldModel, PivotMeasure, PlannedModel, PlannedTable, Summary,
-    TableQuery, WantedTable,
+    change_measures, plan_model, BuiltModel, ModelRows, OldModel, PivotMeasure, PlannedModel,
+    PlannedTable, Summary, TableQuery, WantedTable,
 };
 use sheetwrite_engine::files::xlsx::ColumnName;
 use wasm_bindgen::prelude::*;
@@ -99,6 +99,38 @@ impl NewExcelModel {
         old.flat_map(OldModel::queries).map(str::to_owned).collect()
     }
 
+    /// Changes the measures of the old model, if nothing else of it was changed since the file was
+    /// opened. Everything else in it stays as Excel wrote it. Gives the measures that lose their
+    /// key performance indicator, or `undefined` if `plan` has to make the model. Takes what `plan`
+    /// and `build` take.
+    #[wasm_bindgen(js_name = changeMeasures)]
+    pub fn change_measures(
+        &mut self,
+        rows: &ExcelModelRows,
+        store: &CellStore,
+        tables: &ExcelModelTables,
+        changes: &str,
+        written_queries: Vec<String>,
+        pivot_measures: Vec<String>,
+    ) -> Result<Option<Vec<String>>, JsError> {
+        let measures = read_pivot_measures(&pivot_measures)?;
+        let mut state = rows.0.borrow_mut();
+        state.take_from(&store.0);
+        let (Rows::Taken(Some(model_rows)), Some(old)) = (&*state, &self.old) else {
+            return Ok(None);
+        };
+        let tables = tables.0.clone();
+        let changed =
+            change_measures(old, tables, changes, model_rows, &written_queries, &measures);
+        let Some(change) = changed else {
+            return Ok(None);
+        };
+
+        let lost_kpis = change.lost_kpis.clone();
+        self.built = self.old.take().map(|model| model.with(change));
+        Ok(Some(lost_kpis))
+    }
+
     /// Decides the names and types of the new model, and says them as JSON: `{"refused":[…]}` if
     /// Excel can't hold it, else its `tables`, `relationships` and `measures`, and in `losses` what
     /// only the old model had. `written_queries` are all queries that the file will have.
@@ -155,12 +187,7 @@ impl NewExcelModel {
         pivot_measures: Vec<String>,
         queries: Vec<String>,
     ) -> Result<(), JsError> {
-        let measures = pivot_measures
-            .as_chunks()
-            .0
-            .iter()
-            .map(pivot_measure)
-            .collect::<Result<Vec<_>, _>>()?;
+        let measures = read_pivot_measures(&pivot_measures)?;
         let mut planned = self
             .planned
             .take()
@@ -190,6 +217,10 @@ impl NewExcelModel {
         };
         file.add_data_model(name, content_type, built)
     }
+}
+
+fn read_pivot_measures(texts: &[String]) -> Result<Vec<PivotMeasure>, JsError> {
+    texts.as_chunks().0.iter().map(pivot_measure).collect()
 }
 
 fn pivot_measure([name, table, column, summary]: &[String; 4]) -> Result<PivotMeasure, JsError> {

@@ -64,6 +64,16 @@ impl<'a> ModelObject<'a> {
         })
     }
 
+    pub(super) const fn measure(&self) -> Option<&'a Measure> {
+        match *self {
+            Self::Measure(one) => Some(one),
+            Self::CalculatedColumn(_)
+            | Self::Hierarchy(_)
+            | Self::DateTable(_)
+            | Self::Relationship(_) => None,
+        }
+    }
+
     pub(super) fn to_object(self) -> OnDemandObject {
         match self {
             Self::CalculatedColumn(one) => OnDemandObject::CalculatedColumn(one.clone()),

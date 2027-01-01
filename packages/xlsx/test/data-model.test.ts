@@ -1074,8 +1074,9 @@ async function with_connections_written_anew(
       ...reopened,
       workbook: {
         ...reopened.workbook,
+        // Without its relationship, the model is written anew.
         dataModel: {
-          relationships: [orders_to_customers],
+          relationships: [],
           measures: [
             { id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" },
           ],
@@ -1317,7 +1318,13 @@ function with_table_xml(file: Uint8Array, name: string, edit: (xml: string) => s
   return zipSync(parts);
 }
 
-it("names a column that only Excel's data model has and a changed model loses", async () => {
+/** A change after which Excel's data model is written anew. */
+function with_hierarchy({ id: table, columns }: WorkbookTable): DocumentOp {
+  const levels = columns.slice(0, 1).map((column) => column.id);
+  return { op: "setHierarchy", hierarchy: { id: "levels", name: "Levels", table, levels } };
+}
+
+it("keeps a column that only Excel's data model has, and names it if the model is written anew", async () => {
   const regions = {
     id: "regions",
     name: "Regions",
@@ -1334,11 +1341,17 @@ it("names a column that only Excel's data model has and a changed model loses", 
       .replaceAll(/ref="([A-Z]+)(\d+):[A-Z]+(\d+)"/gu, 'ref="$1$2:$1$3"'),
   );
   const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(file));
-  const table = sheetAt(store.exportSnapshot()).tables?.[0]?.id ?? "";
-  store.setMeasure({ id: "rows", name: "Rows", table, formula: "=COUNTROWS(Orders)" });
+  const orders = sheetAt(store.exportSnapshot()).tables![0]!;
+  store.setMeasure({ id: "rows", name: "Rows", table: orders.id, formula: "=COUNTROWS(Orders)" });
   const { warnings, onWarning: on_warning } = collectWarnings();
-  const saved = await toXlsxWorkbook(store, { onWarning: on_warning });
+  const with_measure = await toXlsxWorkbook(store, { onWarning: on_warning });
+  expect(warnings).toEqual([]);
+  const measures = (await fromXlsxWorkbook(withoutSidecar(with_measure))).workbook.dataModel
+    ?.measures;
+  expect(measures?.map(({ name }) => name).sort()).toEqual(["Regions", "Rows"]);
 
+  store.applyTransaction({ patches: [with_hierarchy(orders)] });
+  const saved = await toXlsxWorkbook(store, { onWarning: on_warning });
   expect(unzipSync(saved)[MODEL_PART]).toBeDefined();
   expect(warnings.map((warning) => warning.lost)).toEqual([
     "Excel's data model loses the column Customers[Region], which no sheet has.",
@@ -1706,11 +1719,11 @@ it("gives a deleted table's rows a connection of their own when another table ta
     ),
   );
   const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(file));
-  const measure = { id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Customers)" };
+  const orders = sheetAt(store.exportSnapshot()).tables!.find(({ id }) => id === "orders")!;
   const steps: DocumentOp[] = [
     { op: "removeTable", sheet: "data", tableId: "customers" },
     { op: "updateTable", sheet: "data", tableId: "orders", patch: { name: "Customers" } },
-    { op: "setMeasure", measure },
+    with_hierarchy(orders),
   ];
   for (const step of steps) {
     expect(store.applyTransaction({ patches: [step] }).status).toBe("applied");
@@ -1780,16 +1793,23 @@ it("reads and writes a column of Excel's type Currency with its real values", as
   const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(file));
   const [table] = store.exportSnapshot().workbook.dataModel?.storedTables ?? [];
   const measure = { id: "rows", name: "Rows", table: table!.id, formula: "=COUNTROWS(Prices)" };
-  store.applyTransaction({ patches: [{ op: "setMeasure", measure }] });
+  const levels = [table!.columns[0]!.id];
+  const hierarchy = { id: "levels", name: "Levels", table: table!.id, levels };
   const { warnings, onWarning: on_warning } = collectWarnings();
-  const saved = await toXlsxWorkbook(store, { onWarning: on_warning });
+  // With a new measure alone, the rest of Excel's model stays as it is.
+  for (const [patch, lost] of [
+    [{ op: "setMeasure", measure }, []],
+    [{ op: "setHierarchy", hierarchy }, ["Excel's data model loses formats of columns (1)."]],
+  ] satisfies [DocumentOp, string[]][]) {
+    expect(store.applyTransaction({ patches: [patch] }).status).toBe("applied");
+    const saved = await toXlsxWorkbook(store, { onWarning: on_warning });
+    expect(warnings.flatMap((warning) => warning.lost ?? [])).toEqual(lost);
+    expect(await totals(withoutSidecar(saved))).toEqual(shown);
+  }
   store.dispose();
-  expect(warnings.flatMap(({ lost }) => lost ?? [])).toEqual([
-    "Excel's data model loses formats of columns (1).",
-  ]);
-  expect(await totals(withoutSidecar(saved))).toEqual(shown);
 });
-it("names a key performance indicator that a changed data model loses", async () => {
+
+it("keeps a key performance indicator beside a new measure, and names it if the model is written anew", async () => {
   // Excel's Power Pivot window made it, and nothing here can read it.
   const path = resolve(import.meta.dir, "fixtures/excel-model-kpi.xlsx");
   const store = SheetwriteStore.fromSnapshot(
@@ -1812,6 +1832,8 @@ it("names a key performance indicator that a changed data model loses", async ()
   expect(store.applyTransaction({ patches: [{ op: "setMeasure", measure }] }).status).toBe(
     "applied",
   );
+  expect(await lost_now()).toEqual([]);
+  store.applyTransaction({ patches: [with_hierarchy(table!)] });
   expect(await lost_now()).toEqual(["Excel's data model loses key performance indicators (1)."]);
 
   // The hidden names of the old model's tables go with its connections.

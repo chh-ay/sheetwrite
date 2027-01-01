@@ -10,7 +10,7 @@ use sheetwrite_document::{
     ChangeError, Document, FileProblems, PackedColumn, PackedValues, Problem, ProblemCode,
     StoredColumnType,
 };
-pub use sheetwrite_xlsx::{BuiltModel, PivotMeasure, Summary, TableQuery};
+pub use sheetwrite_xlsx::{BuiltModel, MeasureChange, PivotMeasure, Summary, TableQuery};
 use sheetwrite_xlsx::{
     ColumnName, ColumnPlace, Definitions, Error, ModelReader, NewModel, PlacedTable,
     TableDefinition, TableLayout, TableSource,
@@ -21,6 +21,7 @@ use self::model_rows::RawColumn;
 pub use self::model_rows::{ModelRows, WantedTable};
 pub use self::old_model::OldModel;
 use self::old_model::OldTable;
+use self::only_measures::measures_alone;
 use self::put_back::PutBack;
 use super::from_excel::read_model;
 use super::objects::{calculated_column, ModelObject};
@@ -31,6 +32,7 @@ use crate::families::{is_loaded, is_resident, Module};
 pub(super) mod for_excel;
 mod model_rows;
 mod old_model;
+mod only_measures;
 mod put_back;
 #[cfg(test)]
 mod tests;
@@ -76,6 +78,30 @@ const DAMAGED: &str = "whose rows are damaged";
 
 /// Excel can't hold the model. Each problem says why.
 type Refused = Vec<Problem>;
+
+/// What [`OldModel::with`] needs, if only measures were changed since the file was opened. `None`
+/// if the model has to be planned anew. Takes what [`plan_model`] takes, and the summaries that
+/// pivots need.
+#[must_use]
+pub fn change_measures(
+    old: &OldModel,
+    mut tables: Vec<ModelTable>,
+    changes: &str,
+    rows: &ModelRows,
+    written_queries: &[String],
+    pivot_measures: &[PivotMeasure],
+) -> Option<MeasureChange> {
+    if !is_loaded(Module::Objects) || !is_resident(Module::Dax) {
+        return None;
+    }
+
+    let mut document = Document::default();
+    document.change_from_json(changes).ok()?;
+    spell_as_before(&mut tables, Some(old));
+    let wanted = measures_alone(old, &tables, &document, rows, written_queries)?;
+    // A damaged archive is read again for the new model, which then says what is lost.
+    old.reader.measure_change(&wanted, pivot_measures).ok()?
+}
 
 /// `changes` has the model's objects as changes. `written_queries` are the queries that the file
 /// will have. `None` while the code for the objects isn't loaded.
@@ -410,7 +436,8 @@ const fn is_number(column_type: StoredColumnType) -> bool {
 
 /// Excel takes a relationship only between columns of one type, and a primary key only if each row
 /// has a value of its own. So all keys that relationships join, also through others, get one type.
-/// A relationship that would cost a key digits is left out.
+/// A relationship that would cost a key digits is left out, and those of the old model go first, so
+/// that it's a new one.
 fn check_keys(
     tables: &mut [PlannedTable],
     definitions: &mut Definitions,
@@ -418,7 +445,12 @@ fn check_keys(
     losses: &mut FileProblems,
 ) -> Result<(), Refused> {
     let mut groups: Vec<(Vec<(usize, usize)>, StoredColumnType)> = Vec::new();
-    for relationship in std::mem::take(&mut definitions.relationships) {
+    let mut relationships = std::mem::take(&mut definitions.relationships);
+    if let Some(file) = old.as_deref() {
+        let known = &file.definitions.relationships;
+        relationships.sort_by_key(|one| !known.iter().any(|old_one| old_one.joins_columns_of(one)));
+    }
+    for relationship in relationships {
         let names = (&relationship.foreign_key, &relationship.primary_key);
         let places = place_of(tables, names.0).zip(place_of(tables, names.1));
         let Some((foreign, primary)) = places else {
@@ -461,7 +493,7 @@ fn check_keys(
                 column: tables[table].columns[column].name.clone(),
             };
             let (from, to) = names;
-            lose(losses, &format!("the relationship from {from} to {to}, because the numbers in {key} are too long for decimal numbers"));
+            lose(losses, &format!("the relationship from {from} to {to}, because the numbers in {key} are too long for decimal numbers. PivotTables and measures that need it will show other values"));
             continue;
         }
 

@@ -1,5 +1,6 @@
 //! The small archive around a model's files ([MS-XLDM] 2.1).
 
+pub(super) mod change;
 pub(super) mod lz77;
 pub(super) mod read;
 pub(super) mod write;

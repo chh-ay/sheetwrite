@@ -17,10 +17,16 @@ mod tests;
 use rustc_hash::FxHashMap;
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 
+use self::backup::change::Change;
 use self::backup::read::Backup;
 use self::column_files::dictionary::read_dictionary;
 use self::column_files::segments::read_ids;
-use self::definitions::{column_names, read_definitions, DefinitionFiles, ReadDefinitions};
+use self::definitions::script::change::change_script;
+use self::definitions::{
+    column_names, read_definitions, DefinitionFiles, FormulaDefinition, ReadDefinitions,
+};
+use self::model_writer::BuiltModel;
+use self::new_model::PivotMeasure;
 use self::table_store::read::{read_table_store, ColumnLayout, ValuesPlace};
 use crate::error::{Error, ModelFault, Result};
 use crate::limits::Limits;
@@ -226,6 +232,52 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
     /// The file at `index` of [`Self::paths`].
     pub fn file(&self, index: usize) -> Result<Vec<u8>> {
         self.backup.unpack(index, &self.budget.limits, 0)
+    }
+}
+
+/// Other measures for a model, for [`ModelReader::with`].
+#[derive(Debug)]
+pub struct MeasureChange {
+    change: Change,
+    /// The measures that lose their key performance indicator.
+    pub lost_kpis: Vec<String>,
+}
+
+impl ModelReader<Vec<u8>> {
+    /// The same model after `change`. Every file but the script keeps its stored bytes.
+    #[must_use]
+    pub fn with(self, change: MeasureChange) -> BuiltModel {
+        self.backup.with(change.change).into()
+    }
+
+    /// `None` if the script can't be changed for these measures.
+    ///
+    /// # Errors
+    ///
+    /// The archive or its script is damaged.
+    pub fn measure_change(
+        &self,
+        measures: &[FormulaDefinition],
+        pivot_measures: &[PivotMeasure],
+    ) -> Result<Option<MeasureChange>> {
+        let mut scripts = self.paths().enumerate();
+        let place = scripts.find(|(_, path)| path.ends_with(file_names::SCRIPT));
+        let (Some((index, _)), None) = (
+            place,
+            scripts.find(|(_, path)| path.ends_with(file_names::SCRIPT)),
+        ) else {
+            return Ok(None);
+        };
+        let Ok(xml) = String::from_utf8(self.file(index)?) else {
+            return Ok(None);
+        };
+        let Some(changed) = change_script(&xml, measures, pivot_measures)? else {
+            return Ok(None);
+        };
+        Ok(Some(MeasureChange {
+            change: self.backup.change_of_file(index, changed.xml.as_bytes())?,
+            lost_kpis: changed.lost_kpis,
+        }))
     }
 }
 

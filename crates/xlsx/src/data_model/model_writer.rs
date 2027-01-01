@@ -2,6 +2,7 @@
 
 use sheetwrite_base::number_conversion::u64_from_usize;
 
+use super::backup::change::ChangedBackup;
 use super::backup::write::{FileGroup, NewBackup, NewFile, NewPartition};
 use super::definitions::server_objects::{self, ObjectPlace, SealedTexts};
 use super::definitions::table_objects;
@@ -24,7 +25,20 @@ struct GroupWriter<'a> {
 /// A new `xl/model/item.data` with all its rows. It needs nothing of the workbook any more, so the
 /// workbook can change before the part is written.
 #[derive(Debug)]
-pub struct BuiltModel(NewBackup);
+pub struct BuiltModel(Form);
+
+#[derive(Debug)]
+enum Form {
+    New(NewBackup),
+    /// The old model with other measures.
+    Changed(ChangedBackup),
+}
+
+impl From<ChangedBackup> for BuiltModel {
+    fn from(changed: ChangedBackup) -> Self {
+        Self(Form::Changed(changed))
+    }
+}
 
 impl BuiltModel {
     /// Hands all bytes of the part to `out`, piece by piece.
@@ -33,7 +47,10 @@ impl BuiltModel {
     ///
     /// `out` fails.
     pub fn write_to(&self, mut out: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
-        self.0.write_to(&mut out)
+        match &self.0 {
+            Form::New(backup) => backup.write_to(&mut out),
+            Form::Changed(backup) => backup.write_to(&mut out),
+        }
     }
 }
 
@@ -74,11 +91,11 @@ impl NewModel<'_> {
             object_path: format!("LocalCube.{}.Model.{1}.{1}", model.id, table.name),
             name: table.name.to_owned(),
         });
-        Ok(BuiltModel(NewBackup {
+        Ok(BuiltModel(Form::New(NewBackup {
             database: model.id.clone(),
             partitions: partitions.collect(),
             groups: writer.groups,
-        }))
+        })))
     }
 }
 

@@ -2,7 +2,8 @@ use std::borrow::Cow;
 
 use sheetwrite_document::{PackedColumn, PackedValues};
 use sheetwrite_xlsx::{
-    Definitions, Error, LeftOut, ModelReader, ReadDefinitions, TableLayout, TableSource,
+    BuiltModel, Definitions, Error, LeftOut, MeasureChange, ModelReader, ReadDefinitions,
+    TableLayout, TableSource,
 };
 
 use crate::calc::same_name;
@@ -54,6 +55,12 @@ impl OldModel {
         })
     }
 
+    /// The same model after a change of its measures.
+    #[must_use]
+    pub fn with(self, change: MeasureChange) -> BuiltModel {
+        self.reader.with(change)
+    }
+
     /// The names of the queries that load its tables.
     pub fn queries(&self) -> impl Iterator<Item = &str> {
         let queries = self.tables.iter().filter_map(|table| table.source.query());
@@ -74,20 +81,19 @@ impl OldModel {
 
     /// Whether the column has whole numbers that lose digits as decimal numbers.
     pub(super) fn has_long_numbers(&mut self, table: usize, column: usize) -> bool {
-        const EXACT_MAX: u64 = 1 << f64::MANTISSA_DIGITS;
         self.reader.forget_used_bytes();
         let read = self.reader.column(&self.tables[table].layout, column);
         read.is_ok_and(|rows| match rows.values() {
-            PackedValues::Longs { numbers, .. } => numbers
-                .iter()
-                .any(|number| number.unsigned_abs() > EXACT_MAX),
+            PackedValues::Longs { numbers, .. } => {
+                numbers.iter().any(|number| loses_digits(*number))
+            }
             PackedValues::Scaled { base, .. } => {
                 let used = rows
                     .ids()
                     .iter()
                     .filter(|id| **id >= PackedColumn::FIRST_ID);
                 used.into_iter()
-                    .any(|id| (i64::from(*id) + base).unsigned_abs() > EXACT_MAX)
+                    .any(|id| loses_digits(i64::from(*id) + base))
             }
             PackedValues::Texts(_) | PackedValues::Numbers(_) => false,
         })
@@ -98,6 +104,12 @@ impl OldModel {
         let mut tables = self.tables.iter().enumerate();
         tables.find(|(_, table)| same_name(&table.name, name))
     }
+}
+
+/// A decimal number keeps 53 binary digits, and any zeros behind them.
+pub(super) const fn loses_digits(number: i64) -> bool {
+    let size = number.unsigned_abs();
+    size != 0 && (size >> size.trailing_zeros()) >> f64::MANTISSA_DIGITS != 0
 }
 
 fn kind_name(what: &LeftOut) -> Cow<'static, str> {

@@ -5,6 +5,7 @@
 use super::script::{create_measure, dax_column, dax_table, MODEL};
 use super::table_objects::write_all_hierarchies;
 use crate::data_model::backup::write::{FileGroup, NewFile};
+use crate::data_model::definitions::FormulaDefinition;
 use crate::data_model::file_names::{self, new_script};
 use crate::data_model::new_model::{PivotMeasure, PlacedModel, PlacedTable, Summary, TableQuery};
 use crate::xml::writer::{Element, OpenTag};
@@ -283,23 +284,28 @@ pub(in crate::data_model) fn script(model: &PlacedModel<'_>, place: ObjectPlace)
             "Default_Member = [__No measures defined]; </Text></Command>",
         ));
         for measure in model.measures {
-            write_measure(
-                &mut commands,
-                &measure.table,
-                &measure.name,
-                &measure.formula,
-            );
+            write_measure(&mut commands, measure);
         }
         for measure in model.pivot_measures {
             write_pivot_measure(&mut commands, measure);
         }
         commands.end();
 
-        write_measure_properties(object, model);
+        let mut list = object.child("CalculationProperties").content();
+        write_measure_properties(&mut list, model.measures);
+        if !(model.measures.is_empty() && model.pivot_measures.is_empty()) {
+            write_hidden_default(&mut list);
+        }
+        write_pivot_measure_properties(&mut list, model.pivot_measures);
     })
 }
 
-fn write_measure(commands: &mut Element<'_>, table: &str, name: &str, formula: &str) {
+pub(super) fn write_measure(commands: &mut Element<'_>, measure: &FormulaDefinition) {
+    let FormulaDefinition {
+        table,
+        name,
+        formula,
+    } = measure;
     let line = "-".repeat(58);
     let statement = create_measure(&dax_table(table), name, formula);
     let mut command = commands.child("Command").content();
@@ -314,7 +320,7 @@ fn write_measure(commands: &mut Element<'_>, table: &str, name: &str, formula: &
     write_annotations(&mut command, &[("FullName", name), ("Table", table)]);
 }
 
-fn write_pivot_measure(commands: &mut Element<'_>, measure: &PivotMeasure) {
+pub(super) fn write_pivot_measure(commands: &mut Element<'_>, measure: &PivotMeasure) {
     let PivotMeasure {
         name,
         column,
@@ -352,10 +358,9 @@ const NO_COLORS_AND_FONTS: &str = concat!(
     "<AssociatedMeasureGroupID/><DisplayFolder/><Language/>",
 );
 
-fn write_measure_properties(script: &mut Element<'_>, model: &PlacedModel<'_>) {
-    let mut list = script.child("CalculationProperties").content();
-    for measure in model.measures {
-        let mut property = calculation_property(&mut list, &dax_column(&measure.name));
+pub(super) fn write_measure_properties(list: &mut Element<'_>, measures: &[FormulaDefinition]) {
+    for measure in measures {
+        let mut property = calculation_property(list, &dax_column(&measure.name));
         property.fixed("<FormatString>''</FormatString>");
         property.fixed(NO_COLORS_AND_FONTS);
 
@@ -369,17 +374,19 @@ fn write_measure_properties(script: &mut Element<'_>, model: &PlacedModel<'_>) {
         annotations.end();
         property.fixed("<Translations/>");
     }
-    if model.measures.is_empty() && model.pivot_measures.is_empty() {
-        return;
-    }
+}
 
-    let mut hidden = calculation_property(&mut list, "Measures.[__No measures defined]");
+/// Of the measure that Excel puts into each model.
+pub(super) fn write_hidden_default(list: &mut Element<'_>) {
+    let mut hidden = calculation_property(list, "Measures.[__No measures defined]");
     hidden.fixed("<Visible>false</Visible><FormatString/>");
     hidden.fixed(NO_COLORS_AND_FONTS);
     hidden.fixed("<Translations/>");
-    hidden.end();
-    for measure in model.pivot_measures {
-        let mut property = calculation_property(&mut list, &dax_column(&measure.name));
+}
+
+pub(super) fn write_pivot_measure_properties(list: &mut Element<'_>, measures: &[PivotMeasure]) {
+    for measure in measures {
+        let mut property = calculation_property(list, &dax_column(&measure.name));
         property.fixed("<Visible>false</Visible><FormatString/>");
         property.fixed(NO_COLORS_AND_FONTS);
         property.fixed(concat!(
