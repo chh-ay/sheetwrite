@@ -76,7 +76,9 @@ impl MovePart {
     #[must_use]
     pub fn brings_content_back(&self) -> bool {
         let mut cells = self.after.iter().filter_map(InPlaceChange::as_cells);
-        cells.any(|own| own.parts().has_content())
+        cells.any(|own| {
+            own.parts().has_content() && !matches!(own, CellChange::FollowedFormulas { .. })
+        })
     }
 }
 

@@ -669,24 +669,20 @@ fn cells_outside(cells: Vec<SheetArea>, gone: &SheetArea) -> Vec<SheetArea> {
     left
 }
 
-/// The merges on the sheets where these moves put cells in other places. A sort takes its rows
-/// along with what is on them.
+/// The merges that the move can change or that cells behind it can come back to, each once.
 #[must_use]
-pub fn merges_beside(objects: &Objects, moves: &[&MoveChange]) -> Vec<ObjectKey> {
-    let moved = moves.iter().filter_map(|own| own.as_moved_cells());
-    let sheets: BTreeSet<SheetId> = moved
-        .flat_map(|own| own.sheet_ids().into_iter().cloned().collect::<Vec<_>>())
-        .collect();
-    if sheets.is_empty() {
-        return Vec::new();
-    }
-
-    let merges = objects.of_types(&[ObjectType::Merge]);
-    let on_sheets = merges
-        .filter(|(scope, _)| matches!(scope, ObjectScope::Sheet(sheet) if sheets.contains(sheet)));
-    on_sheets
-        .map(|(scope, merge)| ObjectKey::of(merge, scope))
-        .collect()
+pub fn merges_beside(objects: &Objects, moved: &MoveChange) -> Vec<ObjectKey> {
+    let beside = moved.cells_beside().into_iter();
+    let keys = beside.flat_map(|SheetArea { sheet_id, area }| {
+        let scope = ObjectScope::Sheet(sheet_id);
+        let met = objects
+            .meeting(&scope, ObjectType::Merge, &[area])
+            .into_iter();
+        met.map(|merge| ObjectKey::of(merge, &scope))
+            .collect::<Vec<_>>()
+    });
+    let each_once: BTreeSet<_> = keys.collect();
+    each_once.into_iter().collect()
 }
 
 /// A merge hides cells, a table has a header, and neither lets a merge into its cells.

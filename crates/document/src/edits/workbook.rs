@@ -434,7 +434,7 @@ pub trait UndoableWorkbook: EditableWorkbook {
     fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
 
     /// As [`crate::undo_step::merges_beside`] says.
-    fn merges_beside(&self, moves: &[&MoveChange]) -> Vec<ObjectKey>;
+    fn merges_beside(&self, moved: &MoveChange) -> Vec<ObjectKey>;
 
     /// Makes a part of an undo. It doesn't finish the edit.
     ///

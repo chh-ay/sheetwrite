@@ -470,8 +470,8 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         })
     }
 
-    fn merges_beside(&self, moves: &[&MoveChange]) -> Vec<ObjectKey> {
-        self.read(|store| merges_beside(store.objects.document().objects(), moves))
+    fn merges_beside(&self, moved: &MoveChange) -> Vec<ObjectKey> {
+        self.read(|store| merges_beside(store.objects.document().objects(), moved))
     }
 
     fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {

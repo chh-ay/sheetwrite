@@ -7,7 +7,7 @@ pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, CellPos, Cut, LineShift, Shift};
+use sheetwrite_base::{Area, CellPos, Cut, LineShift, Lines, Shift};
 
 use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
@@ -296,6 +296,33 @@ impl MoveChange {
             },
             Self::Permute(sort) => Self::Permute(sort.reversed()),
         }
+    }
+
+    /// Where an area can change in itself: get longer or shorter, lose cells or be taken apart.
+    /// Any other one only follows the move as a whole.
+    pub(crate) fn cells_beside(&self) -> Vec<SheetArea> {
+        let Self::Shift {
+            sheet,
+            shift: Shift::Lines(edit),
+        } = self
+        else {
+            return self.moved_areas();
+        };
+        let (first, last) = match edit {
+            // Only an area with this line can reach over the new ones.
+            LineShift::Insert(lines) => (lines.first(), lines.first()),
+            LineShift::Remove(lines) => (lines.first(), lines.last()),
+            LineShift::Move(moved) => {
+                let (from, to) = (moved.from(), moved.landing());
+                (from.first().min(to.first()), from.last().max(to.last()))
+            }
+        };
+        let lines = Lines::new(edit.axis(), first, last - first + 1);
+        let cells = lines.and_then(cells_of_lines);
+        cells
+            .map(|area| on_sheet(sheet, area))
+            .into_iter()
+            .collect()
     }
 
     /// What goes with its lines. A cut deletes nothing, it pastes over its target.
