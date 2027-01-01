@@ -147,8 +147,6 @@ fn after_each_edit_every_formula_shows_what_it_gives_alone() {
     );
 }
 
-/// Each case: how row `row` of `rows` is filled, and what the first or last row
-/// shows in column B after F1 went from 1 to 2.
 /// Running sums have as many connections as the square of their number. Kept in a list,
 /// they would fill the memory of a tab at some 30,000 rows.
 #[test]
@@ -180,6 +178,8 @@ fn a_spill_beside_running_sums_takes_no_memory_for_their_connections() {
     }
 }
 
+/// Each case: how row `row` of `rows` is filled, and what the first or last row
+/// shows in column B after F1 went from 1 to 2.
 #[test]
 fn chains_of_spills_run_each_formula_at_most_three_times() {
     type Chain = (&'static str, fn(usize, usize) -> String, bool, f64);

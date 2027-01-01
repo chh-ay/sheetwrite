@@ -136,7 +136,15 @@ const CONTESTED_LOOPS: [&[TypedCell]; 6] = [
     ],
 ];
 
-const LOOP_SHEETS: [&[TypedCell]; 19] = [
+const LOOP_SHEETS: [&[TypedCell]; 20] = [
+    // E4 takes D4 its cells, so C5 gets D5. F5 counts itself beside them.
+    &[
+        (3, 3, "=A1:B2*2"),
+        (8, 5, "=SUM(E3:F6)"),
+        (4, 5, "=COUNTA(E5:F8)"),
+        (4, 2, "=SEQUENCE(1,2)"),
+        (3, 4, "=2"),
+    ],
     &[
         (3, 1, "=INDIRECT(\"E\"&IF(ISERROR(B8#),2,1))"),
         (0, 1, "=HSTACK(A3:A6,A2:A6)"),

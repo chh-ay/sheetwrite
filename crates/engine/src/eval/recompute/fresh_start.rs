@@ -72,6 +72,7 @@ impl CellStore {
         while let Some(id) = affected.id_at(place) {
             place += 1;
             affected.extend(self.readers_of_areas(id, results.spill_pass()));
+            affected.extend(self.kept_out_by(id));
             if let Some(known) = self.circular.take_spill_loop_of(id) {
                 let live = |id: &FormulaId| self.formula_slots.get(*id).is_some();
                 let selected = affected.len();
@@ -91,6 +92,21 @@ impl CellStore {
         }
         results.spill_pass().start_again();
         results.unfinished = UnfinishedFormulas::default();
+    }
+
+    /// The spills that show `#SPILL!` because `id` fills cells they want. It loses these
+    /// cells now, and may not get them again.
+    fn kept_out_by(&self, id: FormulaId) -> Vec<FormulaId> {
+        let Some(key) = self.formula_slots.location(id) else {
+            return Vec::new();
+        };
+        let SheetData {
+            formulas, spill, ..
+        } = &self.sheets[key.sheet];
+        let filled = spill.installed(key.local());
+        let waiting = filled.map(|range| spill.anchors_colliding_with(key.local(), range));
+        let anchors = waiting.into_iter().flatten();
+        anchors.filter_map(|anchor| formulas.id(anchor)).collect()
     }
 
     /// Selects what reads a cell that a formula of the pass fills or wants: a spill in
