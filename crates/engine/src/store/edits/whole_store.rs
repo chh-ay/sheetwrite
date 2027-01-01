@@ -31,7 +31,8 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         unsaved_before,
         _formula_templates: _, // one per program
         bindings,
-        time: _, // each edit reads the clock anew
+        waiting_formulas: _, // read before the first edit
+        time: _,             // each edit reads the clock anew
         random,
         limits,
         circular,

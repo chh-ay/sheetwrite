@@ -6,16 +6,15 @@ use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
 use super::names::{fixed_range, insert_as, report_name, FixedRange};
 use super::sheet_size::SheetSize;
-use super::{cell_values, ImportError};
-use crate::calc::{is_external_sheet, parse, NameId};
-use crate::cells::MAX_DENSE_CELLS;
-use crate::convert::usize_from_u32;
+use super::ImportError;
+use crate::calc::{parse, NameId};
+use crate::cells::{encode_str_id, MAX_DENSE_CELLS};
 use crate::formula_xlsx::renamed_workbooks;
 use crate::sheet_handle::SheetHandle;
-use crate::store::bulk_load::{LoadedFormula, SavedResult};
+use crate::store::bulk_load::cell_values;
 use crate::store::names::NameTarget;
 use crate::store::CellStore;
-use crate::types::CellRange;
+use crate::types::KIND_STRING;
 
 /// Excel's Euro Currency Tools.
 const EURO_TOOLS: &str = "EUROTOOL.XLAM";
@@ -202,46 +201,6 @@ impl Linked {
     }
 }
 
-/// A larger range gets room for its first cell only, and then ends with the saved cells.
-const WHOLE_RANGE_CELLS_MAX: u64 = 100_000;
-
-/// Excel saves the cells of a linked workbook that the file's formulas read, but not the blank
-/// ones. So those are known to be blank, unlike the rest of a linked sheet.
-pub(super) fn make_room_for_read_cells(formulas: &[Vec<LoadedFormula>], store: &mut CellStore) {
-    let is_linked: Vec<bool> = SheetHandle::enumerate(store.sheets.iter())
-        .map(|(sheet, _)| is_external_sheet(&store.tabs.names()[sheet]))
-        .collect();
-    if !is_linked.contains(&true) {
-        return;
-    }
-
-    let entries = formulas
-        .iter()
-        .flatten()
-        .filter_map(|formula| formula.entry.as_ref());
-    for entry in entries {
-        let cells = entry.reads.cells.iter();
-        let ranges = entry.reads.ranges.iter();
-        let read = cells
-            .map(|cell| (cell.sheet, (cell.row, cell.column)))
-            .chain(ranges.map(|range| (range.sheet, corner_to_hold(range))));
-        for (sheet, (row, column)) in read.filter(|(sheet, _)| is_linked[sheet.index()]) {
-            // A cell too far away stays unknown.
-            _ = store.grow_to_hold(sheet, (usize_from_u32(row), usize_from_u32(column)));
-        }
-    }
-}
-
-fn corner_to_hold(range: &CellRange) -> (u32, u32) {
-    let rows = u64::from(range.row_end - range.row_start) + 1;
-    let columns = u64::from(range.col_end - range.col_start) + 1;
-    if rows * columns <= WHOLE_RANGE_CELLS_MAX {
-        (range.row_end, range.col_end)
-    } else {
-        (range.row_start, range.col_start)
-    }
-}
-
 /// `false` when its cells lie too far apart.
 fn attach_sheet(
     book: &str,
@@ -263,21 +222,14 @@ fn attach_sheet(
     }
 
     for cell in &sheet.cells {
-        let saved = match &cell.value {
-            LinkedValue::Text(text) => SavedResult::Text(text.clone()),
-            LinkedValue::Number(number) => cell_values::number(*number).into(),
-            LinkedValue::Bool(is_true) => cell_values::boolean(*is_true).into(),
-            LinkedValue::Error(error) => cell_values::error(*error).into(),
+        let value = match &cell.value {
+            LinkedValue::Text(text) => (KIND_STRING, encode_str_id(store.intern(text))),
+            LinkedValue::Number(number) => cell_values::number(*number),
+            LinkedValue::Bool(is_true) => cell_values::boolean(*is_true),
+            LinkedValue::Error(error) => cell_values::error(*error),
         };
-        store.load_formula(
-            SheetHandle::from_raw(handle),
-            LoadedFormula {
-                at: (cell.at.row.index(), cell.at.col.index()),
-                entry: None,
-                style: 0,
-                saved: Some(saved),
-            },
-        );
+        let at = (cell.at.row.index(), cell.at.col.index());
+        store.load_value(SheetHandle::from_raw(handle), at, value, 0);
     }
 
     Ok(true)
