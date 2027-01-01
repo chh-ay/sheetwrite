@@ -11,7 +11,7 @@ import { Pointer } from "#grid/pointer";
 import { oneCell } from "#grid/selection";
 import { type Cell, type GridState, typingIn, WatchedState } from "#grid/state";
 import type { Viewport } from "#grid/viewport";
-import type { GridReader } from "#workbook/engine";
+import type { GridReader, NumbersToShorten } from "#workbook/engine";
 import type { Workbook } from "#workbook/workbook";
 
 export interface GridParts {
@@ -132,6 +132,9 @@ export class ShownWorkbook {
   view(parts: Uint32Array): Uint8Array {
     return this.workbook.view(this.#reader, this.state.current.sheetId, parts);
   }
+
+  readonly shortenNumbers = (asked: NumbersToShorten): string[] =>
+    this.workbook.shortenNumbers(asked);
 
   /** Answers may still come, and nobody draws them any more. */
   get hasEnded(): boolean {

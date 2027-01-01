@@ -2,6 +2,7 @@ import { columnName } from "#grid/address";
 import type { GridState } from "#grid/state";
 import type { Box, Region, Viewport } from "#grid/viewport";
 
+import { fitNumbers, type PaintedCell, type ShortenNumbers } from "./paint/fit-numbers.js";
 import { OverPainter } from "./paint/over.js";
 import { Pen, TEXT_INSET } from "./paint/pen.js";
 import {
@@ -21,6 +22,12 @@ interface Damage {
   readonly movedDown: number;
 }
 
+/** What the painter asks the workbook. */
+export interface PaintedWorkbook {
+  view(parts: Uint32Array): Uint8Array;
+  readonly shortenNumbers: ShortenNumbers;
+}
+
 /** Two canvases, drawn in device pixels: the cells, and what lies over them. */
 export class Painter {
   readonly #pen: Pen;
@@ -31,7 +38,8 @@ export class Painter {
   #drawn: { readonly left: number; readonly top: number } | null = null;
   #areCellsOld = false;
   #damages: readonly Damage[] = [];
-  #shown: readonly ShownCells[] = [];
+  /** For each damage that holds cells. */
+  #cells: readonly (readonly PaintedCell[])[] = [];
 
   constructor(element: HTMLElement, viewport: Viewport) {
     const theme = readTheme(element, viewport.pixelRatio);
@@ -57,12 +65,17 @@ export class Painter {
    * Asks the engine for what the next picture needs. If that fails, the old picture stays, and the
    * viewport goes back to it, because a press must select the cell that one sees.
    */
-  read(view: (parts: Uint32Array) => Uint8Array): void {
+  read(workbook: PaintedWorkbook): void {
     this.#damages = [];
     const damages = this.#damagesSinceDrawn();
-    const parts = this.#partsOf(damages);
+    const withCells = damages.filter(({ region }) => region.holds === "cells");
     try {
-      this.#shown = parts.length > 0 ? ShownCells.read(view(parts)) : [];
+      const shown =
+        withCells.length > 0 ? ShownCells.read(workbook.view(this.#partsOf(withCells))) : [];
+      this.#cells = withCells.map((damage, index) => {
+        const cells = this.#cellsOf(damage, shown[index]!);
+        return fitNumbers(cells, this.#pen, workbook.shortenNumbers);
+      });
       this.#damages = damages;
     } catch (error) {
       const { scrollLeft, scrollTop } = this.#viewport;
@@ -78,9 +91,8 @@ export class Painter {
   }
 
   #partsOf(damages: readonly Damage[]): Uint32Array {
-    const parts = damages.filter(({ region }) => region.holds === "cells");
     return Uint32Array.from(
-      parts.flatMap(({ region, box }) => {
+      damages.flatMap(({ region, box }) => {
         const rows = this.#viewport.rowsIn(box, region.scrollsRows);
         const columns = this.#viewport.columnsIn(box, region.scrollsColumns);
         return [
@@ -93,13 +105,29 @@ export class Painter {
     );
   }
 
+  #cellsOf({ region, box }: Damage, shown: ShownCells): PaintedCell[] {
+    const rows = this.#viewport.rowsIn(box, region.scrollsRows);
+    const columns = this.#viewport.columnsIn(box, region.scrollsColumns);
+    return Array.from({ length: rows.count * columns.count }, (_, index) => ({
+      box: this.#viewport.boxOf({
+        row: rows.first + Math.floor(index / columns.count),
+        column: columns.first + (index % columns.count),
+      }),
+      look: this.#looks.of(shown.lookAt(index)),
+      kind: shown.kindAt(index),
+      text: shown.textAt(index),
+      value: shown.valueAt(index),
+      generalLocale: shown.generalLocaleAt(index),
+    }));
+  }
+
   #drawDamages(): void {
     for (const damage of this.#damages) this.#move(damage);
 
-    const shown = this.#shown.values();
+    const cells = this.#cells.values();
     for (const { region, box } of this.#damages) {
       this.#pen.clipped(box, () => {
-        if (region.holds === "cells") this.#drawCells(region, box, shown.next().value);
+        if (region.holds === "cells") this.#drawCells(box, cells.next().value ?? []);
         else this.#drawHeader(region, box);
       });
     }
@@ -149,33 +177,18 @@ export class Painter {
   }
 
   /** All fills come first, then all lines, because a border lies on its neighbours' edges. */
-  #drawCells(region: Region, box: Box, shown: ShownCells | undefined): void {
-    if (!shown) return;
-
+  #drawCells(box: Box, cells: readonly PaintedCell[]): void {
     const { theme } = this.#looks;
-    const rows = this.#viewport.rowsIn(box, region.scrollsRows);
-    const columns = this.#viewport.columnsIn(box, region.scrollsColumns);
-    const cells = Array.from({ length: rows.count * columns.count }, (_, index) => ({
-      index,
-      look: this.#looks.of(shown.lookAt(index)),
-      cell: this.#viewport.boxOf({
-        row: rows.first + Math.floor(index / columns.count),
-        column: columns.first + (index % columns.count),
-      }),
-    }));
-
     this.#pen.fill(box, theme.background);
-    for (const { cell, look } of cells) {
-      if (look.fill) this.#pen.fill(cell, look.fill);
-      else this.#pen.edges(cell, theme.line);
+    for (const cell of cells) {
+      if (cell.look.fill) this.#pen.fill(cell.box, cell.look.fill);
+      else this.#pen.edges(cell.box, theme.line);
     }
-    for (const { cell, look } of cells) this.#pen.border(cell, look);
-    for (const { cell, look, index } of cells) {
-      if (!hasRoomIn(box, cell)) continue;
-      const text = shown.textAt(index);
-      const kind = shown.kindAt(index);
-      if (kind === KIND_WAITING) this.#drawWaiting(cell);
-      else if (text !== "") this.#pen.text(text, cell, look, alignOf(kind));
+    for (const cell of cells) this.#pen.border(cell.box, cell.look);
+    for (const { box: cellBox, look, kind, text } of cells) {
+      if (!hasRoomIn(box, cellBox)) continue;
+      if (kind === KIND_WAITING) this.#drawWaiting(cellBox);
+      else if (text !== "") this.#pen.text(text, cellBox, look, alignOf(kind));
     }
   }
 

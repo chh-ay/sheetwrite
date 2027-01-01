@@ -393,6 +393,55 @@ test("a paste over a locked cell is refused, then fills the others, and one undo
   await expect.poll(block).toEqual(before);
 });
 
+test("a number that is wider than its cell is shortened or shows #, and never loses digits", async ({
+  page,
+}) => {
+  await openStory(page);
+  await page.evaluate(() => {
+    const drawn: string[] = [];
+    Object.assign(globalThis, { drawn });
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...call) {
+      drawn.push(call[0]);
+      fillText.apply(this, call);
+    };
+  });
+  const drawnFor = async (row: number, text: string): Promise<string[]> => {
+    await press(page, first, row, 19);
+    const before = await textAt(page, row, 19);
+    await page.evaluate(() => Reflect.get(globalThis, "drawn").splice(0));
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => textAt(page, row, 19)).not.toBe(before);
+    await nextFrame(page);
+    const drawn: string[] = await page.evaluate(() => Reflect.get(globalThis, "drawn"));
+    return [...new Set(drawn.filter((shown) => /^-?[\d.]+(E\+\d+)?$|^#+$/.test(shown)))];
+  };
+  const isIn = (drawn: string[], shape: RegExp): boolean => drawn.some((text) => shape.test(text));
+
+  await page.mouse.move(600, 400);
+  const long = await drawnFor(2, "123456789012345");
+  expect(long).not.toContain("123456789012345");
+  expect(isIn(long, /^1\.23\d+E\+14$/)).toBe(true);
+
+  const fraction = await drawnFor(4, "-1234.56789012");
+  expect(fraction).not.toContain("-1234.56789012");
+  expect(isIn(fraction, /^-1234\.5\d+$/)).toBe(true);
+
+  const styled = page.evaluate(() =>
+    firstLook!.workbook.edit([
+      {
+        action: "setCellStyle",
+        target: "Data!T7",
+        style: { numberFormat: { code: "0.0000000000" } },
+      },
+    ]),
+  );
+  expect((await styled).status).toBe("changed");
+  const formatted = await drawnFor(6, "1234");
+  expect(isIn(formatted, /^#{3,}$/)).toBe(true);
+});
+
 for (const pixelRatio of [1, 1.5, 2]) {
   for (const search of ["", "?frozen"]) {
     test(`a scrolled picture equals a fresh one, at ${pixelRatio} pixels${search}`, async ({

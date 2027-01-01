@@ -1,5 +1,5 @@
 import type { Edit } from "#workbook/edit";
-import { Engine, type GridReader } from "#workbook/engine";
+import { Engine, type GridReader, type NumbersToShorten } from "#workbook/engine";
 import type { Sheet } from "#workbook/sheet";
 import type { EditOptions, EditResult } from "#workbook/types";
 
@@ -141,6 +141,11 @@ export class Workbook {
   /** What is in sight, at once, also where a value isn't there yet. */
   view(reader: GridReader, sheetId: string, parts: Uint32Array): Uint8Array {
     return this.#engine.view(reader, sheetId, parts);
+  }
+
+  /** For General numbers that are wider than their cells. */
+  shortenNumbers(asked: NumbersToShorten): string[] {
+    return this.#engine.shortenNumbers(asked);
   }
 
   async close(): Promise<void> {
