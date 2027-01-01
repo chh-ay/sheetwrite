@@ -39,6 +39,33 @@ fn seen(workbook: &Workbook) -> (Vec<String>, [String; 3]) {
     (cells.collect(), kinds.map(|kind| objects(workbook, kind)))
 }
 
+/// Three rows of numbers with a note in B2, and the table and its query if `has_table`. All
+/// cells are open but those that `closed` names, or what a protected sheet refuses.
+fn with_closed(closed: &str, has_table: bool) -> Workbook {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A2:B4", "[[1,2],[3,4],[5,6]]");
+    put(
+        &mut workbook,
+        "note",
+        r#"{"id":"n","cell":"B2","text":"T"}"#,
+    );
+    if has_table {
+        put(&mut workbook, "table", TABLE);
+        write(&mut workbook, "Data!A1:B1", r#"[["Item","Count"]]"#);
+        let answer = workbook.store.change_objects(QUERY);
+        assert!(!answer.contains("\"code\""), "{answer}");
+    }
+
+    make(&mut workbook, OPEN_CELLS);
+    if closed == "sheet" {
+        protect_sheet(&mut workbook);
+    } else {
+        let range = format!(r#"{{"id":"r","areas":["{closed}"]}}"#);
+        protect(&mut workbook, &range);
+    }
+    workbook
+}
+
 /// With skipped cells, a merge once emptied its cells and then wasn't made.
 #[test]
 fn skipping_makes_no_difference_to_an_edit_that_is_one_whole() {
@@ -76,46 +103,30 @@ fn skipping_makes_no_difference_to_an_edit_that_is_one_whole() {
     let mut refused_count = 0;
     for (has_table, edit) in cases.into_iter().chain(of_queries) {
         for closed in ["sheet", "B1", "B2", "B3"] {
-            let [(whole, after), (skipping, after_skipping)] =
-                [OnRefusedCell::RejectBatch, OnRefusedCell::Skip].map(|on_refused_cell| {
-                    let mut workbook = empty();
-                    write(&mut workbook, "Data!A2:B4", "[[1,2],[3,4],[5,6]]");
-                    put(
-                        &mut workbook,
-                        "note",
-                        r#"{"id":"n","cell":"B2","text":"T"}"#,
-                    );
-                    if has_table {
-                        put(&mut workbook, "table", TABLE);
-                        write(&mut workbook, "Data!A1:B1", r#"[["Item","Count"]]"#);
-                        let answer = workbook.store.change_objects(QUERY);
-                        assert!(!answer.contains("\"code\""), "{answer}");
-                    }
-                    make(&mut workbook, OPEN_CELLS);
-                    if closed == "sheet" {
-                        protect_sheet(&mut workbook);
-                    } else {
-                        let range = format!(r#"{{"id":"r","areas":["{closed}"]}}"#);
-                        protect(&mut workbook, &range);
-                    }
+            let before = seen(&with_closed(closed, has_table));
+            let edited = |on_refused_cell| {
+                let mut workbook = with_closed(closed, has_table);
+                let options = EditOptions {
+                    on_refused_cell,
+                    ..EditOptions::default()
+                };
+                let list = edits_from_json(&format!("[{edit}]")).unwrap();
+                let result = workbook.edit(list, &options);
+                (result.status, seen(&workbook))
+            };
 
-                    let before = seen(&workbook);
-                    let options = EditOptions {
-                        on_refused_cell,
-                        ..EditOptions::default()
-                    };
-                    let list = edits_from_json(&format!("[{edit}]")).unwrap();
-                    let result = workbook.edit(list, &options);
-                    let after = seen(&workbook);
-                    if result.status == EditStatus::Refused {
-                        assert_eq!(after, before, "{edit} with {closed} closed");
-                    }
-                    (result.status, after)
-                });
-
-            assert_eq!(skipping, whole, "{edit} with {closed} closed");
-            assert_eq!(after_skipping, after, "{edit} with {closed} closed");
-            refused_count += usize::from(whole == EditStatus::Refused);
+            let whole = edited(OnRefusedCell::RejectBatch);
+            assert_eq!(
+                edited(OnRefusedCell::Skip),
+                whole,
+                "{edit} with {closed} closed"
+            );
+            let is_refused = whole.0 == EditStatus::Refused;
+            assert!(
+                !is_refused || whole.1 == before,
+                "{edit} with {closed} closed"
+            );
+            refused_count += usize::from(is_refused);
         }
     }
     assert!(refused_count >= 30, "only {refused_count} were refused");
