@@ -1,4 +1,5 @@
 import type { HorizontalPlace, Look, PaintedLine } from "#grid/paint/theme";
+import { wrapText } from "#grid/paint/wrap-text";
 import type { Box, Viewport } from "#grid/viewport";
 
 /** From a text to the cell's left or right edge. */
@@ -7,6 +8,8 @@ export const TEXT_INSET = 5;
 const TEXT_MARGIN = 3;
 /** Height of a capital letter, by the size of the font. */
 const CAPITAL_HEIGHT = 0.72;
+/** Of a line of text, by the size of the font. */
+const LINE_HEIGHT = 1.2;
 const DASHES: Readonly<Record<PaintedLine["style"], readonly number[]>> = {
   solid: [],
   dashed: [4, 2],
@@ -91,7 +94,27 @@ export class Pen {
     return this.paint.measureText(text).width;
   }
 
-  text(text: string, cell: Box, look: Look, usualAlign: HorizontalPlace): void {
+  /** A block of lines that is higher than the cell begins at its top, so that one can read it. */
+  wrappedText(text: string, cell: Box, look: Look, usualAlign: HorizontalPlace): void {
+    const lineHeight = Math.round(look.fontSize * LINE_HEIGHT);
+    const height = this.#viewport.pixels(cell.height);
+    const linesMax = Math.ceil(height / lineHeight);
+    const room = this.roomIn(cell, look);
+    // Hardly a sign is wider than high, so a short text needs no measuring.
+    const fits = (line: string): boolean =>
+      line.length * look.fontSize <= room || this.widthOf(line.trimEnd(), look) <= room;
+    const lines = wrapText(text, linesMax, fits);
+    const rest = (lines.length - 1) * lineHeight;
+    const vertical = lines.length * lineHeight > height ? "top" : look.vertical;
+    const above = { top: 0, middle: Math.round(rest / 2), bottom: rest }[vertical];
+
+    const place = { ...look, vertical };
+    for (const [index, line] of lines.entries()) {
+      this.text(line, cell, place, usualAlign, index * lineHeight - above);
+    }
+  }
+
+  text(text: string, cell: Box, look: Look, usualAlign: HorizontalPlace, lower = 0): void {
     const { paint } = this;
     const align = look.align ?? usualAlign;
     paint.font = look.font;
@@ -101,14 +124,16 @@ export class Pen {
     const inset = TEXT_INSET + look.indent;
     const places = { left: inset, center: cell.width / 2, right: cell.width - inset };
     const x = this.#viewport.pixels(cell.x + places[align]);
-    const y = this.baselineIn(cell, look);
+    const y = this.baselineIn(cell, look) + lower;
     const draw = (): void => {
       paint.fillText(text, x, y);
       if (look.underlines > 0 || look.isStruck) this.#linesOfText(text, x, y, align, look);
     };
 
     const isLow =
-      look.underlines < 2 && look.fontSize <= this.#viewport.pixels(cell.height - 2 * TEXT_MARGIN);
+      lower === 0 &&
+      look.underlines < 2 &&
+      look.fontSize <= this.#viewport.pixels(cell.height - 2 * TEXT_MARGIN);
     // Hardly a sign is wider than high, so most texts fit for sure, without being measured.
     if (isLow && text.length * look.fontSize <= this.roomIn(cell, look)) draw();
     else this.clipped(withoutEdges(cell), draw);

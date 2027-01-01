@@ -442,6 +442,58 @@ test("a number that is wider than its cell is shortened or shows #, and never lo
   expect(isIn(formatted, /^#{3,}$/)).toBe(true);
 });
 
+test("a merged cell is drawn as one, with the borders of the cells at its edges", async ({
+  page,
+}) => {
+  await openStory(page);
+  const colors = await page.evaluate(async () => {
+    const { workbook, nextFrame } = firstLook!;
+    const border = { style: "thick", color: "#cf222e" } as const;
+    workbook.merge("D5:E6");
+    await workbook.edit([
+      { action: "setCellStyle", target: "Data!D5", style: { fill: { solid: "#fff8c5" } } },
+      { action: "setCellStyle", target: "Data!E6", style: { borders: { left: border } } },
+      { action: "setCellStyle", target: "Data!D6:E6", style: { borders: { bottom: border } } },
+    ]);
+    await nextFrame();
+    const canvas = document.querySelector<HTMLCanvasElement>("#first canvas")!;
+    const colorAt = (x: number, y: number): string => {
+      const at = [x * devicePixelRatio, y * devicePixelRatio] as const;
+      const { data } = canvas.getContext("2d")!.getImageData(...at, 1, 1);
+      return [...data.subarray(0, 3)].join();
+    };
+    const [left, top] = [48 + 3 * 92, 24 + 4 * 21];
+    return {
+      betweenColumns: colorAt(left + 91, top + 30),
+      betweenRows: colorAt(left + 130, top + 20),
+      below: colorAt(left + 130, top + 41),
+    };
+  });
+  const fill = "255,248,197";
+  expect(colors).toEqual({ betweenColumns: fill, betweenRows: fill, below: "207,34,46" });
+});
+
+test("a wrapped text breaks behind a blank, and its first line can be read", async ({ page }) => {
+  await openStory(page);
+  const drawn = await page.evaluate(async () => {
+    const drawn: string[] = [];
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...call) {
+      drawn.push(call[0]);
+      fillText.apply(this, call);
+    };
+    const { status } = await firstLook!.workbook.edit([
+      { action: "enterText", target: "Data!C5", text: "Delivered by the morning train" },
+      { action: "setCellStyle", target: "Data!C5", style: { alignment: { wrapText: true } } },
+    ]);
+    await firstLook!.nextFrame();
+    return [status, ...drawn];
+  });
+  expect(drawn[0]).toBe("changed");
+  expect(drawn.some((text) => /^Delivered( by)? $/.test(text))).toBe(true);
+  expect(drawn).not.toContain("Delivered by the morning train");
+});
+
 for (const pixelRatio of [1, 1.5, 2]) {
   for (const search of ["", "?frozen"]) {
     test(`a scrolled picture equals a fresh one, at ${pixelRatio} pixels${search}`, async ({
@@ -454,6 +506,7 @@ for (const pixelRatio of [1, 1.5, 2]) {
       const styled = await page.evaluate(async () => {
         const line = { style: "medium", color: "#cf222e" } as const;
         const dashed = { style: "dashed" } as const;
+        for (const area of ["C8:E11", "B13:B60", "G20:T21"]) firstLook!.workbook.merge(area);
         const { status } = await firstLook!.workbook.edit([
           {
             action: "setCellStyle",

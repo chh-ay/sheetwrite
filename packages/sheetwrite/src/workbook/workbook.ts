@@ -22,6 +22,13 @@ export interface PlannedEdit {
   readonly blocks: Uint8Array[];
 }
 
+/** Cells that somebody chose in a picture, for an edit that comes later. */
+export interface ChosenCells {
+  /** The workbook's revision in that picture. */
+  readonly revision: number;
+  areSame(): boolean;
+}
+
 export async function openWorkbook(content: {
   readonly sheets: readonly Omit<Sheet, "id">[];
 }): Promise<Workbook> {
@@ -41,14 +48,18 @@ export class Workbook {
   /** For each edit that can be undone or redone, whether it moves cells. Rust will tell it. */
   #undoable: boolean[] = [];
   #redoable: boolean[] = [];
+  readonly #merges = new Map<string, { revision: number; areas: readonly string[] }>();
+  #sheets: readonly Sheet[];
 
-  constructor(
-    engine: Engine,
-    readonly sheets: readonly Sheet[],
-  ) {
+  constructor(engine: Engine, sheets: readonly Sheet[]) {
     this.#engine = engine;
+    this.#sheets = sheets;
     this.#revision = engine.revision;
     this.#lastMoveRevision = this.#revision;
+  }
+
+  get sheets(): readonly Sheet[] {
+    return this.#sheets;
   }
 
   sheetWithId(sheetId: string): Sheet {
@@ -77,20 +88,18 @@ export class Workbook {
   }
 
   /**
-   * Edits of cells that were chosen at `revision`. The engine refuses them if the cells have moved
-   * since. `edits` is called when their turn has come.
+   * Edits of cells that somebody chose earlier. The engine refuses them if they aren't the same any
+   * more. `edits` is called when their turn has come.
    */
-  editPlaces(
-    revision: number,
+  editChosen(
+    chosen: ChosenCells,
     edits: () => readonly Edit[],
     options: EditOptions = {},
     blocks: Uint8Array[] = [],
   ): Promise<EditResult> {
     return this.editInTurn(() => ({
       edits: edits(),
-      options: this.keepsPlacesSince(revision)
-        ? options
-        : { ...options, expectedLocalRevision: revision },
+      options: chosen.areSame() ? options : { ...options, expectedLocalRevision: chosen.revision },
       blocks,
     }));
   }
@@ -137,6 +146,33 @@ export class Workbook {
     return () => this.#listeners.delete(listener);
   }
 
+  /** The addresses of a sheet's merged cells, such as `C3:D5`. Another list when they changed. */
+  mergesOf(sheetId: string): readonly string[] {
+    const known = this.#merges.get(sheetId);
+    if (known?.revision === this.#revision) return known.areas;
+
+    let areas = known?.areas ?? [];
+    try {
+      areas = this.#engine.mergesOf(sheetId);
+    } catch (error) {
+      // Without the engine, one still selects in the last picture, with the last list.
+      if (!this.#isClosed) reportError(error);
+    }
+    this.#merges.set(sheetId, { revision: this.#revision, areas });
+    return areas;
+  }
+
+  /** The edges of the filled block around a cell: first row and column, last row and column. */
+  currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
+    try {
+      return this.#engine.currentRegion(sheetId, row, column);
+    } catch (error) {
+      // Without the engine, one still selects, as with the merged cells above.
+      if (!this.#isClosed) reportError(error);
+      return [];
+    }
+  }
+
   openReader(): GridReader {
     return this.#engine.openReader();
   }
@@ -180,6 +216,7 @@ export class Workbook {
 
     this.#revision = localRevision;
     if (movesCells) this.#lastMoveRevision = localRevision;
+    this.#sheets = this.#sheets.map((sheet) => this.#engine.withSize(sheet));
     for (const listener of this.#listeners) {
       // The edit is made, so a listener that throws must not look like a refusal to its caller.
       try {
