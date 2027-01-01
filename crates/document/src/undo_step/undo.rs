@@ -1,9 +1,15 @@
 //! What takes an edit back.
 
+use rustc_hash::FxHashMap;
+use sheetwrite_base::Area;
+
 use super::already_closed::AlreadyClosed;
+use crate::area_index::AreaIndex;
+use crate::cell_block::builder::BlockParts;
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::CellChange;
 use crate::document::DocumentChanges;
+use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::sheet_area::SheetArea;
@@ -52,6 +58,41 @@ impl ChangedCells {
     }
 }
 
+/// Of the content or of the styles, which are written apart from each other.
+fn are_last_writes_there(
+    last_first: &[&CellChange],
+    has: fn(BlockParts) -> bool,
+    is_there: &impl Fn(&CellChange) -> bool,
+) -> bool {
+    let writes: Vec<_> = last_first.iter().filter(|own| has(own.parts())).collect();
+    // Each area once, with the place of its last write.
+    let mut last_writes: FxHashMap<&SheetId, FxHashMap<Area, usize>> = FxHashMap::default();
+    for (place, cells) in writes.iter().enumerate() {
+        let on_sheet = last_writes.entry(cells.sheet_id()).or_default();
+        for area in cells.written_areas() {
+            on_sheet.entry(area).or_insert(place);
+        }
+    }
+    let with_index = last_writes.into_iter().map(|(sheet, places)| {
+        let index: AreaIndex = places.keys().copied().collect();
+        (sheet, (places, index))
+    });
+    let by_sheet: FxHashMap<_, _> = with_index.collect();
+
+    writes.iter().enumerate().all(|(place, cells)| {
+        if is_there(cells) {
+            return true;
+        }
+        let (places, index) = &by_sheet[cells.sheet_id()];
+        let areas = cells.written_areas().into_iter();
+        let met = areas.flat_map(|area| index.meeting(area));
+        let later: Vec<_> = met.filter(|area| places[area] < place).collect();
+        let own = cells.split().into_iter().filter(|part| has(part.parts()));
+        let mut rest = own.map(|part| part.without(&later));
+        rest.all(|made| made.is_ok_and(|left| left.changes.iter().all(is_there)))
+    })
+}
+
 /// The engine sets them by itself for a formula that waits for room.
 fn is_marks_of_spills(changes: &DocumentChanges) -> bool {
     let DocumentChanges {
@@ -87,6 +128,27 @@ impl Undo {
         &self.parts
     }
 
+    pub(crate) fn into_parts(self) -> Vec<UndoPart> {
+        self.parts
+    }
+
+    /// Whether every cell ends as it is now: only its last write counts. `is_there` says it of
+    /// one write. A move or an object counts as a change.
+    #[must_use]
+    pub fn changes_nothing(&self, is_there: impl Fn(&CellChange) -> bool) -> bool {
+        if self.parts.iter().any(|own| own.part.moves_cells()) {
+            return false;
+        }
+
+        let parts = self.parts.iter().rev();
+        let changes = parts.flat_map(|own| own.part.in_place().rev());
+        let last_first: Option<Vec<_>> = changes.map(InPlaceChange::as_cells).collect();
+        last_first.is_some_and(|changes| {
+            let mut kinds = [BlockParts::has_content, BlockParts::has_styles].into_iter();
+            kinds.all(|has| are_last_writes_there(&changes, has, &is_there))
+        })
+    }
+
     /// Those of the edit that this takes back.
     #[must_use]
     pub fn changed_cells(&self) -> ChangedCells {
@@ -107,13 +169,15 @@ impl Undo {
         self.byte_length
     }
 
-    /// Somebody else has changed this object since.
-    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
+    /// Somebody else has changed this object since. Returns whether the undo changes it, too.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey) -> bool {
+        let mut is_in_it = false;
         for own in &mut self.parts {
-            own.part.leave_out(key);
+            is_in_it |= own.part.leave_out(key);
         }
         self.parts.retain(|own| !own.part.is_empty());
         self.count_bytes();
+        is_in_it
     }
 
     fn count_bytes(&mut self) {

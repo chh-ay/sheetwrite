@@ -258,7 +258,7 @@ pub use edits::locks::allowed_change::AllowedChange;
 pub use edits::locks::allowed_change::AllowedUndo;
 pub use edits::locks::opened_cells::Compared;
 pub use edits::problems::change_problem;
-pub use edits::problems::steps_lost;
+pub use edits::problems::{nothing_left_to_undo, steps_lost};
 pub use edits::result::EditResult;
 pub use edits::result::EditStatus;
 pub use edits::result::NewPlace;
@@ -626,9 +626,11 @@ pub use undo_step::already_closed::AlreadyClosed;
 pub use undo_step::undo::ChangedCells;
 pub use undo_step::undo::Undo;
 pub use undo_step::undo::UndoPart;
-pub use undo_step::OthersChange;
 pub use undo_step::PassingChanges;
 pub use undo_step::UndoStep;
+pub use undo_step::{
+    cells_of_object, covered_cells, objects_that_hold, older_merges_beside, OthersChange,
+};
 pub use undo_steps::others_cells::OthersCells;
 pub use undo_steps::ActionId;
 pub use undo_steps::AfterRefusal;

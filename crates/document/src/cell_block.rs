@@ -3,6 +3,7 @@ pub(crate) mod bytes;
 mod selected;
 mod texts;
 
+use self::builder::BlockParts;
 use std::num::NonZeroU32;
 
 use sheetwrite_base::number_conversion::{fits, u32_from_usize, usize_from_u32};
@@ -87,7 +88,7 @@ pub(crate) struct Stored {
     pub(crate) payload: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FormulaCell {
     pub(crate) text: u32,
     pub(crate) held_spill: Option<BlockSize>,
@@ -95,7 +96,7 @@ pub(crate) struct FormulaCell {
 }
 
 /// Column by column, because the engine reads sheets that way.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Content {
     pub(crate) kinds: Vec<BlockKind>,
     pub(crate) payloads: Vec<u64>,
@@ -203,14 +204,14 @@ impl Content {
 
 /// Styles are numbers of the workbook the block was taken from, so it can be
 /// written only to that workbook, and nothing sends one to a peer yet.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CellBlock {
     size: BlockSize,
     data: BlockData,
 }
 
 /// Each list has one entry per cell of the block.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum BlockData {
     Content(Content),
     Styles(Vec<u32>),
@@ -218,6 +219,29 @@ enum BlockData {
 }
 
 impl CellBlock {
+    pub(crate) const fn parts(&self) -> BlockParts {
+        match &self.data {
+            BlockData::Content(_) => BlockParts::Content,
+            BlockData::Styles(_) => BlockParts::Styles,
+            BlockData::Both(..) => BlockParts::ContentAndStyles,
+        }
+    }
+
+    /// The content and the styles as blocks of their own. One of them if it holds only one.
+    pub(crate) fn split(&self) -> Vec<Self> {
+        let block = |data| Self {
+            size: self.size,
+            data,
+        };
+        match &self.data {
+            BlockData::Content(_) | BlockData::Styles(_) => vec![self.clone()],
+            BlockData::Both(content, styles) => vec![
+                block(BlockData::Content(content.clone())),
+                block(BlockData::Styles(styles.clone())),
+            ],
+        }
+    }
+
     #[must_use]
     pub const fn size(&self) -> BlockSize {
         self.size

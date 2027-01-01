@@ -51,6 +51,22 @@ impl From<InPlaceChange> for Change {
     }
 }
 
+impl InPlaceChange {
+    pub(crate) const fn as_cells(&self) -> Option<&CellChange> {
+        match self {
+            Self::Cells(cells) => Some(cells),
+            Self::Objects(_) => None,
+        }
+    }
+
+    pub(crate) const fn as_objects(&self) -> Option<&DocumentChanges> {
+        match self {
+            Self::Cells(_) => None,
+            Self::Objects(changes) => Some(changes),
+        }
+    }
+}
+
 impl EditPart {
     /// The changes of one edit. What stands beside a move belongs to it.
     #[must_use]
@@ -118,15 +134,20 @@ impl EditPart {
         }
     }
 
-    pub(crate) fn in_place(&self) -> impl Iterator<Item = &InPlaceChange> {
-        let (first, second) = match self {
-            Self::InPlace(changes) => (changes.as_slice(), &[][..]),
-            Self::Move(own) => (own.before.as_slice(), own.after.as_slice()),
-        };
-        first.iter().chain(second)
+    pub(crate) fn in_place(&self) -> impl DoubleEndedIterator<Item = &InPlaceChange> {
+        let [before, after] = self.around_move();
+        before.iter().chain(after)
     }
 
-    fn in_place_lists(&mut self) -> impl Iterator<Item = &mut Vec<InPlaceChange>> {
+    /// What stands before its move and after it. All of it is before when there is none.
+    pub(crate) const fn around_move(&self) -> [&[InPlaceChange]; 2] {
+        match self {
+            Self::InPlace(changes) => [changes.as_slice(), &[]],
+            Self::Move(own) => [own.before.as_slice(), own.after.as_slice()],
+        }
+    }
+
+    pub(crate) fn in_place_lists(&mut self) -> impl Iterator<Item = &mut Vec<InPlaceChange>> {
         let (first, second) = match self {
             Self::InPlace(changes) => (changes, None),
             Self::Move(own) => (&mut own.before, Some(&mut own.after)),
@@ -134,17 +155,25 @@ impl EditPart {
         std::iter::once(first).chain(second)
     }
 
-    /// Somebody else has changed this object since.
-    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
+    pub(crate) fn changes_object(&self, key: &ObjectKey) -> bool {
+        let mut changes = self.in_place().filter_map(InPlaceChange::as_objects);
+        changes.any(|own| own.objects.get(key).is_some())
+    }
+
+    /// Somebody else has changed this object since. Returns whether the part changes it, too.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey) -> bool {
+        let mut is_in_it = false;
         for changes in self.in_place_lists() {
             changes.retain_mut(|change| match change {
                 InPlaceChange::Cells(_) => true,
                 InPlaceChange::Objects(changes) => {
+                    is_in_it |= changes.objects.iter().any(|(own, _)| own == key);
                     changes.objects.remove(key);
                     !changes.is_empty()
                 }
             });
         }
+        is_in_it
     }
 
     /// Of the cells, the styles and the order of a sort. Everything else is small.

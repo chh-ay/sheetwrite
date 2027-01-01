@@ -4,7 +4,7 @@ use sheetwrite_base::{Area, Axis, CellError, CellPos, LineShift, Lines, PartShif
 
 use crate::block_area::area_of_block;
 use crate::cell_block::{BlockSize, CellBlock};
-use crate::change::ChangeRefusal;
+use crate::change::{ChangeRefusal, MoveChange};
 use crate::document::RowsToRemove;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
@@ -14,6 +14,7 @@ use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::locks::opened_cells::Compared;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
@@ -440,6 +441,18 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// The cells that these styles would unlock, or whose hidden formula they would show.
     /// Asked only on a protected sheet.
     fn less_protected_by(&self, sheet_id: &SheetId, styles: &StyleRuns) -> Vec<Area>;
+
+    /// Empty when it's gone or on no cells.
+    fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea>;
+
+    /// As [`crate::undo_step::objects_that_hold`] says, with the parts so far in place.
+    fn objects_that_hold(&self, theirs: &[ObjectKey], moved: &MoveChange) -> Vec<SheetArea>;
+
+    /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
+    fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
+
+    /// As [`crate::undo_step::older_merges_beside`] says.
+    fn older_merges_beside(&self, theirs: &[ObjectKey]) -> Vec<ObjectKey>;
 
     /// Makes a part of an undo. It doesn't finish the edit.
     ///
