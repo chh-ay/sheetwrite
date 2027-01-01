@@ -110,15 +110,14 @@ impl CellStore {
 
         let mut open = FormulaWork::default();
         open.extend(chain.iter().copied());
-        for &id in chain {
-            open.extend(self.open_readers(id, results));
-        }
         // The search finds those that do rest on the loop.
         let mut resting = FormulaWork::default();
-        let mut followed = chain.len();
+        let mut followed = 0;
         loop {
-            self.follow_open(&mut open, followed, affected, results);
-            followed = open.len();
+            while let Some(id) = open.id_at(followed) {
+                followed += 1;
+                open.extend(self.open_readers(id, results));
+            }
             resting.extend(self.set_aside(&open, start, affected, results));
 
             let mut sized = self.size_open_spills(start, affected, results);
@@ -218,35 +217,6 @@ impl CellStore {
             self.take_back(id, affected, results);
         }
         had_result
-    }
-
-    /// Adds to `open` what rests on its formulas from number `from` on.
-    fn follow_open(
-        &self,
-        open: &mut FormulaWork,
-        mut from: usize,
-        affected: &FormulaWork,
-        results: &mut FormulaResults,
-    ) {
-        while let Some(id) = open.id_at(from) {
-            from += 1;
-            // Nothing has a result that rests on a formula that never had one. In a group,
-            // one that started again had it.
-            let has_had_one = !affected.contains(id)
-                || results.has(id)
-                || results.spill_pass().has_run(id)
-                || results.spill_pass().waits.group_of(id).is_some();
-
-            if !has_had_one && self.held_cells(id).is_none() {
-                continue;
-            }
-            let mut readers = self.open_readers(id, results);
-            if !has_had_one {
-                // It joined the pass later, so some may rest on its cells from the last one.
-                readers.retain(|&reader| results.has(reader) || !affected.contains(reader));
-            }
-            open.extend(readers);
-        }
     }
 
     /// The formulas that can still change and read what `id` shows, or a cell that it
@@ -460,20 +430,6 @@ impl CellStore {
             formulas,
             spills,
         }
-    }
-
-    /// The group of `id`. The formulas of a loop from before the pass become one here,
-    /// as [`Self::select_known_loops`] has them run together.
-    pub(super) fn group_with_known_loop(
-        &mut self,
-        id: FormulaId,
-        results: &mut FormulaResults,
-    ) -> Option<usize> {
-        let waits = &mut results.spill_pass().waits;
-        waits.group_of(id).or_else(|| {
-            let known = self.circular.take_spill_loop_of(id)?;
-            Some(waits.join(&self.live(known.formulas)).0)
-        })
     }
 
     fn live(&self, mut formulas: Vec<FormulaId>) -> Vec<FormulaId> {

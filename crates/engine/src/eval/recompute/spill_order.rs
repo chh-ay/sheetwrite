@@ -489,32 +489,10 @@ impl CellStore {
         results: &mut FormulaResults,
     ) {
         while let Some((id, cause)) = sent.pop() {
-            let mut next = if self.has_used(id, affected, results) {
-                self.send_one_back(id, cause, affected, results)
-            } else {
-                self.loops_resting_on(id, cause, affected, results)
-            };
-            sent.append(&mut next);
+            if self.has_used(id, affected, results) {
+                sent.append(&mut self.send_one_back(id, cause, affected, results));
+            }
         }
-    }
-
-    /// The formulas in loops that rest on `id`, each with `cause`. They kept their result
-    /// when `id` was sent back before, so a change of what it reads goes on to them.
-    fn loops_resting_on(
-        &self,
-        id: FormulaId,
-        cause: FormulaId,
-        affected: &FormulaWork,
-        results: &mut FormulaResults,
-    ) -> Vec<(FormulaId, FormulaId)> {
-        if !results.spill_pass().waits.has_groups() {
-            return Vec::new();
-        }
-        let mut users = self.users_of(&[id], results.spill_pass());
-        users.retain(|&(user, _)| {
-            results.spill_pass().waits.is_fixed(user) && self.has_used(user, affected, results)
-        });
-        users.into_iter().map(|(user, _)| (user, cause)).collect()
     }
 
     /// Has `id` run again because of `cause`, and returns those that used its result, each
@@ -527,7 +505,7 @@ impl CellStore {
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> Vec<(FormulaId, FormulaId)> {
-        let own_group = self.group_with_known_loop(id, results);
+        let own_group = results.spill_pass().waits.group_of(id);
         self.join_pass(id, affected, results);
         let spill_pass = results.spill_pass();
         let is_source = own_group.is_some() || spill_pass.spills.ids.contains(id);
