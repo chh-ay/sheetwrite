@@ -61,6 +61,8 @@ const XIRR_DEFAULT_GUESS: f64 = 0.1;
 const XIRR_ROUNDING: f64 = 1e-13;
 const XIRR_MAX_ITERATIONS: usize = 100;
 const XIRR_TOLERANCE: f64 = 1e-8;
+/// A rate is only shown when the right one lies at most this share of 1 + rate beside it.
+const XIRR_ERROR_MAX: f64 = 1e-7;
 const DB_RATE_PRECISION: f64 = 1000.0;
 
 pub(crate) fn evaluate(function: Function, arguments: &FuncAccumulator) -> EvalResult {
@@ -586,8 +588,9 @@ fn rate_between_places(
     cash_scale: f64,
     mut discount: impl FnMut(f64) -> DatedValue,
 ) -> FormulaResult<f64> {
-    /// Enough to leave a single rate in the interval, for Newton's method to end at.
-    const HALVINGS: usize = 26;
+    /// The interval that Newton's method starts from, as a share of 1 + rate. So it ends at the
+    /// rate inside also after a guess such as 45000, a date passed by mistake.
+    const INTERVAL_MAX: f64 = 1e-9;
     const NEWTON_STEPS: usize = 3;
 
     let starts_above_zero = gain >= 0.0;
@@ -611,7 +614,8 @@ fn rate_between_places(
         }
     }
 
-    for _ in 0..HALVINGS {
+    // Two places next to -100% can't get closer to each other than their last digit.
+    while (after - before).abs() > (INTERVAL_MAX * (1.0 + before.min(after))).max(f64::EPSILON) {
         let middle = f64::midpoint(before, after);
         if discount(middle).is_above_zero()? == starts_above_zero {
             before = middle;
@@ -632,8 +636,9 @@ fn rate_between_places(
     }
     // Close to -100%, the last digit of the rate moves the value a lot, and Excel gives up. It
     // still has a rate where that digit is worth 8.4E-10 of the amounts, and none at 1.7E-7.
-    let last_digit = discount(rate).derivative.abs() * (f64::EPSILON / 2.0);
-    if last_digit > XIRR_TOLERANCE * cash_scale {
+    let value = discount(rate);
+    let last_digit = value.derivative.abs() * (f64::EPSILON / 2.0);
+    if last_digit > XIRR_TOLERANCE * cash_scale || !value.is_zero_at(rate) {
         return Err(FormulaError::Num);
     }
     Ok(rate)
@@ -666,6 +671,7 @@ fn internal_rate(
         }
         if (next - rate).abs() <= XIRR_TOLERANCE * (1.0 + next.abs())
             && present.abs() <= XIRR_TOLERANCE * cash_scale
+            && discount(next).is_zero_at(next)
         {
             return Ok(next);
         }
@@ -691,6 +697,14 @@ impl DatedValue {
         } else {
             Err(FormulaError::Num)
         }
+    }
+
+    /// Whether the payments have this rate: however a search ends, no other one gets out. Where
+    /// the value only touches 0, it has to be 0 apart from rounding.
+    fn is_zero_at(&self, rate: f64) -> bool {
+        let present = self.present.abs();
+        present <= XIRR_ERROR_MAX * (1.0 + rate) * self.derivative.abs()
+            || present <= XIRR_ROUNDING * self.scale
     }
 
     fn add(&mut self, discounted_cash: f64, years: f64, rate: f64) {

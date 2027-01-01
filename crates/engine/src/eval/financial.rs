@@ -13,6 +13,10 @@ const SECANT_LAST_VALUE: f64 = 1e-7;
 /// amounts, so their size doesn't matter. The value of millions may never come
 /// below [`SECANT_LAST_VALUE`], as its last digits are worth more.
 const SECANT_ROUNDING: f64 = 1e-9;
+/// A rate is only shown when the right one lies at most this share of 1 + rate beside it.
+const RATE_ERROR_MAX: f64 = 1e-7;
+/// A value below this share of its terms is only rounding.
+const VALUE_ROUNDING: f64 = 1e-13;
 /// From here on, a value counts as an overflow. Excel searches on with a value
 /// of 2.1E+306 and refuses one of 8E+306.
 const SECANT_OVERFLOW: f64 = 5e306;
@@ -112,9 +116,8 @@ fn npv(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 fn irr(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 2)?;
     let entries = values.arg(0).ok_or(FormulaError::Value)?;
-    // The solver samples the cashflows dozens of times (40 for six yearly
-    // cashflows from a 0.1 guess), so each entry is read as a number once
-    // and every sample is only multiply-adds.
+    // The search reads the cashflows at each of its places, so each entry is
+    // read as a number once and every place is only multiply-adds.
     let mut cashflows = Vec::with_capacity(entries.len());
     let mut has_positive = false;
     let mut has_negative = false;
@@ -160,13 +163,18 @@ fn find_internal_rate(cashflows: &[f64], first: f64, second: f64) -> FormulaResu
                 && factor > 0.0
                 && (growth - 1.0 / before).abs() < SECANT_LAST_STEP * growth.max(1.0)
         },
+        growth_at: |factor| factor,
     };
-    let factor = search.root(|factor| {
+    let value_of = |factor: f64, cash: fn(f64) -> f64| {
         cashflows
             .iter()
             .rev()
-            .fold(0.0, |value, cashflow| value * factor + cashflow)
-    })?;
+            .fold(0.0, |value, &cashflow| value * factor + cash(cashflow))
+    };
+    let factor = search.root(
+        |factor| value_of(factor, |cashflow| cashflow),
+        |factor| value_of(factor, f64::abs),
+    )?;
     Ok(1.0 / factor - 1.0)
 }
 
@@ -192,9 +200,20 @@ fn find_rate(terms: RateTerms, guess: f64) -> FormulaResult<f64> {
         second: guess + RATE_SECOND_GUESS,
         scale: terms.size(),
         is_last_step: |before, rate| (rate - before).abs() < SECANT_LAST_STEP,
+        growth_at: |rate| 1.0 + rate,
     };
     search
-        .root(|rate| terms.future_balance(rate))
+        .root(
+            |rate| terms.future_balance(rate),
+            |rate| {
+                // The rate of money that never comes back is -100%, and Excel stops close to it.
+                if terms.payment == 0.0 && terms.future_value == 0.0 {
+                    terms.size()
+                } else {
+                    terms.without_signs().future_balance(rate)
+                }
+            },
+        )
         .ok()
         .filter(|rate| 1.0 + rate > RATE_ABOVE_MINUS_ONE)
         .ok_or(FormulaError::Num)
@@ -209,11 +228,24 @@ struct Secant {
     scale: f64,
     /// Whether the step between two places is short enough to end with.
     is_last_step: fn(f64, f64) -> bool,
+    /// The growth in one period at a place, or its inverse, which [`RATE_ERROR_MAX`] is a share of.
+    growth_at: fn(f64) -> f64,
 }
 
 impl Secant {
     /// The place where `value_at` is 0. Without one, `#DIV/0!` after an overflow, otherwise `#NUM!`.
-    fn root(&self, value_at: impl Fn(f64) -> f64) -> FormulaResult<f64> {
+    /// `size_at` adds up the same terms without their signs.
+    fn root(
+        &self,
+        value_at: impl Fn(f64) -> f64,
+        size_at: impl Fn(f64) -> f64,
+    ) -> FormulaResult<f64> {
+        // However the search ends, no other place gets out.
+        let is_root = |&place: &f64| {
+            let value = value_at(place);
+            let beside = value_at(place + RATE_ERROR_MAX * (self.growth_at)(place));
+            value.abs() <= (beside - value).abs() || value.abs() <= VALUE_ROUNDING * size_at(place)
+        };
         let mut before = self.first;
         let mut place = self.second;
         let mut value_before = value_at(before);
@@ -221,7 +253,7 @@ impl Secant {
         let mut found = None;
         for _ in 0..SECANT_STEPS {
             if value.abs() >= SECANT_OVERFLOW {
-                return found.ok_or(FormulaError::DivZero);
+                return found.filter(is_root).ok_or(FormulaError::DivZero);
             }
             let next = place - value * (place - before) / (value - value_before);
             // After two equal values.
@@ -238,12 +270,12 @@ impl Secant {
             if value.abs() > SECANT_ROUNDING * self.scale {
                 continue;
             }
-            if value.abs() < SECANT_LAST_VALUE {
+            if value.abs() < SECANT_LAST_VALUE && is_root(&place) {
                 return Ok(place);
             }
             found = Some(place);
         }
-        found.ok_or(FormulaError::Num)
+        found.filter(is_root).ok_or(FormulaError::Num)
     }
 }
 
@@ -352,6 +384,15 @@ impl RateTerms {
 
     fn size(self) -> f64 {
         self.present_value.abs() + (self.payment * self.periods).abs() + self.future_value.abs()
+    }
+
+    fn without_signs(self) -> Self {
+        Self {
+            payment: self.payment.abs(),
+            present_value: self.present_value.abs(),
+            future_value: self.future_value.abs(),
+            ..self
+        }
     }
 }
 
