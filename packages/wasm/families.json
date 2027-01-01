@@ -76,7 +76,6 @@
       "pivot::",
       "store::pivots::",
       "data_model::",
-      "store::relationships::",
       "store::model_source::",
       "store::stored_tables::"
     ],
