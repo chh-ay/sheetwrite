@@ -328,7 +328,7 @@ impl FormulaResults {
     /// While spills run, it goes on with 0 to find what else it reads. Otherwise which
     /// of two loops ended first would decide whether the other one is found.
     #[cold]
-    fn loop_value(&mut self) -> EvalResult {
+    const fn loop_value(&mut self) -> EvalResult {
         if self.unfinished.is_search() {
             return PLACEHOLDER;
         }

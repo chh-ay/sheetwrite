@@ -57,9 +57,9 @@ impl AreaTree {
 
         let tree = Self {
             is_by_row,
-            first_inner: reads.len(),
-            places,
             leaves,
+            places,
+            first_inner: reads.len(),
         };
         reads.push(Vec::new());
         reads.extend(
@@ -179,17 +179,23 @@ impl CellStore {
         let mut reads = vec![Vec::new(); ids.len()];
         let by_row = AreaTree::grow(&cells, true, &mut reads);
         let by_column = AreaTree::grow(&cells, false, &mut reads);
+        let tree_for = |area: CellRange| {
+            let is_tall = area.row_end - area.row_start > area.col_end - area.col_start;
+            if is_tall {
+                &by_column
+            } else {
+                &by_row
+            }
+        };
         for (node, &id) in ids.iter().enumerate() {
             let mut found = Vec::new();
             let entry = self.formula_slots.get(id);
-            let ast = entry.and_then(|entry| entry.ast.as_ref());
-            if let Some(entry) = entry.filter(|_| ast.is_some_and(reads_all_it_names)) {
-                let named = entry.reads.cells.iter().copied().map(CellRange::of_cell);
-                for area in named.chain(entry.reads.ranges.iter().copied()) {
-                    let is_tall = area.row_end - area.row_start > area.col_end - area.col_start;
-                    let tree = if is_tall { &by_column } else { &by_row };
-                    tree.add_area(area, &mut found);
-                }
+            let reads_all =
+                entry.filter(|known| known.ast.as_ref().is_some_and(reads_all_it_names));
+            if let Some(known) = reads_all {
+                let named = known.reads.cells.iter().copied().map(CellRange::of_cell);
+                let areas = named.chain(known.reads.ranges.iter().copied());
+                areas.for_each(|area| tree_for(area).add_area(area, &mut found));
             } else {
                 let mut pass = EvalPass {
                     affected: formulas,
@@ -202,8 +208,8 @@ impl CellStore {
             reads[node] = found;
         }
 
-        let to_formulas = |nodes: Vec<usize>| -> Vec<FormulaId> {
-            let nodes = nodes.into_iter();
+        let to_formulas = |circle: Vec<usize>| -> Vec<FormulaId> {
+            let nodes = circle.into_iter();
             nodes.filter_map(|node| ids.get(node).copied()).collect()
         };
         let mut loops: Vec<Vec<FormulaId>> = circles(&reads).into_iter().map(to_formulas).collect();

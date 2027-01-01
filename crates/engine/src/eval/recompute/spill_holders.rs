@@ -142,13 +142,11 @@ impl CellStore {
             let Some(holder) = rank(anchor) else {
                 return false;
             };
-            if self.keeps_spill_holders {
-                if held_before.met(anchor, range, data) {
-                    return false;
-                }
-                if held_before.lost(key.local(), range, anchor, data) {
-                    return true;
-                }
+            if self.keeps_spill_holders && held_before.met(anchor, range, data) {
+                return false;
+            }
+            if self.keeps_spill_holders && held_before.lost(key.local(), range, anchor, data) {
+                return true;
             }
             own < Some(holder)
         });
@@ -202,18 +200,16 @@ impl HeldBefore {
         };
         let resized = data.formulas.id(anchor).and_then(|id| self.resized.get(id));
         let before = resized.copied().unwrap_or(Some(range));
-        before.is_some_and(|before| share_a_cell([before, range, wanted]))
+        before.is_some_and(|held| share_a_cell([held, range, wanted]))
     }
 
     /// Whether the spill of `anchor` held before the pass one of the cells `wanted` that
     /// the spill of `holder` has now.
     fn lost(&self, anchor: CellKey, wanted: SpillRange, holder: CellKey, data: &SheetData) -> bool {
-        let id = data.formulas.id(anchor);
-        let before = id.and_then(|id| self.resized.get(id)).copied().flatten();
-        let now = data.spill.attempt(holder);
-        before
-            .zip(now)
-            .is_some_and(|(before, now)| share_a_cell([before, now, wanted]))
+        let resized = data.formulas.id(anchor).and_then(|id| self.resized.get(id));
+        let before = resized.copied().flatten();
+        let both = before.zip(data.spill.attempt(holder));
+        both.is_some_and(|(held, taken)| share_a_cell([held, taken, wanted]))
     }
 }
 

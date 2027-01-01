@@ -70,7 +70,7 @@ impl CellStore {
         &mut self,
         anchor: PendingAnchor,
         result: SpillResult,
-        affected: &mut FormulaWork,
+        affected: &FormulaWork,
         results: &mut FormulaResults,
     ) {
         let PendingAnchor {

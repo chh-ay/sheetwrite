@@ -367,6 +367,18 @@ fn every_reader_of_a_range_notices_cells_that_change_late() {
     assert!(compared > 4_000, "only {compared} formulas gave a result");
 }
 
+/// What `reader` shows in G1, after A1 read with `first` and then `spill` ran in D1.
+fn shown_after_a_late_spill(first: &str, spill: &str, reader: &str) -> String {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 40);
+    let size = format!("=SEQUENCE(1+IFERROR({first},0))");
+    store.set_formula(sheet, 0, 0, &size, 0);
+    store.set_formula(sheet, 0, 3, spill, 0);
+    store.set_formula(sheet, 0, 6, reader, 0);
+    store.commit_sources();
+    shown(&store, sheet, 0, 6)
+}
+
 /// A1 reads D2:D4 while they are empty, then D1 fills them, then G1 reads them for the
 /// first time, once as a spill and once not. What the pass kept for A1 must not reach it.
 #[test]
@@ -386,16 +398,8 @@ fn a_second_reader_gets_nothing_kept_from_before_a_spill() {
                 "=SEQUENCE(4+H3)",
                 "=SEQUENCE(4+N(INDIRECT(\"H3\")))",
             ] {
-                let results = [&format!("={second}"), &as_spill].map(|reader| {
-                    let mut store = CellStore::new();
-                    let sheet = store.add_sheet(8, 40);
-                    let size = format!("=SEQUENCE(1+IFERROR({first},0))");
-                    store.set_formula(sheet, 0, 0, &size, 0);
-                    store.set_formula(sheet, 0, 3, spill, 0);
-                    store.set_formula(sheet, 0, 6, reader, 0);
-                    store.commit_sources();
-                    shown(&store, sheet, 0, 6)
-                });
+                let results = [&format!("={second}"), &as_spill]
+                    .map(|reader| shown_after_a_late_spill(first, spill, reader));
                 assert_eq!(results, [expected; 2], "{first}, {second}, {spill}");
             }
         }

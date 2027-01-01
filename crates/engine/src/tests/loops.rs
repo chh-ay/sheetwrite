@@ -46,6 +46,13 @@ fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
     store.commit_sources();
 }
 
+/// Enters `typed` as edits of `count` cells each.
+fn enter_in_edits(store: &mut CellStore, sheet: u32, typed: &[TypedCell], count: usize) {
+    for cells in typed.chunks(count) {
+        enter(store, sheet, cells);
+    }
+}
+
 /// C4 would fill D5, which B11 reads, if D4 didn't block it. The values are Excel's,
 /// 16.0 build 20625, in both orders.
 #[test]
@@ -431,9 +438,7 @@ fn loops_through_spills_are_those_that_excel_reports() {
             for count in [1, typed.len()] {
                 let mut store = CellStore::new();
                 let sheet = store.add_sheet(8, 14);
-                for cells in typed.chunks(count) {
-                    enter(&mut store, sheet, cells);
-                }
+                enter_in_edits(&mut store, sheet, &typed, count);
                 let row = [0, 1, 2, 3, 4, 5].map(|column| shown(&store, sheet, 0, column));
                 assert_eq!(row, values, "{count} at a time: {typed:?}");
                 assert_eq!(store.circular_references(), loops, "{typed:?}");
@@ -561,6 +566,12 @@ fn a_chain_of_loops_that_iterate_needs_no_native_stack() {
     }
 }
 
+/// The number in `text` to six places, or -1.
+fn rounded(text: &str) -> f64 {
+    let number = text.parse::<f64>();
+    number.map_or(-1.0, |exact| (exact * 1e6).round() / 1e6)
+}
+
 /// Both formulas of the loop end at 2, also when only the calculation finds it.
 #[test]
 fn a_loop_through_a_spill_iterates_however_it_is_found() {
@@ -569,15 +580,9 @@ fn a_loop_through_a_spill_iterates_however_it_is_found() {
         for typed in orders(&formulas) {
             for count in [1, 2] {
                 let (mut store, sheet) = iterating(4, 100);
-                for cells in typed.chunks(count) {
-                    enter(&mut store, sheet, cells);
-                }
-                let values = [(0, 0), (1, 0), (0, 1)].map(|(row, column)| {
-                    let value = shown(&store, sheet, row, column);
-                    value
-                        .parse::<f64>()
-                        .map_or(-1.0, |number| (number * 1e6).round() / 1e6)
-                });
+                enter_in_edits(&mut store, sheet, &typed, count);
+                let cells = [(0, 0), (1, 0), (0, 1)];
+                let values = cells.map(|(row, column)| rounded(&shown(&store, sheet, row, column)));
                 assert_eq!(values, [2.0, 3.0, 2.0], "{typed:?}, {count}");
             }
         }
@@ -777,11 +782,11 @@ fn formulas_over_ranges_that_hold_them_are_listed_as_one_loop() {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(1, ROWS);
         for row in 0..ROWS {
-            let range = range.replace("{row}", &(row + 1).to_string());
+            let named = range.replace("{row}", &(row + 1).to_string());
             let formula = if choice {
-                format!("=IF(SUM({range})>0,1,0)")
+                format!("=IF(SUM({named})>0,1,0)")
             } else {
-                format!("=SUM({range})")
+                format!("=SUM({named})")
             };
             store.set_formula(sheet, row, 0, &formula, 0);
         }

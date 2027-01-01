@@ -44,7 +44,7 @@ pub(super) fn branches_are_lifted(func: Func, arguments: &[Ast], shapes: Shapes<
 }
 
 /// Whether a call of `func` can leave arguments after the first one unread.
-pub(super) fn chooses_arguments(func: Func) -> bool {
+pub(super) const fn chooses_arguments(func: Func) -> bool {
     Branching::of(func).is_some()
 }
 

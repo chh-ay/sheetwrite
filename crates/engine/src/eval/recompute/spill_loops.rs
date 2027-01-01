@@ -89,25 +89,16 @@ impl CellStore {
         self.held_cells(id).or(own)
     }
 
-    /// Every formula of the pass on the loop that `chain` closes. Written references
-    /// only say who can't have a result yet, because it may rest on the loop.
-    fn whole_loop(
+    /// What the formulas on the loop that `chain` closes read, and those that rest on
+    /// it. Written references only say who can't have a result yet, because it may rest
+    /// on the loop.
+    fn reads_around(
         &mut self,
         chain: &[FormulaId],
+        start: LoopStart,
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
-    ) -> FoundLoop {
-        let SpillPass { spills, waits, .. } = results.spill_pass();
-        let unsized_ids = spills.unsized_ids.iter();
-        let asked: Vec<_> = unsized_ids.map(|&id| (id, waits.wanted(id))).collect();
-
-        let has_array = chain.iter().any(|&id| self.has_array(id, results));
-        let start = if self.circular.is_iterating() && !has_array {
-            LoopStart::Shown
-        } else {
-            LoopStart::Empty
-        };
-
+    ) -> OpenReads {
         let mut open = FormulaWork::default();
         open.extend(chain.iter().copied());
         // The search finds those that do rest on the loop.
@@ -152,7 +143,27 @@ impl CellStore {
             }
             self.take_back(id, affected, results);
         }
+        reads
+    }
 
+    /// Every formula of the pass on the loop that `chain` closes.
+    fn whole_loop(
+        &mut self,
+        chain: &[FormulaId],
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) -> FoundLoop {
+        let SpillPass { spills, waits, .. } = results.spill_pass();
+        let unsized_ids = spills.unsized_ids.iter();
+        let asked: Vec<_> = unsized_ids.map(|&id| (id, waits.wanted(id))).collect();
+
+        let has_array = chain.iter().any(|&id| self.has_array(id, results));
+        let start = if self.circular.is_iterating() && !has_array {
+            LoopStart::Shown
+        } else {
+            LoopStart::Empty
+        };
+        let reads = self.reads_around(chain, start, affected, results);
         let of_chain = |members: &&Vec<FormulaId>| members.iter().any(|id| chain.contains(id));
         let mut found = FormulaWork::default();
         found.extend(reads.loops().iter().filter(of_chain).flatten().copied());
@@ -422,13 +433,14 @@ impl CellStore {
         let all = &results.spill_pass().spills.ids;
         let of_loop = formulas.iter().copied();
         let spills: Vec<_> = of_loop.filter(|&id| all.contains(id)).collect();
-        let arrays = spills.iter().filter(|&&id| self.has_array(id, results));
-        let arrays = arrays.count();
+        let gives_array = |id: &&FormulaId| self.has_array(**id, results);
+        let arrays = spills.iter().filter(gives_array).count();
+        let is_of_arrays = arrays == formulas.len();
         OpenLoop {
-            has_array: arrays > 0,
-            is_of_arrays: arrays == formulas.len(),
             formulas,
             spills,
+            has_array: arrays > 0,
+            is_of_arrays,
         }
     }
 

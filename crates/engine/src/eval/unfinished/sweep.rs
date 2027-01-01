@@ -136,9 +136,8 @@ impl UnfinishedFormulas {
                     found.extend(sweep.members.iter().copied());
                     found.extend(sweep.joined());
                 }
-                Some(_) => {}
                 None if entry.is_started => found.push(entry.id),
-                None => {}
+                Some(_) | None => {}
             }
         }
 
@@ -380,7 +379,7 @@ impl CellStore {
     /// Puts the member `id`, a spill, on top of its sweep, and compares its cells once
     /// it has run.
     fn sweep_spill(
-        &mut self,
+        &self,
         id: FormulaId,
         limits: IterationLimits,
         results: &mut FormulaResults,
@@ -440,7 +439,7 @@ impl CellStore {
         let mut members = sweep.members.clone();
         sort_by_key96(&mut members, |&id| {
             let place = results.pulled_place(id);
-            u128::from(place.map_or(u32::MAX, |place| u32::MAX - place))
+            u128::from(place.map_or(u32::MAX, |at| u32::MAX - at))
         });
         for id in members {
             if let Some(value) = results.take_pulled(id) {

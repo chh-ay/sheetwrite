@@ -161,13 +161,7 @@ thread_local! {
     /// formula ran, which no value can show.
     pub(crate) static FORMULA_EVALUATIONS: Cell<usize> = const { Cell::new(0) };
     /// How the loops of the next passes on this thread are put to the test.
-    pub(crate) static LOOP_TRIAL: Cell<LoopTrial> = Cell::new(
-        match std::env::var("CH_TRIAL").as_deref() {
-            Ok("wider") => LoopTrial::Wider,
-            Ok("fresh") => LoopTrial::AlwaysFresh,
-            _ => LoopTrial::Off,
-        }
-    );
+    pub(crate) static LOOP_TRIAL: Cell<LoopTrial> = const { Cell::new(LoopTrial::Off) };
 }
 
 #[cfg(test)]

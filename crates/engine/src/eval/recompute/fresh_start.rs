@@ -33,9 +33,11 @@ impl CellStore {
             return;
         }
 
-        #[cfg(test)]
-        let leads_back = leads_back || LOOP_TRIAL.get() == LoopTrial::AlwaysFresh;
         let mut is_fresh = leads_back;
+        #[cfg(test)]
+        {
+            is_fresh |= LOOP_TRIAL.get() == LoopTrial::AlwaysFresh;
+        }
         loop {
             if is_fresh {
                 self.forget_earlier(affected, results);
@@ -89,7 +91,7 @@ impl CellStore {
             results.unsettle(id);
         }
         results.spill_pass().start_again();
-        results.unfinished = Default::default();
+        results.unfinished = UnfinishedFormulas::default();
     }
 
     /// Selects what reads a cell that a formula of the pass fills or wants: a spill in
