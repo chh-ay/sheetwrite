@@ -222,7 +222,7 @@ const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 function kept_model_fresh(model: XlsxSourceDataModel, snapshot: WorkbookSnapshot): boolean {
   if (model.digest !== modelDigest(snapshot, model.tables)) return false;
   const at_import = new Set(model.needs.map(modelNeedKey));
-  return modelNeeds(snapshot).every((need) => at_import.has(modelNeedKey(need)));
+  return modelNeeds(snapshot, model.needs).every((need) => at_import.has(modelNeedKey(need)));
 }
 
 function worksheet_tables(snapshot: WorkbookSnapshot): ReadonlyMap<string, WorkbookTable> {

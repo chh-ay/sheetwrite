@@ -4,6 +4,7 @@
 
 mod checksum;
 mod error;
+mod fields;
 mod inflater;
 mod limits;
 mod reader;
@@ -12,6 +13,7 @@ mod tests;
 mod writer;
 
 pub use error::{Error, Excess, Result, ZipFault};
+pub use fields::Fields;
 pub use limits::Limits;
 pub use reader::{Archive, EntryReader};
 pub use writer::{ArchiveWriter, DeflatedBytes, EntryWriter};

@@ -7,6 +7,7 @@ use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u32, usize_f
 
 use crate::checksum::{Checksum, ChecksumTables};
 use crate::error::{Result, ZipFault};
+use crate::fields::Fields;
 use crate::inflater::Inflater;
 use crate::limits::Limits;
 use crate::{
@@ -392,30 +393,6 @@ fn locate_data(
 fn read_at(file: &mut (impl Read + Seek), offset: u64, target: &mut [u8]) -> Result<()> {
     file.seek(SeekFrom::Start(offset))?;
     read_exact(file, target)
-}
-
-struct Fields<'a>(&'a [u8]);
-
-impl<'a> Fields<'a> {
-    fn take(&mut self, count: usize) -> Result<&'a [u8]> {
-        let (taken, rest) = self.0.split_at_checked(count).ok_or(ZipFault::Truncated)?;
-        self.0 = rest;
-        Ok(taken)
-    }
-
-    fn array<const COUNT: usize>(&mut self) -> Result<[u8; COUNT]> {
-        let (taken, rest) = self.0.split_first_chunk().ok_or(ZipFault::Truncated)?;
-        self.0 = rest;
-        Ok(*taken)
-    }
-
-    fn u16(&mut self) -> Result<u16> {
-        self.array().map(u16::from_le_bytes)
-    }
-
-    fn u32(&mut self) -> Result<u32> {
-        self.array().map(u32::from_le_bytes)
-    }
 }
 
 /// `fields` are the last bytes of a directory of `directory_bytes`.

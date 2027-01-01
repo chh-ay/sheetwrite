@@ -6,6 +6,7 @@
 mod arguments;
 mod calculation;
 mod cell_content;
+mod cell_formats;
 mod edit;
 mod formula_text;
 mod formula_tokens;

@@ -1,8 +1,7 @@
 //! The file as a workbook of the engine that can be edited, with the locks of its cells: a cell is
 //! locked by its format, and the lock counts while its sheet is protected.
 
-use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::{Axis, Lines};
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{
     change_problem, ChangeRefusal, ColumnPatch, DocumentChanges, LineRuns, PasswordCheck,
     PasswordCheckFault, PasswordStep, Problem, ProblemCode, SettingsChange, SheetId,
@@ -10,6 +9,7 @@ use sheetwrite_document::{
 use sheetwrite_engine::{OpeningWorkbook, Workbook};
 
 use crate::calculation::{store_with_formats, Start};
+use crate::cell_formats::column_formats;
 use crate::report::{ExitStatus, Failure};
 use crate::sheet_size::SheetRoom;
 use crate::workbook_file::{id_of_sheet, FileSheet, FormatNumber, WorkbookFile};
@@ -53,8 +53,7 @@ pub(crate) fn open(
 
 fn settings_of(workbook: &WorkbookFile, sheet: &FileSheet) -> Option<Vec<SettingsChange>> {
     let format = |number: FormatNumber| workbook.formats.get(usize_from_u32(number)).cloned();
-    let is_locked = |number| format(number).is_none_or(|own| own.protection.locked != Some(false));
-    let runs = runs_of(&sheet.column_formats, is_locked).into_iter();
+    let runs = column_formats(workbook, sheet).into_iter();
     let patches = runs.filter_map(|(columns, number)| {
         let patch = ColumnPatch {
             format: Some(Some(Box::new(format(number)?))),
@@ -68,36 +67,6 @@ fn settings_of(workbook: &WorkbookFile, sheet: &FileSheet) -> Option<Vec<Setting
         settings.push(SettingsChange::Protection(Some(Box::new(own.clone()))));
     }
     Some(settings)
-}
-
-/// Where the runs of a damaged file overlap, the later one counts, unless it would open a column.
-fn runs_of(
-    columns: &[(Lines, FormatNumber)],
-    is_locked: impl Fn(FormatNumber) -> bool,
-) -> Vec<(Lines, FormatNumber)> {
-    let last = columns.iter().map(|(run, _)| run.last()).max();
-    let mut named = vec![None; last.map_or(0, |column| usize_from_u32(column) + 1)];
-    for (run, format) in columns {
-        let can_open = !is_locked(*format);
-        for before in &mut named[usize_from_u32(run.first())..=usize_from_u32(run.last())] {
-            if !(can_open && before.is_some_and(&is_locked)) {
-                *before = Some(*format);
-            }
-        }
-    }
-
-    let formats: Vec<FormatNumber> = named.into_iter().map(Option::unwrap_or_default).collect();
-    let mut first = 0;
-    let alike = formats.chunk_by(|one, next| one == next);
-    alike
-        .filter_map(|run| {
-            let count = u32_from_usize(run.len());
-            let lines = Lines::new(Axis::Column, first, count)?;
-            first += count;
-            Some((lines, run[0]))
-        })
-        .filter(|(_, format)| *format != 0)
-        .collect()
 }
 
 /// Leaves out the protection of these sheets. The file itself keeps it.

@@ -62,7 +62,8 @@ fn read_everything(file: &[u8]) -> Result<usize> {
         let is_xml = [".xml", ".rels", ".vml"]
             .iter()
             .any(|extension| name.ends_with(extension));
-        if !is_xml {
+        // Other programs' own data, which is kept as bytes. Power Pivot writes it in UTF-16.
+        if !is_xml || name.starts_with("customXml/") {
             continue;
         }
 
@@ -171,7 +172,9 @@ fn reads_every_workbook_in_the_repository() {
                 block_count,
                 problems,
             } = read_cells(&file).unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert!(block_count > 0, "{name} has cells");
+            // Everything in this one is in its data model.
+            let has_cells = block_count > 0 || name == "excel-model-currency.xlsx";
+            assert!(has_cells, "{name} has cells");
             for content in problems {
                 assert!(
                     !content.message.contains("the unknown"),

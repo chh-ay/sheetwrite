@@ -102,6 +102,7 @@ export type ExtraRelationship = {
 export type WorkbookWriteHookResolver = (
   validated: WorkbookSnapshot,
   content: XlsxWorkbookExportContext,
+  cells: XlsxStoreCells | undefined,
 ) => WorkbookWriteHook | undefined;
 
 export interface WorkbookWriteHook {
@@ -821,7 +822,7 @@ export async function* streamWorkbook(
     load_chart_writer(snapshot, content),
   ]);
   const file_context: XlsxCodecContext = { ...context, ...formulas };
-  const hook = resolve_hook?.(snapshot, content);
+  const hook = resolve_hook?.(snapshot, content, cells);
   // Kept macros are the only reason to give the workbook another content type.
   const has_macros =
     hook?.contentTypeOverrides?.some(({ part }) => part === "xl/workbook.xml") === true;
