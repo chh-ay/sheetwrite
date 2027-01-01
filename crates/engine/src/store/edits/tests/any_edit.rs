@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use sheetwrite_document::{
-    edits_from_json, BlockCells, CellChange, EditOptions, EditStatus, NewIds, OnRefusedCell,
+    edits_from_json, BlockCells, CellChange, EditOptions, EditStatus, OnRefusedCell, Opening,
     ProblemCode, SheetId, UndoOptions,
 };
 
@@ -425,7 +425,7 @@ fn lock_all_rows(workbook: &mut Workbook, kind: &str) {
 
 /// What an edit did wrong, `None` if it changed nothing.
 fn faults(kind: &str, action: &str, edit: &str) -> Option<Vec<String>> {
-    let mut workbook = Workbook::new(locked_workbook(kind), NewIds::new(1));
+    let mut workbook = Workbook::new(locked_workbook(kind), Opening::new(1));
     let before = State::of(&mut workbook);
     let edits = edits_from_json(&format!("[{edit}]")).unwrap();
     if workbook.edit(edits, &EditOptions::default()).status != EditStatus::Changed {

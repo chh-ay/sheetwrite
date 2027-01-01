@@ -6,8 +6,8 @@ mod steps;
 use sheetwrite_document::{
     apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, steps_lost,
     AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions,
-    EditResult, EditStatus, NewIds, OthersChange, Permissions, Problem, SheetArea, StepAfter,
-    TablesAround, Undo, UndoList, UndoOptions, UndoStep,
+    EditResult, EditStatus, NewIds, Opening, OthersChange, Permissions, Problem, SheetArea,
+    StepAfter, TablesAround, Undo, UndoList, UndoOptions, UndoStep, Version,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -26,18 +26,21 @@ pub struct Workbook {
     /// Those of the person or the program that uses it.
     permissions: Permissions,
     numbers: NumberFormatter,
+    /// Every change that is made here gives it the next one.
+    version: Version,
     new_ids: NewIds,
     steps: Steps,
 }
 
 impl Workbook {
     #[must_use]
-    pub fn new(store: CellStore, new_ids: NewIds) -> Self {
+    pub fn new(store: CellStore, opening: Opening) -> Self {
         Self {
             store: OpenedStore::new(store),
             permissions: Permissions::default(),
             numbers: NumberFormatter::default(),
-            new_ids,
+            version: Version::first(opening),
+            new_ids: NewIds::new(opening),
             steps: Steps::default(),
         }
     }
@@ -87,7 +90,7 @@ impl Workbook {
         see: impl FnOnce(&Undo),
     ) -> EditResult {
         if self.completes_undone(options) {
-            return EditResult::unchanged(self.local_revision());
+            return EditResult::unchanged(self.version);
         }
         let completed = options.completes.map(|first| self.steps.place_of(first));
         let tables_before = self.store.bound().saved_tables();
@@ -96,9 +99,14 @@ impl Workbook {
             |new_ids| WholeEdit::New(new_ids),
             |workbook| apply_edits(edits, workbook, options),
         );
-        if let Some(MadeEdit { changes, undo_list }) = made {
+        if let Some(MadeEdit {
+            changes,
+            undo_list,
+            version,
+        }) = made
+        {
             see(&changes.undo);
-            let step = UndoStep::new(changes.undo, result.local_revision).between(TablesAround {
+            let step = UndoStep::new(changes.undo, version).between(TablesAround {
                 before: tables_before,
                 after: self.store.bound().saved_tables(),
             });
@@ -126,7 +134,7 @@ impl Workbook {
     /// result that isn't calculated yet.
     pub fn check(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
         if self.completes_undone(options) {
-            return EditResult::unchanged(self.local_revision());
+            return EditResult::unchanged(self.version);
         }
 
         self.open(
@@ -162,7 +170,7 @@ impl Workbook {
 
     fn take_step(&mut self, direction: Direction, options: &UndoOptions) -> EditResult {
         let Some(step) = self.steps.take(direction) else {
-            return EditResult::unchanged(self.local_revision());
+            return EditResult::unchanged(self.version);
         };
         let tables_before = self.store.bound().saved_tables();
 
@@ -204,10 +212,7 @@ impl Workbook {
         if let Some(MadeEdit { changes, .. }) = changed {
             let (back, step_back) = match direction {
                 Direction::Undo => (Direction::Redo, step.redo(changes.undo)),
-                Direction::Redo => (
-                    Direction::Undo,
-                    UndoStep::new(changes.undo, step.revision()),
-                ),
+                Direction::Redo => (Direction::Undo, UndoStep::new(changes.undo, step.version())),
             };
             let tables = TablesAround {
                 before: tables_before,
@@ -242,6 +247,7 @@ impl Workbook {
         let mut steps = self.store.bound().changes_in_steps(WholeEdit::MadeBefore);
         steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;
         steps.finish()?;
+        self.version = self.version.next();
 
         let finished = Finished::WithoutStep(theirs);
         let formulas = self.store.bound().object_formulas();
@@ -260,11 +266,15 @@ impl Workbook {
         let mut made = None;
         let answer = then(OpenWorkbook::new(
             self.store.bound().changes_in_steps(whole(&self.new_ids)),
+            self.version,
             &self.permissions,
             &self.new_ids,
             &read_typing,
             &mut made,
         ));
+        if let Some(edit) = &made {
+            self.version = edit.version;
+        }
         (answer, made)
     }
 
@@ -284,10 +294,10 @@ impl Workbook {
         self.store.shown().view(parts, locales, memory)
     }
 
-    /// Counts the changes made here. An edit can name the one it was planned for.
+    /// An edit can name the one it was planned for.
     #[must_use]
-    pub const fn local_revision(&self) -> u32 {
-        self.store.shown().local_revision()
+    pub const fn version(&self) -> Version {
+        self.version
     }
 
     /// For questions of today's calls. [`Self::view`] shows cells before that.
@@ -306,7 +316,8 @@ impl Workbook {
     }
 
     /// For the calls that change cells past [`Self::edit`]. Each of them goes when an
-    /// edit replaces it, and this function with the last one.
+    /// edit replaces it, and this function with the last one. They don't give the workbook
+    /// another version, so nobody may mix them with edits.
     pub fn store_for_old_calls(&mut self) -> &mut CellStore {
         self.store.bound()
     }

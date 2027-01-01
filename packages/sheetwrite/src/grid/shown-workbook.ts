@@ -1,7 +1,7 @@
-import { areasName, onSheet } from "#grid/address";
+import { areasName, areaWithName, onSheet } from "#grid/address";
 import { Clipboard } from "#grid/clipboard";
 import { type Command, commandWithId } from "#grid/commands";
-import { Editor } from "#grid/editor";
+import { Editor, type Picture } from "#grid/editor";
 import { CHANGED, type CommandResult, Edits, problemsOfSelection, UNCHANGED } from "#grid/edits";
 import { Keyboard } from "#grid/keyboard";
 import { Notices } from "#grid/notices";
@@ -30,8 +30,7 @@ export class ShownWorkbook {
   readonly editor: Editor;
   readonly notices: Notices;
   readonly pointer: Pointer;
-  /** The workbook's revision in the picture that one sees. */
-  shownAt: number;
+  #picture: Picture;
   readonly #edits: Edits;
   readonly #reader: GridReader;
   readonly #end = new AbortController();
@@ -48,10 +47,13 @@ export class ShownWorkbook {
     // A closed workbook throws here, before anything of the grid has changed.
     this.#reader = workbook.openReader();
 
-    this.shownAt = workbook.revision;
+    this.#picture = {
+      moment: workbook.moment,
+      merges: workbook.mergesOf(sheet.id).map(areaWithName),
+    };
     this.state = new WatchedState<GridState>({
       sheetId: sheet.id,
-      selection: oneCell({ row: 0, column: 0 }, this.shownAt),
+      selection: oneCell({ row: 0, column: 0 }, this.#picture.merges, this.#picture.moment),
       draft: null,
       draftProblems: [],
       next: null,
@@ -70,7 +72,7 @@ export class ShownWorkbook {
       workbook,
       this.#edits,
       this.notices,
-      () => this.shownAt,
+      () => this.#picture,
       () => this.pointer.release(),
     );
     const clipboard = new Clipboard(this.state, workbook, this.#edits, this.notices, this.editor);
@@ -94,6 +96,12 @@ export class ShownWorkbook {
     element.addEventListener("pointermove", (event) => this.pointer.move(event), { signal });
     // Comes after every end of a press, also when another element takes the pointer.
     element.addEventListener("lostpointercapture", (event) => this.pointer.lose(event), { signal });
+  }
+
+  /** The workbook has been read for a new picture. What is pressed from now on is chosen in it. */
+  notePicture(): void {
+    const { moment } = this.workbook;
+    this.#picture = { moment, merges: this.editor.mergesOf(this.state.current.sheetId) };
   }
 
   /** Keys, menus and the app all come through here. What is being typed is entered first. */
@@ -128,15 +136,13 @@ export class ShownWorkbook {
 
     const { sheetId } = this.state.current;
     const { selection } = typingIn(this.state.current);
-    const { chosenAt } = selection;
+    const chosen = this.editor.chosen(sheetId, selection.areas, selection.chosenAt);
     const cells = areasName(withoutOverlaps(selection.areas));
     const target = onSheet(workbook.sheetWithId(sheetId), cells);
     const look = (): PaintedStyle => lookOf(workbook, sheetId, selection.activeCell);
     return () => {
-      const asked = workbook.editPlaces(chosenAt, () => command.edits({ target, value, look }));
-      return this.#edits.make(asked, (result) =>
-        problemsOfSelection(result, !workbook.keepsPlacesSince(chosenAt)),
-      );
+      const asked = workbook.editChosen(chosen, () => command.edits({ target, value, look }));
+      return this.#edits.make(asked, (result) => problemsOfSelection(result, !chosen.areSame()));
     };
   }
 

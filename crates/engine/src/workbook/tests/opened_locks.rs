@@ -19,7 +19,7 @@ fn with_status() -> Workbook {
         let sheet = store.add_sheet(8, 12);
         store.set_sheet_name(sheet, id, name);
     }
-    let mut workbook = Workbook::new(store, NewIds::new(1));
+    let mut workbook = Workbook::new(store, Opening::new(1));
     write(&mut workbook, "Data!A1:A4", "[[1],[2],[3],[4]]");
     let states = r#"[["Done",1],["Active",2],["Waiting",3],["Active",4]]"#;
     write(&mut workbook, "Status!A1:B4", states);
@@ -145,7 +145,7 @@ fn cells_that_come_to_an_open_row_are_locked_with_it() {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(8, 12);
         store.set_sheet_name(sheet, "s1", "Data");
-        let mut workbook = Workbook::new(store, NewIds::new(1));
+        let mut workbook = Workbook::new(store, Opening::new(1));
         write(&mut workbook, "Data!A10:H10", "1");
         let range = r#"{"id":"r1","areas":["A1:D6"],"lockedWhen":"=$H1=\"Done\""}"#;
         protect(&mut workbook, range);
@@ -357,7 +357,7 @@ fn an_edit_in_several_places_is_asked_as_a_whole() {
             let sheet = store.add_sheet(8, 12);
             store.set_sheet_name(sheet, id, name);
         }
-        let mut workbook = Workbook::new(store, NewIds::new(1));
+        let mut workbook = Workbook::new(store, Opening::new(1));
         let is_twelve = r#"{"formula":"=ROWS(Data!$A$1:$A$12)=12"}"#;
         write(&mut workbook, "Status!B1", is_twelve);
         if has_table {
@@ -557,7 +557,7 @@ fn a_sort_of_thousands_of_locked_rows_is_followed_row_by_row() {
         }
     }
     store.commit_sources();
-    let mut workbook = Workbook::new(store, NewIds::new(1));
+    let mut workbook = Workbook::new(store, Opening::new(1));
     protect(
         &mut workbook,
         r#"{"id":"r1","areas":["A1:H3000"],"lockedWhen":"=$H1"}"#,
@@ -590,7 +590,7 @@ fn no_whole_line_opens_a_row_whose_lock_reads_over_several_cells() {
             let mut store = CellStore::new();
             let sheet = store.add_sheet(12, 12);
             store.set_sheet_name(sheet, "s1", "Data");
-            let mut workbook = Workbook::new(store, NewIds::new(1));
+            let mut workbook = Workbook::new(store, Opening::new(1));
             write(&mut workbook, "Data!F2:H2", "[[1,2,3]]");
             write(&mut workbook, "Data!G3:G4", "[[1],[1]]");
             let range = format!(r#"{{"id":"r1","areas":["A2:H4"],"lockedWhen":"{lock}"}}"#);

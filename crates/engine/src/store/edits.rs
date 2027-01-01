@@ -14,6 +14,7 @@ pub(crate) mod open_workbook;
 pub(super) mod room;
 pub(crate) mod rule_formulas;
 mod shown_values;
+mod signed_text;
 mod sort_order;
 mod spill_marks;
 mod structural_changes;

@@ -65,6 +65,17 @@ const lookAt = (page: Page, cell: string) =>
     [Number(cell.slice(1)) - 1, cell.charCodeAt(0) - 65],
   );
 
+const mergeCells = (page: Page, ...areas: string[]): Promise<void> =>
+  page.evaluate(
+    async (areas) => {
+      const { workbook, nextFrame } = firstLook!;
+      for (const area of areas) workbook.merge(area);
+      await workbook.edit([{ action: "writeCells", target: "Data!CV2000", values: 1 }]);
+      await nextFrame();
+    },
+    areas.length > 0 ? areas : ["C3:D5"],
+  );
+
 /** From now on nothing is drawn, until `release` is called. */
 const holdFrames = (page: Page): Promise<void> =>
   page.evaluate(() => {
@@ -141,10 +152,259 @@ test("Shift and an arrow extend the selection, and typing goes into its first ce
   await page.keyboard.press("Enter");
   expect(await selected(page)).toEqual(["B5:C6", "B6"]);
   await expect.poll(() => cellText(page, "B5")).toBe("7");
+});
 
-  // Assumed and not recorded in Excel yet: it extends from the active cell to the old corner.
-  await page.keyboard.press("Shift+ArrowDown");
-  expect(await selected(page)).toEqual(["B6:C7", "B6"]);
+/** Recorded in Excel with real keys, after B2:C4 was dragged (question 150). */
+for (const [moves, keys, cells] of [
+  [["Tab"], ["ArrowDown"], "B6:C9"],
+  [["Tab"], ["ArrowUp"], "B6:C7"],
+  [["Tab"], ["ArrowRight"], "C6:C8"],
+  [["Tab", "Enter"], ["ArrowDown", "ArrowUp"], "B5:C9"],
+] as const) {
+  test(`Shift and ${keys.join(", ")} after ${moves.join(", ")} move one edge`, async ({ page }) => {
+    await openStory(page);
+    await drag(page, placeOf("B6"), placeOf("C8"));
+    for (const move of moves) await page.keyboard.press(move);
+    const [, active] = await selected(page);
+    for (const key of keys) await page.keyboard.press(`Shift+${key}`);
+    expect(await selected(page)).toEqual([cells, active]);
+  });
+}
+
+/** Recorded in Excel with real keys, with C3:D5 merged. Each key, and what is selected after it. */
+for (const [start, steps] of [
+  ["B4", "Right C3:D5, Right E4, Right F4"],
+  ["B5", "Right C3:D5, Right E5"],
+  ["E4", "Left C3:D5, Left B4"],
+  ["C2", "Down C3:D5, Down C6"],
+  ["D2", "Down C3:D5, Down D6"],
+  ["C2", "Enter C3:D5, Enter C6"],
+  ["B4", "Tab C3:D5, Tab E4, Enter B5"],
+  ["B4", "Shift+Right B3:D5, Shift+Right B3:E5, Shift+Left B3:D5, Shift+Left B3:B5"],
+  ["C2", "Shift+Down C2:D5, Shift+Down C2:D6, Shift+Up C2:D5, Shift+Up C2:D2"],
+  ["C4", "ControlOrMeta+Space C:D"],
+  ["D5", "Shift+Space 3:5"],
+] as const) {
+  test(`with merged cells, from ${start}: ${steps}`, async ({ page }) => {
+    await openStory(page);
+    await mergeCells(page);
+    await pressCell(page, start);
+    for (const step of steps.split(", ")) {
+      const [key, cells] = step.split(" ") as [string, string];
+      await page.keyboard.press(key.replace(/(Left|Right|Up|Down)$/, "Arrow$1"));
+      expect((await selected(page))[0]).toBe(cells);
+    }
+  });
+}
+
+/** Recorded as well: wherever one presses, it goes on from the first row and column. */
+for (const pressed of ["D4", "C5"]) {
+  test(`pressed on ${pressed} of merged cells, keys go on from the first one`, async ({ page }) => {
+    await openStory(page);
+    await mergeCells(page);
+    const went: string[] = [];
+    for (const key of [
+      "Enter",
+      "Tab",
+      "ArrowDown",
+      "ArrowRight",
+      "Shift+Enter",
+      "Shift+Tab",
+      "Shift+ArrowDown",
+      "ArrowUp",
+      "ArrowLeft",
+    ]) {
+      await pressCell(page, pressed);
+      expect(await selected(page)).toEqual(["C3:D5", "C3"]);
+      await page.keyboard.press(key);
+      went.push((await selected(page))[0]);
+    }
+    expect(went.join()).toBe("C6,E3,C6,E3,C2,B3,C3:D6,C2,B3");
+  });
+}
+
+test("a press on merged cells scrolls nothing, and typing shows their first row", async ({
+  page,
+}) => {
+  await openStory(page);
+  await mergeCells(page, "B2:D30");
+  await page.locator(first).hover({ position: placeOf("F5") });
+  await page.mouse.wheel(0, 9 * ROW_HEIGHT);
+  await nextFrame(page);
+  await pressCell(page, "C6");
+  expect(await selected(page)).toEqual(["B2:D30", "B2"]);
+  await nextFrame(page);
+  await pressCell(page, "F5");
+  expect(await selected(page)).toEqual(["F14", "F14"]);
+
+  await pressCell(page, "C6");
+  await page.keyboard.type("x");
+  await nextFrame(page);
+  const field = (await page.locator(`${first} textarea`).boundingBox())!;
+  const grid = (await page.locator(first).boundingBox())!;
+  expect(field.y - grid.y).toBe(TITLE_HEIGHT);
+  await page.keyboard.press("Enter");
+  expect(await selected(page)).toEqual(["B31", "B31"]);
+  await expect.poll(() => cellText(page, "B2")).toBe("x");
+});
+
+test("with merged cells, drags take them whole and Enter meets them once", async ({ page }) => {
+  await openStory(page);
+  await mergeCells(page);
+  await drag(page, placeOf("B2"), placeOf("C3"));
+  expect(await selected(page)).toEqual(["B2:D5", "B2"]);
+  await drag(page, placeOf("D4"), placeOf("B4"));
+  expect(await selected(page)).toEqual(["B3:D5", "C3"]);
+  await page.locator(first).click({ position: title(2) });
+  expect(await selected(page)).toEqual(["C:C", "C1"]);
+
+  await drag(page, placeOf("B2"), placeOf("E6"));
+  const seen: string[] = [];
+  for (let count = 0; count < 16; count++) {
+    await page.keyboard.press("Enter");
+    seen.push((await selected(page))[1]);
+  }
+  expect(seen.join()).toBe("B3,B4,B5,B6,C2,C3,C6,D2,D6,E2,E3,E4,E5,E6,B2,B3");
+});
+
+test("typing into a merged cell goes into its first cell, and the field covers it", async ({
+  page,
+}) => {
+  await openStory(page);
+  await mergeCells(page);
+  await pressCell(page, "D5");
+  await page.keyboard.type("all");
+  await nextFrame(page);
+  const field = (await page.locator(`${first} textarea`).boundingBox())!;
+  expect([field.width, field.height]).toEqual([2 * COLUMN_WIDTH, 3 * ROW_HEIGHT]);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "C3")).toBe("all");
+  expect(await selected(page)).toEqual(["C6", "C6"]);
+});
+
+for (const [area, pressed, [right, down]] of [
+  ["A7:C9", "A8", [4 * COLUMN_WIDTH, 0]],
+  ["E1:F6", "E1", [0, 9 * ROW_HEIGHT]],
+  ["A1:C6", "A1", [4 * COLUMN_WIDTH, 9 * ROW_HEIGHT]],
+  ["A1:C6", "A1", [30, 30]],
+] as const) {
+  test(`a text waits in ${area} as it stands there afterwards, scrolled by ${right},${down}`, async ({
+    page,
+  }) => {
+    await openStory(page, "?frozen");
+    await mergeCells(page, area);
+    await page.evaluate(async (area) => {
+      const style = { fill: { solid: "#cfe2ff" as const } };
+      await firstLook!.workbook.edit([{ action: "setCellStyle", target: `Data!${area}`, style }], {
+        onRefusedCell: "skip",
+      });
+    }, area);
+    await page.locator(first).hover({ position: placeOf("G9") });
+    await page.mouse.wheel(right, down);
+    await nextFrame(page);
+
+    await pressCell(page, pressed);
+    await page.keyboard.type("waits");
+    await nextFrame(page);
+    const field = (await page.locator(`${first} textarea`).boundingBox())!;
+    expect(field.width).toBeGreaterThanOrEqual(COLUMN_WIDTH);
+    expect(field.height).toBeGreaterThanOrEqual(ROW_HEIGHT);
+
+    await page.evaluate(() => firstLook!.workbook.holdAnswers());
+    await page.keyboard.press("Enter");
+    await nextFrame(page);
+    const waiting = await page.locator(first).screenshot();
+    await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+    await expect.poll(() => cellText(page, area.split(":")[0]!)).toBe("waits");
+    await expect.poll(() => page.evaluate(() => firstLook!.state.sending.length)).toBe(0);
+    await nextFrame(page);
+    expect(waiting.equals(await page.locator(first).screenshot())).toBe(true);
+  });
+}
+
+for (const [right, down, rows] of [
+  [4 * COLUMN_WIDTH, 9 * ROW_HEIGHT, 2],
+  [250, 0, 6],
+] as const) {
+  test(`the field covers what one sees of a merge that frozen lines cut, scrolled by ${right},${down}`, async ({
+    page,
+  }) => {
+    await openStory(page, "?frozen");
+    await mergeCells(page, "A1:C6", "J12:T90");
+    await page.locator(first).hover({ position: placeOf("H9") });
+    await page.mouse.wheel(right, down);
+    await nextFrame(page);
+    await pressCell(page, "M14");
+    expect((await selected(page))[0]).toBe("J12:T90");
+
+    await pressCell(page, "A1");
+    await page.keyboard.type("Edit");
+    await nextFrame(page);
+    const field = (await page.locator(`${first} textarea`).boundingBox())!;
+    expect([field.width, field.height]).toEqual([COLUMN_WIDTH, rows * ROW_HEIGHT]);
+  });
+}
+
+for (const key of ["Delete", "ControlOrMeta+v", "ControlOrMeta+b"]) {
+  test(`after a selected merge has moved away, ${key} asks for a new choice`, async ({ page }) => {
+    await openStory(page);
+    await copyText(page, "pasted");
+    await mergeCells(page, "B7:E9");
+    await pressCell(page, "C8");
+    await page.evaluate(() =>
+      firstLook!.workbook.edit([{ action: "insertCells", target: "Data!6:6" }]),
+    );
+    await nextFrame(page);
+    const look = async () => {
+      const cells = ["B7", "C7", "E7", "B8", "C8", "B10", "E10"];
+      return Promise.all(
+        cells.map(async (cell) => [await cellText(page, cell), await lookAt(page, cell)]),
+      );
+    };
+    const before = await look();
+
+    await page.keyboard.press(key);
+    const notices = page.locator(first).getByRole("status");
+    await expect(notices).toContainText("Select them again.");
+    expect(await look()).toEqual(before);
+  });
+}
+
+test("after an insert, one can scroll to the new last row, and a merge there is whole", async ({
+  page,
+}) => {
+  await openStory(page, "?rows=300");
+  await page.evaluate(async () => {
+    firstLook!.workbook.merge("F299:H300");
+    await firstLook!.workbook.edit([{ action: "insertCells", target: "Data!6:6" }]);
+  });
+  const grid = (await page.locator(first).boundingBox())!;
+  await page.locator(first).hover({ position: placeOf("F5") });
+  await page.mouse.wheel(0, 400 * ROW_HEIGHT);
+  await nextFrame(page);
+  const lastRow = { y: grid.height - ROW_HEIGHT / 2 };
+  await page.locator(first).click({ position: { ...placeOf("A1"), ...lastRow } });
+  expect(await selected(page)).toEqual(["A301", "A301"]);
+  await page.locator(first).click({ position: { ...placeOf("F1"), ...lastRow } });
+  expect(await selected(page)).toEqual(["F300:H301", "F300"]);
+
+  await page.evaluate(() => firstLook!.workbook.undo());
+  await nextFrame(page);
+  await page.locator(first).click({ position: { ...placeOf("A1"), ...lastRow } });
+  expect(await selected(page)).toEqual(["A300", "A300"]);
+});
+
+test("in a pressed row, typing goes into the first cell in sight", async ({ page }) => {
+  await openStory(page);
+  await page.locator(first).hover({ position: placeOf("B5") });
+  await page.mouse.wheel(20 * COLUMN_WIDTH, 0);
+  await nextFrame(page);
+  await page.locator(first).click({ position: number(4) });
+  expect(await selected(page)).toEqual(["5:5", "U5"]);
+  await page.keyboard.type("x");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "U5")).toBe("x");
+  expect(await selected(page)).toEqual(["5:5", "V5"]);
 });
 
 test("whole rows and columns are selected by their headers and by keys", async ({ page }) => {
@@ -164,6 +424,7 @@ test("whole rows and columns are selected by their headers and by keys", async (
   await drag(page, placeOf("B2"), placeOf("C4"));
   await page.keyboard.press("Shift+Space");
   expect(await selected(page)).toEqual(["2:4", "B2"]);
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("ControlOrMeta+a");
   expect(await selected(page)).toEqual(["1:2000", "B2"]);
 });
@@ -304,7 +565,7 @@ test("selecting by a command says so when a refused formula takes the selection 
   expect([status, ...(await selected(page))]).toEqual(["unchanged", "B5", "B5"]);
   await page.keyboard.press("Escape");
   const again = await page.evaluate(async () => (await firstLook!.first.run("selectAll")).status);
-  expect([again, ...(await selected(page))]).toEqual(["changed", "1:2000", "B5"]);
+  expect([again, ...(await selected(page))]).toEqual(["changed", "A1:T2000", "B5"]);
 });
 
 test("after cells have moved, a selection has to be made anew before something is done to it", async ({
@@ -336,6 +597,154 @@ test("after cells have moved, a selection has to be made anew before something i
   await page.keyboard.press("Delete");
   await expect.poll(() => cellText(page, "D6")).toBe("");
 });
+
+const mergedTexts = async (page: Page): Promise<string[]> => [
+  await cellText(page, "C3"),
+  await cellText(page, "D4"),
+];
+
+for (const act of ["x and Enter", "x and Ctrl+Enter", "Delete", "a paste"]) {
+  test(`after a merge came under the selected cell, ${act} writes nothing unseen`, async ({
+    page,
+  }) => {
+    await openStory(page);
+    await copyText(page, "pasted");
+    await pressCell(page, "D4");
+    await mergeCells(page);
+
+    if (act.startsWith("x")) await page.keyboard.type("x");
+    if (act === "x and Enter") await page.keyboard.press("Enter");
+    if (act === "x and Ctrl+Enter") await page.keyboard.press("ControlOrMeta+Enter");
+    if (act === "Delete") await page.keyboard.press("Delete");
+    if (act === "a paste") await page.keyboard.press("ControlOrMeta+v");
+    const notices = page.locator(first).getByRole("status");
+    await expect(notices).toContainText("because the cells have moved or been merged since");
+    expect(await mergedTexts(page)).toEqual(["Order 3", "403"]);
+
+    if (act.startsWith("x")) {
+      await pressCell(page, "D4");
+      await notices.getByRole("button", { name: "Enter in the selected cell" }).click();
+      await page.keyboard.press("Enter");
+      await expect.poll(() => mergedTexts(page)).toEqual(["x", "403"]);
+    }
+  });
+}
+
+test("a text stays open when its cell gets merged, and is offered again after Enter", async ({
+  page,
+}) => {
+  await openStory(page);
+  await pressCell(page, "D4");
+  await page.keyboard.type("half");
+  await mergeCells(page);
+  expect(await page.evaluate(() => firstLook!.state.draft?.text)).toBe("half");
+
+  await page.keyboard.press("Enter");
+  const notices = page.locator(first).getByRole("status");
+  await expect(notices).toContainText("“half” was not entered, because the cells have moved or");
+  expect(await mergedTexts(page)).toEqual(["Order 3", "403"]);
+});
+
+test("a text that waits behind a formula isn't written under a merge that came meanwhile", async ({
+  page,
+}) => {
+  await openStory(page);
+  await pressCell(page, "D3");
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("later");
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => {
+    firstLook!.workbook.merge("C4:D5");
+    void firstLook!.workbook.edit([{ action: "writeCells", target: "Data!CV2000", values: 1 }]);
+    firstLook!.workbook.releaseAnswers();
+  });
+  const notices = page.locator(first).getByRole("status");
+  await expect(notices).toContainText("“later” was not entered, because the cells have moved or");
+  expect(await cellText(page, "D4")).toBe("403");
+});
+
+test("a press on a cell whose merge isn't drawn yet writes nothing into another cell", async ({
+  page,
+}) => {
+  await openStory(page);
+  await holdFrames(page);
+  await page.evaluate(async () => {
+    firstLook!.workbook.merge("C3:D5");
+    await firstLook!.workbook.edit([{ action: "writeCells", target: "Data!CV2000", values: 1 }]);
+  });
+  await pressCell(page, "D4");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => Reflect.get(globalThis, "release")());
+  const notices = page.locator(first).getByRole("status");
+  await expect(notices).toContainText("“x” was not entered, because the cells have moved or");
+  expect(await mergedTexts(page)).toEqual(["Order 3", "403"]);
+});
+
+for (const text of ["x", "=1+1"]) {
+  test(`a merge across the edge of an area refuses ${text} for all of it, and says why`, async ({
+    page,
+  }) => {
+    await openStory(page);
+    await drag(page, placeOf("B6"), placeOf("D4"));
+    await mergeCells(page);
+    await page.keyboard.type(text);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    const notices = page.locator(first).getByRole("status");
+    await expect(notices).toContainText(
+      `“${text}” was not entered, because the cells have moved or`,
+    );
+    await expect(notices).not.toContainText("version");
+    expect([...(await mergedTexts(page)), await cellText(page, "B6")]).toEqual([
+      "Order 3",
+      "403",
+      "601",
+    ]);
+  });
+}
+
+test("a merge somewhere else asks nobody to choose anew", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "G9");
+  await mergeCells(page);
+  await page.keyboard.press("Delete");
+  await expect.poll(() => cellText(page, "G9")).toBe("");
+});
+
+/** As in Excel's recording: a block, a cell that touches it at a corner, and one that's alone. */
+for (const [corner, region] of [
+  ["", "J10:L14"],
+  ["M15", "J10:N16"],
+] as const) {
+  test(`Ctrl+A selects the block, and then the sheet${corner && `, with ${corner} filled`}`, async ({
+    page,
+  }) => {
+    await openStory(page);
+    await page.evaluate(async (corner) => {
+      const { workbook } = firstLook!;
+      await workbook.edit([{ action: "clearCells", target: "Data!F1:T2000", parts: ["content"] }]);
+      const filled = `Data!J10:L14,N16${corner && `,${corner}`}`;
+      await workbook.edit([{ action: "enterText", target: filled, text: "1" }]);
+    }, corner);
+
+    await pressCell(page, "K12");
+    await page.keyboard.press("ControlOrMeta+a");
+    expect(await selected(page)).toEqual([region, "K12"]);
+    await page.keyboard.press("ControlOrMeta+a");
+    expect(await selected(page)).toEqual(["1:2000", "K12"]);
+
+    for (const lonelyOrBeside of ["J20", "M12"]) {
+      await pressCell(page, lonelyOrBeside);
+      await page.keyboard.press("ControlOrMeta+a");
+      expect(await selected(page)).toEqual(["1:2000", lonelyOrBeside]);
+    }
+    await page.locator(first).click({ position: number(11) });
+    await page.keyboard.press("ControlOrMeta+a");
+    expect(await selected(page)).toEqual(["1:2000", "A12"]);
+  });
+}
 
 const insertAbove = (page: Page): Promise<unknown> =>
   page.evaluate(() => firstLook!.workbook.edit([{ action: "insertCells", target: "Data!4:4" }]));
@@ -402,7 +811,7 @@ for (const joined of ["completes", "permissions", "a sort"]) {
           : { action: "insertCells", target: "Data!D4", shift: "down" },
       ]);
       const options =
-        joined === "permissions" ? { permissions: ["r9"] } : { completes: first.localRevision };
+        joined === "permissions" ? { permissions: ["r9"] } : { completes: first.version };
       await workbook.edit([{ action: "enterText", target: "Data!G1", text: "extra" }], options);
     }, joined);
     for (const step of ["undo", "redo"] as const) {

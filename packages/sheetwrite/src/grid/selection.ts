@@ -1,5 +1,6 @@
 import type { Cell } from "#grid/state";
 import type { Sheet } from "#workbook/sheet";
+import type { Moment } from "#workbook/workbook";
 
 /** `C:D` stays whole when rows are inserted. */
 export type Whole = "rows" | "columns" | null;
@@ -17,80 +18,169 @@ export interface Selection {
   readonly activeArea: number;
   /** Typing goes there, and the active area is extended from it. */
   readonly activeCell: Cell;
-  /** The corner that the pointer and Shift move. */
+  /** The active cell with all that is merged with it. */
+  readonly activeBlock: Area;
+  /**
+   * Where a key came into a merged cell. Arrows, Enter and Tab go on in its row or column. After a
+   * press it's the first cell, wherever one has pressed (recorded).
+   */
+  readonly cameTo: Cell;
+  /** Where one went or extended last, so that it can be brought into sight. */
   readonly corner: Cell;
   /** Where Tab began in this row; Enter goes back to this column. */
   readonly enterColumn: number | null;
   /**
-   * The workbook's revision in the picture where its oldest part was chosen. What is done to the
+   * The moment of the picture in which its oldest part was chosen. What is done to the
    * cells goes by it, so only a selection that is made from nothing gets a new one.
    */
-  readonly chosenAt: number;
+  readonly chosenAt: Moment;
 }
 
-/** Every change of a selection. `shownAt` is the revision of the picture that one sees. */
-export type Step = (selection: Selection, sheet: Sheet, shownAt: number) => Selection;
+export interface SheetWithMerges extends Sheet {
+  readonly merges: readonly Area[];
+  /** The block of filled cells around a cell. An empty cell has none and is alone. */
+  currentRegion(cell: Cell): Area;
+}
+
+/** Every change of a selection. `shownAt` is the moment of the picture that one sees. */
+export type Step = (selection: Selection, sheet: SheetWithMerges, shownAt: Moment) => Selection;
 
 export const stay: Step = (selection) => selection;
 
 export function press(cell: Cell, whole: Whole): Step {
-  return (_selection, _sheet, shownAt) => ({
-    ...oneCell(cell, shownAt),
-    areas: [areaBetween(cell, cell, whole)],
-  });
+  return (_selection, { merges }, shownAt) => {
+    const pressed = pressedCell(cell, merges, shownAt);
+    return whole ? { ...pressed, areas: [areaBetween(cell, cell, whole)] } : pressed;
+  };
+}
+
+function pressedCell(cell: Cell, merges: readonly Area[], chosenAt: Moment): Selection {
+  const pressed = oneCell(cell, merges, chosenAt);
+  return { ...pressed, cameTo: pressed.activeCell };
 }
 
 /** With Ctrl, the other areas stay selected. */
 export function pressMore(cell: Cell, whole: Whole): Step {
-  return ({ areas, chosenAt }) => ({
-    ...oneCell(cell, chosenAt),
-    areas: [...areas, areaBetween(cell, cell, whole)],
-    activeArea: areas.length,
-  });
+  return ({ areas, chosenAt }, { merges }) => {
+    const pressed = pressedCell(cell, merges, chosenAt);
+    const area = whole ? areaBetween(cell, cell, whole) : pressed.activeBlock;
+    return { ...pressed, areas: [...areas, area], activeArea: areas.length };
+  };
 }
 
 /** Without `whole`, whole lines stay whole lines. */
 export function extendTo(cell: Cell, whole?: Whole): Step {
-  return (selection) => {
+  return (selection, { merges }) => {
     const lines = whole === undefined ? activeAreaOf(selection).whole : whole;
-    const area = areaBetween(selection.activeCell, cell, lines);
+    const area = withWholeMerges(areaBetween(selection.activeCell, cell, lines), merges);
     return { ...withActiveArea(selection, area), corner: cell };
   };
 }
 
+/**
+ * An arrow moves one edge, and only in its own direction, as in Excel (recorded, question 150).
+ * The area takes merged cells whole, and gives one up in one step.
+ */
 export function extendBy(down: number, right: number): Step {
-  return (selection, sheet, shownAt) => {
-    const { row, column } = selection.corner;
-    const corner = nearestOnSheet({ row: row + down, column: column + right }, sheet);
-    return extendTo(corner)(selection, sheet, shownAt);
+  return (selection, sheet) => {
+    const { rowCount, columnCount, merges } = sheet;
+    const { activeBlock } = selection;
+    const before = withWholeLines(activeAreaOf(selection), sheet);
+    const isAcross = before.whole === (down === 0 ? "columns" : "rows");
+    const rowsOf = ({ first, last }: Area): Span => ({ first: first.row, last: last.row });
+    const columnsOf = ({ first, last }: Area): Span => ({ first: first.column, last: last.column });
+    const spanOf = down === 0 ? columnsOf : rowsOf;
+    const [direction, count] = down === 0 ? [right, columnCount] : [down, rowCount];
+
+    for (let distance = 1; ;) {
+      const span = movedEdge(spanOf(before), spanOf(activeBlock), direction * distance, count);
+      const [rows, columns] = down === 0 ? [rowsOf(before), span] : [span, columnsOf(before)];
+      const old = spanOf(before);
+      const isMoved = span.first !== old.first || span.last !== old.last;
+      const moved: Area = {
+        first: { row: rows.first, column: columns.first },
+        last: { row: rows.last, column: columns.last },
+        // A whole column gets an end when it loses its last cell.
+        whole: isAcross || !isMoved ? before.whole : null,
+      };
+      const area = withWholeMerges(moved, merges);
+      const isHeldByMerge = isSameArea(area, before) && !isSameArea(moved, before);
+      if (!isHeldByMerge) {
+        const corner = { row: activeBlock.first.row, column: activeBlock.first.column };
+        if (down === 0) corner.column = span.edge;
+        else corner.row = span.edge;
+        return { ...withActiveArea(selection, area), corner };
+      }
+
+      // On to the far side of the merged cells that the edge would cut through.
+      const held = merges.filter((merge) => isCutBy(moved, merge));
+      const depths = held.map((merge) => {
+        const { first, last } = spanOf(merge);
+        return Math.min(last, span.last) - Math.max(first, span.first) + 1;
+      });
+      if (span.isAtBlock) return selection;
+      distance += Math.max(...depths, 1);
+    }
   };
 }
 
+interface Span {
+  readonly first: number;
+  readonly last: number;
+}
+
+/** The edge across from the active cell moves. Between the edges, the one in the arrow's way does. */
+function movedEdge(
+  { first, last }: Span,
+  block: Span,
+  by: number,
+  count: number,
+): Span & { readonly edge: number; readonly isAtBlock: boolean } {
+  const isAtFirst = first === block.first;
+  const isAtLast = last === block.last;
+  const movesLast = isAtFirst && isAtLast ? by > 0 : !isAtLast && (isAtFirst || by > 0);
+  if (movesLast) {
+    const edge = Math.min(Math.max(last + by, block.last), count - 1);
+    return { first, last: edge, edge, isAtBlock: edge === block.last };
+  }
+  const edge = Math.max(Math.min(first + by, block.first), 0);
+  return { first: edge, last, edge, isAtBlock: edge === block.first };
+}
+
 export function arrow(down: number, right: number): Step {
-  return ({ activeCell: { row, column } }, sheet, shownAt) =>
-    oneCell(nearestOnSheet({ row: row + down, column: column + right }, sheet), shownAt);
+  return (selection, sheet, shownAt) =>
+    oneCell(nearestOnSheet(beside(selection, down, right), sheet), sheet.merges, shownAt);
+}
+
+/** A merged cell is one step, and then it goes on where one came in. */
+function beside({ activeBlock: { first, last }, cameTo }: Selection, down: number, right: number) {
+  const from = (by: number, start: number, end: number, came: number): number =>
+    by === 0 ? came : (by > 0 ? end : start) + by;
+  return {
+    row: from(down, first.row, last.row, cameTo.row),
+    column: from(right, first.column, last.column, cameTo.column),
+  };
 }
 
 /** To the next row, or to the next cell of what is selected. */
 export function enter(direction: 1 | -1): Step {
   return (selection, sheet, shownAt) => {
-    const { activeCell, enterColumn } = selection;
     if (!isOneCell(selection)) return walk(selection, sheet, "columns", direction);
 
-    const column = enterColumn ?? activeCell.column;
-    return oneCell(nearestOnSheet({ row: activeCell.row + direction, column }, sheet), shownAt);
+    const { row, column } = beside(selection, direction, 0);
+    const next = { row, column: selection.enterColumn ?? column };
+    return oneCell(nearestOnSheet(next, sheet), sheet.merges, shownAt);
   };
 }
 
 export function tab(direction: 1 | -1): Step {
   return (selection, sheet, shownAt) => {
-    const { activeCell, enterColumn } = selection;
     if (!isOneCell(selection)) return walk(selection, sheet, "rows", direction);
 
-    const column = activeCell.column + direction;
+    const next = nearestOnSheet(beside(selection, 0, direction), sheet);
     return {
-      ...oneCell(nearestOnSheet({ row: activeCell.row, column }, sheet), shownAt),
-      enterColumn: enterColumn ?? activeCell.column,
+      ...oneCell(next, sheet.merges, shownAt),
+      enterColumn: selection.enterColumn ?? selection.cameTo.column,
     };
   };
 }
@@ -104,27 +194,115 @@ export function wholeLines(whole: "rows" | "columns"): Step {
   };
 }
 
-export const everything: Step = ({ activeCell }, { rowCount, columnCount }, chosenAt) => {
-  const corner = { row: rowCount - 1, column: columnCount - 1 };
-  const all = areaBetween({ row: 0, column: 0 }, corner, "rows");
-  return { areas: [all], activeArea: 0, activeCell, corner, enterColumn: null, chosenAt };
+/**
+ * The block of data around the active cell, and then the whole sheet; from an empty cell or from
+ * whole lines the sheet at once. Of several areas, only the active one becomes the sheet. All as in
+ * Excel (recorded).
+ */
+export const regionOrEverything: Step = (selection, sheet, chosenAt) => {
+  if (selection.areas.length > 1) return withActiveArea(selection, wholeSheet(sheet));
+  const region = withWholeMerges(sheet.currentRegion(selection.activeCell), sheet.merges);
+  const isAlone = isSameArea(region, selection.activeBlock);
+  const area = activeAreaOf(selection);
+  if (isAlone || area.whole || isSameArea(region, area)) {
+    return everything(selection, sheet, chosenAt);
+  }
+  const corner = selection.activeCell;
+  return { ...selection, areas: [region], activeArea: 0, corner, enterColumn: null, chosenAt };
 };
 
-export function oneCell(cell: Cell, chosenAt: number): Selection {
+export const everything: Step = (selection, sheet, chosenAt) => {
+  const areas = [wholeSheet(sheet)];
+  return { ...selection, areas, activeArea: 0, enterColumn: null, chosenAt };
+};
+
+const wholeSheet = ({ rowCount, columnCount }: Sheet): Area =>
+  areaBetween({ row: 0, column: 0 }, { row: rowCount - 1, column: columnCount - 1 }, "rows");
+
+/** Or the merged cell that it belongs to. */
+export function oneCell(cell: Cell, merges: readonly Area[], chosenAt: Moment): Selection {
+  const active = activeAt(cell, merges);
   return {
-    areas: [areaBetween(cell, cell, null)],
+    ...active,
+    areas: [active.activeBlock],
     activeArea: 0,
-    activeCell: cell,
     corner: cell,
     enterColumn: null,
     chosenAt,
   };
 }
 
-export function isOneCell({ areas: [area, ...others] }: Selection): boolean {
-  if (!area || others.length > 0 || area.whole) return false;
-  return area.first.row === area.last.row && area.first.column === area.last.column;
+function activeAt(
+  cell: Cell,
+  merges: readonly Area[],
+): Pick<Selection, "activeCell" | "activeBlock" | "cameTo"> {
+  const block = merges.find((merge) => contains(merge, cell)) ?? areaBetween(cell, cell, null);
+  return { activeCell: block.first, activeBlock: block, cameTo: cell };
 }
+
+export function isOneCell({ areas: [area, ...others], activeBlock }: Selection): boolean {
+  return others.length === 0 && area !== undefined && isSameArea(area, activeBlock);
+}
+
+/** With all merged cells that it would cut through. Whole lines may cut them, as in Excel. */
+function withWholeMerges(area: Area, merges: readonly Area[]): Area {
+  if (area.whole) return area;
+
+  let whole = merges.reduce(withWholeMerge, area);
+  if (whole === area) return area;
+
+  // Thousands can hold on to each other like bricks. In their order they are found in one pass.
+  const byRow = merges.toSorted((one, other) => one.first.row - other.first.row);
+  const byColumn = merges.toSorted((one, other) => one.first.column - other.first.column);
+  for (;;) {
+    const before = whole;
+    for (const inOrder of [byRow, byColumn]) {
+      whole = inOrder.reduce(withWholeMerge, whole);
+      whole = inOrder.reduceRight(withWholeMerge, whole);
+    }
+    if (whole === before) return whole;
+  }
+}
+
+function withWholeMerge(area: Area, merge: Area): Area {
+  if (!isCutBy(area, merge)) return area;
+  const { first, last } = area;
+  return {
+    first: {
+      row: Math.min(first.row, merge.first.row),
+      column: Math.min(first.column, merge.first.column),
+    },
+    last: {
+      row: Math.max(last.row, merge.last.row),
+      column: Math.max(last.column, merge.last.column),
+    },
+    whole: null,
+  };
+}
+
+const isCutBy = (area: Area, merge: Area): boolean => meets(merge, area) && !isInside(merge, area);
+
+/** Whether an area ends within merged cells. The first cell of one stands for all of it. */
+export function cutsMerges(areas: readonly Area[], merges: readonly Area[]): boolean {
+  return areas.some(
+    (area) =>
+      !area.whole &&
+      merges.some((merge) => isCutBy(area, merge) && !isSameArea(area, cellArea(merge.first))),
+  );
+}
+
+function meets(one: Area, other: Area): boolean {
+  const isApartByRow = one.last.row < other.first.row || one.first.row > other.last.row;
+  const isApartByColumn =
+    one.last.column < other.first.column || one.first.column > other.last.column;
+  return !isApartByRow && !isApartByColumn;
+}
+
+const isInside = (area: Area, other: Area): boolean =>
+  contains(other, area.first) && contains(other, area.last);
+
+const isSameArea = (one: Area, other: Area): boolean =>
+  one.whole === other.whole && isInside(one, other) && isInside(other, one);
 
 /** With its whole lines up to the end of the sheet. */
 export function withWholeLines(area: Area, { rowCount, columnCount }: Sheet): Area {
@@ -160,7 +338,7 @@ export function areaBetween(one: Cell, other: Cell, whole: Whole): Area {
  */
 function walk(
   selection: Selection,
-  sheet: Sheet,
+  sheet: SheetWithMerges,
   along: "rows" | "columns",
   direction: 1 | -1,
 ): Selection {
@@ -168,21 +346,66 @@ function walk(
     ...withWholeLines(area, sheet),
     whole: null,
   }));
-  const ownCells = (index: number): Area[] =>
-    areas
+  let mergeAt = (cell: Cell): Area | undefined => sheet.merges.find((one) => contains(one, cell));
+  const nextCellOf = (index: number, start: Cell | null): Cell | null => {
+    const parts = areas
       .slice(0, index)
       .reduce((left, earlier) => left.flatMap((part) => without(part, earlier)), [areas[index]!]);
+    for (let after = start; ;) {
+      const next = nextIn(parts, after, along, direction);
+      const merge = next && mergeAt(next);
+      if (!merge || isSameArea(cellArea(next), cellArea(merge.first))) return next;
 
-  let activeArea = areas.findIndex((area) => contains(area, selection.activeCell));
-  let activeCell = nextIn(ownCells(activeArea), selection.activeCell, along, direction);
-  // The first area has all its cells to itself, so this ends there at the latest.
-  while (!activeCell) {
+      // A merged cell comes once, where its first cell is. Thousands may have to be passed.
+      if (after === start) mergeAt = finderOf(sheet.merges);
+      after = endOfMerge(merge, next, along, direction);
+    }
+  };
+
+  const found = areas.findIndex((area) => contains(area, selection.activeCell));
+  let activeArea = found === -1 ? selection.activeArea : found;
+  let next = nextCellOf(activeArea, selection.activeCell);
+  for (let count = 0; !next && count < areas.length; count++) {
     activeArea = (activeArea + direction + areas.length) % areas.length;
-    activeCell = nextIn(ownCells(activeArea), null, along, direction);
+    next = nextCellOf(activeArea, null);
   }
+  // Nothing but the covered part of merged cells is selected.
+  if (!next) return selection;
 
-  const corner = activeArea === selection.activeArea ? selection.corner : areas[activeArea]!.last;
-  return { ...selection, activeArea, activeCell, corner };
+  return { ...selection, ...activeAt(next, sheet.merges), activeArea, corner: next };
+}
+
+export const cellArea = (cell: Cell): Area => areaBetween(cell, cell, null);
+
+/** The last covered cell of a merge in the line of `cell`, so that its first cell still comes. */
+function endOfMerge(
+  { first, last }: Area,
+  { row, column }: Cell,
+  along: "rows" | "columns",
+  direction: 1 | -1,
+): Cell {
+  if (along === "rows") {
+    const start = row === first.row ? first.column + 1 : first.column;
+    return { row, column: direction === 1 ? last.column : start };
+  }
+  const start = column === first.column ? first.row + 1 : first.row;
+  return { row: direction === 1 ? last.row : start, column };
+}
+
+const ROWS_IN_BAND = 64;
+
+/** Finds the merged cell around a cell, for whoever asks many times. */
+function finderOf(merges: readonly Area[]): (cell: Cell) => Area | undefined {
+  const bands = new Map<number, Area[]>();
+  const bandOf = (row: number): number => Math.floor(row / ROWS_IN_BAND);
+  for (const merge of merges) {
+    for (let band = bandOf(merge.first.row); band <= bandOf(merge.last.row); band++) {
+      const inBand = bands.get(band);
+      if (inBand) inBand.push(merge);
+      else bands.set(band, [merge]);
+    }
+  }
+  return (cell) => bands.get(bandOf(cell.row))?.find((merge) => contains(merge, cell));
 }
 
 /** The cell after `cell`, or the first one of all; `null` when there is none left. */

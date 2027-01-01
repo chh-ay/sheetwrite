@@ -16,10 +16,24 @@ const MOVES_CELLS: Readonly<Record<Edit["action"], boolean>> = {
 /** As many as Rust keeps. */
 const UNDO_STEPS_MAX = 200;
 
+/** When somebody chose cells. Whoever keeps a cell for later keeps this with it. */
+export interface Moment {
+  /** Only says whether the workbook is still the same; a version has no order. */
+  readonly version: string;
+  /** How many changes had moved cells until then. */
+  readonly moveCount: number;
+}
+
 export interface PlannedEdit {
   readonly edits: readonly Edit[];
   readonly options: EditOptions;
   readonly blocks: Uint8Array[];
+}
+
+/** Cells that somebody chose in a picture, for an edit that comes later. */
+export interface ChosenCells {
+  readonly chosenAt: Moment;
+  areSame(): boolean;
 }
 
 export async function openWorkbook(content: {
@@ -36,19 +50,21 @@ export class Workbook {
   readonly #listeners = new Set<() => void>();
   #lastTurn: Promise<unknown> = Promise.resolve();
   #isClosed = false;
-  #revision: number;
-  #lastMoveRevision: number;
-  /** For each edit that can be undone or redone, whether it moves cells. Rust will tell it. */
+  #moment: Moment;
+  /** For each edit that can be undone or redone, whether it moves cells. */
   #undoable: boolean[] = [];
   #redoable: boolean[] = [];
+  readonly #merges = new Map<string, { version: string; areas: readonly string[] }>();
+  #sheets: readonly Sheet[];
 
-  constructor(
-    engine: Engine,
-    readonly sheets: readonly Sheet[],
-  ) {
+  constructor(engine: Engine, sheets: readonly Sheet[]) {
     this.#engine = engine;
-    this.#revision = engine.revision;
-    this.#lastMoveRevision = this.#revision;
+    this.#sheets = sheets;
+    this.#moment = { version: engine.version, moveCount: 0 };
+  }
+
+  get sheets(): readonly Sheet[] {
+    return this.#sheets;
   }
 
   sheetWithId(sheetId: string): Sheet {
@@ -57,14 +73,13 @@ export class Workbook {
     return sheet;
   }
 
-  /** Counts the changes. Whoever keeps a cell for later keeps this number with it. */
-  get revision(): number {
-    return this.#revision;
+  get moment(): Moment {
+    return this.#moment;
   }
 
   /** Until Rust gives back moved places, this tells whether cells can have moved at all. */
-  keepsPlacesSince(revision: number): boolean {
-    return revision >= this.#lastMoveRevision;
+  keepsPlacesSince({ moveCount }: Moment): boolean {
+    return moveCount === this.#moment.moveCount;
   }
 
   /** `blocks` are what `packCellBlock` made, for edits that name one. */
@@ -77,20 +92,20 @@ export class Workbook {
   }
 
   /**
-   * Edits of cells that were chosen at `revision`. The engine refuses them if the cells have moved
-   * since. `edits` is called when their turn has come.
+   * Edits of cells that somebody chose earlier. The engine refuses them if they aren't the same any
+   * more. `edits` is called when their turn has come.
    */
-  editPlaces(
-    revision: number,
+  editChosen(
+    chosen: ChosenCells,
     edits: () => readonly Edit[],
     options: EditOptions = {},
     blocks: Uint8Array[] = [],
   ): Promise<EditResult> {
     return this.editInTurn(() => ({
       edits: edits(),
-      options: this.keepsPlacesSince(revision)
+      options: chosen.areSame()
         ? options
-        : { ...options, expectedLocalRevision: revision },
+        : { ...options, expectedVersion: chosen.chosenAt.version },
       blocks,
     }));
   }
@@ -137,6 +152,34 @@ export class Workbook {
     return () => this.#listeners.delete(listener);
   }
 
+  /** The addresses of a sheet's merged cells, such as `C3:D5`. Another list when they changed. */
+  mergesOf(sheetId: string): readonly string[] {
+    const known = this.#merges.get(sheetId);
+    const { version } = this.#moment;
+    if (known?.version === version) return known.areas;
+
+    let areas = known?.areas ?? [];
+    try {
+      areas = this.#engine.mergesOf(sheetId);
+    } catch (error) {
+      // Without the engine, one still selects in the last picture, with the last list.
+      if (!this.#isClosed) reportError(error);
+    }
+    this.#merges.set(sheetId, { version, areas });
+    return areas;
+  }
+
+  /** The edges of the filled block around a cell: first row and column, last row and column. */
+  currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
+    try {
+      return this.#engine.currentRegion(sheetId, row, column);
+    } catch (error) {
+      // Without the engine, one still selects, as with the merged cells above.
+      if (!this.#isClosed) reportError(error);
+      return [];
+    }
+  }
+
   openReader(): GridReader {
     return this.#engine.openReader();
   }
@@ -175,11 +218,11 @@ export class Workbook {
     return turn;
   }
 
-  #announce({ status, localRevision }: EditResult, movesCells: boolean): void {
+  #announce({ status, version }: EditResult, movesCells: boolean): void {
     if (status !== "changed") return;
 
-    this.#revision = localRevision;
-    if (movesCells) this.#lastMoveRevision = localRevision;
+    this.#moment = { version, moveCount: this.#moment.moveCount + Number(movesCells) };
+    this.#sheets = this.#sheets.map((sheet) => this.#engine.withSize(sheet));
     for (const listener of this.#listeners) {
       // The edit is made, so a listener that throws must not look like a refusal to its caller.
       try {

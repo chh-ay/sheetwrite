@@ -177,7 +177,7 @@ fn two_edits_of_one_step_take_back_their_own_names() {
         let first = make(&mut workbook, &delete("8:8"));
         let header = r#"[{"action":"writeCells","target":"Data!B1","values":[["Mine"]]}]"#;
         let options = EditOptions {
-            completes: Some(first.local_revision),
+            completes: Some(first.version),
             ..EditOptions::default()
         };
         workbook.edit(edits_from_json(header).unwrap(), &options);

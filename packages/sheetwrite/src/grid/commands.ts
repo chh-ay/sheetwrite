@@ -1,6 +1,6 @@
 import type { CommandResult } from "#grid/edits";
 import type { PaintedStyle } from "#grid/paint/theme";
-import { everything, type Step, wholeLines } from "#grid/selection";
+import { regionOrEverything, type Step, wholeLines } from "#grid/selection";
 import type { Edit } from "#workbook/edit";
 import type { Color, Style } from "#workbook/types";
 import type { Workbook } from "#workbook/workbook";
@@ -41,7 +41,7 @@ const styling = (
 const COMMANDS: readonly Command[] = [
   { id: "undo", keys: ["Mod+z"], run: (workbook) => workbook.undo() },
   { id: "redo", keys: ["Mod+y", "Mod+Shift+z"], run: (workbook) => workbook.redo() },
-  { id: "selectAll", keys: ["Mod+a"], select: everything },
+  { id: "selectAll", keys: ["Mod+a"], select: regionOrEverything },
   { id: "selectColumns", keys: ["Mod+Space"], select: wholeLines("columns") },
   { id: "selectRows", keys: ["Shift+Space"], select: wholeLines("rows") },
   {
