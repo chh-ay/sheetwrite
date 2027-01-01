@@ -122,6 +122,22 @@ fn a_damaged_password_keeps_the_sheet_locked() {
 }
 
 #[test]
+fn an_unknown_method_is_not_called_damaged() {
+    let rest = "hashValue=\"aGFzaA==\" saltValue=\"c2FsdA==\" spinCount=\"1\"";
+    let long = format!("algorithmName=\"{}\" {rest}", "x".repeat(33));
+    for attributes in [
+        "algorithmName=\"MD5\" hashValue=\"aGFzaA==\" spinCount=\"1\"",
+        &format!("algorithmName=\"My own\" {rest}"),
+        &long,
+    ] {
+        let (protection, codes) = read(&format!("sheet=\"1\" {attributes}"));
+        let fault = protection.unwrap().password.unwrap().attempt("").err();
+        let unsupported = Some(PasswordCheckFault::UnsupportedAlgorithm);
+        assert_eq!((fault, codes), (unsupported, vec![]), "{attributes}");
+    }
+}
+
+#[test]
 fn a_file_can_ask_for_no_rounds() {
     let (protection, codes) = read(
         "sheet=\"1\" algorithmName=\"SHA-512\" hashValue=\"aGFzaA==\" saltValue=\"c2FsdA==\" spinCount=\"0\"",

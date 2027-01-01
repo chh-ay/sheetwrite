@@ -1,6 +1,6 @@
 use sheetwrite_document::{
     AlgorithmName, Base64Text, DamagedPassword, FileProblems, LegacyHash, Loss, PasswordCheck,
-    PasswordHash, ProblemCode, RoundCount, SheetProtection, ShortText,
+    PasswordCheckFault, PasswordHash, ProblemCode, RoundCount, SheetProtection, ShortText,
 };
 
 use crate::number::{is_flag_off, parse_index};
@@ -82,8 +82,11 @@ impl PasswordWords {
         };
 
         Some(password.unwrap_or_else(|| {
-            problems.report(DAMAGED_PASSWORD, None);
-            PasswordCheck::Damaged(self.as_written(tag))
+            let kept = PasswordCheck::Damaged(self.as_written(tag));
+            if kept.attempt("").err() == Some(PasswordCheckFault::Damaged) {
+                problems.report(DAMAGED_PASSWORD, None);
+            }
+            kept
         }))
     }
 
