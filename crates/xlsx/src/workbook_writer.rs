@@ -48,7 +48,8 @@ pub struct NewWorkbook {
     pub date_system: DateSystem,
     pub names: Vec<DefinedName>,
     /// Their columns need the same names as the cells of the header. What a totals row shows is
-    /// taken from its cells.
+    /// taken from its cells. One with a filter, an order or a style is refused, because these
+    /// can't be written yet.
     pub tables: Vec<FileTable>,
     /// Formulas refer to them by number: `[1]` is the first. A link to a running program, `None`,
     /// can't be written.
