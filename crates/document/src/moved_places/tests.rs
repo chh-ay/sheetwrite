@@ -16,7 +16,7 @@ fn after(places: &str, moves: &[MoveChange]) -> String {
         |name| Some(&sheets.iter().find(|own| own.1 == name)?.0),
         |id| Some(sheets.iter().find(|own| own.0 == *id)?.1),
     );
-    moved.unwrap()
+    moved.unwrap().unwrap()
 }
 
 fn area(text: &str) -> Area {
@@ -104,6 +104,19 @@ fn whole_lines_come_apart_only_with_whole_lines() {
         after(places, &[cut("A2:XFD2", "A9")]),
         r#"[["'My sheet'!9:9","Data!C:D"],["'My sheet'!B9"]]"#
     );
+}
+
+#[test]
+fn a_wrong_address_is_named_by_its_position() {
+    for (places, position) in [
+        (r#"[["Data!A1"],["Data!A1","Data!?"]]"#, Some("[1][1]")),
+        (r#"[["A1"]]"#, Some("[0][0]")),
+        (r#"["Data!A1"]"#, Some("[0]")),
+        ("not a list", None),
+    ] {
+        let read = read_places(places).unwrap_err();
+        assert_eq!(read.field(), position, "{places}: {read:?}");
+    }
 }
 
 #[test]

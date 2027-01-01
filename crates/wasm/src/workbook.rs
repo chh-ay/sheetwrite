@@ -30,7 +30,8 @@ impl CellStore {
     /// read is refused, too, with its problems.
     ///
     /// `places` is a JSON list of a grid's places, each a list of addresses. If the edit has
-    /// moved anything, the answer has them as `places`, where they are now.
+    /// moved anything, the answer has them as `places`, where they are now, or `placesError` if
+    /// they can't be read.
     #[wasm_bindgen(js_name = edit)]
     pub fn edit(
         &mut self,

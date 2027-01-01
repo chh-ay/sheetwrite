@@ -7,7 +7,7 @@ use crate::address::A1Reference;
 use crate::change::row_sort::RowSort;
 use crate::change::{on_sheet, MoveChange};
 use crate::ids::SheetId;
-use crate::record::{read_with, write_list_with, OnDemandCode, Record};
+use crate::record::{read_with, write_list_with, OnDemandCode, Record, RecordError};
 use crate::sheet_area::SheetArea;
 use crate::sorted_rows::RowOrder;
 
@@ -24,24 +24,23 @@ const ADDED_AREAS_MAX: usize = 1_000;
 /// reference in a formula. It never takes in other cells than those that are inserted into it.
 ///
 /// `None` when nothing has moved. The places aren't read then, because a copied list with a
-/// filter can have thousands of areas, and every typed value would read them.
+/// filter can have thousands of areas, and every typed value would read them. So a mistake in
+/// them shows only once the edit is made, and the edit stays.
 #[must_use]
 pub fn places_after<'s>(
     places: &str,
     moves: &[MoveChange],
     sheet_id_of: impl Fn(&str) -> Option<&'s SheetId>,
     sheet_name_of: impl Fn(&SheetId) -> Option<&'s str>,
-) -> Option<String> {
+) -> Option<Result<String, RecordError>> {
     if moves.is_empty() {
         return None;
     }
 
-    let read = read_with(places, OnDemandCode::Loaded, |input| {
-        let mut all: Vec<Vec<A1Reference>> = Vec::new();
-        input.each_entry(usize::MAX, |place| all.push(place.list(usize::MAX)));
-        all
-    });
-    let before = read.expect("the grid writes the addresses of its places itself");
+    let before = match read_places(places) {
+        Ok(read) => read,
+        Err(error) => return Some(Err(error)),
+    };
     let followers: Vec<_> = moves.iter().map(Follower::of).collect();
     let after = before.iter().map(|addresses| {
         let areas = addresses.iter().filter_map(|address| {
@@ -60,7 +59,25 @@ pub fn places_after<'s>(
         Some(areas) => write_list_with(out, areas, write_area),
         None => out.push_str("null"),
     });
-    Some(json)
+    Some(Ok(json))
+}
+
+fn read_places(places: &str) -> Result<Vec<Vec<A1Reference>>, RecordError> {
+    read_with(places, OnDemandCode::Loaded, |input| {
+        let mut all = Vec::new();
+        input.each_entry(usize::MAX, |place| {
+            let mut addresses = Vec::new();
+            place.each_entry(usize::MAX, |entry| {
+                let address = <A1Reference as Record>::read(entry);
+                if address.sheet_name().is_none() {
+                    entry.refuse();
+                }
+                addresses.push(address);
+            });
+            all.push(addresses);
+        });
+        all
+    })
 }
 
 /// `None` when the place was scattered.

@@ -4,12 +4,16 @@ use crate::calc::{is_external_sheet, sheet_name_key, SheetNameKey};
 use crate::sheet_handle::SheetHandle;
 use crate::transfer::{Reader, TransferResult, Writer};
 use rustc_hash::FxHashMap;
-use sheetwrite_document::{places_after, MoveChange, SheetId};
+use sheetwrite_document::{places_after, MoveChange, RecordError, SheetId};
 use std::borrow::Cow;
 
 impl CellStore {
     /// See [`sheetwrite_document::places_after`].
-    pub(crate) fn places_after(&self, places: &str, moves: &[MoveChange]) -> Option<String> {
+    pub(crate) fn places_after(
+        &self,
+        places: &str,
+        moves: &[MoveChange],
+    ) -> Option<Result<String, RecordError>> {
         let tabs = &self.tabs;
         places_after(
             places,

@@ -4,7 +4,7 @@ use crate::edits::plan::PlannedList;
 use crate::edits::workbook::FinishedEdit;
 use crate::object::change::ObjectChanges;
 use crate::problem::Problem;
-use crate::record::{choice, record, ObjectWriter};
+use crate::record::{choice, record, ObjectWriter, RecordError};
 
 choice! {
     EditStatus {
@@ -71,7 +71,7 @@ impl EditResult {
 
     /// `places` are what [`places_after`](crate::places_after) gives.
     #[must_use]
-    pub fn to_json(&self, places: Option<&str>) -> String {
+    pub fn to_json(&self, places: Option<&Result<String, RecordError>>) -> String {
         let mut out = String::new();
         let mut object = ObjectWriter::open(&mut out);
         object.field("status", &self.status);
@@ -79,8 +79,13 @@ impl EditResult {
         object.list("writtenCells", &self.written_cells);
         object.list("movedCells", &self.moved_cells);
         object.list("problems", &self.problems);
-        if let Some(now) = places {
-            object.json("places", now);
+        match places {
+            None => {}
+            Some(Ok(now)) => object.json("places", now),
+            Some(Err(error)) => {
+                let position = error.field().unwrap_or("the text");
+                object.string("placesError", &format!("{} at {position}", error.code()));
+            }
         }
         object.close();
         out

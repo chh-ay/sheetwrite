@@ -15,7 +15,8 @@ fn two_sheets() -> Workbook {
 }
 
 fn places_in(workbook: &Workbook, result: &EditResult, places: &str) -> Option<String> {
-    workbook.store().places_after(places, &result.moves)
+    let now = workbook.store().places_after(places, &result.moves);
+    now.map(Result::unwrap)
 }
 
 /// `after` is where the places are after the edits and after their redo, `back` where those
@@ -144,4 +145,11 @@ fn an_edit_that_moves_nothing_says_nothing_about_places() {
 
     let deleted = make(&mut workbook, delete_row_8);
     assert!(says(&workbook, &deleted));
+    // The edit is made all the same.
+    let json = workbook.result_to_json(&deleted, Some(r#"[["Data!?"]]"#));
+    assert!(json.contains(r#""status":"changed""#), "{json}");
+    assert!(
+        json.contains(r#""placesError":"invalid-address at [0][0]""#),
+        "{json}"
+    );
 }
