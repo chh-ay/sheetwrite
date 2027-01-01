@@ -46,6 +46,10 @@ impl WatchedStore {
         &mut self.workbook
     }
 
+    pub(crate) fn workbook(&self) -> &Workbook {
+        &self.workbook
+    }
+
     /// As [`Workbook::store_for_old_calls`].
     #[inline]
     pub(crate) fn store_for_old_calls(&mut self) -> &mut sheetwrite_engine::CellStore {
