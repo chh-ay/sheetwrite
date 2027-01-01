@@ -32,6 +32,14 @@ impl SheetSize {
     }
 }
 
+/// What the edits reach on a sheet.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ReachedCells {
+    pub(crate) is_written: bool,
+    /// Text is typed there, and what it means depends on the format of the cell.
+    pub(crate) typed: Vec<Area>,
+}
+
 pub(crate) fn sizes_of_sheets(workbook: &WorkbookFile) -> Vec<SheetSize> {
     workbook
         .sheets
@@ -49,22 +57,26 @@ pub(crate) fn sizes_of_sheets(workbook: &WorkbookFile) -> Vec<SheetSize> {
         .collect()
 }
 
-/// Also as large as the blank cells need whose own format counts for an edit: all of a protected
-/// sheet, because it can lock them, and those into which text is `typed`, by the place of their
-/// sheet.
+/// Also as large as the blank cells need whose format counts for an edit: all of a protected sheet
+/// that is written, because it can lock them, and those into which text is typed. `reached` has one
+/// entry for each sheet.
 pub(crate) fn sizes_with_formats(
     workbook: &WorkbookFile,
-    typed: &[(usize, Area)],
+    reached: &[ReachedCells],
 ) -> Vec<SheetSize> {
     let mut sizes = sizes_of_sheets(workbook);
-    for (index, (size, sheet)) in sizes.iter_mut().zip(&workbook.sheets).enumerate() {
-        let on_sheet = typed.iter().filter(|(place, _)| *place == index);
-        let areas: AreaIndex = on_sheet.map(|(_, area)| *area).collect();
+    let sheets = workbook.sheets.iter().zip(reached);
+    for (size, (sheet, cells)) in sizes.iter_mut().zip(sheets) {
+        let can_lock = sheet.protection.is_some() && cells.is_written;
+        let areas: AreaIndex = cells.typed.iter().copied().collect();
         let is_typed = |at| areas.meeting(Area::new(at, at)).next().is_some();
         for (at, _, _) in sheet.formatted_cells() {
-            if !size.holds(at) && (sheet.protection.is_some() || is_typed(at)) {
+            if !size.holds(at) && (can_lock || is_typed(at)) {
                 size.grow_to(at);
             }
+        }
+        for (area, _) in sheet.row_formats_in(&cells.typed) {
+            size.grow_to(area.last());
         }
     }
     sizes

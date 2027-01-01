@@ -53,7 +53,8 @@ pub(crate) struct FileSheet {
     pub(crate) protection: Option<SheetProtection>,
     /// Without those that the file has no settings for.
     pub(crate) column_formats: Vec<(Lines, FormatNumber)>,
-    pub(crate) has_row_formats: bool,
+    /// Only of rows with a format of their own, from the top down. No two hold the same row.
+    pub(crate) row_formats: Vec<(Lines, FormatNumber)>,
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
     /// The same before any edit.
@@ -218,7 +219,7 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
             problems: Vec::new(),
             protection: None,
             column_formats: Vec::new(),
-            has_row_formats: false,
+            row_formats: Vec::new(),
             used_area: None,
             used_area_in_file: None,
             counts: CellCounts::default(),
@@ -244,7 +245,9 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
             read.protection = cells.protection().cloned();
             let columns = cells.columns().iter();
             read.column_formats = columns.map(|run| (run.columns, run.style)).collect();
-            read.has_row_formats = cells.rows().iter().any(|row| row.style.is_some());
+            let rows = cells.rows().iter();
+            let row_formats = rows.filter_map(|run| Some((run.rows, run.style?)));
+            read.row_formats = row_formats.collect();
             read.problems.extend(hidden_rows(cells.rows()));
         }
 
@@ -475,6 +478,25 @@ impl FileSheet {
             });
             let plain = placed.plain_blanks.iter();
             cells.chain(plain.map(|at| (*at, BlockCell::Blank, 0)))
+        })
+    }
+
+    /// The parts of `areas` in rows with a format of their own. It counts there for the cells that
+    /// the file doesn't have, before that of their column.
+    pub(crate) fn row_formats_in<'a>(
+        &'a self,
+        areas: &'a [Area],
+    ) -> impl Iterator<Item = (Area, FormatNumber)> + 'a {
+        areas.iter().flat_map(|area| {
+            let rows = area.lines(Axis::Row);
+            let is_above = |(run, _): &(Lines, FormatNumber)| run.last() < rows.first();
+            let first = self.row_formats.partition_point(is_above);
+            self.row_formats[first..]
+                .iter()
+                .map_while(move |(run, format)| {
+                    let shared = run.intersection(rows)?;
+                    Some((area.with_lines(shared), *format))
+                })
         })
     }
 
