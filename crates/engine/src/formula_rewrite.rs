@@ -682,7 +682,13 @@ pub(crate) fn write_references_as(
         }
     });
 
-    debug_assert_eq!(count, spans.len(), "references of {source}");
+    // `[@Units]` beside no row of its table becomes `#VALUE!` when the table turns into cells.
+    // Then the whole text is written from the tree.
+    debug_assert!(
+        count == spans.len() || holds_error(ast),
+        "{count} references for {} in {source}",
+        spans.len()
+    );
     if count != spans.len() {
         out.clear();
         if source.starts_with('=') {
@@ -693,6 +699,10 @@ pub(crate) fn write_references_as(
     }
     out.push_str(&source[copied..]);
     out
+}
+
+fn holds_error(ast: &Ast) -> bool {
+    matches!(ast, Ast::Error(_)) || ast.any_child(&mut holds_error)
 }
 
 /// Whether `ast` holds a defined name bound to the name table.

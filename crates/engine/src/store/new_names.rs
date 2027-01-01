@@ -36,7 +36,7 @@ pub(super) fn write_new_names(
 
     let table_named = |name: &str| renamed.iter().find(|table| same_name(&table.before, name));
     let patches = document
-        .change_formulas_by_field(&|formula| {
+        .change_formulas_by_field(undo, &|formula| {
             rename_tables(
                 formula,
                 &|name| table_named(name)?.after.as_deref(),
@@ -79,7 +79,9 @@ pub(super) fn write_cells_of_tables(
     };
     let bind = |written: &WrittenTableRef<'_>| tables.bind(written, nowhere);
     let patches = document
-        .change_formulas_by_field(&|formula| tables_to_cells(formula, &gone, &bind, sheet_names))
+        .change_formulas_by_field(undo, &|formula| {
+            tables_to_cells(formula, &gone, &bind, sheet_names)
+        })
         .map_err(DocumentRefusal::Object)?;
 
     undo.add_later_patches(patches);

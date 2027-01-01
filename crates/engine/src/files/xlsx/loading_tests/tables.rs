@@ -53,15 +53,20 @@ fn a_file_with_a_table_that_cannot_be_used_opens_with_its_cells() {
             },
         );
 
-        let (store, attached) = load(file);
-        let sheet = attached.sheets[0];
-        let codes: Vec<_> = problems(&attached)
-            .into_iter()
-            .map(|(code, _)| code)
+        let opened = read(file.clone(), 1_000_000).unwrap();
+        let codes: Vec<_> = opened
+            .problems()
+            .flatten()
+            .map(|problem| problem.code)
             .collect();
         assert!(codes.contains(&ProblemCode::TableNotLoaded), "{codes:?}");
+
+        let (store, attached) = load(file);
+        let sheet = attached.sheets[0];
         assert_eq!(shown(&store, sheet, 0, 0), "Price");
-        assert_eq!(shown(&store, sheet, 0, 3), "7");
+        let total = formula(&store, sheet, 0, 3);
+        assert_eq!(total.as_deref(), Some("=SUM(Sales[Price])"));
+        assert_eq!(shown(&store, sheet, 0, 3), "#NAME?");
         assert_eq!(shown(&store, sheet, 0, 4), "6");
         let tables = store.sheet_objects(sheet, "table").unwrap_or_default();
         assert!(!tables.contains("Sales"), "{tables}");

@@ -15,6 +15,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
 mod names;
+
 mod spills;
 mod tables;
 

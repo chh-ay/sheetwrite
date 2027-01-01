@@ -296,6 +296,16 @@ pub(super) fn with_new_formulas(
     changed.filter(|_| !is_too_long)
 }
 
+/// In the order in which [`with_new_formulas`] visits them.
+pub(super) fn formulas_of(object: &DocumentObject) -> Vec<Formula> {
+    let mut all = Vec::new();
+    object.with_formulas(None, &mut |formula| {
+        all.push(formula.clone());
+        formula.clone()
+    });
+    all
+}
+
 fn first_cell_of(areas: Option<&Areas>) -> CellPos {
     areas.map_or(CellPos::A1, Areas::first_cell)
 }

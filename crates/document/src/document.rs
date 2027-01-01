@@ -12,7 +12,7 @@ pub use tables::TypedHeaders;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use moved_formulas::with_new_formulas;
+use moved_formulas::{formulas_of, with_new_formulas};
 use on_demand_move::follow_family;
 
 use crate::formula::{Formula, FormulaReferences};
@@ -868,6 +868,17 @@ impl Document {
         &mut self,
         change: &FormulaRewrite<'_>,
     ) -> Result<ObjectChanges, ObjectRefusal> {
+        self.change_older_formulas(&ObjectChanges::default(), change)
+    }
+
+    /// `before` has the objects as they were before the change that gave the new name. A text
+    /// that came with that change is right already: when two columns trade their names, it
+    /// would get the wrong one.
+    fn change_older_formulas(
+        &mut self,
+        before: &ObjectChanges,
+        change: &FormulaRewrite<'_>,
+    ) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         for (scope, object) in self.objects.all() {
             if object.with_formulas(None, &mut Formula::clone).is_none() {
@@ -875,8 +886,24 @@ impl Document {
             }
 
             let key = ObjectKey::of(object, scope);
-            let after = with_new_formulas(object, None, &mut |formula| change(formula.as_str()))
-                .ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
+            let older = match before.get(&key) {
+                Some(None) => continue,
+                Some(Some(old)) => Some(formulas_of(old)),
+                None => None,
+            };
+            let mut places = 0..;
+            let after = with_new_formulas(object, None, &mut |formula| {
+                let place = places.next();
+                let stood_here = older.as_ref().is_none_or(|older| {
+                    place.and_then(|place: usize| older.get(place)) == Some(formula)
+                });
+                if stood_here {
+                    change(formula.as_str())
+                } else {
+                    formula.as_str().to_owned()
+                }
+            })
+            .ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
             if after != **object {
                 changes.push(key, Some(after.into()));
             }
@@ -885,15 +912,17 @@ impl Document {
         Ok(self.objects.apply(changes))
     }
 
-    /// As [`Self::change_formulas`]. What undoes it leaves the other fields alone.
+    /// As [`Self::change_formulas`], after the change that `undo` takes back. Texts that came
+    /// with it stay. What undoes this leaves the other fields alone.
     pub fn change_formulas_by_field(
         &mut self,
+        undo: &DocumentChanges,
         change: &FormulaRewrite<'_>,
     ) -> Result<Vec<ObjectPatch>, ObjectRefusal> {
-        let mut undo = self.change_formulas(change)?;
-        let keys = undo.iter().map(|(key, _)| key.clone()).collect();
+        let mut older = self.change_older_formulas(&undo.objects_before(), change)?;
+        let keys = older.iter().map(|(key, _)| key.clone()).collect();
 
-        Ok(self.patches_back(&mut undo, keys))
+        Ok(self.patches_back(&mut older, keys))
     }
 
     fn object_after<'d>(

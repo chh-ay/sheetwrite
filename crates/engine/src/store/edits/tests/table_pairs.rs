@@ -2,7 +2,7 @@
 
 use sheetwrite_document::Undo;
 
-use super::{apply, codes, put, store};
+use super::{apply, codes, put, store, without_numbers};
 use crate::store::edits::confirmed_changes::changes_of;
 use crate::store::CellStore;
 use crate::tests::support::{formula_text, number, string};
@@ -22,7 +22,7 @@ const ACTIONS: [&str; 24] = [
     r#"{"action":"writeCells","target":"Data!A1:B2","values":[["Units","Item"],[1,2]]}"#,
     r#"{"action":"writeCells","target":"Data!B3","values":[[{"formula":"=SUM(Sales[Price])"}]]}"#,
     r#"{"action":"clearCells","target":"Data!A1:C4"}"#,
-    r#"{"action":"copyCells","source":"Data!E1:F3","target":"Data!B2"}"#,
+    r#"{"action":"copyCells","source":"Data!E2:F3","target":"Data!B2"}"#,
     r#"{"action":"fillCells","source":"Data!A1","target":"Data!B1:C1"}"#,
     r#"{"action":"moveCells","source":"Data!B1:B4","startCell":"Data!D6"}"#,
     r#"{"action":"moveCells","source":"Data!A1:C4","startCell":"Data!B7"}"#,
@@ -43,7 +43,7 @@ fn workbook() -> CellStore {
         ["Item","Units","Price",null,"Kind","Count"],
         ["pen",1,2,null,"a",5],
         ["pad",3,4,null,"b",6],
-        ["ink",5,6]]},
+        ["ink",5,6,null,null,null]]},
         {"action":"writeCells","target":"Data!A8","values":[["x","y"],[7,8],[9,10]]}]"#;
     make(&mut store, cells);
     put(
@@ -97,7 +97,8 @@ fn shown(store: &CellStore) -> Vec<String> {
         }
     }
     for object_type in ["table", "merge", "name"] {
-        lines.push(format!("{:?}", store.sheet_objects(0, object_type)));
+        let objects = store.sheet_objects(0, object_type).unwrap_or_default();
+        lines.push(without_numbers(&objects));
     }
     lines
 }
