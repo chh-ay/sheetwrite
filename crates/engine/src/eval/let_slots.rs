@@ -63,35 +63,33 @@ fn let_resolvable(arguments: &[Ast], names: NameScope<'_>, as_value: bool) -> bo
             .iter()
             .all(|argument| !ast_contains_runtime_ref(argument, names))
         && lets_have_scalar_bindings(arguments, names)
-        && let_reads_values(arguments, as_value, &mut Vec::new(), names)
+        && let_reads_values(arguments, as_value, &[], names)
 }
 
 /// Whether each use of a name that may be a cell, such as `x` in `LET(x,IF(A1>0,B1,C1),x*2)`, reads
-/// its value. `ROW(x)` and `COUNTA(x)` read the cell. `cells` has the names of the enclosing LETs.
+/// its value. `ROW(x)` and `COUNTA(x)` read the cell. `enclosing` has such names of the LETs around.
 fn let_reads_values(
     arguments: &[Ast],
     as_value: bool,
-    cells: &mut Vec<String>,
+    enclosing: &[&str],
     names: NameScope<'_>,
 ) -> bool {
-    let enclosing = cells.len();
+    let mut cells = enclosing.to_vec();
     let (pairs, result) = arguments.as_chunks::<2>();
     for [name, expression] in pairs {
-        if !reads_values(expression, true, cells, names) {
+        if !reads_values(expression, true, &cells, names) {
             return false;
         }
 
         let may_be_cell =
-            can_be_reference(expression, names) || !reads_values(expression, false, cells, names);
+            can_be_reference(expression, names) || !reads_values(expression, false, &cells, names);
         if let (true, Ast::Name(text)) = (may_be_cell, name) {
-            cells.push(text.to_string());
+            cells.push(text);
         }
     }
-    let reads = result
+    result
         .iter()
-        .all(|expression| reads_values(expression, as_value, cells, names));
-    cells.truncate(enclosing);
-    reads
+        .all(|expression| reads_values(expression, as_value, &cells, names))
 }
 
 /// `as_value` when only the value of `ast` counts where it stands.
@@ -99,7 +97,7 @@ fn let_reads_values(
     clippy::wildcard_enum_match_arm,
     reason = "every other node takes the values of its children"
 )]
-fn reads_values(ast: &Ast, as_value: bool, cells: &mut Vec<String>, names: NameScope<'_>) -> bool {
+fn reads_values(ast: &Ast, as_value: bool, cells: &[&str], names: NameScope<'_>) -> bool {
     match ast {
         Ast::Name(used) => as_value || !cells.iter().any(|cell| cell.eq_ignore_ascii_case(used)),
         Ast::Func(Func::Let, arguments, _) => let_reads_values(arguments, as_value, cells, names),
