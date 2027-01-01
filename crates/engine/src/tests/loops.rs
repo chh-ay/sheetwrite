@@ -901,6 +901,73 @@ fn a_ring_through_sizes_is_a_loop_only_if_it_stays_closed() {
     }
 }
 
+/// What D1 and H1 and the cells below them show, and the cells of each loop.
+fn rings_shown(store: &mut CellStore, sheet: u32) -> Shown {
+    let cells = (0..60).flat_map(|row| [(row, 3), (row, 7)]);
+    let values = cells.map(|(row, column)| shown(store, sheet, row, column));
+    Shown {
+        values: values.collect(),
+        loops: store.circular_references(),
+    }
+}
+
+/// A ring can have more than one state of rest, and can need more rounds than it gets.
+/// An edited sheet shows what the same sheet shows when it's entered at once.
+#[test]
+fn an_edited_ring_rests_where_a_new_one_does() {
+    // With 1 in A1, both have 3 rows and would keep them.
+    let with_two_rests = [
+        (0, 3, "=SEQUENCE(IF(A1=1,3,IF(H3<>\"\",3,1)))"),
+        (0, 7, "=SEQUENCE(IF(D3=\"\",1,3))"),
+    ];
+    // D1 loses a row in each round, as many as A1 says.
+    let with_a_late_rest = [
+        (0, 3, "=SEQUENCE(1+MAX(0,MIN(A1,48-COUNT(H2:H60))))"),
+        (0, 7, "=SEQUENCE(50-COUNT(D2:D40))"),
+    ];
+    let entered = |formulas: &[TypedCell], step: usize, first: u32| {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(8, 60);
+        store.set_number(sheet, 0, 0, f64::from(first), 0);
+        for cells in formulas.chunks(step) {
+            enter(&mut store, sheet, cells);
+        }
+        (store, sheet)
+    };
+
+    let mut are_loops = Vec::new();
+    for formulas in [with_two_rests, with_a_late_rest] {
+        for last in 0..15 {
+            let (mut new, sheet) = entered(&formulas, 2, last);
+            let expected = rings_shown(&mut new, sheet);
+            are_loops.push(!expected.loops.is_empty());
+            for (typed, first) in orders(&formulas)
+                .into_iter()
+                .flat_map(|typed| [0, 1, 5, 14].map(|first| (typed.clone(), first)))
+            {
+                let (mut store, edited) = entered(&typed, 1, first);
+                store.set_number(edited, 0, 0, f64::from(last), 0);
+                store.commit_sources();
+                let after_number = rings_shown(&mut store, edited);
+                assert_eq!(
+                    after_number, expected,
+                    "A1 from {first} to {last}: {typed:?}"
+                );
+
+                let (row, column, _) = typed[0];
+                store.set_number(edited, row, column, 2.0, 0);
+                store.commit_sources();
+                enter(&mut store, edited, &typed[..1]);
+                let typed_again = rings_shown(&mut store, edited);
+                assert_eq!(typed_again, expected, "{last}, typed again: {typed:?}");
+            }
+        }
+    }
+    let late = &are_loops[15..];
+    assert!(!late[1] && late[14], "the limit lies between: {late:?}");
+    assert_eq!(are_loops[..15], [false; 15]);
+}
+
 /// C4 and E6 iterate and read all other formulas. E9 reads C6 before C6 has
 /// joined that loop, and the text in F7 reaches C6 only later.
 #[test]

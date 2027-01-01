@@ -85,7 +85,9 @@ impl CellStore {
             formula.is_some_and(FormulaEntry::reads_at_runtime)
         };
         outside.extend(affected.ids().filter(chooses_reads));
-        let joined = self.leads_to_a_spill(outside, &spills, &mut |_| Vec::new());
+        let spill_pass = results.spill_pass();
+        let mut reached_by = |id: FormulaId| self.readers_within_reach(id, spill_pass);
+        let joined = self.leads_to_a_spill(outside, &spills, &mut reached_by);
         affected.extend(joined.iter().flat_map(FormulaWork::ids));
     }
 
@@ -190,7 +192,7 @@ impl CellStore {
         }
     }
 
-    /// What reads `id`, or a cell that its spill fills or wants.
+    /// What reads `id`, or a cell that its spill fills, wants, or could fill.
     fn readers_of_areas(&self, id: FormulaId, spill_pass: &mut SpillPass) -> Vec<FormulaId> {
         let own = self.formula_slots.location(id);
         let attempt = own.and_then(|key| {
@@ -204,7 +206,14 @@ impl CellStore {
             self.fillable_cells(id),
         ];
         let cells = areas.map(|area| cells_in(area.as_slice())).concat();
-        self.readers_of(&cells, spill_pass)
+        let mut readers = self.readers_of(&cells, spill_pass);
+        let within_reach = self.readers_within_reach(id, spill_pass);
+        if !within_reach.is_empty() {
+            readers.extend(within_reach);
+            sort_by_key96(&mut readers, |&reader| self.key_of(reader));
+            readers.dedup();
+        }
+        readers
     }
 
     /// Whether the cells that a spill fills or wants lead back to it, by what the
@@ -234,7 +243,9 @@ impl CellStore {
         let mut choosers_of = |id: FormulaId| {
             let own = self.formula_slots.location(id).map(CellRange::of_cell);
             let area = self.held_cells(id).or(own);
-            spill_pass.choosers_of_area(area)
+            let mut readers = spill_pass.choosers_of_area(area);
+            readers.extend(self.readers_within_reach(id, spill_pass));
+            readers
         };
         if self
             .leads_to_a_spill(first, &reached, &mut choosers_of)

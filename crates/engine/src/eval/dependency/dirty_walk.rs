@@ -104,6 +104,26 @@ pub(in crate::eval) fn what_leads_to_a_spill(
     })
 }
 
+/// The formulas that read a cell of `area` directly.
+pub(in crate::eval) fn readers_of_area(
+    sheets: &[SheetData],
+    slots: &FormulaStore,
+    index: &DepIndex,
+    area: CellRange,
+) -> FormulaWork {
+    with_group_marks(index, |fired| {
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
+        let rect = DirtyRect {
+            row_start: area.row_start,
+            col_start: area.col_start,
+            row_end: area.row_end,
+            col_end: area.col_end,
+        };
+        walk.readers_of_cells_in(area.sheet, rect);
+        walk.affected
+    })
+}
+
 /// Whether a walk goes on from the cells that a formula's spill fills.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FilledCells {
@@ -169,16 +189,24 @@ impl<'a> DirtyWalk<'a> {
             row_end: spill.row_end,
             col_end: spill.col_end,
         };
+        self.readers_of_cells_in(formula.sheet, filled);
+    }
+
+    /// Selects the readers of the cells in `rect`, cell by cell or through all that is
+    /// read, whichever is less.
+    fn readers_of_cells_in(&mut self, sheet: SheetHandle, rect: DirtyRect) {
         let sources = self.index.exact_sources + self.index.range_groups.len();
-        if spill.cells() > sources {
-            self.readers_in(formula.sheet, &|area| filled.intersects(area));
+        let rows = u64::from(rect.row_end - rect.row_start) + 1;
+        let columns = u64::from(rect.col_end - rect.col_start) + 1;
+        if rows * columns > sources as u64 {
+            self.readers_in(sheet, &|area| rect.intersects(area));
             return;
         }
-        let columns = spill.anchor.1..=spill.col_end;
-        let cells = (spill.anchor.0..=spill.row_end)
-            .flat_map(|row| columns.clone().map(move |column| (row, column)));
+        let in_row = rect.col_start..=rect.col_end;
+        let cells = (rect.row_start..=rect.row_end)
+            .flat_map(|row| in_row.clone().map(move |column| (row, column)));
         for cell in cells {
-            self.readers(AbsCellKey::from_local(formula.sheet, cell));
+            self.readers(AbsCellKey::from_local(sheet, cell));
         }
     }
 
