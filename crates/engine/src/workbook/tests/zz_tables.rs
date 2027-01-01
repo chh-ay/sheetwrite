@@ -517,6 +517,85 @@ fn zz_whole_table_of_others() {
     }
 }
 
+/// Harder renames. `mine` are my edits, one step each; `theirs` come after them, and `late`
+/// between my undo and my redo.
+#[test]
+fn zz_names_traded() {
+    let told = |workbook: &Workbook| {
+        let store = workbook.store();
+        let mut all = Vec::new();
+        for row in 0..ROWS {
+            for column in 0..COLUMNS {
+                let formula = formula_text(store, 0, row, column);
+                if !formula.is_empty() {
+                    all.push(format!("{formula} -> {}", value(store, 0, row, column)));
+                }
+            }
+        }
+        all.join("  ;  ")
+    };
+    let table = |id: &str, name: &str| format!(r#"{{"action":"setObject","sheetName":"Data","type":"table","id":"{id}","object":{{"name":"{name}"}}}}"#);
+    let other = r#"{"type":"table","sheetId":"s1","put":{"id":"t2","name":"Rates","area":"A13:B15","columns":[{"id":"k","name":"Low"},{"id":"l","name":"High"}]}}"#;
+    let defined = r#"{"type":"name","put":{"id":"d1","name":"Total","target":{"formula":"=SUM(Sales[Units])"}}}"#;
+    let delete = |target: &str| format!(r#"{{"action":"deleteCells","target":"Data!{target}"}}"#);
+    let head = |cell: &str, text: &str| format!(r#"{{"action":"writeCells","target":"Data!{cell}","values":"{text}"}}"#);
+    let trade = format!("{},{},{}", table("t1", "Spare"), table("t2", "Sales"), table("t1", "Rates"));
+    for (name, mine, theirs, late) in [
+        ("names traded", vec![delete("B:B")], trade.clone(), String::new()),
+        ("names traded, column C", vec![delete("C:C")], trade.clone(), String::new()),
+        ("old name to another table", vec![delete("B:B")], format!("{},{}", table("t1", "Orders"), table("t2", "Sales")), String::new()),
+        ("renamed between undo and redo", vec![delete("B:B")], String::new(), table("t1", "Orders")),
+        ("renamed before the undo and before the redo", vec![delete("B:B")], table("t1", "Orders"), table("t1", "Again")),
+        ("two edits of mine, then renamed", vec![delete("B:B"), delete("5:5")], table("t1", "Orders"), String::new()),
+        ("two edits of mine, renamed late", vec![delete("B:B"), delete("5:5")], String::new(), table("t1", "Orders")),
+        ("I rename too", vec![table("t1", "Mine"), delete("B:B")], table("t1", "Theirs"), String::new()),
+        ("only I rename", vec![table("t1", "Mine"), delete("B:B")], String::new(), String::new()),
+        ("columns traded", vec![delete("A:A")], format!("{},{},{}", head("A3", "Spare"), head("B3", "Units"), head("A3", "Price")), String::new()),
+        ("columns traded, row deleted", vec![delete("1:1")], format!("{},{},{}", head("B2", "Spare"), head("C2", "Units"), head("B2", "Price")), String::new()),
+        ("column renamed, row deleted", vec![delete("1:1")], head("B2", "Count"), String::new()),
+        ("defined name renamed, its table column deleted", vec![delete("B:B")], r#"{"action":"setObject","type":"name","id":"d1","object":{"name":"Summe"}}"#.to_owned(), String::new()),
+        ("defined name renamed, row with the formula deleted", vec![delete("9:9")], r#"{"action":"setObject","type":"name","id":"d1","object":{"name":"Summe"}}"#.to_owned(), String::new()),
+        ("table renamed, what the defined name reads", vec![delete("B:B")], table("t1", "Orders"), String::new()),
+    ] {
+        let begin = || {
+            let mut own = start(&[other.to_owned(), defined.to_owned()]);
+            write(&mut own, "Data!H5:H9", r#"[[{"formula":"=SUM(Rates[High])"}],[{"formula":"=Total"}],[{"formula":"=COUNTA(Rates)"}],[{"formula":"=SUM(Sales[Price])"}],[{"formula":"=Total+B4"}]]"#);
+            for one in &mine {
+                let made = edit(&mut own, one, false).0;
+                assert_eq!(made.status, EditStatus::Changed, "{name} {one} {:?}", codes(&made));
+            }
+            own
+        };
+        let mut own = begin();
+        println!("TRADE {name}\n  mine   {}", told(&own));
+        if !theirs.is_empty() {
+            let (_, reply) = sent(begin(), &theirs, false);
+            let Some(reply) = reply else { println!("  REFUSED"); continue };
+            own.make_confirmed(reply).unwrap();
+            println!("  theirs {}", told(&own));
+        }
+        for _ in &mine {
+            let undone = own.undo(&UndoOptions::default());
+            println!("  undo {:?} {:?} {}", undone.status, codes(&undone), told(&own));
+        }
+        if !late.is_empty() {
+            let mut copy = begin();
+            if !theirs.is_empty() { let (_, reply) = sent(begin(), &theirs, false); copy.make_confirmed(reply.unwrap()).unwrap(); }
+            for _ in &mine { copy.undo(&UndoOptions::default()); }
+            let (_, reply) = sent(copy, &late, false);
+            let Some(reply) = reply else { println!("  LATE REFUSED"); continue };
+            own.make_confirmed(reply).unwrap();
+            println!("  late   {}", told(&own));
+        }
+        for _ in &mine {
+            let redone = own.redo(&UndoOptions::default());
+            println!("  redo {:?} {:?} {}", redone.status, codes(&redone), told(&own));
+        }
+        for _ in &mine { own.undo(&UndoOptions::default()); }
+        println!("  again  {}", told(&own));
+    }
+}
+
 /// Every formula beside a renamed table, after each step.
 #[test]
 fn zz_renamed_beside_a_deletion() {
@@ -536,7 +615,7 @@ fn zz_renamed_beside_a_deletion() {
     for theirs in [
         r#"{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{"name":"Orders"}}"#,
         r#"{"action":"writeCells","target":"Data!HEAD","values":"Count"}"#,
-        r#"{"action":"renameSheet","sheetName":"Data","name":"Facts"}"#,
+        r#"{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{"name":"Units"}}"#,
     ] {
     for mine in ["Data!A:A", "Data!B:B", "Data!C:C", "Data!D:D", "Data!5:5", "Data!7:7", "Data!1:1"] {
         // The header of `Units`, where my deletion has left it.
