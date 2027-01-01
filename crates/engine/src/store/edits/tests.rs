@@ -3,7 +3,7 @@
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
     apply_edits, check_edits, edits_from_json, from_json, CellInput, Change, DocumentChanges, Edit,
-    EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, Permissions, ProblemCode,
+    EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, NewIds, Permissions, ProblemCode,
     RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, TriedCell, UndoList,
 };
 
@@ -19,10 +19,20 @@ use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 mod any_edit;
 mod copies;
 mod fills;
+mod header_names;
 mod locks;
 mod moves;
+mod new_tables;
+mod object_edits;
 mod past_the_end;
 mod pasted_texts;
+mod query_results;
+mod signed_texts;
+mod table_pairs;
+mod table_rows;
+mod tables;
+mod tables_to_cells;
+mod writes_under_merges;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;
@@ -74,6 +84,7 @@ fn put(store: &mut CellStore, objects: &[(&str, &str)]) {
 /// Opens the store without permissions.
 fn open<T>(
     store: &mut CellStore,
+    new_ids: &NewIds,
     then: impl FnOnce(OpenWorkbook<'_>) -> T,
 ) -> (T, Option<MadeEdit>) {
     let permissions = Permissions::new(Vec::new()).unwrap();
@@ -81,9 +92,9 @@ fn open<T>(
     let read_typing = |locale: &str| numbers.text_reader(locale).boxed();
     let mut made = None;
     let answer = then(OpenWorkbook::new(
-        store,
-        WholeEdit::New,
+        store.changes_in_steps(WholeEdit::New(new_ids)),
         &permissions,
+        new_ids,
         &read_typing,
         &mut made,
     ));
@@ -92,19 +103,35 @@ fn open<T>(
 
 fn check(store: &mut CellStore, edits: &str) -> EditResult {
     let list = edits_from_json(edits).unwrap();
-    let (result, made) = open(store, |workbook| {
+    let (result, made) = open(store, &NewIds::new(1), |workbook| {
         check_edits(list, workbook, &EditOptions::default())
     });
     assert!(made.is_none());
     without_fault(result)
 }
 
-pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
-    apply_list(store, edits_from_json(edits).unwrap())
+pub(crate) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
+    apply_with_ids(store, edits, &NewIds::new(1))
+}
+
+pub(super) fn apply_with_ids(
+    store: &mut CellStore,
+    edits: &str,
+    new_ids: &NewIds,
+) -> (EditResult, Option<MadeEdit>) {
+    make_list(store, edits_from_json(edits).unwrap(), new_ids)
 }
 
 fn apply_list(store: &mut CellStore, list: Vec<Edit>) -> (EditResult, Option<MadeEdit>) {
-    open(store, |workbook| {
+    make_list(store, list, &NewIds::new(1))
+}
+
+fn make_list(
+    store: &mut CellStore,
+    list: Vec<Edit>,
+    new_ids: &NewIds,
+) -> (EditResult, Option<MadeEdit>) {
+    open(store, new_ids, |workbook| {
         without_fault(apply_edits(list, workbook, &EditOptions::default()))
     })
 }
@@ -115,6 +142,15 @@ fn without_fault(result: EditResult) -> EditResult {
     let fault = problems.find(|problem| problem.code == ProblemCode::InternalFault);
     assert!(fault.is_none(), "{fault:?}");
     result
+}
+
+/// Objects without what tables remember of removed columns, which an undo leaves as it is.
+fn without_numbers(objects: &str) -> String {
+    let mut parts = objects.split(r#","lastRemovedNumber":"#);
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |start, rest| {
+        start + rest.trim_start_matches(|digit: char| digit.is_ascii_digit())
+    })
 }
 
 fn write(target: &str, values: &str) -> String {
@@ -405,7 +441,7 @@ fn a_lock_follows_the_sheet_that_it_reads() {
     assert!(store.remove_sheet(status));
     assert!(ranges(&store).contains("=#REF!"), "{}", ranges(&store));
     assert_eq!(locked_rows(&mut store), [true, true], "removed");
-    let undo = store.take_moved_objects().unwrap();
+    let undo = store.take_side_effects().unwrap();
     assert!(undo.contains("'New status'!$A1="), "{undo}");
 }
 
@@ -607,7 +643,7 @@ fn value_in_view(mut store: CellStore, rule: &Formula, tried: &[TriedCell<'_>]) 
         col: Col::new(1).unwrap(),
     };
 
-    let (found, _) = open(&mut store, |workbook| {
+    let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
         workbook.rule_values(&sheet_id, rule, first_cell, tried)
     });
     let held = store.get_cell(0, 3, 1);
@@ -637,7 +673,7 @@ fn a_list_follows_the_cell_and_compares_texts() {
             .collect();
         let sheet_id = SheetId::new("s1").unwrap();
         let list = Formula::new(source).unwrap();
-        let (found, _) = open(&mut store, |workbook| {
+        let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
             workbook.list_answers(&sheet_id, &list, CellPos::A1, &tried)
         });
         found
@@ -704,7 +740,7 @@ fn a_list_with_a_relative_column_differs_by_column() {
         },
         value: CellInput::Text(text.into()),
     });
-    let (found, _) = open(&mut store, |workbook| {
+    let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
         workbook.list_answers(&sheet_id, &source, CellPos::A1, &tried)
     });
 
@@ -762,7 +798,7 @@ fn nothing_is_written_into_a_pivot() {
 
 /// What isn't loaded and what is empty are two answers.
 #[test]
-fn a_cell_that_is_not_loaded_holds_nothing_we_know() {
+fn a_cell_that_is_not_loaded_is_not_taken_for_an_empty_one() {
     let (columns, rows) = size();
     let mut unloaded = CellStore::new();
     let sheet = unloaded
@@ -776,8 +812,7 @@ fn a_cell_that_is_not_loaded_holds_nothing_we_know() {
         area: Area::new(CellPos::A1, CellPos::A1),
     };
     for (mut store, is_known) in [(unloaded, false), (empty, true)] {
-        open(&mut store, |workbook| {
-            assert_eq!(workbook.is_blank(&cells), is_known);
+        open(&mut store, &NewIds::new(1), |workbook| {
             assert_eq!(workbook.cells_not_loaded(&cells).is_none(), is_known);
         });
     }

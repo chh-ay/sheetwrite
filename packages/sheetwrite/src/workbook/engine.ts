@@ -4,6 +4,7 @@ import {
   createEngineFromModule,
   type EngineInstance,
   type GridReader,
+  type NumberFormatter,
 } from "@sheetwrite/wasm";
 
 import type { Edit } from "#workbook/edit";
@@ -13,6 +14,16 @@ import type { EditOptions, EditResult } from "#workbook/types";
 /** Keeps the texts of one grid's numbers from a frame to the next. */
 export type { GridReader };
 
+/** One entry for each number. An empty locale is US English. */
+export interface NumbersToShorten {
+  readonly numbers: number[];
+  readonly locales: string[];
+  readonly places: number[];
+}
+
+/** The engine's name for the format General. */
+const GENERAL = "";
+
 /** Compiling takes longer than all else when a workbook opens, so a page does it once. */
 let compiledEngine: Promise<WebAssembly.Module> | undefined;
 
@@ -20,6 +31,10 @@ let compiledEngine: Promise<WebAssembly.Module> | undefined;
 export class Engine {
   readonly #instance: EngineInstance;
   readonly store: CellStore;
+  #formatter: NumberFormatter | undefined;
+  /** The engine's numbers for the sheets, by their ids. */
+  readonly #sheets = new Map<string, number>();
+  readonly #merges = new Map<string, { json: string; areas: readonly string[] }>();
 
   private constructor(instance: EngineInstance) {
     this.#instance = instance;
@@ -38,9 +53,19 @@ export class Engine {
 
   addSheet({ id, name, rowCount, columnCount }: Sheet): void {
     const sheet = this.store.addSheet(columnCount, rowCount);
+    this.#sheets.set(id, sheet);
     if (!this.store.setSheetName(sheet, id, name)) {
       throw new Error(`The engine refused a sheet with the name ${name}.`);
     }
+  }
+
+  /** Inserted rows and columns make a sheet larger. */
+  withSize(sheet: Sheet): Sheet {
+    const number = this.#sheets.get(sheet.id);
+    if (number === undefined) return sheet;
+    const [rowCount, columnCount] = [this.store.rowCount(number), this.store.colCount(number)];
+    const isSame = rowCount === sheet.rowCount && columnCount === sheet.columnCount;
+    return isSame ? sheet : { ...sheet, rowCount, columnCount };
   }
 
   edit(edits: readonly Edit[], options: EditOptions, blocks: Uint8Array[]): EditResult {
@@ -57,6 +82,40 @@ export class Engine {
     return JSON.parse(this.store.undo("{}"));
   }
 
+  redo(): EditResult {
+    return JSON.parse(this.store.redo("{}"));
+  }
+
+  /**
+   * The addresses of a sheet's merged cells, such as `C3:D5`. While they're the same, so is the
+   * list: with thousands of them, taking it apart costs more than a typed number.
+   */
+  mergesOf(sheetId: string): readonly string[] {
+    const sheet = this.#sheets.get(sheetId);
+    const json = (sheet !== undefined && this.store.sheetObjects(sheet, "merge")) || "[]";
+    const last = this.#merges.get(sheetId);
+    if (last?.json === json) return last.areas;
+
+    const merges: { readonly area: string }[] = JSON.parse(json);
+    const areas = merges.map(({ area }) => area);
+    this.#merges.set(sheetId, { json, areas });
+    return areas;
+  }
+
+  /**
+   * The first row, first column, last row and last column of the filled block around a cell, or
+   * nothing if the cell is empty.
+   */
+  currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
+    const sheet = this.#sheets.get(sheetId);
+    if (sheet === undefined) return [];
+
+    const cell = this.store.getCell(sheet, row, column);
+    const isEmpty = cell.kind === KIND_EMPTY;
+    cell.free();
+    return isEmpty ? [] : this.store.currentRegion(sheet, row, column);
+  }
+
   openReader(): GridReader {
     return new this.#instance.GridReader();
   }
@@ -66,11 +125,30 @@ export class Engine {
     return this.store.view(reader, sheetId, parts, NO_THEME);
   }
 
+  /** General numbers, each with at most so many characters besides its minus sign. `#` has no room. */
+  shortenNumbers({ numbers, locales, places }: NumbersToShorten): string[] {
+    this.#formatter ??= new this.#instance.NumberFormatter();
+    const tags = [...new Set(locales)];
+    const packed = this.#formatter.showNumbers(
+      numbers,
+      locales.map((locale) => tags.indexOf(locale)),
+      tags.flatMap((tag) => [GENERAL, tag]),
+      places,
+    );
+    const ends = new Uint32Array(packed.buffer, packed.byteOffset, numbers.length);
+    const texts = new TextDecoder().decode(packed.subarray(ends.byteLength + numbers.length));
+    return Array.from(ends, (end, index) => texts.slice(index === 0 ? 0 : ends[index - 1], end));
+  }
+
   close(): void {
+    this.#formatter?.free();
     this.store.free();
     this.#instance.retire();
   }
 }
+
+/** The engine's number for a cell without a value. */
+const KIND_EMPTY = 0;
 
 /** Colors by a place in the theme aren't drawn yet. */
 const NO_THEME = new Uint32Array(0);

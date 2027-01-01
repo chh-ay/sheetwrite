@@ -384,8 +384,13 @@ impl DepIndex {
             bands[from..]
                 .iter()
                 .take_while(move |stored| stored.band <= band_of(rect.row_end))
-                .flat_map(ExactBand::edges)
-                .filter(move |&(row, _)| (rect.row_start..=rect.row_end).contains(&row))
+                .flat_map(move |band| {
+                    let sources = &band.sources;
+                    let first = sources.partition_point(|&(row, _)| row < rect.row_start);
+                    (first..sources.len())
+                        .map(|source| (sources[source].0, band.readers_at(source)))
+                        .take_while(move |&(row, _)| row <= rect.row_end)
+                })
                 .map(move |(row, readers)| {
                     (AbsCellKey::from_local(sheet, (row, column.column)), readers)
                 })

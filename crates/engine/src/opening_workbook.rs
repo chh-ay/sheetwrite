@@ -1,7 +1,8 @@
 //! A workbook on its way in from a file, before anybody can edit it.
 
-use sheetwrite_document::{DocumentChanges, DocumentRefusal, MadeBy};
+use sheetwrite_document::{DocumentChanges, DocumentRefusal, MadeBy, NewIds};
 
+use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 use crate::workbook::Workbook;
 
@@ -25,12 +26,13 @@ impl OpeningWorkbook {
     ///
     /// Why the document can't hold it. There is no workbook then.
     pub fn with_document(mut self, changes: DocumentChanges) -> Result<Self, DocumentRefusal> {
-        self.store.change_document(changes, MadeBy::ThisPerson)?;
+        self.store
+            .change_document(changes, MadeBy::ThisPerson, WithoutTable::ItsCells)?;
         Ok(self)
     }
 
     #[must_use]
-    pub fn finish(self) -> Workbook {
-        Workbook::new(self.store)
+    pub fn finish(self, new_ids: NewIds) -> Workbook {
+        Workbook::new(self.store, new_ids)
     }
 }

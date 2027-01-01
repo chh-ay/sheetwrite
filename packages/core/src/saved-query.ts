@@ -3,6 +3,7 @@
 // references, types, predicate trees) are checked by the Rust query engine
 // when `@sheetwrite/queries` defines or refreshes a query.
 
+import { formulaNameKey } from "./name-key.js";
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import type { SavedQuery, SavedQuerySource } from "./types/query.js";
 import {
@@ -265,7 +266,7 @@ function validate_query_structure(
     }
     indexes.set(query.id, index);
 
-    const name = query.name.normalize("NFC").toLowerCase();
+    const name = formulaNameKey(query.name);
     if (names.has(name)) {
       invalid(
         issues,

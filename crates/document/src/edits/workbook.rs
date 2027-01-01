@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use sheetwrite_base::{Area, Axis, CellError, CellPos, LineShift, Lines, PartShift};
 
 use crate::block_area::area_of_block;
+use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::{ChangeRefusal, MoveChange};
 use crate::document::RowsToRemove;
@@ -15,6 +16,7 @@ use crate::edits::locks::opened_cells::Compared;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
@@ -24,7 +26,7 @@ use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
-use crate::validation_rule::ValidationRule;
+use crate::undo_step::table_names::{NewNames, SavedTables};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoCells {
@@ -133,6 +135,15 @@ pub struct CopiedCells {
     pub column_styles: Vec<u32>,
 }
 
+/// What somebody should know about a cell that took a text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryNote {
+    /// The number can't hold all digits that the text has before its decimal point.
+    LostDigits,
+    /// It looks like a phone number, `+49-170-1234567`, and became a formula.
+    LikeASum,
+}
+
 /// Cells in which a typed text makes the same.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypedCells {
@@ -140,8 +151,7 @@ pub struct TypedCells {
     pub input: CellInput<'static>,
     /// The number of the format that shows it as typed. `None` keeps the cells' own.
     pub style: Option<u32>,
-    /// The number can't hold all digits of the text.
-    pub loses_digits: bool,
+    pub note: Option<EntryNote>,
 }
 
 /// The formats that come along with texts from another program.
@@ -160,8 +170,8 @@ pub struct ReadTexts {
     /// For the cells that only show an entry as it was written with another format, such as
     /// a date. `None` leaves a cell alone.
     pub styles: Option<StyleRuns>,
-    /// The cells whose number can't hold all digits of its text, down each column.
-    pub digits_lost: Vec<Area>,
+    /// Down each column.
+    pub noted: Vec<(Area, EntryNote)>,
 }
 
 /// What a fill writes, down one column of its target after the other. `None` is a copy of
@@ -185,6 +195,13 @@ pub enum RuleAnswer {
     Fails,
     /// It depends on a cell that isn't loaded from the data source.
     NotLoaded,
+}
+
+#[derive(Debug)]
+pub struct FinishedEdit {
+    pub local_revision: u32,
+    /// Those that changed, as they are now.
+    pub changed_objects: ObjectChanges,
 }
 
 /// Why rows can't be sorted.
@@ -272,11 +289,48 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// Why there are no cells to edit.
     fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells>;
 
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
+
+    fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
+
+    /// On whichever sheet it is.
+    fn table_with_id(&self, table_id: &ObjectId) -> Option<(EditedSheet, Table)>;
+
+    /// Another one each time.
+    fn new_object_id(&self) -> ObjectId;
+
     /// Those with a cell in one of the areas.
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule>;
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject>;
 
     /// Those with a cell in one of the areas.
     fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table>;
+
+    /// In any letter case, with its sheet.
+    fn table_named(&self, name: &str) -> Option<(EditedSheet, Table)>;
+
+    /// Whether a table or a defined name has it.
+    fn is_table_name_taken(&self, name: &str) -> bool;
+
+    /// Whether these cells of one column show numbers and nothing else but blanks. A date
+    /// isn't a number here, and a blank column has none. The cells are loaded.
+    ///
+    /// # Errors
+    ///
+    /// When their sheet isn't there.
+    fn shows_only_numbers(&self, cells: &SheetArea) -> Result<bool, BlockError>;
+
+    /// The names that these cells give as headers of a table, from left to right: what they
+    /// show, with their number formats. Blank cells give an empty one. The cells are loaded.
+    ///
+    /// # Errors
+    ///
+    /// When there is no memory for them.
+    fn header_texts(&self, cells: &SheetArea) -> Result<Vec<String>, BlockError>;
 
     /// See [`crate::Document::rows_to_remove`].
     fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove;
@@ -324,11 +378,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// nothing we know, so the answer is `false`.
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool;
 
-    /// As [`Self::holds`], for blank cells.
-    fn is_blank(&self, area: &SheetArea) -> bool;
+    /// The first cell, row by row, that holds something itself. What a spill shows isn't
+    /// in the cell. Cells that aren't loaded count as blank.
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos>;
 
-    /// As [`Self::is_blank`], and without a sparkline, a note, a link or a merge that has
-    /// all its cells there.
+    /// Neither content of a cell, nor a sparkline, a note, a link, nor a merge or protected
+    /// range that has all its cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
     /// Whether an object of the type goes with the cells, as [`Objects::go_with`] says.
@@ -453,13 +508,13 @@ pub trait EditableWorkbook: EditedWorkbook {
     /// a lock reads.
     fn note_closed_by_own_move(&mut self, cells: &[SheetArea]);
 
-    /// Keeps all changes with one new revision, which it returns, and as one entry
-    /// of the undo list if they go there.
+    /// Keeps all changes with one new revision, and as one entry of the undo list if they
+    /// go there.
     ///
     /// # Errors
     ///
     /// Why they can't be kept. Then everything is as it was before the first one.
-    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal>
+    fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal>
     where
         Self: Sized;
 
@@ -471,12 +526,9 @@ pub trait EditableWorkbook: EditedWorkbook {
 
 /// A workbook in which edits are taken back.
 pub trait UndoableWorkbook: EditableWorkbook {
-    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
-
     /// The cells that these styles would unlock, or whose hidden formula they would show.
     /// Asked only on a protected sheet.
     fn less_protected_by(&self, sheet_id: &SheetId, styles: &StyleRuns) -> Vec<Area>;
-
     /// Empty when it's gone or on no cells.
     fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea>;
 
@@ -489,6 +541,17 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
     fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
 
+    fn saved_tables(&self) -> SavedTables;
+
+    /// The formula with the new names, all at once. Without a cell, it's the formula of an
+    /// object.
+    fn with_new_names(
+        &self,
+        formula: &str,
+        cell: Option<(&SheetId, CellPos)>,
+        renamed: &[NewNames],
+    ) -> String;
+
     /// As [`crate::undo_step::merges_beside`] says.
     fn merges_beside(&self, moved: &MoveChange) -> Vec<ObjectKey>;
 
@@ -498,4 +561,13 @@ pub trait UndoableWorkbook: EditableWorkbook {
     ///
     /// Why nothing of it was made.
     fn make_undo(&mut self, part: Compared<AllowedUndo>) -> Result<(), ChangeRefusal>;
+
+    /// Names the columns of each table that came back by its header cells, in which somebody
+    /// else can have written since. For the time after the last part: the cells of a table can
+    /// come back in a later part than the table.
+    ///
+    /// # Errors
+    ///
+    /// Why no column got another name.
+    fn name_columns_by_headers(&mut self) -> Result<(), ChangeRefusal>;
 }

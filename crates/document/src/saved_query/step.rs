@@ -1,11 +1,9 @@
-use super::condition::QueryCondition;
+use super::condition::QueryFilter;
 use super::source::{QueryColumnType, COLUMN_COUNT_MAX};
 use crate::chosen::Chosen;
-use crate::column_id::{ColumnId, ColumnName};
+use crate::column_id::{is_a_name, ColumnId, ColumnName};
 use crate::ids::ObjectId;
-use crate::record::{checked_list, choice, one_of, record};
-
-const STEP_COUNT_MAX: usize = 256;
+use crate::record::{checked_list, checked_text, choice, one_of, record, ById, Keyed, ListOrder};
 
 checked_list! {
     QueryColumnIds of ColumnId, up to COLUMN_COUNT_MAX
@@ -131,7 +129,7 @@ record! {
 one_of! {
     QueryStep {
         Select(QueryColumnIds) = "select",
-        Filter(QueryCondition) = "filter",
+        Filter(QueryFilter) = "filter",
         Rename(QueryRenames) = "rename",
         ChangeType(QueryTypeChange) = "changeType",
         Join(QueryJoin) = "join",
@@ -140,11 +138,48 @@ one_of! {
     }
 }
 
-checked_list! {
-    /// In the order they run. The query engine checks that the columns exist.
-    QuerySteps of QueryStep, up to STEP_COUNT_MAX, if |steps: &[QueryStep]| {
-        steps.iter().all(|step| {
-            !matches!(step, QueryStep::Filter(condition) if !condition.fits_in_a_file())
-        })
+checked_text! {
+    /// Its own in the query. It stays when steps are added, moved or removed.
+    QueryStepId: is_a_name
+}
+
+record! {
+    SavedQueryStep {
+        id: QueryStepId = "id",
+        order: ListOrder = "order",
+        step: QueryStep = "step",
+    }
+}
+
+/// In the order they run. The query engine checks that the columns exist.
+pub type QuerySteps = ById<SavedQueryStep>;
+
+impl Keyed for SavedQueryStep {
+    type Key = QueryStepId;
+
+    const COUNT_MAX: usize = 256;
+
+    fn key(&self) -> &QueryStepId {
+        &self.id
+    }
+
+    fn order(&self) -> Option<ListOrder> {
+        Some(self.order)
+    }
+}
+
+impl QuerySteps {
+    /// Of a query that is made as a whole. `None` for too many.
+    #[must_use]
+    pub fn in_this_order(steps: Vec<QueryStep>) -> Option<Self> {
+        let entries = (0..).zip(steps).map(|(index, step)| {
+            Some(SavedQueryStep {
+                id: QueryStepId::new(&(index + 1).to_string())?,
+                order: ListOrder::nth(index),
+                step,
+            })
+        });
+
+        Self::new(entries.collect::<Option<_>>()?)
     }
 }

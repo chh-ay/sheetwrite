@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
-use sheetwrite_document::{FileProblems, ProblemCode};
+use sheetwrite_document::{FileProblems, NameNotes, ProblemCode};
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
 use super::names::{fixed_range, insert_as, report_name, FixedRange};
@@ -141,7 +141,10 @@ impl Linked {
     ) -> Result<(), ImportError> {
         // A formula that reads a sheet that isn't there is `#REF!`, as it is in Excel.
         for sheet in self.workbook.sheets.iter().filter(|sheet| !sheet.is_unread) {
-            if !attach_sheet(&self.name, sheet, store)? {
+            let is_there = store
+                .sheet_called(&format!("[{}]{}", self.name, sheet.name))
+                .is_some();
+            if !is_there && !attach_sheet(&self.name, sheet, store)? {
                 let message = format!(
                     "The saved values of [{}]{} take too much space and were left out.",
                     self.name, sheet.name
@@ -198,7 +201,8 @@ impl Linked {
             last_column.min(cells.n_cols() - 1).max(first_column),
         ];
         let sheet = handle.raw();
-        insert_as(&shown, -1, NameTarget::Range { sheet, corners }, store)
+        let target = NameTarget::Range { sheet, corners };
+        insert_as(&shown, -1, target, NameNotes::default(), store)
     }
 }
 

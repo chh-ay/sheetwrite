@@ -8,15 +8,14 @@ mod refusals;
 use std::io::Cursor;
 
 use sheetwrite_base::{Axis, CellError, CellPos, Lines};
-use sheetwrite_document::{Font, FontName, FontSize, Style};
+use sheetwrite_document::{from_json, Font, FontName, FontSize, Style};
 
 use crate::address::{parse_area, parse_cell};
 use crate::workbook_tests::kept_differently;
 use crate::{
-    ColumnFormula, ColumnTotal, DateSystem, DefinedName, ErrorKind, Limits, LinkedCell, LinkedName,
-    LinkedSheet, LinkedValue, LinkedWorkbook, NewSheet, NewWorkbook, PackageReader, Result,
-    RowSettings, SheetFault, Table, TableColumn, TotalFunction, Visibility, WorkbookReader,
-    WrittenCell, WrittenFormula, WrittenValue,
+    DateSystem, DefinedName, ErrorKind, FileTable, Limits, LinkedCell, LinkedName, LinkedSheet,
+    LinkedValue, LinkedWorkbook, NewSheet, NewWorkbook, ObjectFormula, PackageReader, Result,
+    RowSettings, SheetFault, Visibility, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
 };
 
 /// What a cell shows with this format in a workbook with this usual one.
@@ -71,7 +70,7 @@ fn write_sheet(sheet: &NewSheet, cells: &[WrittenCell<'_>]) -> Result<Vec<u8>> {
 }
 
 fn write_with_tables(
-    tables: &[Table],
+    tables: &[FileTable],
     sheet: &NewSheet,
     cells: &[WrittenCell<'_>],
 ) -> Result<Vec<u8>> {
@@ -285,63 +284,64 @@ fn a_workbook_reads_back_with_its_sheets_names_and_links() {
     assert_eq!(kept_differently(read.problems()), []);
 }
 
-fn column(name: &str, total: Option<ColumnTotal>) -> TableColumn {
-    TableColumn {
-        name: name.to_owned(),
-        calculated: None,
-        total,
-    }
+/// On the first sheet, from the document's JSON without the ids. The writer counts tables and
+/// columns by their places.
+fn table(fields: &str, column_names: &[&str]) -> FileTable {
+    let columns: Vec<_> = (1..)
+        .zip(column_names)
+        .map(|(place, name)| format!(r#"{{"id":"xlsx-table-1-column-{place}","name":{name:?}}}"#))
+        .collect();
+    let json = format!(
+        r#"{{"id":"xlsx-table-1",{fields},"columns":[{}]}}"#,
+        columns.join(",")
+    );
+
+    FileTable::without_formulas(0, from_json(&json).expect(&json))
 }
 
 /// The declaration is taken from the cells, because Excel refuses the workbook where a table says
 /// something else.
 #[test]
 fn a_table_says_of_its_totals_row_what_the_cells_hold() {
-    let own_formula = |text: &str, is_array| {
-        Some(ColumnTotal::Formula(ColumnFormula {
-            text: text.to_owned(),
-            is_array,
-        }))
-    };
     let two = WrittenValue::Number(2.0);
     let total = |text| Some(WrittenFormula::Normal(text));
     let area = parse_area(b"A3").unwrap();
     let array = Some(WrittenFormula::Array { area, text: "X" });
     let cases = [
-        (None, WrittenValue::Blank, None),
+        (None, WrittenValue::Blank, "/>"),
         (
             None,
             WrittenValue::TypedText("Total\n"),
-            Some(ColumnTotal::Label("Total\n".to_owned())),
+            " totalsRowLabel=\"Total_x000A_\"/>",
         ),
-        (None, two, Some(ColumnTotal::Function(TotalFunction::Sum))),
+        (None, two, " totalsRowFunction=\"sum\"/>"),
         (
             total("SUBTOTAL(101,Sales[Net '[EUR']])"),
             two,
-            Some(ColumnTotal::Function(TotalFunction::Average)),
+            " totalsRowFunction=\"average\"/>",
         ),
         (
             total("SUBTOTAL(101,Sales[Other])"),
             two,
-            own_formula("SUBTOTAL(101,Sales[Other])", false),
+            " totalsRowFunction=\"custom\"><totalsRowFormula>SUBTOTAL(101,Sales[Other])</",
         ),
-        (total("1&\"<\""), two, own_formula("1&\"<\"", false)),
-        (array, two, own_formula("X", true)),
+        (
+            total("1&\"<\""),
+            two,
+            " totalsRowFunction=\"custom\"><totalsRowFormula>1&amp;&quot;&lt;&quot;</",
+        ),
+        (
+            array,
+            two,
+            " totalsRowFunction=\"custom\"><totalsRowFormula array=\"1\">X</",
+        ),
     ];
 
     for (written_formula, value, expected) in cases {
-        let table = Table {
-            sheet: 0,
-            name: "Sales".to_owned(),
-            area: parse_area(b"A1:A3").unwrap(),
-            has_header_row: true,
-            has_totals_row: true,
-            is_filtered: false,
-            columns: vec![column(
-                "Net [EUR]",
-                Some(ColumnTotal::Function(TotalFunction::Max)),
-            )],
-        };
+        let sales = table(
+            r#""name":"Sales","area":"A1:A3","totals":true"#,
+            &["Net [EUR]"],
+        );
         let cells = [
             cell("A1", WrittenValue::TypedText("Net [EUR]")),
             cell("A2", two),
@@ -351,38 +351,24 @@ fn a_table_says_of_its_totals_row_what_the_cells_hold() {
             },
         ];
 
-        let tables = std::slice::from_ref(&table);
-        let read = open(write_with_tables(tables, &plain_sheet(), &cells).unwrap());
+        let tables = std::slice::from_ref(&sales);
+        let file = write_with_tables(tables, &plain_sheet(), &cells).unwrap();
 
-        let expected_table = Table {
-            columns: vec![column("Net [EUR]", expected)],
-            ..table
-        };
-        assert_eq!(read.tables(), [expected_table]);
+        let written = part(&file, "xl/tables/table1.xml");
+        let column = format!("<tableColumn id=\"1\" name=\"Net [EUR]\"{expected}");
+        assert!(written.contains(&column), "{column} in {written}");
+        assert_eq!(open(file).tables(), [sales]);
     }
 }
 
 #[test]
 fn a_table_needs_its_column_names_in_the_cells() {
-    let calculated = Some(ColumnFormula {
+    let names = ["a\nb\tc \"<", "_x000A_"];
+    let mut table = table(r#""name":"Sales","area":"A1:B2""#, &names);
+    table.formulas[1].calculated = Some(ObjectFormula {
         text: "A2*2".to_owned(),
         is_array: false,
     });
-    let table = Table {
-        sheet: 0,
-        name: "Sales".to_owned(),
-        area: parse_area(b"A1:B2").unwrap(),
-        has_header_row: true,
-        has_totals_row: false,
-        is_filtered: false,
-        columns: vec![
-            column("a\nb\tc \"<", None),
-            TableColumn {
-                calculated,
-                ..column("_x000A_", None)
-            },
-        ],
-    };
     let write_table = |cells: &[WrittenCell<'_>]| {
         write_with_tables(std::slice::from_ref(&table), &plain_sheet(), cells)
     };

@@ -8,7 +8,7 @@
 //! then by added row-index columns, and groups sort by their keys, which gives
 //! the engine's order.
 
-use sheetwrite_base::name_key;
+use sheetwrite_base::{name_key, NameKey};
 use sheetwrite_document::{
     ColumnId, CsvSource, ObjectId, PublicLocator, QueryColumnIds, QueryColumnType, QueryColumns,
     QueryCondition, QueryConditions, QueryGrouping, QueryJoin, QueryJoinKind, QueryOperator,
@@ -230,7 +230,8 @@ impl StepWriter<'_> {
 
     fn write_step(&self, out: &mut String, step: &QueryStep) -> Result<(), Diagnostic> {
         match step {
-            QueryStep::Filter(condition) => {
+            QueryStep::Filter(kept) => {
+                let condition = kept.condition();
                 // A null condition drops the row, in M as in a run.
                 out.push_str("Table.SelectRows(");
                 out.push_str(self.input);
@@ -629,7 +630,7 @@ fn joined_queries(query: &SavedQuery, queries: &[SavedQuery]) -> Vec<usize> {
 /// No two members have one name, also without case. A name that had to change is a loss.
 fn member_names(queries: &[SavedQuery], losses: &mut Vec<Loss>) -> Vec<String> {
     let mut members: Vec<String> = Vec::with_capacity(queries.len());
-    let mut keys: Vec<String> = Vec::with_capacity(queries.len());
+    let mut keys: Vec<NameKey> = Vec::with_capacity(queries.len());
 
     for (index, query) in queries.iter().enumerate() {
         let base = member_name(query.name.as_str());
@@ -722,7 +723,8 @@ impl Written<'_> {
 
         let mut table = table_without_rows(query.source.columns())
             .map_err(|issue| Unwritable { step: None, issue })?;
-        for (position, step) in query.steps.as_slice().iter().enumerate() {
+        for (position, saved) in query.steps.as_slice().iter().enumerate() {
+            let step = &saved.step;
             let in_step = |issue| Unwritable {
                 step: Some(position),
                 issue,

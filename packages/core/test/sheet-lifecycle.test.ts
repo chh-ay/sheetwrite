@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
-import { conditionalFormulas, conditionalPaint } from "../src/conditional-paint-loader.js";
+import { conditionalPaint } from "../src/conditional-paint-loader.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { gridFromSnapshot } from "../src/persistence.js";
 import { rebaseDocumentOperations } from "../src/rebase.js";
@@ -199,7 +199,7 @@ describe("Grid worksheet lifecycle", () => {
       background: undefined,
     },
   ])("a conditional format reading a removed sheet $outcome", async (row) => {
-    await Promise.all([conditionalPaint.load(), conditionalFormulas.load()]);
+    await conditionalPaint.load();
     const model = workbook([
       { id: "one", name: "One" },
       { id: "sheet", name: "Two" },
@@ -308,7 +308,7 @@ describe("Grid worksheet lifecycle", () => {
   // Excel rewrites a rule's reference to a renamed sheet with the new name,
   // quoted when it needs quotes. Undo brings back the text as it was written.
   it("writes a sheet's new name into the rule formulas that read it and restores them on undo", async () => {
-    await Promise.all([conditionalPaint.load(), conditionalFormulas.load()]);
+    await conditionalPaint.load();
     const model = workbook([
       { id: "one", name: "One" },
       { id: "two", name: "Two" },

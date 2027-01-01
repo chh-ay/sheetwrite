@@ -65,6 +65,10 @@ fn requested_count(arguments: &[Ast], index: usize) -> WrittenCount {
 }
 
 /// Which arguments of `func` set the rows and the columns of its array.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "no other function is given the size of its array"
+)]
 const fn size_arguments(func: Func) -> Option<[usize; 2]> {
     match func {
         Func::Sequence => Some([0, 1]),
@@ -72,6 +76,14 @@ const fn size_arguments(func: Func) -> Option<[usize; 2]> {
         Func::Analysis(id) => crate::eval::analysis::size_arguments(id),
         _ => None,
     }
+}
+
+/// The smallest extent that covers each of `extents`, and at least one cell.
+fn covering(extents: impl Iterator<Item = Extent>) -> Extent {
+    extents.fold(Extent::CELL, |so_far, next| Extent {
+        rows: so_far.rows.max(next.rows),
+        columns: so_far.columns.max(next.columns),
+    })
 }
 
 fn sequence_bound(arguments: &[Ast]) -> SizeBound {
@@ -160,57 +172,52 @@ impl CellStore {
         reason = "every other node gives one cell, or a size that is known"
     )]
     fn unbounded_extent(&self, ast: &Ast, sheet: SheetHandle) -> Extent {
-        let covering = |extents: &mut dyn Iterator<Item = Extent>| {
-            extents.fold(Extent::CELL, |so_far, next| Extent {
-                rows: so_far.rows.max(next.rows),
-                columns: so_far.columns.max(next.columns),
-            })
-        };
         let of = |part: &Ast| self.largest_extent(part, sheet);
         match ast {
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-                covering(&mut [left, right].into_iter().map(|side| of(side)))
+                covering([left, right].into_iter().map(|side| of(side)))
             }
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => of(inner),
-            Ast::Chain(chain, _) => covering(&mut chain.operands().map(of)),
+            Ast::Chain(chain, _) => covering(chain.operands().map(of)),
             Ast::LetSlot { expression, .. } => of(expression),
             Ast::DefinedName(used, _) => {
                 let read = self.name_scope(sheet).read(*used);
                 let named = read.with_formula(|formula| self.unbounded_extent(formula, sheet));
                 named.unwrap_or(Extent::CELL)
             }
-            Ast::Func(func, arguments, _) => {
-                let Some([rows, columns]) = size_arguments(*func) else {
-                    // It can turn or stack what it is given.
-                    let parts = arguments.iter().map(of);
-                    return covering(&mut parts.map(|part| {
-                        let side = part.rows.max(part.columns);
-                        Extent {
-                            rows: side,
-                            columns: side,
-                        }
-                    }));
-                };
-                let source = if rows == 0 {
-                    Extent::CELL
-                } else {
-                    arguments.first().map_or(Extent::CELL, of)
-                };
-                let most = |index: usize, omitted: usize, limit: usize| match requested_count(
-                    arguments, index,
-                ) {
-                    WrittenCount::Number(count) => {
-                        usize::try_from(count.unsigned_abs()).unwrap_or(limit)
-                    }
-                    WrittenCount::Omitted => omitted,
-                    WrittenCount::Computed => limit,
-                };
-                Extent {
-                    rows: most(rows, source.rows, SPILL_MAX_ROWS),
-                    columns: most(columns, source.columns, SPILL_MAX_COLS),
-                }
-            }
+            Ast::Func(func, arguments, _) => self.unbounded_call(*func, arguments, sheet),
             _ => Extent::CELL,
+        }
+    }
+
+    fn unbounded_call(&self, func: Func, arguments: &[Ast], sheet: SheetHandle) -> Extent {
+        let of = |part: &Ast| self.largest_extent(part, sheet);
+        let Some([rows, columns]) = size_arguments(func) else {
+            // It can turn or stack what it is given.
+            let most = covering(arguments.iter().map(of));
+            let side = most.rows.max(most.columns);
+            return Extent {
+                rows: side,
+                columns: side,
+            };
+        };
+
+        let source = if rows == 0 {
+            Extent::CELL
+        } else {
+            arguments.first().map_or(Extent::CELL, of)
+        };
+        let most =
+            |index: usize, omitted: usize, limit: usize| match requested_count(arguments, index) {
+                WrittenCount::Number(count) => {
+                    usize::try_from(count.unsigned_abs()).unwrap_or(limit)
+                }
+                WrittenCount::Omitted => omitted,
+                WrittenCount::Computed => limit,
+            };
+        Extent {
+            rows: most(rows, source.rows, SPILL_MAX_ROWS),
+            columns: most(columns, source.columns, SPILL_MAX_COLS),
         }
     }
 
@@ -247,12 +254,16 @@ impl CellStore {
     fn operator_bound(&self, left: &Ast, right: &Ast, sheet: SheetHandle) -> SizeBound {
         self.argument_bound(left, sheet)
             .covering(self.argument_bound(right, sheet))
+            .unless_argument_fails()
     }
 
     fn chain_bound(&self, chain: &OperatorChain, sheet: SheetHandle) -> SizeBound {
-        chain.operands().fold(SizeBound::CELL, |covered, operand| {
-            covered.covering(self.argument_bound(operand, sheet))
-        })
+        chain
+            .operands()
+            .fold(SizeBound::CELL, |covered, operand| {
+                covered.covering(self.argument_bound(operand, sheet))
+            })
+            .unless_argument_fails()
     }
 
     /// For arguments that are one error value when they are refused.

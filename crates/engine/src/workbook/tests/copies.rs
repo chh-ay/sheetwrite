@@ -2,7 +2,7 @@
 
 use sheetwrite_document::{EditStatus, ProblemCode, UndoOptions};
 
-use super::{codes, make, protect, skipping, write, write_as_other};
+use super::{codes, make, protect, skipping, workbook_of, write, write_as_other};
 use crate::store::edits::made_changes::tests::Content;
 use crate::store::CellStore;
 use crate::workbook::Workbook;
@@ -18,7 +18,7 @@ fn filled() -> Workbook {
     let short = store.add_sheet(2, 4);
     store.set_sheet_name(short, "s2", "Short");
 
-    let mut workbook = Workbook::new(store);
+    let mut workbook = workbook_of(store);
     write(
         &mut workbook,
         "Data!A1:B2",

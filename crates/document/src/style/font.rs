@@ -58,6 +58,11 @@ impl Record for FontName {
     fn write(&self, out: &mut String) {
         write_string(out, self.as_str());
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "string".to_owned()
+    }
 }
 
 /// In twentieths of a point, the steps Excel stores.
@@ -95,6 +100,11 @@ impl Record for FontSize {
 
     fn write(&self, out: &mut String) {
         write_number(out, self.points());
+    }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "number".to_owned()
     }
 }
 

@@ -12,6 +12,7 @@ export const editSamples = [
   {"action": "writeCells", "target": "Data!A1", "values": [["1/2", {"text": "007"}]], "parseTexts": true},
   {"action": "writeCells", "target": "Data!A1", "values": [["=B1"]], "parseTexts": {"runFormulas": true}},
   {"action": "clearCells", "target": "Data!A1", "parts": ["content", "styles"]},
+  {"action": "setCellStyle", "target": "Data!A1:B2,D:D", "style": {"font": {"bold": true, "underline": "none"}}},
   {"action": "insertCells", "target": "Data!2:2"},
   {"action": "insertCells", "target": "Data!A1", "shift": "down"},
   {"action": "insertCells", "target": "Data!A1", "shift": "right"},

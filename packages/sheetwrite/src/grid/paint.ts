@@ -1,15 +1,20 @@
 import { columnName } from "#grid/address";
-import { type Cell, type Draft, type GridState, typingCell } from "#grid/state";
+import { type Area, areaBetween } from "#grid/selection";
+import { type Cell, type Draft, type GridState, waitingIn } from "#grid/state";
 import type { Box, Region, Viewport } from "#grid/viewport";
 
+import { fitNumbers, type PaintedCell, type ShortenNumbers } from "./paint/fit-numbers.js";
+import { OverPainter, type WaitingText } from "./paint/over.js";
+import { Pen, TEXT_INSET } from "./paint/pen.js";
 import {
   KIND_BOOLEAN,
   KIND_ERROR,
   KIND_NUMBER,
+  KIND_TEXT,
   KIND_WAITING,
   ShownCells,
 } from "./paint/shown-cells.js";
-import { type Look, Looks, readTheme } from "./paint/theme.js";
+import { type HorizontalPlace, Looks, type PaintedBorder, readTheme } from "./paint/theme.js";
 
 /** A part of a region that has to be drawn, and how far the rest of the region moves first. */
 interface Damage {
@@ -19,28 +24,39 @@ interface Damage {
   readonly movedDown: number;
 }
 
-const TEXT_INSET = 5;
-const OUTLINE_WIDTH = 2;
-/** Puts a text in the middle of its line, by the height of a capital letter. */
-const BASELINE_OF_FONT_SIZE = 0.36;
+/** What the painter asks the workbook. */
+export interface PaintedWorkbook {
+  view(parts: Uint32Array): Uint8Array;
+  readonly shortenNumbers: ShortenNumbers;
+}
 
 /** Two canvases, drawn in device pixels: the cells, and what lies over them. */
 export class Painter {
-  readonly #cells: CanvasRenderingContext2D;
-  readonly #over: CanvasRenderingContext2D;
+  readonly #pen: Pen;
+  readonly #over: OverPainter;
   readonly #viewport: Viewport;
   readonly #looks: Looks;
-  /** Where the cells stood when they were drawn last. */
+  /** Where the cells stood when they were drawn last; `null` while nothing is drawn. */
   #drawn: { readonly left: number; readonly top: number } | null = null;
   #areCellsOld = false;
   #damages: readonly Damage[] = [];
-  #shown: readonly ShownCells[] = [];
+  /** For each damage that holds cells. */
+  #cells: readonly (readonly PaintedCell[])[] = [];
+  #waiting: readonly WaitingText[] = [];
 
   constructor(element: HTMLElement, viewport: Viewport) {
+    const theme = readTheme(element, viewport.pixelRatio);
     this.#viewport = viewport;
-    this.#looks = new Looks(readTheme(element, viewport.pixelRatio));
-    this.#cells = addCanvas(element, viewport, false);
-    this.#over = addCanvas(element, viewport, true);
+    this.#looks = new Looks(theme, viewport.pixelRatio);
+    this.#pen = new Pen(element, viewport, false);
+    this.#over = new OverPainter(new Pen(element, viewport, true), viewport, this.#looks);
+  }
+
+  /** For another workbook: its first picture may fail, and the old one must not stand in for it. */
+  clear(): void {
+    const { width, height } = this.#viewport;
+    this.#pen.fill({ x: 0, y: 0, width, height }, this.#looks.theme.background);
+    this.#drawn = null;
   }
 
   /** Something in the cells has changed, so the next frame draws all of them. */
@@ -52,12 +68,28 @@ export class Painter {
    * Asks the engine for what the next picture needs. If that fails, the old picture stays, and the
    * viewport goes back to it, because a press must select the cell that one sees.
    */
-  read(view: (parts: Uint32Array) => Uint8Array): void {
+  read(workbook: PaintedWorkbook, state: GridState): void {
+    const entries = waitingIn(state).filter(({ cell }) => this.#viewport.isInSight(cell));
+    this.#waiting = entries.map((entry) => ({
+      ...entry,
+      look: this.#looks.of("{}"),
+      block: areaBetween(entry.cell, entry.cell, null),
+    }));
     this.#damages = [];
     const damages = this.#damagesSinceDrawn();
-    const parts = this.#partsOf(damages);
+    const withCells = damages.filter(({ region }) => region.holds === "cells");
     try {
-      this.#shown = parts.length > 0 ? ShownCells.read(view(parts)) : [];
+      const parts = this.#partsOf(withCells, entries);
+      const shown = parts.length > 0 ? ShownCells.read(workbook.view(parts)) : [];
+      this.#waiting = entries.map((entry, index) => {
+        const cell = shown[withCells.length + index]!;
+        const block = cell.merges[0]?.area ?? areaBetween(entry.cell, entry.cell, null);
+        return { ...entry, look: this.#looks.of(cell.lookAt(0)), block };
+      });
+      this.#cells = withCells.map((damage, index) => {
+        const cells = this.#cellsOf(damage, shown[index]!);
+        return fitNumbers(cells, this.#pen, workbook.shortenNumbers);
+      });
       this.#damages = damages;
     } catch (error) {
       const { scrollLeft, scrollTop } = this.#viewport;
@@ -69,32 +101,68 @@ export class Painter {
 
   draw(state: GridState): void {
     if (this.#damages.length > 0) this.#drawDamages();
-    this.#drawOver(state);
+    this.#over.draw(state, this.#waiting);
   }
 
-  #partsOf(damages: readonly Damage[]): Uint32Array {
-    const parts = damages.filter(({ region }) => region.holds === "cells");
-    return Uint32Array.from(
-      parts.flatMap(({ region, box }) => {
-        const rows = this.#viewport.rowsIn(box, region.scrollsRows);
-        const columns = this.#viewport.columnsIn(box, region.scrollsColumns);
-        return [
-          rows.count,
-          columns.count,
-          ...Array.from({ length: rows.count }, (_, index) => rows.first + index),
-          ...Array.from({ length: columns.count }, (_, index) => columns.first + index),
-        ];
-      }),
-    );
+  /** The cells that have to be drawn, then each cell with a waiting text, for its look. */
+  #partsOf(damages: readonly Damage[], entries: readonly Draft[]): Uint32Array {
+    const drawn = damages.flatMap(({ region, box }) => {
+      const rows = this.#viewport.rowsIn(box, region.scrollsRows);
+      const columns = this.#viewport.columnsIn(box, region.scrollsColumns);
+      return [
+        rows.count,
+        columns.count,
+        ...Array.from({ length: rows.count }, (_, index) => rows.first + index),
+        ...Array.from({ length: columns.count }, (_, index) => columns.first + index),
+      ];
+    });
+    const waiting = entries.flatMap(({ cell }) => [1, 1, cell.row, cell.column]);
+    return Uint32Array.from([...drawn, ...waiting]);
+  }
+
+  #cellsOf({ region, box }: Damage, shown: ShownCells): PaintedCell[] {
+    const rows = this.#viewport.rowsIn(box, region.scrollsRows);
+    const columns = this.#viewport.columnsIn(box, region.scrollsColumns);
+    const cellWith = (index: number, cellBox: Box): PaintedCell => ({
+      box: cellBox,
+      look: this.#looks.of(shown.lookAt(index), shown.sectionColorAt(index)),
+      kind: shown.kindAt(index),
+      text: shown.textAt(index),
+      value: shown.valueAt(index),
+      generalLocale: shown.generalLocaleAt(index),
+      isCovered: false,
+    });
+    const cells = Array.from({ length: rows.count * columns.count }, (_, index) => {
+      const row = rows.first + Math.floor(index / columns.count);
+      const column = columns.first + (index % columns.count);
+      return cellWith(index, this.#viewport.boxOf({ row, column }));
+    });
+
+    for (const { area, firstCell } of shown.merges) {
+      const { first, last } = area;
+      const lastRow = Math.min(last.row, rows.first + rows.count - 1);
+      const lastColumn = Math.min(last.column, columns.first + columns.count - 1);
+      for (let row = Math.max(first.row, rows.first); row <= lastRow; row++) {
+        for (let column = Math.max(first.column, columns.first); column <= lastColumn; column++) {
+          const index = (row - rows.first) * columns.count + column - columns.first;
+          const cell = cells[index]!;
+          const border = outerBorder(cell.look.border, area, { row, column });
+          cells[index] = { ...cell, look: { ...cell.look, border }, isCovered: true };
+        }
+      }
+      const merged = cellWith(firstCell, this.#viewport.boxIn(region, area));
+      cells.push({ ...merged, look: { ...merged.look, border: null } });
+    }
+    return cells;
   }
 
   #drawDamages(): void {
     for (const damage of this.#damages) this.#move(damage);
 
-    const shown = this.#shown.values();
+    const cells = this.#cells.values();
     for (const { region, box } of this.#damages) {
-      this.#clipped(box, () => {
-        if (region.holds === "cells") this.#drawCells(region, box, shown.next().value);
+      this.#pen.clipped(box, () => {
+        if (region.holds === "cells") this.#drawCells(box, cells.next().value ?? []);
         else this.#drawHeader(region, box);
       });
     }
@@ -123,7 +191,7 @@ export class Painter {
         height > 0
           ? { ...box, height, y: movedDown < 0 ? box.y + box.height - height : box.y }
           : { ...box, width, x: movedRight < 0 ? box.x + box.width - width : box.x };
-      return [{ region, box: strip, movedRight, movedDown }];
+      return [{ region, box: withNeighbours(strip, box), movedRight, movedDown }];
     });
   }
 
@@ -131,6 +199,7 @@ export class Painter {
   #move({ region, movedRight, movedDown }: Damage): void {
     if (movedRight === 0 && movedDown === 0) return;
 
+    const { paint } = this.#pen;
     const box = this.#viewport.pixelBox(region.box);
     const right = this.#viewport.pixels(movedRight);
     const down = this.#viewport.pixels(movedDown);
@@ -139,43 +208,33 @@ export class Painter {
     const width = box.width - Math.abs(right);
     const height = box.height - Math.abs(down);
     const from = [left - right, top - down, width, height] as const;
-    this.#cells.drawImage(this.#cells.canvas, ...from, left, top, width, height);
+    paint.drawImage(paint.canvas, ...from, left, top, width, height);
   }
 
-  #drawCells(region: Region, box: Box, shown: ShownCells | undefined): void {
-    if (!shown) return;
-
+  /** All fills come first, then all lines, because a border lies on its neighbours' edges. */
+  #drawCells(box: Box, cells: readonly PaintedCell[]): void {
     const { theme } = this.#looks;
-    const rows = this.#viewport.rowsIn(box, region.scrollsRows);
-    const columns = this.#viewport.columnsIn(box, region.scrollsColumns);
-    this.#fill(box, theme.background);
-
-    for (let index = 0; index < rows.count * columns.count; index++) {
-      const cell = this.#viewport.boxOf({
-        row: rows.first + Math.floor(index / columns.count),
-        column: columns.first + (index % columns.count),
-      });
-      const look = this.#looks.of(shown.lookAt(index));
-      if (look.fill) this.#fill(cell, look.fill);
-      this.#drawEdges(cell);
-
-      const text = shown.textAt(index);
-      if (shown.kindAt(index) === KIND_WAITING) this.#drawWaiting(cell);
-      else if (text !== "") this.#drawText(text, cell, look, alignOf(shown.kindAt(index)));
+    this.#pen.fill(box, theme.background);
+    for (const cell of cells) {
+      if (cell.isCovered) continue;
+      if (cell.look.fill) this.#pen.fill(cell.box, cell.look.fill);
+      else this.#pen.edges(cell.box, theme.line);
+    }
+    for (const cell of cells) this.#pen.border(cell.box, cell.look);
+    for (const { box: cellBox, look, kind, text, isCovered } of cells) {
+      if (isCovered || !hasRoomIn(box, cellBox)) continue;
+      if (kind === KIND_WAITING) this.#drawWaiting(cellBox);
+      else if (look.isWrapped && kind === KIND_TEXT) {
+        this.#pen.wrappedText(text, cellBox, look, alignOf(kind));
+      } else if (text !== "") this.#pen.text(text, cellBox, look, alignOf(kind));
     }
   }
 
   #drawHeader(region: Region, box: Box): void {
     const { theme } = this.#looks;
-    const { headerBackground, headerText, fontSize, fontFamily } = theme;
-    const look: Look = {
-      font: `${fontSize}px ${fontFamily}`,
-      color: headerText,
-      fill: null,
-      align: "center",
-    };
-    this.#fill(box, headerBackground);
-    if (region.holds === "corner") return this.#drawEdges(region.box);
+    const look = { ...this.#looks.of("{}"), color: theme.headerText, vertical: "middle" } as const;
+    this.#pen.fill(box, theme.headerBackground);
+    if (region.holds === "corner") return this.#pen.edges(region.box, theme.line);
 
     const areRows = region.holds === "rowNumbers";
     const lines = areRows
@@ -188,124 +247,62 @@ export class Painter {
       const header = areRows
         ? { ...region.box, y: at.y, height: at.height }
         : { ...region.box, x: at.x, width: at.width };
-      this.#drawEdges(header);
-      this.#drawText(areRows ? String(line + 1) : columnName(line), header, look, "center");
+      this.#pen.edges(header, theme.line);
+      if (!hasRoomIn(box, header)) continue;
+      this.#pen.text(areRows ? String(line + 1) : columnName(line), header, look, "center");
     }
   }
 
-  #drawText(text: string, cell: Box, look: Look, usualAlign: "left" | "center" | "right"): void {
-    const paint = this.#cells;
-    const align = look.align ?? usualAlign;
-    paint.font = look.font;
-    paint.fillStyle = look.color;
-    paint.textAlign = align;
-
-    const places = { left: TEXT_INSET, center: cell.width / 2, right: cell.width - TEXT_INSET };
-    const x = this.#viewport.pixels(cell.x + places[align]);
-    const y = this.#baselineIn(cell);
-    const room = this.#viewport.pixels(cell.width - 2 * TEXT_INSET);
-    // Hardly a sign is wider than high, so most texts fit for sure, without being measured.
-    if (text.length * this.#looks.theme.fontSize <= room) return paint.fillText(text, x, y);
-
-    this.#clipped(cell, () => paint.fillText(text, x, y));
-  }
-
   #drawWaiting({ x, y, width, height }: Box): void {
-    this.#fill(
+    this.#pen.fill(
       { x: x + TEXT_INSET, y: y + height / 3, width: width / 2, height: height / 3 },
       this.#looks.theme.line,
     );
   }
-
-  #drawEdges({ x, y, width, height }: Box): void {
-    const { line } = this.#looks.theme;
-    this.#fill({ x: x + width - 1, y, width: 1, height }, line);
-    this.#fill({ x, y: y + height - 1, width, height: 1 }, line);
-  }
-
-  #drawOver(state: GridState): void {
-    const { sheetId, draft, nextCell, sending } = state;
-    const paint = this.#over;
-    paint.clearRect(0, 0, paint.canvas.width, paint.canvas.height);
-    for (const entry of draft && nextCell ? [...sending, draft] : sending) {
-      if (entry.sheetId === sheetId) this.#drawEntry(entry);
-    }
-    if (draft && !nextCell) return;
-
-    this.#drawInPaneOf(typingCell(state), ({ x, y, width, height }) => {
-      paint.strokeStyle = this.#looks.theme.selectionBorder;
-      paint.lineWidth = this.#viewport.pixels(OUTLINE_WIDTH);
-      paint.strokeRect(x, y, width, height);
-    });
-  }
-
-  /** What somebody has entered is seen at once, also when its answer takes longer. */
-  #drawEntry({ cell, text }: Draft): void {
-    const paint = this.#over;
-    const { background, fontSize, fontFamily, text: color } = this.#looks.theme;
-    this.#drawInPaneOf(cell, ({ x, y, width, height }) => {
-      const line = this.#viewport.pixels(1);
-      paint.fillStyle = background;
-      paint.fillRect(x, y, width - line, height - line);
-      paint.font = `${fontSize}px ${fontFamily}`;
-      paint.fillStyle = color;
-      const left = x + this.#viewport.pixels(TEXT_INSET);
-      paint.fillText(text, left, this.#baselineIn(this.#viewport.boxOf(cell)));
-    });
-  }
-
-  /** A cell under a header or a frozen pane must not shine through. */
-  #drawInPaneOf(cell: Cell, draw: (box: Box) => void): void {
-    const pane = this.#viewport.paneOf(cell);
-    if (!pane) return;
-
-    this.#clipped(
-      pane,
-      () => draw(this.#viewport.pixelBox(this.#viewport.boxOf(cell))),
-      this.#over,
-    );
-  }
-
-  #baselineIn({ y, height }: Box): number {
-    const { fontSize } = this.#looks.theme;
-    return this.#viewport.pixels(y + height / 2) + Math.round(fontSize * BASELINE_OF_FONT_SIZE);
-  }
-
-  #fill(box: Box, color: string): void {
-    const { x, y, width, height } = this.#viewport.pixelBox(box);
-    this.#cells.fillStyle = color;
-    this.#cells.fillRect(x, y, width, height);
-  }
-
-  #clipped(box: Box, draw: () => void, paint = this.#cells): void {
-    const { x, y, width, height } = this.#viewport.pixelBox(box);
-    paint.save();
-    paint.beginPath();
-    paint.rect(x, y, width, height);
-    paint.clip();
-    draw();
-    paint.restore();
-  }
 }
 
-function alignOf(kind: number): "left" | "center" | "right" {
+/**
+ * One pixel more on each side, as far as there is any: a cell's upper and left border lie on the
+ * last pixel of its neighbour.
+ */
+function withNeighbours(strip: Box, { x, y, width, height }: Box): Box {
+  const left = Math.max(strip.x - 1, x);
+  const top = Math.max(strip.y - 1, y);
+  return {
+    x: left,
+    y: top,
+    width: Math.min(strip.x + strip.width + 1, x + width) - left,
+    height: Math.min(strip.y + strip.height + 1, y + height) - top,
+  };
+}
+
+/** Of a neighbour, a strip shows only one pixel, and no text lies there. */
+function hasRoomIn(box: Box, cell: Box): boolean {
+  return (
+    cell.y + cell.height > box.y + 1 &&
+    cell.y < box.y + box.height - 1 &&
+    cell.x + cell.width > box.x + 1 &&
+    cell.x < box.x + box.width - 1
+  );
+}
+
+/** Files keep a merged cell's borders in the cells at its edges, and the inner ones don't show. */
+function outerBorder(
+  border: PaintedBorder | null,
+  { first, last }: Area,
+  { row, column }: Cell,
+): PaintedBorder | null {
+  if (!border) return null;
+  const { top, right, bottom, left } = border;
+  return {
+    ...(top && row === first.row && { top }),
+    ...(right && column === last.column && { right }),
+    ...(bottom && row === last.row && { bottom }),
+    ...(left && column === first.column && { left }),
+  };
+}
+
+function alignOf(kind: number): HorizontalPlace {
   if (kind === KIND_NUMBER) return "right";
   return kind === KIND_BOOLEAN || kind === KIND_ERROR ? "center" : "left";
-}
-
-function addCanvas(
-  element: HTMLElement,
-  { width, height, pixelRatio }: Viewport,
-  isOver: boolean,
-): CanvasRenderingContext2D {
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(width * pixelRatio);
-  canvas.height = Math.round(height * pixelRatio);
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
-  element.append(canvas);
-
-  const paint = canvas.getContext("2d", { alpha: isOver });
-  if (!paint) throw new Error("This browser gives no canvas to draw on.");
-  return paint;
 }

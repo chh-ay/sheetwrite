@@ -6,7 +6,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use sheetwrite_engine::{CellStore, ChosenClock, Clock};
+use sheetwrite_engine::{CellStore, ChosenClock, Clock, MadeBy};
 
 static STOPPED_CLOCK: Clock = Clock::new(|| 0.0);
 
@@ -21,8 +21,6 @@ const FORMULAS: [&str; 4] = [
     "=SUM($A1:$C1)>12",
     "=AND(A1>B1,MOD(ROW(),2)=1)",
 ];
-const FORMULA_KIND: u8 = 6;
-const GREATER_KIND: u8 = 0;
 
 struct CountingAllocator;
 
@@ -70,27 +68,21 @@ fn store_with_rules() -> (CellStore, u32) {
             );
         }
     }
-    let rules = FORMULAS.len() + 1;
-    let mut kinds = vec![FORMULA_KIND; FORMULAS.len()];
-    kinds.push(GREATER_KIND);
-    let bounds: Vec<u32> = (0..rules)
-        .flat_map(|_| [0, 0, ROWS - 1, COLS - 1])
+    store.set_sheet_name(sheet, "s1", "Data");
+    let formulas = FORMULAS
+        .iter()
+        .map(|source| format!(r#"{{"formula":"{source}"}}"#));
+    let greater = std::iter::once(r#"{"cellValue":{"greater":4}}"#.to_owned());
+    let formats: Vec<_> = (1..)
+        .zip(formulas.chain(greater))
+        .map(|(priority, condition)| {
+            format!(
+                r#"{{"type":"conditionalFormat","sheetId":"s1","put":{{"id":"c{priority}","areas":["A1:CV{ROWS}"],"priority":{priority},"condition":{condition},"style":{{}}}}}}"#
+            )
+        })
         .collect();
-    let mut nums = vec![0.0; FORMULAS.len()];
-    nums.push(4.0);
-    let mut sources: Vec<String> = FORMULAS.iter().map(|source| (*source).to_owned()).collect();
-    sources.push(String::new());
-    store.set_conditional_rules(
-        sheet,
-        &kinds,
-        &bounds,
-        &nums,
-        sources,
-        &vec![0; rules],
-        &[],
-        Vec::new(),
-        &[],
-    );
+    let answer = store.change_objects_made_by(&format!("[{}]", formats.join(",")), MadeBy::Peer);
+    assert!(!answer.contains("refused"), "{answer}");
     (store, sheet)
 }
 

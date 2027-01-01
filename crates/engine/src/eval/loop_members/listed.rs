@@ -202,15 +202,16 @@ impl CellStore {
             let entry = self.formula_slots.get(id);
             let reads_all =
                 entry.filter(|known| known.ast.as_ref().is_some_and(reads_all_it_names));
-            if let Some(known) = reads_all {
+            let areas = reads_all.into_iter().flat_map(|known| {
                 let named = known.reads.cells.iter().copied().map(CellRange::of_cell);
-                let areas = named.chain(known.reads.ranges.iter().copied());
-                for area in areas {
-                    tree_for(area).add_area(area, &mut found);
-                    let fillers = filled.iter().filter(|(_, cells)| cells.meets(area));
-                    by_column.add_nodes(fillers.map(|&(filler, _)| filler), &mut found);
-                }
-            } else {
+                named.chain(known.reads.ranges.iter().copied())
+            });
+            for area in areas {
+                tree_for(area).add_area(area, &mut found);
+                let fillers = filled.iter().filter(|(_, cells)| cells.meets(area));
+                by_column.add_nodes(fillers.map(|&(filler, _)| filler), &mut found);
+            }
+            if reads_all.is_none() {
                 let mut pass = EvalPass {
                     affected: formulas,
                     results: &mut results,

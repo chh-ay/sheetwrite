@@ -1,5 +1,5 @@
 import type { Edit } from "#workbook/edit";
-import { Engine, type GridReader } from "#workbook/engine";
+import { Engine, type GridReader, type NumbersToShorten } from "#workbook/engine";
 import type { Sheet } from "#workbook/sheet";
 import type { EditOptions, EditResult } from "#workbook/types";
 
@@ -8,14 +8,25 @@ const MOVES_CELLS: Readonly<Record<Edit["action"], boolean>> = {
   enterText: false,
   writeCells: false,
   clearCells: false,
+  setCellStyle: false,
   insertCells: true,
   sortRows: true,
 };
+
+/** As many as Rust keeps. */
+const UNDO_STEPS_MAX = 200;
 
 export interface PlannedEdit {
   readonly edits: readonly Edit[];
   readonly options: EditOptions;
   readonly blocks: Uint8Array[];
+}
+
+/** Cells that somebody chose in a picture, for an edit that comes later. */
+export interface ChosenCells {
+  /** The workbook's revision in that picture. */
+  readonly revision: number;
+  areSame(): boolean;
 }
 
 export async function openWorkbook(content: {
@@ -34,14 +45,21 @@ export class Workbook {
   #isClosed = false;
   #revision: number;
   #lastMoveRevision: number;
+  /** For each edit that can be undone or redone, whether it moves cells. Rust will tell it. */
+  #undoable: boolean[] = [];
+  #redoable: boolean[] = [];
+  readonly #merges = new Map<string, { revision: number; areas: readonly string[] }>();
+  #sheets: readonly Sheet[];
 
-  constructor(
-    engine: Engine,
-    readonly sheets: readonly Sheet[],
-  ) {
+  constructor(engine: Engine, sheets: readonly Sheet[]) {
     this.#engine = engine;
+    this.#sheets = sheets;
     this.#revision = engine.revision;
     this.#lastMoveRevision = this.#revision;
+  }
+
+  get sheets(): readonly Sheet[] {
+    return this.#sheets;
   }
 
   sheetWithId(sheetId: string): Sheet {
@@ -69,18 +87,19 @@ export class Workbook {
     return this.editInTurn(() => ({ edits, options, blocks }));
   }
 
-  /** An edit of cells that were chosen at `revision`. The engine refuses it if they have moved since. */
-  editPlaces(
-    revision: number,
-    edit: Edit,
+  /**
+   * Edits of cells that somebody chose earlier. The engine refuses them if they aren't the same any
+   * more. `edits` is called when their turn has come.
+   */
+  editChosen(
+    chosen: ChosenCells,
+    edits: () => readonly Edit[],
     options: EditOptions = {},
     blocks: Uint8Array[] = [],
   ): Promise<EditResult> {
     return this.editInTurn(() => ({
-      edits: [edit],
-      options: this.keepsPlacesSince(revision)
-        ? options
-        : { ...options, expectedLocalRevision: revision },
+      edits: edits(),
+      options: chosen.areSame() ? options : { ...options, expectedLocalRevision: chosen.revision },
       blocks,
     }));
   }
@@ -90,25 +109,68 @@ export class Workbook {
     return this.#inTurn(() => {
       const { edits, options, blocks } = plan();
       const result = this.#engine.edit(edits, options, blocks);
-      this.#announce(
-        result,
-        edits.some(({ action }) => MOVES_CELLS[action]),
-      );
+      const movesCells = edits.some(({ action }) => MOVES_CELLS[action]);
+      if (result.status === "changed") {
+        // With one of these, Rust makes no undo step for it. What isn't listed counts as a move.
+        const hasOwnStep = options.completes === undefined && options.permissions === undefined;
+        if (hasOwnStep) this.#undoable.push(movesCells);
+        else this.#undoable = [];
+        if (this.#undoable.length > UNDO_STEPS_MAX) this.#undoable.shift();
+        this.#redoable = [];
+      }
+      this.#announce(result, movesCells);
       return result;
     });
   }
 
   undo(): Promise<EditResult> {
-    return this.#inTurn(() => {
-      const result = this.#engine.undo();
-      this.#announce(result, true);
-      return result;
-    });
+    return this.#inTurn(() => this.#step(this.#engine.undo(), this.#undoable, this.#redoable));
+  }
+
+  redo(): Promise<EditResult> {
+    return this.#inTurn(() => this.#step(this.#engine.redo(), this.#redoable, this.#undoable));
+  }
+
+  #step(result: EditResult, from: boolean[], to: boolean[]): EditResult {
+    if (result.status === "changed") {
+      // An edit from before this workbook was opened may have moved cells.
+      const movesCells = from.pop() ?? true;
+      to.push(movesCells);
+      this.#announce(result, movesCells);
+    }
+    return result;
   }
 
   subscribe(listener: () => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /** The addresses of a sheet's merged cells, such as `C3:D5`. Another list when they changed. */
+  mergesOf(sheetId: string): readonly string[] {
+    const known = this.#merges.get(sheetId);
+    if (known?.revision === this.#revision) return known.areas;
+
+    let areas = known?.areas ?? [];
+    try {
+      areas = this.#engine.mergesOf(sheetId);
+    } catch (error) {
+      // Without the engine, one still selects in the last picture, with the last list.
+      if (!this.#isClosed) reportError(error);
+    }
+    this.#merges.set(sheetId, { revision: this.#revision, areas });
+    return areas;
+  }
+
+  /** The edges of the filled block around a cell: first row and column, last row and column. */
+  currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
+    try {
+      return this.#engine.currentRegion(sheetId, row, column);
+    } catch (error) {
+      // Without the engine, one still selects, as with the merged cells above.
+      if (!this.#isClosed) reportError(error);
+      return [];
+    }
   }
 
   openReader(): GridReader {
@@ -131,6 +193,11 @@ export class Workbook {
     return this.#engine.view(reader, sheetId, parts);
   }
 
+  /** For General numbers that are wider than their cells. */
+  shortenNumbers(asked: NumbersToShorten): string[] {
+    return this.#engine.shortenNumbers(asked);
+  }
+
   async close(): Promise<void> {
     await this.#inTurn(() => {
       this.#isClosed = true;
@@ -149,6 +216,7 @@ export class Workbook {
 
     this.#revision = localRevision;
     if (movesCells) this.#lastMoveRevision = localRevision;
+    this.#sheets = this.#sheets.map((sheet) => this.#engine.withSize(sheet));
     for (const listener of this.#listeners) {
       // The edit is made, so a listener that throws must not look like a refusal to its caller.
       try {

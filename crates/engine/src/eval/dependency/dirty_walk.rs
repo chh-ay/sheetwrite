@@ -29,7 +29,8 @@ pub(in crate::eval) fn collect_affected_formulas(
 /// The formulas that Excel calculates whenever it calculates, which a file
 /// marks `ca="1"`: every volatile formula, every member of a circular
 /// reference, every formula whose spill something blocks, and every formula
-/// that reads one of them, directly or through other formulas.
+/// that reads one of them, directly or through other formulas and the cells
+/// that they fill.
 pub(crate) fn always_calculated_formulas(
     sheets: &[SheetData],
     slots: &FormulaStore,
@@ -51,7 +52,7 @@ pub(crate) fn always_calculated_formulas(
         for &seed in &seeds {
             walk.select_cell(seed);
         }
-        walk.follow_readers(FilledCells::Ignored);
+        walk.follow_readers(FilledCells::Followed);
         walk.affected
     })
 }
@@ -192,25 +193,33 @@ impl<'a> DirtyWalk<'a> {
         self.readers_of_cells_in(formula.sheet, filled);
     }
 
-    /// Selects the readers of the cells in `rect`, cell by cell or through all ranges that
-    /// are read, whichever is less.
+    /// Selects the readers of the cells in `rect`. Looks the cells up one by one, until
+    /// going through all ranges that are read costs less.
     fn readers_of_cells_in(&mut self, sheet: SheetHandle, rect: DirtyRect) {
+        // Looking up one cell took about 60 ns, and passing one range 1 to 2 ns.
+        const RANGES_PER_CELL: usize = 32;
         let index = self.index;
-        let rows = u64::from(rect.row_end - rect.row_start) + 1;
-        let columns = u64::from(rect.col_end - rect.col_start) + 1;
-        if rows * columns > index.range_groups.len() as u64 {
-            for (_, readers) in index.exact_sources_in(sheet, rect) {
-                self.select_readers(readers);
-            }
-            self.readers_of_ranges_in(sheet, &|area| rect.intersects(area));
-            return;
-        }
         let in_row = rect.col_start..=rect.col_end;
         let cells = (rect.row_start..=rect.row_end)
             .flat_map(|row| in_row.clone().map(move |column| (row, column)));
+        let mut passed = 0;
         for cell in cells {
+            if passed > index.range_groups.len() {
+                self.readers_of_area_at_once(sheet, rect);
+                return;
+            }
             self.readers(AbsCellKey::from_local(sheet, cell));
+            // Every range over the cell is passed again for the next one.
+            passed += RANGES_PER_CELL + self.range_matches.len();
         }
+    }
+
+    fn readers_of_area_at_once(&mut self, sheet: SheetHandle, rect: DirtyRect) {
+        let index = self.index;
+        for (_, readers) in index.exact_sources_in(sheet, rect) {
+            self.select_readers(readers);
+        }
+        self.readers_of_ranges_in(sheet, &|area| rect.intersects(area));
     }
 
     /// Selects the readers of every cell and range of `sheet` that `is_in` holds, by

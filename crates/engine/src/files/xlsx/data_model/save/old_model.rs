@@ -5,7 +5,7 @@ use sheetwrite_xlsx::{
     Definitions, Error, LeftOut, ModelReader, ReadDefinitions, TableLayout, TableSource,
 };
 
-use crate::calc::same_name;
+use sheetwrite_base::same_name;
 
 /// The model of the file that the workbook came from.
 #[derive(Debug)]

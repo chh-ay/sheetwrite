@@ -17,7 +17,7 @@ checked_text! {
 }
 
 record! {
-    Picture {
+    Picture changed by field {
         id: ObjectId = "id",
         image_id: ImageId = "imageId",
         anchor: Anchor = "anchor",
@@ -32,6 +32,8 @@ record! {
 }
 
 impl FollowsCells for Picture {
+    const PLACE_FIELDS: &'static [&'static str] = &["anchor"];
+
     fn anchor(&self) -> Option<&Anchor> {
         Some(&self.anchor)
     }
