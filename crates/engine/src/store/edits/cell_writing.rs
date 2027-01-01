@@ -76,6 +76,8 @@ impl<'c> ReservedWrite<'c> {
 #[derive(Default)]
 pub(super) struct MarksBefore {
     written: Vec<(SheetId, Vec<MarkBefore>)>,
+    /// No cell of these sheets waited, so what was written there later needs no note.
+    all_saved: Vec<SheetId>,
     /// Of each sheet with a data source, for a part that moves cells.
     moved: Option<Vec<(SheetId, Vec<UnsavedCell>)>>,
 }
@@ -96,7 +98,11 @@ impl CellStore {
         } in writes
         {
             let storage = &self.sheets[*sheet].cells;
-            if storage.unsaved_cells_max().is_none() {
+            if storage.unsaved_cells_max().is_none() || marks.all_saved.contains(sheet_id) {
+                continue;
+            }
+            if !storage.has_unsaved_cells() {
+                marks.all_saved.push((*sheet_id).clone());
                 continue;
             }
 
@@ -136,6 +142,12 @@ impl CellStore {
         for (sheet_id, unsaved) in marks.moved.into_iter().flatten() {
             if let Some(sheet) = self.tabs.with_id(&sheet_id) {
                 self.sheets[sheet].cells.restore_unsaved(&unsaved);
+            }
+        }
+
+        for sheet_id in marks.all_saved {
+            if let Some(sheet) = self.tabs.with_id(&sheet_id) {
+                self.sheets[sheet].cells.restore_unsaved(&[]);
             }
         }
 

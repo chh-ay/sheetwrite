@@ -536,3 +536,20 @@ fn a_part_that_is_taken_back_leaves_the_marks_as_they_were() {
         assert_eq!(unsaved(&store), [].into(), "{name}");
     }
 }
+
+/// The second write of the same cell finds the mark of the first one.
+#[test]
+fn a_part_that_is_taken_back_leaves_a_saved_sheet_saved() {
+    let mut store = loaded();
+    let before = seen(&store);
+
+    let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+    for place in [(0, 0), (1, 1), (0, 0)] {
+        steps.make_own(&[cells(place, number(3.0, None))]).unwrap();
+    }
+    steps.take_back_to(0);
+    steps.finish().unwrap();
+
+    assert_eq!(seen(&store), before);
+    assert_eq!(unsaved(&store), [].into());
+}

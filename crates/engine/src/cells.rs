@@ -954,6 +954,10 @@ impl CellStorage {
         self.paged.is_some()
     }
 
+    pub(crate) fn has_unsaved_cells(&self) -> bool {
+        self.paged.as_ref().is_some_and(|own| own.dirty_cells() > 0)
+    }
+
     pub(crate) fn is_unsaved(&self, row: usize, column: usize) -> bool {
         let paged = self.paged.as_ref();
         paged.is_some_and(|own| own.is_dirty(row, column))
