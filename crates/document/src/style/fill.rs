@@ -1,5 +1,7 @@
 use super::color::Color;
 use crate::finite_number::FiniteNumber;
+#[cfg(test)]
+use crate::record::Field;
 use crate::record::{choice, decimal_number, record};
 use crate::record::{write_list, Fields, Input, ObjectWriter, Record};
 
@@ -41,6 +43,18 @@ impl Record for Fill {
         }
 
         object.close();
+    }
+
+    #[cfg(test)]
+    fn typescript(types: &mut crate::record::TypeScript) -> String {
+        types.union("Fill", |own| {
+            vec![
+                "{ readonly none: true }".to_owned(),
+                format!("{{ readonly solid: {} }}", Color::typescript(own)),
+                format!("{{ readonly pattern: {} }}", PatternFill::typescript(own)),
+                format!("{{ readonly gradient: {} }}", Gradient::typescript(own)),
+            ]
+        })
     }
 }
 
@@ -109,6 +123,17 @@ impl Record for PatternFill {
         object.field("lineColor", &self.line_color);
         object.field("backgroundColor", &self.background_color);
         object.close();
+    }
+
+    #[cfg(test)]
+    fn typescript(types: &mut crate::record::TypeScript) -> String {
+        types.interface("PatternFill", |own| {
+            vec![
+                Field::of::<Option<Pattern>>("style", own),
+                Field::of::<Option<Color>>("lineColor", own),
+                Field::of::<Option<Color>>("backgroundColor", own),
+            ]
+        })
     }
 }
 
@@ -179,6 +204,16 @@ impl Record for GradientShape {
 
         object.close();
     }
+
+    #[cfg(test)]
+    fn typescript(types: &mut crate::record::TypeScript) -> String {
+        types.union("GradientShape", |own| {
+            vec![
+                format!("{{ readonly angle: {} }}", FiniteNumber::typescript(own)),
+                format!("{{ readonly from: {} }}", InnerRectangle::typescript(own)),
+            ]
+        })
+    }
 }
 
 record! {
@@ -227,6 +262,11 @@ impl Record for GradientStops {
 
     fn write(&self, out: &mut String) {
         write_list(out, &self.0);
+    }
+
+    #[cfg(test)]
+    fn typescript(types: &mut crate::record::TypeScript) -> String {
+        format!("readonly {}[]", GradientStop::typescript(types))
     }
 }
 

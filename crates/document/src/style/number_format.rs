@@ -46,6 +46,16 @@ impl Record for NumberFormat {
 
         object.close();
     }
+
+    #[cfg(test)]
+    fn typescript(types: &mut crate::record::TypeScript) -> String {
+        types.union("NumberFormat", |own| {
+            vec![
+                format!("{{ readonly builtIn: {} }}", BuiltInFormat::typescript(own)),
+                format!("{{ readonly code: {} }}", FormatCode::typescript(own)),
+            ]
+        })
+    }
 }
 
 whole_number! {
@@ -82,6 +92,11 @@ impl Record for FormatCode {
 
     fn write(&self, out: &mut String) {
         write_string(out, self.as_str());
+    }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "string".to_owned()
     }
 }
 
