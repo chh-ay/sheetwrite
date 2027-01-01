@@ -29,6 +29,7 @@ mod table_pairs;
 mod table_rows;
 mod tables;
 mod tables_to_cells;
+mod writes_under_merges;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;

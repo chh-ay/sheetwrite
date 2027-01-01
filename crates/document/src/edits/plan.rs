@@ -22,6 +22,7 @@ use crate::edits::cell_styles::CellStyles;
 use crate::edits::closed_cells::Asked;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
+use crate::edits::merged_cells::Brought;
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
@@ -479,7 +480,8 @@ impl Planner<'_> {
             let cells = typed.get(typed.partition_point(is_before))?;
             Some(cells.input.borrowed())
         };
-        let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
+        let shown = self.by_merges(target, Brought::Typed)?.shown;
+        let pieces = self.open_parts(target.sheet, &shown, NewContent::Values(&value_at));
         let written_first = written_at.unwrap_or_else(|| target.area.first());
         let mut is_all_there = is_whole(&pieces, target.area);
         for writable in self.writable(target, pieces)? {
@@ -632,7 +634,9 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let value_at = |_| Some(value.borrowed());
-        let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
+        let content = NewContent::Values(&value_at);
+        let shown = self.by_merges(target, Brought::Values(content))?.shown;
+        let pieces = self.open_parts(target.sheet, &shown, content);
         let mut is_all_there = is_whole(&pieces, target.area);
 
         for writable in self.writable(target, pieces)? {
@@ -692,7 +696,17 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let value_at = |at| cell_of(&block, target.area, at).and_then(CellInput::from_block);
-        let open = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
+        let content = NewContent::Values(&value_at);
+        let brought = match styles {
+            None => Brought::Values(content),
+            Some(_) if target.area.first() == target.area.last() => Brought::OneCell,
+            Some(_) => Brought::Cells,
+        };
+        let cells = self.by_merges(target, brought)?;
+        let open = self.open_parts(target.sheet, &cells.shown, content);
+        for &area in &cells.covered {
+            self.give_styles_under_merge(&Target { area, ..*target }, styles)?;
+        }
         let mut pieces = self.writable(target, open)?;
 
         for piece in &pieces {
@@ -774,6 +788,19 @@ impl Planner<'_> {
         }
 
         Ok(())
+    }
+
+    /// As [`Self::open_cells`], for the parts that no merge covers.
+    fn open_parts(
+        &mut self,
+        sheet: &EditedSheet,
+        parts: &[Area],
+        content: NewContent<'_>,
+    ) -> Vec<OpenCells> {
+        let parts = parts.iter();
+        parts
+            .flat_map(|&area| self.open_cells(sheet, area, content))
+            .collect()
     }
 
     /// The parts of the area that take the new content. Reports the others, which

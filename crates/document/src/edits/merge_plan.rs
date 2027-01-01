@@ -227,7 +227,7 @@ struct GrownArea {
     inside: Vec<Merge>,
 }
 
-fn merge(object: DocumentObject) -> Option<Merge> {
+pub(super) fn merge(object: DocumentObject) -> Option<Merge> {
     if let DocumentObject::Merge(own) = object {
         Some(own)
     } else {

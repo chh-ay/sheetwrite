@@ -70,6 +70,8 @@ choice! {
         CellHasNote = "cell-has-note",
         CellHasSparkline = "cell-has-sparkline",
         OverlapsMerge = "overlaps-merge",
+        /// A merge covers the cell, so its new content was left out.
+        UnderMerge = "under-merge",
         OverlapsTable = "overlaps-table",
         RemovesTableHeader = "removes-table-header",
         RemovesTableRows = "removes-table-rows",
@@ -235,6 +237,7 @@ impl ProblemCode {
             | Self::SavedResultDiffers
             | Self::NotChecked
             | Self::ValidationAlert
+            | Self::UnderMerge
             | Self::Repaired
             | Self::RichText
             | Self::PhoneticText
@@ -360,6 +363,7 @@ impl ProblemCode {
             Self::CellHasNote => "Change the note that is there, or remove it first.",
             Self::CellHasSparkline => "Choose a cell without a sparkline.",
             Self::OverlapsMerge => "Unmerge those cells first.",
+            Self::UnderMerge => "Write to the first cell of the merge, or unmerge it first.",
             Self::OverlapsTable => "Choose cells outside the table.",
             Self::RemovesTableHeader => "Remove the whole table, or keep its header.",
             Self::RemovesTableRows => "Keep one row, or remove the whole table.",
