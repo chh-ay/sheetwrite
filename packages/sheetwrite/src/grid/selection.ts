@@ -194,6 +194,55 @@ export function contains({ first, last }: Area, { row, column }: Cell): boolean 
   return row >= first.row && row <= last.row && column >= first.column && column <= last.column;
 }
 
+/** Beyond every sheet, for the ends of whole lines. */
+const BEYOND = 2 ** 31;
+
+/**
+ * Areas with the same cells, each of them only once, and `start` first if it's given. Whole lines
+ * stay whole lines, so rows and columns may cross.
+ */
+export function withoutOverlaps(areas: readonly Area[], start?: Cell): Area[] {
+  const first = start ? [areaBetween(start, start, null)] : [];
+  const kept: Area[] = [];
+  for (const area of areas.toSorted((one, other) => Number(!one.whole) - Number(!other.whole))) {
+    const others = area.whole ? kept : [...first, ...kept];
+    kept.push(
+      ...others.reduce((left, other) => left.flatMap((part) => without(part, other)), [area]),
+    );
+  }
+  return [...first, ...kept];
+}
+
+/** What is left of an area beside another one: at most a part on each side. */
+function without(area: Area, other: Area): Area[] {
+  if (area.whole && area.whole !== other.whole) return [area];
+
+  const { first, last } = withEnds(area);
+  const taken = withEnds(other);
+  const top = Math.max(first.row, taken.first.row);
+  const bottom = Math.min(last.row, taken.last.row);
+  const left = Math.max(first.column, taken.first.column);
+  const right = Math.min(last.column, taken.last.column);
+  if (top > bottom || left > right) return [area];
+
+  return [
+    { first, last: { row: top - 1, column: last.column } },
+    { first: { row: bottom + 1, column: first.column }, last },
+    { first: { row: top, column: first.column }, last: { row: bottom, column: left - 1 } },
+    { first: { row: top, column: right + 1 }, last: { row: bottom, column: last.column } },
+  ]
+    .filter((part) => part.first.row <= part.last.row && part.first.column <= part.last.column)
+    .map((part) => ({ ...part, whole: area.whole }));
+}
+
+function withEnds({ first, last, whole }: Area): Pick<Area, "first" | "last"> {
+  if (whole === "rows") {
+    return { first: { ...first, column: 0 }, last: { ...last, column: BEYOND } };
+  }
+  if (whole === "columns") return { first: { ...first, row: 0 }, last: { ...last, row: BEYOND } };
+  return { first, last };
+}
+
 export function activeAreaOf({ areas, activeArea }: Selection): Area {
   return areas[activeArea]!;
 }

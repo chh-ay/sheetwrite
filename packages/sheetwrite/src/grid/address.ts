@@ -1,4 +1,4 @@
-import type { Area, Selection } from "#grid/selection";
+import type { Area } from "#grid/selection";
 import type { Cell } from "#grid/state";
 import type { Sheet } from "#workbook/sheet";
 
@@ -28,7 +28,7 @@ export function areaName({ first, last, whole }: Area): string {
 }
 
 /** Such as `B2:C3,E:E`. */
-export function selectionName({ areas }: Selection): string {
+export function areasName(areas: readonly Area[]): string {
   return areas.map(areaName).join(",");
 }
 

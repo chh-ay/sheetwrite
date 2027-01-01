@@ -661,6 +661,7 @@ test("what is typed while another workbook waits for a formula goes below it", a
   await page.evaluate(() => firstLook!.workbook.holdAnswers());
   await page.keyboard.type("=1+2");
   const shown = page.evaluate(async () => (await firstLook!.first.show(firstLook!.other)).status);
+  await expect.poll(() => page.evaluate(() => firstLook!.state.next !== null)).toBe(true);
   await page.keyboard.type("meanwhile");
   await page.evaluate(() => firstLook!.workbook.releaseAnswers());
   expect(await shown).toBe("changed");

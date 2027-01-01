@@ -227,6 +227,13 @@ export class Viewport {
     };
   }
 
+  isInSight(cell: Cell): boolean {
+    const pane = this.paneOf(cell);
+    const { x, y, width, height } = this.boxOf(cell);
+    if (!pane || x + width <= pane.x || y + height <= pane.y) return false;
+    return x < pane.x + pane.width && y < pane.y + pane.height;
+  }
+
   /** The pane in which a cell is seen. */
   paneOf({ row, column }: Cell): Box | undefined {
     return this.regions().find(

@@ -37,6 +37,8 @@ export interface Notice {
 /** Where somebody is, and what he types there. */
 export interface Typing {
   readonly selection: Selection;
+  /** The workbook's revision when these cells were chosen. What is done to them goes by it. */
+  readonly selectedAt: number;
   readonly draft: Draft | null;
 }
 
@@ -56,6 +58,12 @@ export interface GridState extends Typing {
 /** Where somebody is now, also while a formula waits. */
 export function typingIn(state: GridState): Typing {
   return state.next ?? state;
+}
+
+/** What is entered in the shown sheet and has no answer yet. */
+export function waitingIn({ sheetId, draft, next, sending }: GridState): Draft[] {
+  const waiting = draft && next ? [...sending, draft] : sending;
+  return waiting.filter((entry) => entry.sheetId === sheetId);
 }
 
 /** A record that is replaced as a whole. */

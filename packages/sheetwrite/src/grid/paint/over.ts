@@ -1,12 +1,19 @@
 import type { Pen } from "#grid/paint/pen";
-import type { Looks } from "#grid/paint/theme";
+import type { Look, Looks } from "#grid/paint/theme";
 import { type Area, areaBetween, contains, isOneCell } from "#grid/selection";
-import { type Cell, type Draft, type GridState, typingIn } from "#grid/state";
+import { type Cell, type GridState, typingIn } from "#grid/state";
 import type { Box, Region, Viewport } from "#grid/viewport";
 
 const OUTLINE_WIDTH = 2;
 /** Beyond a pane, so that an outline that goes on there isn't seen to end. */
 const MARGIN = 100;
+
+/** A text that is entered and has no answer yet, in the look of its cell. */
+export interface WaitingText {
+  readonly cell: Cell;
+  readonly text: string;
+  readonly look: Look;
+}
 
 /** What lies over the cells: texts that wait for their answer, and the selection. */
 export class OverPainter {
@@ -20,17 +27,14 @@ export class OverPainter {
     this.#looks = looks;
   }
 
-  draw(state: GridState): void {
-    const { sheetId, draft, next, sending } = state;
+  draw(state: GridState, waiting: readonly WaitingText[]): void {
     this.#pen.clear();
-    for (const entry of draft && next ? [...sending, draft] : sending) {
-      if (entry.sheetId === sheetId) this.#drawEntry(entry);
-    }
+    for (const entry of waiting) this.#drawWaiting(entry);
     this.#drawSelection(state);
   }
 
   /** What somebody has entered is seen at once, also when its answer takes longer. */
-  #drawEntry({ cell, text }: Draft): void {
+  #drawWaiting({ cell, text, look }: WaitingText): void {
     // A cell under a header or a frozen pane must not shine through.
     const pane = this.#viewport.paneOf(cell);
     if (!pane) return;
@@ -38,8 +42,9 @@ export class OverPainter {
     const { background } = this.#looks.theme;
     const box = this.#viewport.boxOf(cell);
     this.#pen.clipped(pane, () => {
-      this.#pen.fill({ ...box, width: box.width - 1, height: box.height - 1 }, background);
-      this.#pen.text(text, box, this.#looks.of("{}"), "left");
+      const inside = { ...box, width: box.width - 1, height: box.height - 1 };
+      this.#pen.fill(inside, look.fill ?? background);
+      this.#pen.text(text, box, look, "left");
     });
   }
 
