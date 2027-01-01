@@ -1,9 +1,9 @@
 {
-  "reason": "The sizes CI measured on develop at 4cbe5f0f3, plus the headroom of 8,192 B until 0.9.0. It was 4,096 B: more of the engine moves to Rust, and an engine that stops after a mistake of ours will say why, which alone needs about 4,000 B. Raised since: primary by 3,588 B and the first load by 3,802 B, for that stop with its reason and the restart after it (#2400).",
+  "reason": "The sizes CI measured on develop at 4cbe5f0f3, plus the headroom of 8,192 B until 0.9.0. It was 4,096 B: more of the engine moves to Rust, and an engine that stops after a mistake of ours will say why, which alone needs about 4,000 B. Raised since: primary by 3,588 B and the first load by 3,802 B, for that stop with its reason and the restart after it (#2400); primary by 28,273 B, the first load by 28,057 B, objects by 32,804 B and xlsxImport by 18,203 B, for the edits of notes, links, merges, rules, formats, tables, names and saved queries, with undo and locks (#2416). The TypeScript that they replace goes with the grid's switch.",
   "engine": {
-    "firstLoadBrotliBytes": 690373,
+    "firstLoadBrotliBytes": 718430,
     "modules": {
-      "primary": 671346,
+      "primary": 699619,
       "stats": 34566,
       "finance": 29688,
       "engineering": 23840,
@@ -19,10 +19,10 @@
       "dax": 61338,
       "forecast": 29917,
       "csv": 38936,
-      "objects": 95700,
+      "objects": 128504,
       "search": 18661,
       "xlsxExport": 75534,
-      "xlsxImport": 99309
+      "xlsxImport": 117512
     }
   }
 }
