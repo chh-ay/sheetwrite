@@ -206,17 +206,19 @@ fn make_left_of(
 /// Whether a part of it alone would be wrong: cells in other places, or the values of a merge
 /// that stays. A table counts only when it comes, goes or gets another area.
 fn is_one_whole(part: &EditPart, workbook: &impl UndoableWorkbook) -> bool {
-    let area_of = |object: &DocumentObject| match object {
-        DocumentObject::Table(table) => Some(table.area),
-        _ => None,
-    };
-    let changes_shape = |key: &ObjectKey, after: Option<&DocumentObject>| match key.object_type {
-        ObjectType::Merge => true,
-        ObjectType::Table => {
-            let held = workbook.object(key);
-            held.as_ref().and_then(area_of) != after.and_then(area_of)
+    let area_of = |object: &DocumentObject| {
+        if let DocumentObject::Table(table) = object {
+            Some(table.area)
+        } else {
+            None
         }
-        _ => false,
+    };
+    let changes_shape = |key: &ObjectKey, after: Option<&DocumentObject>| {
+        if key.object_type == ObjectType::Table {
+            let held = workbook.object(key);
+            return held.as_ref().and_then(area_of) != after.and_then(area_of);
+        }
+        key.object_type == ObjectType::Merge
     };
 
     part.moves_cells()

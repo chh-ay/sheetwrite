@@ -1,4 +1,6 @@
-use sheetwrite_document::{Change, EditStatus, ProblemCode, UndoOptions};
+use sheetwrite_document::{
+    Change, DocumentObject, EditStatus, ObjectScope, ObjectType, ProblemCode, SheetId, UndoOptions,
+};
 
 use super::undo::protect_sheet;
 use super::{codes, empty, make, protect, skipping, write};
@@ -458,15 +460,118 @@ fn every_kind_comes_back_beside_other_edits() {
     }
 }
 
+fn delete(cells: &str) -> String {
+    format!(r#"{{"action":"deleteCells","target":"Data!{cells}"}}"#)
+}
+
+fn pull(cells: &str, shift: &str) -> String {
+    format!(r#"{{"action":"deleteCells","target":"Data!{cells}","shift":"{shift}"}}"#)
+}
+
+fn add_objects(workbook: &mut Workbook, objects: &[&str]) {
+    let answer = workbook
+        .store
+        .change_objects(&format!("[{}]", objects.join(",")));
+    assert!(!answer.contains("\"code\""), "{answer}");
+}
+
+/// Undoes the edits and redoes them twice. Compares texts, results, names, and the areas and
+/// columns of tables, because a shorter range gives a wrong total without any sign.
+fn check_undo_and_redo(workbook: &mut Workbook, edits: &[String]) {
+    let seen = |workbook: &Workbook| {
+        let store = workbook.store();
+        let places = (0..16).flat_map(|row| (0..6).map(move |column| (row, column)));
+        let cells = places.map(|(row, column)| {
+            let cell = store.get_cell(0, row, column);
+            (
+                formula_text(store, 0, row, column),
+                cell.string(),
+                cell.num(),
+            )
+        });
+        let sheet = ObjectScope::Sheet(SheetId::new("s1").unwrap());
+        let objects = store.document().objects();
+        let tables: Vec<_> = objects
+            .iter(&sheet, ObjectType::Table)
+            .filter_map(|object| match object {
+                DocumentObject::Table(table) => Some((table.area, table.columns.clone())),
+                _ => None,
+            })
+            .collect();
+        (
+            cells.collect::<Vec<_>>(),
+            store.sheet_objects(0, "name"),
+            tables,
+        )
+    };
+    let before = seen(workbook);
+
+    make(workbook, &edits.join(","));
+    let edited = seen(workbook);
+    for _ in 0..2 {
+        workbook.undo(&UndoOptions::default());
+        assert_eq!(seen(workbook), before, "{edits:?}");
+        workbook.redo(&UndoOptions::default());
+        assert_eq!(seen(workbook), edited, "{edits:?}");
+    }
+}
+
+/// #2456: 10 to 50 under a header in B and C, as plain cells and as the table `Sales`. In 0.8.1,
+/// a total stayed wrong after the undo when the first or the last row was deleted.
+#[test]
+fn totals_read_deleted_rows_and_columns_again_after_the_undo() {
+    for is_table in [false, true] {
+        for deleted in [
+            delete("2:2"),
+            delete("4:4"),
+            delete("6:6"),
+            delete("5:6"),
+            delete("2:6"),
+            pull("A2:C2", "up"),
+            pull("A4:C4", "up"),
+            pull("A6:C6", "up"),
+            pull("A5:C6", "up"),
+            delete("B:B"),
+            delete("C:C"),
+        ] {
+            // The cells of a table can't all go while the table stays.
+            if is_table && deleted == delete("2:6") {
+                continue;
+            }
+            let mut workbook = empty();
+            let values = r#"[["Item","Count","Price"],["a",10,10],["b",20,20],["c",30,30],["d",40,40],["e",50,50]]"#;
+            write(&mut workbook, "Data!A1:C6", values);
+            let mut formulas = vec![
+                "=SUM(B2:B6)",
+                "=AVERAGE(B2:B6)",
+                "=MAX(C2:C6)",
+                "=A6&B6",
+                "=SUM(B2:C6)",
+            ];
+            if is_table {
+                add_objects(
+                    &mut workbook,
+                    &[
+                        r#"{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A1:C6","columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Count"},{"id":"c3","name":"Price"}]}}"#,
+                    ],
+                );
+                formulas.extend(["=SUM(Sales[Count])", "=MAX(Sales[Price])", "=ROWS(Sales)"]);
+            }
+            for (row, formula) in (9..).zip(formulas) {
+                let content = format!(r#"{{"formula":"{formula}"}}"#);
+                write(&mut workbook, &format!("Data!E{row}"), &content);
+            }
+
+            check_undo_and_redo(&mut workbook, &[deleted]);
+        }
+    }
+}
+
 /// `Sales` in A1:C3 with Item, Units and Price. Column E reads them from outside, and B5 stands
 /// in a deleted column itself. The table has no totals row, so E5 reads no cells. E6 reads
 /// Item through a name.
 #[test]
 fn formulas_read_a_deleted_table_column_again_after_the_undo() {
-    let delete = |cells: &str| format!(r#"{{"action":"deleteCells","target":"Data!{cells}"}}"#);
-    let pull = |cells: &str, shift: &str| {
-        format!(r#"{{"action":"deleteCells","target":"Data!{cells}","shift":"{shift}"}}"#)
-    };
     let push = |cells: &str| {
         format!(r#"{{"action":"insertCells","target":"Data!{cells}","shift":"right"}}"#)
     };
@@ -500,12 +605,9 @@ fn formulas_read_a_deleted_table_column_again_after_the_undo() {
         let mut workbook = empty();
         let values = r#"[["Item","Units","Price"],[1,2,3],[10,20,30]]"#;
         write(&mut workbook, "Data!A1:C3", values);
-        let table = r#"[{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A1:C3","columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Units"},{"id":"c3","name":"Price"}]}}]"#;
-        let name = r#"[{"type":"name","sheetId":"s1","put":{"id":"n1","name":"Total","target":{"formula":"=SUM(Sales[Item])"}}}]"#;
-        for object in [table, name] {
-            let answer = workbook.store.change_objects(object);
-            assert!(!answer.contains("\"code\""), "{answer}");
-        }
+        let table = r#"{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A1:C3","columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Units"},{"id":"c3","name":"Price"}]}}"#;
+        let name = r#"{"type":"name","sheetId":"s1","put":{"id":"n1","name":"Total","target":{"formula":"=SUM(Sales[Item])"}}}"#;
+        add_objects(&mut workbook, &[table, name]);
         let formulas = r#"[[{"formula":"=SUM(Sales[Item])"}],[{"formula":"=SUM(Sales[Units])"}],[{"formula":"=SUM(Sales[Price])"}],[{"formula":"=SUM(B2:B3)"}],[{"formula":"=IFERROR(SUM(Sales[#Totals]),7)"}],[{"formula":"=Total"}]]"#;
         write(&mut workbook, "Data!E1:E6", formulas);
         write(
@@ -513,25 +615,7 @@ fn formulas_read_a_deleted_table_column_again_after_the_undo() {
             "Data!B5",
             r#"{"formula":"=SUM(Sales[Units])"}"#,
         );
-        let seen = |workbook: &Workbook| {
-            let places = (0..6).flat_map(|row| (0..6).map(move |column| (row, column)));
-            let cells = places.map(|(row, column)| {
-                let text = formula_text(workbook.store(), 0, row, column);
-                let cell = workbook.store().get_cell(0, row, column);
-                (text, cell.string(), cell.num())
-            });
-            let names = workbook.store().sheet_objects(0, "name");
-            (cells.collect::<Vec<_>>(), names)
-        };
-        let before = seen(&workbook);
 
-        make(&mut workbook, &edits.join(","));
-        let edited = seen(&workbook);
-        for _ in 0..2 {
-            workbook.undo(&UndoOptions::default());
-            assert_eq!(seen(&workbook), before, "{edits:?}");
-            workbook.redo(&UndoOptions::default());
-            assert_eq!(seen(&workbook), edited, "{edits:?}");
-        }
+        check_undo_and_redo(&mut workbook, &edits);
     }
 }
