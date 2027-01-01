@@ -228,6 +228,59 @@ fn rows_are_packed_in_several_runs() {
     assert!(read([[-1, 2], [9, 3], [-2, 2]]).is_err());
 }
 
+/// A new file has a text once for each handle to it, so a small file could become a huge one.
+#[test]
+fn many_handles_to_one_text_count_each_time() {
+    let mut files = stored_table();
+    let dictionary = file(&mut files, ".Note.dictionary");
+    let handles_end = dictionary.len();
+    dictionary[handles_end - 1500 * 8..].fill(0);
+
+    let mut budget = Budget {
+        limits: Limits {
+            inflated_bytes_max: 1 << 20,
+            part_bytes_max: 1 << 20,
+        },
+        bytes_used: 0,
+    };
+    let refused = read_dictionary(dictionary, 1, &mut budget).unwrap_err();
+    assert!(
+        matches!(refused.kind(), ErrorKind::TooLarge(_)),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_real_that_is_no_number_is_damage() {
+    const FIRST_NUMBER: usize = 40;
+    for bad in [f64::NAN, f64::INFINITY] {
+        let mut files = stored_table();
+        let dictionary = file(&mut files, ".Ratio.dictionary");
+        dictionary[FIRST_NUMBER..FIRST_NUMBER + 8].copy_from_slice(&bad.to_le_bytes());
+        let mut model = open(&files);
+        let table = model.table(TABLE).unwrap();
+        assert!(model.column(&table, 5).is_err());
+    }
+}
+
+#[test]
+fn a_column_has_as_many_rows_as_its_table() {
+    let mut files = stored_table();
+    let description = String::from_utf8(file(&mut files, ".tbl.xml").clone()).unwrap();
+    let mut tables_of_other_length = 0;
+    for (at, count) in description.match_indices(">1500</Records>") {
+        let (before, after) = (&description[..at], &description[at + count.len()..]);
+        *file(&mut files, ".tbl.xml") = format!("{before}>1499</Records>{after}").into_bytes();
+        let mut model = open(&files);
+        let table = model.table(TABLE).unwrap();
+        if table.row_count() != ROW_COUNT {
+            tables_of_other_length += 1;
+            assert!(model.column(&table, 1).is_err());
+        }
+    }
+    assert_eq!(tables_of_other_length, 1);
+}
+
 /// A damaged byte gives an error or other values, and a file that ends early always an error.
 #[test]
 fn damage_never_stops_the_reader() {

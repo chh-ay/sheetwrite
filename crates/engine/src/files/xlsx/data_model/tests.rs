@@ -35,7 +35,7 @@ fn column(table: &str, column: &str) -> ModelColumn {
 }
 
 /// `Loaded` is filled by the query `Größe`, by whose name Excel's model knows it.
-fn tables() -> Vec<ModelTable> {
+pub(super) fn tables() -> Vec<ModelTable> {
     let table = |table: &str, own: &str, excel: &str, columns: &[&str]| ModelTable {
         id: id(table),
         name: own.to_owned(),
@@ -124,8 +124,16 @@ fn messages(problems: &[Problem]) -> Vec<&str> {
     problems.iter().map(|one| one.message.as_str()).collect()
 }
 
-#[test]
-fn a_table_whose_rows_are_damaged_is_lost_by_name() {
+pub(super) fn sales_query() -> TableQuery {
+    TableQuery {
+        name: "Sales".to_owned(),
+        connection: "Query - Sales".to_owned(),
+        data_source: "0a000000-0000-4000-8000-000000000001".to_owned(),
+    }
+}
+
+/// A model of `Sales`, which [`sales_query`] loads, and `Old`, both with the column `Region`.
+pub(super) fn old_part() -> Vec<u8> {
     let named = |name: &str| TableDefinition {
         name: name.to_owned(),
         ..TableDefinition::default()
@@ -137,11 +145,7 @@ fn a_table_whose_rows_are_damaged_is_lost_by_name() {
     let texts = PackedValues::Texts(["MARKER one".into(), "two".into()].into());
     let column = PackedColumn::new(StoredColumnType::Text, vec![3, 4], texts).unwrap();
     let typed = || [("Region", StoredColumnType::Text)].into_iter();
-    let query = TableQuery {
-        name: "Sales".to_owned(),
-        connection: "Query - Sales".to_owned(),
-        data_source: "0a000000-0000-4000-8000-000000000001".to_owned(),
-    };
+    let query = sales_query();
     let placed = definitions.tables.iter();
     let model = NewModel {
         id: 1 << 100,
@@ -162,7 +166,12 @@ fn a_table_whose_rows_are_damaged_is_lost_by_name() {
             Ok(())
         })
         .unwrap();
+    part
+}
 
+#[test]
+fn a_table_whose_rows_are_damaged_is_lost_by_name() {
+    let mut part = old_part();
     // The page of texts begins 28 bytes before its first text.
     let marker: Vec<u8> = "MARKER".encode_utf16().flat_map(u16::to_le_bytes).collect();
     let mut places = part.windows(marker.len());
@@ -176,7 +185,7 @@ fn a_table_whose_rows_are_damaged_is_lost_by_name() {
     for workbook_tables in [Vec::new(), of_deleted_sheet] {
         let reader = ModelReader::open(part.clone(), &Limits::default()).unwrap();
         let old = OldModel::read(reader).unwrap();
-        let queries = [query.name.clone()];
+        let queries = [sales_query().name];
         let rows = ModelRows::default();
         let answer = plan_model(workbook_tables, "[]", rows, Some(old), &queries);
         let planned = answer.unwrap().unwrap().unwrap();

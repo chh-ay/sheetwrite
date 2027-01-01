@@ -6,7 +6,7 @@ use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 
 use super::*;
 use crate::data_model::column_files::hierarchy_members::Members;
-use crate::data_model::column_files::packing::NewColumn;
+use crate::data_model::column_files::packing::{NewColumn, NewValues};
 use crate::data_model::definitions::{
     ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, RelationshipDefinition,
     TableDefinition,
@@ -145,6 +145,37 @@ fn whole_numbers_keep_the_digits_that_no_double_has() {
     let places = read.ids().iter().map(|id| usize::try_from(id - 3).unwrap());
     let in_rows: Vec<i64> = places.map(|place| numbers[place]).collect();
     assert_eq!(in_rows, [longs[1], longs[2], longs[0]]);
+}
+
+#[test]
+fn a_scaled_whole_number_keeps_the_digits_that_no_double_has() {
+    let values = PackedValues::Scaled {
+        base: 9_007_199_254_740_990,
+        magnitude: 1.0,
+    };
+    let column = PackedColumn::new(StoredColumnType::WholeNumber, vec![3, 5], values).unwrap();
+    let NewValues::Longs(longs) = NewColumn::new(&column).values else {
+        panic!("whole numbers are written as such");
+    };
+    assert_eq!(*longs, [9_007_199_254_740_993, 9_007_199_254_740_995]);
+}
+
+/// The server has a column of that name in each table.
+#[test]
+fn a_column_called_like_the_row_numbers_gets_another_id() {
+    let query = TableQuery {
+        name: "Accounts".to_owned(),
+        connection: "Query - Accounts".to_owned(),
+        data_source: "0a000000-0000-4000-8000-000000000001".to_owned(),
+    };
+    let known = accounts();
+    for loaded_by in [None, Some(&query)] {
+        let empty = PlacedTable::new(&known.tables[0], loaded_by, std::iter::empty()).unwrap();
+        let columns = [(empty.row_number(), StoredColumnType::WholeNumber)];
+        let table = PlacedTable::new(&known.tables[0], loaded_by, columns.into_iter()).unwrap();
+        assert_ne!(table.columns[0].id, table.row_number());
+        assert_eq!(table.columns[0].name, table.row_number());
+    }
 }
 
 /// A small file could list one of its parts very often, and each of them fits the limit alone.

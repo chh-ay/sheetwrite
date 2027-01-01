@@ -32,6 +32,8 @@ pub(super) mod for_excel;
 mod model_rows;
 mod old_model;
 mod put_back;
+#[cfg(test)]
+mod tests;
 
 /// A new model whose names and types are decided. Its rows are packed by [`Self::build`].
 #[derive(Debug)]
