@@ -867,7 +867,12 @@ mod tests {
     #[test]
     fn lets_inside_one_another_are_entered_at_once() {
         // A formula has at most 64 levels of functions.
-        for (levels, open, close) in [(40, "", ""), (30, "SUM(", ")"), (30, "IF(TRUE,", ",B2)")] {
+        for (levels, open, close) in [
+            (40, "", ""),
+            (30, "SUM(", ")"),
+            (30, "ROUND(", ",1)"),
+            (30, "IF(TRUE,", ",B2)"),
+        ] {
             let mut formula = "IF(A1>0,B1,C1)".to_owned();
             for level in 0..levels {
                 formula = format!("LET(n{level}x,{open}{formula}{close},n{level}x*1)");
