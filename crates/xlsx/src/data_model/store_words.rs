@@ -2,6 +2,7 @@
 //! the store says of segments, statistics and packings ([MS-XLDM] 2.5).
 
 use super::packing::{id_of, BLANK_ID};
+use super::store_classes as class;
 use crate::error::Result;
 use crate::xml::writer::{Element, OpenTag, XmlValue};
 
@@ -82,7 +83,7 @@ impl Statistics {
 
 impl Segment<'_> {
     pub(super) fn write_into(&self, segments: &mut Element<'_>) {
-        let mut segment = plain_object(segments, "XMColumnSegment");
+        let mut segment = plain_object(segments, class::SEGMENT);
         properties(&mut segment, |properties| {
             property(properties, "Records", LONG, self.row_count);
             property(properties, "Mask", LONG, u8::from(self.is_blank));
@@ -99,11 +100,10 @@ impl Segment<'_> {
     }
 
     fn write_runs_and_packing(&self, member: &mut Element<'_>) {
-        let class = format!("XMHybridRLECompressionInfo<class {}>", self.packing);
-        let mut hybrid = plain_object(member, &class);
+        let mut hybrid = plain_object(member, &class::hybrid(self.packing));
         let mut parts = hybrid.child("Members").content();
         named(&mut parts, "Member", "RLECompression", |part| {
-            let mut runs = plain_object(part, "XMRLECompressionInfo");
+            let mut runs = plain_object(part, class::RUNS);
             properties(&mut runs, |properties| {
                 property(properties, "BookmarkBits", LONG, self.bookmark_bits);
                 property(properties, "StorageAllocSize", LONG, 32_u8);
@@ -122,7 +122,7 @@ pub(super) fn write_packed_rows(
     packing: &str,
     first: i32,
 ) {
-    let mut segment = plain_object(parent, "XMColumnSegment");
+    let mut segment = plain_object(parent, class::SEGMENT);
     properties(&mut segment, |properties| {
         property(properties, "Records", LONG, row_count);
         property(properties, "Mask", LONG, 0_u8);
@@ -242,10 +242,6 @@ pub(super) fn property(
 ) {
     let tag = properties.child(name);
     tag.attribute("xsi:type", value_type).text(value);
-}
-
-pub(super) fn packing_class(bits_per_row: u32) -> String {
-    format!("XMRENoSplitCompressionInfo<{bits_per_row}>")
 }
 
 pub(super) const fn truth(is_true: bool) -> &'static str {

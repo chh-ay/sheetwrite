@@ -5,10 +5,11 @@ use std::rc::Rc;
 
 use sheetwrite_base::compare_texts;
 use sheetwrite_base::number_conversion::{u32_from_usize, u64_from_usize, usize_from_u32};
-use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
+use sheetwrite_document::{PackedColumn, PackedValue, PackedValues, StoredColumnType};
 
-use super::dictionary::{PAGE_BEGIN, PAGE_END};
+use super::dictionary::{HANDLE_BYTES, LONGS, NO_HASH_TABLE, PAGE_BEGIN, PAGE_END, REALS, TEXTS};
 use super::segments::PACKED_RUN;
+use super::store_classes as class;
 
 pub(super) const BLANK_ID: i32 = 2;
 pub(super) const SEGMENT_ROWS: usize = 1_048_576;
@@ -59,11 +60,17 @@ impl<'c> NewColumn<'c> {
                 return Self::with_values(ids, NewValues::Texts(&[]));
             }
             PackedValues::Numbers(numbers) => Cow::Borrowed(&**numbers),
-            PackedValues::Scaled { base, magnitude } => {
+            PackedValues::Scaled { .. } => {
                 let used = used_ids(&ids);
                 ids = Cow::Owned(renumbered(&ids, &used));
-                let value = |id: &i32| (f64::from(*id) + base) / magnitude;
-                Cow::Owned(used.iter().map(value).collect())
+                let number = |id: &i32| match column.value_of(*id) {
+                    PackedValue::Number(number) => number,
+                    PackedValue::Logical(is_true) => f64::from(u8::from(is_true)),
+                    PackedValue::Blank | PackedValue::Text(_) => {
+                        unreachable!("a scaled column has numbers, and blanks aren't used ids")
+                    }
+                };
+                Cow::Owned(used.iter().map(number).collect())
             }
         };
 
@@ -124,20 +131,21 @@ impl NewValues<'_> {
     }
 
     /// The number of its kind in a dictionary, and in the store of its table.
-    pub(super) const fn dictionary_number(&self) -> i8 {
+    pub(super) const fn dictionary_number(&self) -> i32 {
         match self {
-            Self::Longs(_) => 0,
-            Self::Reals(_) => 1,
-            Self::Texts(_) => 2,
+            Self::Longs(_) => LONGS,
+            Self::Reals(_) => REALS,
+            Self::Texts(_) => TEXTS,
         }
     }
 
-    pub(super) const fn dictionary_class(&self) -> &'static str {
-        match self {
-            Self::Longs(_) => "XMHashDataDictionary<XM_Long>",
-            Self::Reals(_) => "XMHashDataDictionary<XM_Real>",
-            Self::Texts(_) => "XMHashDataDictionary<XM_String>",
-        }
+    pub(super) fn dictionary_class(&self) -> String {
+        let values = match self {
+            Self::Longs(_) => "XM_Long",
+            Self::Reals(_) => "XM_Real",
+            Self::Texts(_) => "XM_String",
+        };
+        format!("{}<{values}>", class::DICTIONARY)
     }
 
     pub(super) fn fit_in_32_bits(&self) -> bool {
@@ -382,12 +390,12 @@ const fn whole(number: f64) -> i64 {
 /// A dictionary can have a table of hashes, which Excel makes itself if there is none.
 fn push_dictionary_head(file: &mut Vec<u8>, values: &NewValues<'_>, entry_bytes: i32) {
     let is_text = matches!(values, NewValues::Texts(_));
-    push_i32(file, i32::from(values.dictionary_number()));
+    push_i32(file, values.dictionary_number());
     push_i32(file, if is_text { 1 } else { -1 });
     push_i32(file, entry_bytes);
     push_i32(file, HASH_BIN_BYTES);
     push_i32(file, (HASH_BIN_BYTES - 12).div_euclid(entry_bytes));
-    push_i64(file, -1);
+    push_i64(file, NO_HASH_TABLE);
 }
 
 fn push_texts(file: &mut Vec<u8>, texts: &[Rc<str>]) {
@@ -423,6 +431,6 @@ fn push_texts(file: &mut Vec<u8>, texts: &[Rc<str>]) {
     push_i32(file, PAGE_END.cast_signed());
 
     push_size(file, texts.len());
-    push_i32(file, 8);
+    push_i32(file, HANDLE_BYTES);
     file.extend(handles.iter().flat_map(|handle| handle.to_le_bytes()));
 }

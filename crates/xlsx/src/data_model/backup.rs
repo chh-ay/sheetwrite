@@ -13,7 +13,8 @@ use crate::limits::Limits;
 use crate::xml::reader::{Token, XmlReader};
 use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u64};
 
-const HEADER_BYTES: usize = 4096;
+/// The archive's head has the first page.
+pub(super) const PAGE_BYTES: usize = 4096;
 /// Follows each file.
 pub(super) const CHECKSUM_BYTES: usize = 4;
 /// The one file that the directory lists by a name of its own.
@@ -115,7 +116,7 @@ fn unpack_blocks(stored: &[u8], limits: &Limits) -> Result<Vec<u8>> {
 type StoredPlaces = FxHashMap<String, Range<usize>>;
 
 fn stored_places(part: &[u8]) -> Result<StoredPlaces> {
-    let header = part.get(..HEADER_BYTES).ok_or(ModelFault::Archive)?;
+    let header = part.get(..PAGE_BYTES).ok_or(ModelFault::Archive)?;
     let sizes = records(
         &list_xml(header)?,
         b"BackupLog",

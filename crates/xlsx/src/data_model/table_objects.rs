@@ -4,6 +4,7 @@
 
 use sheetwrite_document::StoredColumnType;
 
+use super::definitions::{USUAL_DATE_FORMAT, USUAL_LOGICAL_FORMAT};
 use super::file_names::new_partition;
 use super::new_model::{
     ColumnPlace, PlaceNames, PlacedColumn, PlacedHierarchy, PlacedModel, PlacedRelationship,
@@ -737,8 +738,8 @@ const fn shown_format(column_type: StoredColumnType) -> (&'static str, Option<&'
         StoredColumnType::WholeNumber | StoredColumnType::Decimal | StoredColumnType::Currency => {
             ("General", None)
         }
-        StoredColumnType::Date => ("DateTimeGeneral", Some("General Date")),
-        StoredColumnType::Logical => ("Boolean", Some(r#""TRUE";"TRUE";"FALSE""#)),
+        StoredColumnType::Date => ("DateTimeGeneral", Some(USUAL_DATE_FORMAT)),
+        StoredColumnType::Logical => ("Boolean", Some(USUAL_LOGICAL_FORMAT)),
     }
 }
 

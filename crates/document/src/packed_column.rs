@@ -86,9 +86,16 @@ impl PackedColumn {
     #[inline]
     #[must_use]
     pub fn value(&self, row: u32) -> PackedValue<'_> {
-        let Some(id) = self.ids.get(usize_from_u32(row)).copied() else {
-            return PackedValue::Blank;
-        };
+        match self.ids.get(usize_from_u32(row)) {
+            Some(id) => self.value_of(*id),
+            None => PackedValue::Blank,
+        }
+    }
+
+    /// What the number of a row stands for. Blank if it stands for nothing.
+    #[inline]
+    #[must_use]
+    pub fn value_of(&self, id: i32) -> PackedValue<'_> {
         let Some(index) = index_of(id) else {
             return PackedValue::Blank;
         };

@@ -15,6 +15,7 @@ mod packing;
 mod segments;
 mod server_objects;
 mod source_cipher;
+mod store_classes;
 mod store_words;
 mod table_files;
 mod table_objects;

@@ -9,19 +9,19 @@ use super::{text_from_utf16, Budget};
 use crate::error::{ModelFault, Result};
 use crate::fields::Fields;
 
-const LONGS: i32 = 0;
-const REALS: i32 = 1;
-const TEXTS: i32 = 2;
+pub(super) const LONGS: i32 = 0;
+pub(super) const REALS: i32 = 1;
+pub(super) const TEXTS: i32 = 2;
 /// Four numbers about a hash table that Excel never stores.
 const HASH_TABLE_BYTES: usize = 16;
-const NO_HASH_TABLE: i64 = -1;
+pub(super) const NO_HASH_TABLE: i64 = -1;
 
 /// Marks around each page of texts.
 pub(super) const PAGE_BEGIN: u32 = 0xAABB_CCDD;
 pub(super) const PAGE_END: u32 = 0xABCD_ABCD;
 /// All characters of the page have the same upper byte.
 const ONE_CHARACTER_SET: u32 = 0x000A_BA91;
-const HANDLE_BYTES: i32 = 8;
+pub(super) const HANDLE_BYTES: i32 = 8;
 
 const SYMBOL_COUNT: usize = 256;
 /// A code has 1 to 15 bits.

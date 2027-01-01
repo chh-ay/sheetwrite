@@ -1,12 +1,11 @@
 //! Writes the archive that `backup` reads ([MS-XLDM] 2.1). No block is compressed, which is a form
 //! that Excel uses too.
 
-use super::backup::{CHECKSUM_BYTES, SERVER_ROOT};
+use super::backup::{CHECKSUM_BYTES, PAGE_BYTES, SERVER_ROOT};
 use crate::error::Result;
 use crate::xml::writer::{Element, OpenTag, XmlValue};
 use sheetwrite_base::number_conversion::{u16_from_usize, usize_from_u32};
 
-const PAGE_BYTES: usize = 4096;
 const BLOCK_BYTES: usize = 4096;
 const BLOCK_HEADER_BYTES: usize = 4;
 const BYTE_ORDER_MARK: char = '\u{feff}';

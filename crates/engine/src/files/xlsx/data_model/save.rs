@@ -465,6 +465,7 @@ fn plan(
         losses.extend(old.left_out.iter().cloned());
     }
     check_keys(&mut tables, &definitions)?;
+    losses.extend(tables.iter().flat_map(PlannedTable::lost_types));
     for column in tables.iter_mut().flat_map(|table| &mut table.columns) {
         column.pack()?;
     }
@@ -856,6 +857,18 @@ impl PlannedModel {
 }
 
 impl PlannedTable {
+    /// How Excel stores its currency type isn't recorded yet, so the new model has decimals.
+    fn lost_types(&self) -> impl Iterator<Item = String> + '_ {
+        let columns = self.columns.iter();
+        let currencies = columns.filter(|column| column.column_type == StoredColumnType::Currency);
+        currencies.map(|column| {
+            format!(
+                "The type Currency of {}[{}], which becomes a decimal number",
+                self.name, column.name
+            )
+        })
+    }
+
     fn for_file(&self) -> NewTable {
         let columns = self.columns.iter();
         NewTable {

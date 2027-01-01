@@ -7,16 +7,14 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::StoredColumnType;
 
 use super::segments::Segment;
-use super::TableLayout;
+use super::{store_classes as class, TableLayout};
 use crate::error::{ModelFault, Result};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
 /// The bit of `Settings` that a calculated column has.
-const CALCULATED: u32 = 2048;
+pub(super) const CALCULATED: u32 = 2048;
 const BITS_PER_ROW_MAX: u32 = 32;
-/// Runs, and one of several packings for the rows between them.
-const HYBRID_PACKING: &str = "XMHybridRLECompressionInfo";
 
 #[derive(Debug)]
 pub(super) struct ColumnLayout {
@@ -136,21 +134,21 @@ pub(super) fn read_table_store(xml: &[u8], table: &str) -> Result<TableLayout> {
 
 impl Object {
     fn of(tag: StartTag<'_>, around: Option<Self>) -> Self {
-        let class = attribute(tag, b"class");
+        let name = attribute(tag, b"class");
 
         match around {
             None => Self::Table,
-            Some(Self::Table) if class == "XMRawColumn" => Self::Column,
-            Some(Self::Column) => match class.as_str() {
-                "XMColumnStats" => Self::ColumnStatistics,
-                "XMColumnSegment" => Self::Segment,
-                "XMRawColumnPartitionDataObject" => Self::RowsFile,
-                _ if class.starts_with("XMValueDataDictionary") => Self::Scale,
-                _ if class.starts_with("XMHashDataDictionary") => Self::Dictionary,
+            Some(Self::Table) if name == class::COLUMN => Self::Column,
+            Some(Self::Column) => match name.as_str() {
+                class::COLUMN_STATISTICS => Self::ColumnStatistics,
+                class::SEGMENT => Self::Segment,
+                class::ROWS_FILE => Self::RowsFile,
+                _ if name.starts_with(class::SCALE) => Self::Scale,
+                _ if name.starts_with(class::DICTIONARY) => Self::Dictionary,
                 _ => Self::Other,
             },
-            Some(Self::Segment) if class.starts_with(HYBRID_PACKING) => Self::Packing,
-            Some(Self::Packing) if class == "XMRLECompressionInfo" => Self::Runs,
+            Some(Self::Segment) if class::packing_in(&name).is_some() => Self::Packing,
+            Some(Self::Packing) if name == class::RUNS => Self::Runs,
             Some(Self::Packing) => Self::PackedRows,
             Some(
                 Self::Table
@@ -168,19 +166,15 @@ impl Object {
 }
 
 impl Packing {
-    /// `class` is such as `XMHybridRLECompressionInfo<class XMRENoSplitCompressionInfo<12>>`.
-    fn of(class: &str) -> Self {
-        let packing = class
-            .strip_prefix(HYBRID_PACKING)
-            .and_then(|rest| rest.strip_prefix("<class "))
-            .unwrap_or_default();
-        if packing == "XM123CompressionInfo>" {
+    fn of(hybrid: &str) -> Self {
+        let Some(packing) = class::packing_in(hybrid) else {
+            return Self::Unknown;
+        };
+        if packing == class::ROW_NUMBERS {
             return Self::RowNumbers;
         }
 
-        packing
-            .strip_prefix("XMRENoSplitCompressionInfo<")
-            .and_then(|bits| bits.strip_suffix(">>")?.parse().ok())
+        class::bits_of(packing)
             .filter(|bits| (1..=BITS_PER_ROW_MAX).contains(bits))
             .map_or(Self::Unknown, Self::BitsPerRow)
     }
@@ -312,8 +306,8 @@ const fn column_type(number: u32) -> StoredColumnType {
     }
 }
 
-/// The type as a new model has it. Excel's own currency type needs scaled numbers; here they are
-/// stored as they are, like decimals.
+/// The type as a new model has it. How Excel stores its currency type isn't recorded yet, so such a
+/// column becomes a decimal one.
 pub(super) const fn type_number(column_type: StoredColumnType) -> u8 {
     match column_type {
         StoredColumnType::Text => 130,

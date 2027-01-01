@@ -10,16 +10,18 @@ use super::new_model::PlaceNames;
 use super::packing::{
     id_of, NewColumn, NewSegment, NewValues, OrderLayout, BLANK_ID, SEGMENT_ROWS,
 };
+use super::store_classes as class;
 use super::store_words::{
-    first_version, named, object, packing_class, plain_object, properties, property, store_xml,
-    truth, write_equal_map, write_map_of_one, write_packed_rows, write_table_statistics, Segment,
+    first_version, named, object, plain_object, properties, property, store_xml, truth,
+    write_equal_map, write_map_of_one, write_packed_rows, write_table_statistics, Segment,
     SegmentSizes, Statistics, BOOLEAN, INT, LONG,
 };
+use super::table_store::CALCULATED;
 use crate::error::Result;
 use crate::xml::writer::Element;
 
-/// The packing of the column that numbers the rows: nothing is stored.
-const ROW_NUMBERS: &str = "XM123CompressionInfo";
+/// The bits of `Settings` that each column with values has.
+const USUAL_SETTINGS: u32 = 1025;
 /// The lowest id of a column without values.
 const NO_ID: i32 = i32::MIN;
 
@@ -83,7 +85,7 @@ struct Column<'a> {
     statistics: Statistics,
     usage: u8,
     type_number: u8,
-    dictionary_number: i8,
+    dictionary_number: i32,
     encoding_hint: u8,
     rows_file: String,
     segment_count: usize,
@@ -183,7 +185,7 @@ impl TableStore<'_> {
         let row_count = self.row_count();
         let column = Column {
             name: self.row_number,
-            settings: 1025,
+            settings: USUAL_SETTINGS,
             flags: 31,
             locale: 1033,
             binary_characters: 0,
@@ -212,7 +214,7 @@ impl TableStore<'_> {
                 let segment = Segment {
                     row_count: *size,
                     is_blank: false,
-                    packing: ROW_NUMBERS,
+                    packing: class::ROW_NUMBERS,
                     first: id_of(first_row),
                     bookmark_bits: 24,
                     used_words: 2,
@@ -224,7 +226,8 @@ impl TableStore<'_> {
         };
         column.write_into(columns, Some(&order), segments, |files| {
             let mut file = files.child("DataObject").content();
-            let mut dictionary = plain_object(&mut file, "XMValueDataDictionary<XM_Long>");
+            let scale = format!("{}<XM_Long>", class::SCALE);
+            let mut dictionary = plain_object(&mut file, &scale);
             properties(&mut dictionary, |properties| {
                 property(properties, "DataVersion", INT, 0_u8);
                 property(properties, "BaseId", LONG, -PackedColumn::FIRST_ID);
@@ -245,7 +248,11 @@ impl ValueColumn<'_> {
 
         let column = Column {
             name,
-            settings: if self.is_calculated { 3073 } else { 1025 },
+            settings: if self.is_calculated {
+                USUAL_SETTINGS | CALCULATED
+            } else {
+                USUAL_SETTINGS
+            },
             flags: if is_key { 11 } else { 8 },
             locale: 1033,
             binary_characters: 0,
@@ -279,7 +286,7 @@ impl ValueColumn<'_> {
                 let written = Segment {
                     row_count: segment.row_count,
                     is_blank: is_empty,
-                    packing: &packing_class(segment.bits_per_row),
+                    packing: &class::bits_per_row(segment.bits_per_row),
                     first: segment.first_id,
                     bookmark_bits: 1,
                     used_words: 4,
@@ -291,7 +298,7 @@ impl ValueColumn<'_> {
         column.write_into(columns, Some(&order), segments, |files| {
             let file_name = (!is_empty).then(|| format!("0.{table}.{name}.dictionary"));
             let mut file = files.child("DataObject").content();
-            let tag = object(&mut file, values.dictionary_class())
+            let tag = object(&mut file, &values.dictionary_class())
                 .optional_attribute("name", file_name.as_deref());
             properties(&mut first_version(tag), |properties| {
                 property(properties, "DataVersion", INT, 0_u8);
@@ -404,8 +411,8 @@ impl HelperColumn {
 
         let segments = |list: &mut Element<'_>| {
             for size in sizes {
-                let class = packing_class(self.bits_per_row);
-                write_packed_rows(list, size, &class, self.first);
+                let packing = class::bits_per_row(self.bits_per_row);
+                write_packed_rows(list, size, &packing, self.first);
             }
         };
         column.write_into(columns, None, segments, |_| {});
@@ -473,7 +480,7 @@ impl Column<'_> {
         segments: impl FnOnce(&mut Element<'_>),
         dictionary: impl FnOnce(&mut Element<'_>),
     ) {
-        let tag = object(columns, "XMRawColumn").attribute("name", self.name);
+        let tag = object(columns, class::COLUMN).attribute("name", self.name);
         let mut column = tag.attribute("ProviderVersion", 1_u8).content();
         properties(&mut column, |properties| {
             property(properties, "Settings", LONG, self.settings);
@@ -494,7 +501,7 @@ impl Column<'_> {
             known.write_into(&mut members, self.name);
         }
         named(&mut members, "Member", "ColumnStats", |member| {
-            let mut statistics = plain_object(member, "XMColumnStats");
+            let mut statistics = plain_object(member, class::COLUMN_STATISTICS);
             properties(&mut statistics, |properties| {
                 self.write_statistics(properties)
             });
@@ -508,7 +515,7 @@ impl Column<'_> {
         let mut files = column.child("DataObjects").content();
         dictionary(&mut files);
         let mut file = files.child("DataObject").content();
-        let tag = object(&mut file, "XMRawColumnPartitionDataObject");
+        let tag = object(&mut file, class::ROWS_FILE);
         let mut rows = first_version(tag.attribute("name", self.rows_file.as_str()));
         properties(&mut rows, |properties| {
             property(properties, "DataVersion", INT, 0_u8);

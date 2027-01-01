@@ -1584,6 +1584,32 @@ it("keeps Excel's data model and its pivot when the sheet table is deleted", asy
   expect(anew.workbook.dataModel?.measures?.map(({ name }) => name)).toContain("Rows");
 });
 
+it("names a currency column that becomes a decimal one in a changed data model", async () => {
+  const parts = unzipSync(
+    by_excel(
+      await sheetwriteWorkbookBackend.toXlsxWorkbook(
+        authored({ relationships: [orders_to_customers] }, [by_region]),
+      ),
+    ),
+  );
+  const model = Buffer.from(parts[MODEL_PART] ?? []);
+  const column = model.indexOf('class="XMRawColumn" name="Amount"');
+  const type = model.indexOf('<DBType xsi:type="xsd:short">20<', column);
+  expect(Math.min(column, type)).toBeGreaterThan(0);
+  model.write('<DBType xsi:type="xsd:short"> 6<', type);
+
+  const store = SheetwriteStore.fromSnapshot(
+    await fromXlsxWorkbook(zipSync({ ...parts, [MODEL_PART]: new Uint8Array(model) })),
+  );
+  const measure = { id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Orders)" };
+  store.applyTransaction({ patches: [{ op: "setMeasure", measure }] });
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  await toXlsxWorkbook(store, { onWarning: on_warning });
+  store.dispose();
+  expect(warnings.flatMap(({ lost }) => lost ?? [])).toEqual([
+    "In Excel's data model: The type Currency of Orders[Amount], which becomes a decimal number",
+  ]);
+});
 it("names a key performance indicator that a changed data model loses", async () => {
   // Excel's Power Pivot window made it, and nothing here can read it.
   const path = resolve(import.meta.dir, "fixtures/excel-model-kpi.xlsx");

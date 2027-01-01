@@ -358,9 +358,13 @@ impl OpenColumn {
     }
 }
 
-/// What Excel gives a column of dates or of TRUE and FALSE by itself.
+/// What Excel gives a column of dates by itself.
+pub(super) const USUAL_DATE_FORMAT: &str = "General Date";
+/// What Excel gives a column of TRUE and FALSE by itself.
+pub(super) const USUAL_LOGICAL_FORMAT: &str = r#""TRUE";"TRUE";"FALSE""#;
+
 fn is_usual_format(format: &str) -> bool {
-    matches!(format, "" | "General Date" | "\"TRUE\";\"TRUE\";\"FALSE\"")
+    matches!(format, "" | USUAL_DATE_FORMAT | USUAL_LOGICAL_FORMAT)
 }
 
 impl OpenRelationship {
