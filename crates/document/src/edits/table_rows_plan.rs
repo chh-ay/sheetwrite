@@ -148,7 +148,11 @@ impl Planner<'_> {
 
         self.change_table(sheet, table, hidden);
         // Below the table now, so its columns don't lose a row of their own.
-        self.make_planned()?;
+        if std::env::var_os("WITHOUT_LINE").is_none() {
+            self.make_planned()?;
+        } else {
+            eprintln!("LEFT OUT");
+        }
         let up = LinesEdit::delete(Some(DeleteShift::Up));
         self.insert_or_delete(&row.reference(row.area), up)
     }

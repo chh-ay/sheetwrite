@@ -355,6 +355,70 @@ fn story(seed: u64, counts: &mut [usize; 6]) -> Vec<String> {
     found
 }
 
+/// Hides a totals row after random edits, alone or with another edit. One line for each seed
+/// with all that comes of it, to compare two builds or two switches.
+#[test]
+fn zz_hidden_totals_fingerprints() {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+    let number = |name: &str, or: u64| std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(or);
+    let detail = number("DETAIL", 0);
+    let (first, count) = if detail > 0 { (detail, 1) } else { (number("SEED", 1), number("STORIES", 300)) };
+    let (mut hidden, mut refused, mut panics) = (0, 0, 0);
+    std::panic::set_hook(Box::new(|_| {}));
+    for seed in first..first + count {
+        let told = catch_unwind(AssertUnwindSafe(|| {
+            let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            for _ in 0..5 { random.next(); }
+            let mut objects: Vec<String> = OBJECTS.iter().filter(|_| random.one_in(4)).map(|own| (*own).to_owned()).collect();
+            let has_below = objects.iter().any(|own| own.contains("\"t2\""));
+            objects.retain(|own| !(has_below && own.contains("\"m1\"")));
+            let mut mine = start(&objects);
+            let shown = r#"{"action":"setTableRows","name":"Sales","totals":true}"#;
+            let mut steps = vec![shown.to_owned()];
+            for _ in 0..random.below(4) {
+                steps.push(if random.one_in(3) { table_edit(&mut random) } else { other_edit(&mut random) });
+            }
+            let total = random.pick(&["=SUM(Sales[Units])", "=Sales[[#Totals],[Units]]+1", "=B4*2", "=SUM(B3:B8)", "=C8"]);
+            let cell = random.pick(&["A8", "B8", "C8", "D8", "G1"]);
+            steps.push(format!(r#"{{"action":"writeCells","target":"Data!{cell}","values":{{"formula":"{total}"}}}}"#));
+            if random.one_in(2) { steps.push(shown.to_owned()); }
+            for step in &steps { edit(&mut mine, step, false); }
+
+            if random.one_in(3) {
+                let locked = random.pick(&["A8:C8", "B8", "A9:C9", "B9", "D8", "A7:C7", "A8:C12", "A1:I2"]);
+                put(&mut mine, &format!(r#"{{"type":"protectedRange","sheetId":"s1","put":{{"id":"r4","areas":["{locked}"]}}}}"#));
+            }
+
+            let hide = random.pick(&[r#"{"action":"setTableRows","name":"Sales","totals":false}"#, r#"{"action":"setTableRows","name":"Sales","totals":false,"header":false}"#]);
+            let edits = match random.below(4) {
+                0 => format!("{hide},{}", table_edit(&mut random)),
+                1 => format!("{},{hide}", other_edit(&mut random)),
+                _ => hide.to_owned(),
+            };
+            let before = state(&mine);
+            let (result, _) = edit(&mut mine, &edits, random.one_in(4));
+            let problems: Vec<_> = result.problems.iter().map(|own| format!("{own:?}")).collect();
+            let after = state(&mine);
+            let undone = mine.undo(&UndoOptions::default());
+            let back = state(&mine);
+            let redone = mine.redo(&UndoOptions::default());
+            let again = state(&mine);
+            (result.status == EditStatus::Changed, format!("{steps:#?}\n{edits}\n{:?} {problems:#?}\nBEFORE\n{before}\nAFTER\n{after}\nUNDO {:?} {:?}\n{back}\nREDO {:?} {:?}\n{again}", result.status, undone.status, codes(&undone), redone.status, codes(&redone)))
+        }));
+        let text = match told {
+            Ok((true, text)) => { hidden += 1; text }
+            Ok((false, text)) => { refused += 1; text }
+            Err(fault) => { panics += 1; fault.downcast_ref::<String>().cloned().unwrap_or_default() }
+        };
+        if detail > 0 { println!("{text}"); }
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        println!("SEED {seed} {:016x}", hasher.finish());
+    }
+    let _ = std::panic::take_hook();
+    println!("TOTAL changed {hidden} refused {refused} panics {panics}");
+}
+
 #[test]
 fn zz_table_stories() {
     let number = |name: &str, or: u64| std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(or);
