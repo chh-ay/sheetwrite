@@ -591,6 +591,8 @@ fn rate_between_places(
     /// The interval that Newton's method starts from, as a share of 1 + rate. So it ends at the
     /// rate inside also after a guess such as 45000, a date passed by mistake.
     const INTERVAL_MAX: f64 = 1e-9;
+    /// A guess of 1E300 takes 1,027.
+    const HALVINGS_MAX: usize = 1_100;
     const NEWTON_STEPS: usize = 3;
 
     let starts_above_zero = gain >= 0.0;
@@ -614,8 +616,13 @@ fn rate_between_places(
         }
     }
 
-    // Two places next to -100% can't get closer to each other than their last digit.
-    while (after - before).abs() > (INTERVAL_MAX * (1.0 + before.min(after))).max(f64::EPSILON) {
+    for _ in 0..HALVINGS_MAX {
+        // Two places next to -100% can't get closer to each other than their last digit.
+        let width_max = (INTERVAL_MAX * (1.0 + before.min(after))).max(f64::EPSILON);
+        if (after - before).abs() <= width_max {
+            break;
+        }
+
         let middle = f64::midpoint(before, after);
         if discount(middle).is_above_zero()? == starts_above_zero {
             before = middle;

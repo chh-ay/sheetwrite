@@ -392,7 +392,7 @@ impl RateTerms {
         amounts.iter().any(|&amount| amount > 0.0) && amounts.iter().any(|&amount| amount < 0.0)
     }
 
-    fn without_signs(self) -> Self {
+    const fn without_signs(self) -> Self {
         Self {
             payment: self.payment.abs(),
             present_value: self.present_value.abs(),
