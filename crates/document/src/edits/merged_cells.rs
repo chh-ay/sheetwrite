@@ -3,6 +3,7 @@
 
 use sheetwrite_base::Area;
 
+use crate::address::A1Reference;
 use crate::block_area::cells_of;
 use crate::edits::cell_input::CellInput;
 use crate::edits::locks::allowed_change::{AllowedChange, EditedObject};
@@ -98,6 +99,21 @@ impl Planner<'_> {
             stays
         });
         self.refuse(closed);
+    }
+
+    /// Somebody typed into nothing but covered cells, so their text went nowhere.
+    pub(super) fn report_all_covered(&mut self, sheet: &EditedSheet, address: &A1Reference) {
+        let sheet_id = &sheet.sheet_id;
+        let merges = self
+            .workbook
+            .objects_on(sheet_id, ObjectType::Merge, address.areas());
+        let Some(first) = merges.into_iter().find_map(merge) else {
+            return;
+        };
+        let merged = A1Reference::new(Some(&sheet.name), first.area.area());
+        let message =
+            format!("{address} is covered by the merged cells {merged}, so nothing is written.");
+        self.report(Problem::new(ProblemCode::UnderMerge, message).at(address.clone()));
     }
 
     fn report_covered(&mut self, target: &Target<'_>, covered: &[Area], content: NewContent<'_>) {
