@@ -74,6 +74,7 @@ import type { MoveCellsOperation } from "./store/move-cells.js";
 import { shownObject } from "./store/object-lists.js";
 import { normalizedRange, rangesIntersect } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
+import type { UnreadCells } from "./store/unread-cells.js";
 import { awaitingFormulaRestores, spanFormulaRestores } from "./tab-edit-formulas.js";
 import {
   type GridTransactionAdmissionDecision,
@@ -85,7 +86,6 @@ import {
   disposeParts,
   incompleteIssue,
   type InverseApplicationOptions,
-  type UnreadCells,
   TransactionInverses,
 } from "./transaction-inverses.js";
 import { preparedHistoryBlock, TransactionPreparation } from "./transaction-preparation.js";

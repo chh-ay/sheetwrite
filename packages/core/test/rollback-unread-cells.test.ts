@@ -4,12 +4,12 @@ import { DocumentController } from "../src/document-controller.js";
 import { type DocumentOp, initSheetwrite, SheetwriteStore } from "../src/index.js";
 import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
 import { storeEngine } from "../src/store/engine-registry.js";
+import { UnreadCells } from "../src/store/unread-cells.js";
 import {
   requestTransactionReplayRollback,
   takeTransactionReplayRollback,
   transactionStorageRevision,
 } from "../src/transaction-admission.js";
-import { UnreadCells } from "../src/transaction-inverses.js";
 import type { CellValue, Range, RowData } from "../src/types.js";
 
 const ROWS = 32;
@@ -249,8 +249,8 @@ const moved_rows: Array<[name: string, moved: DocumentOp]> = [
 it("a rollback that leaves out the way back of a move stops instead of naming other cells", () => {
   const unread = new UnreadCells();
   const way_back: DocumentOp = { op: "removeRows", sheet, at: 1, count: 3 };
-  unread.addStep({ kind: "complete", parts: [] }, [range(30, 0, 34, 2)]);
-  unread.addStep({ kind: "complete", parts: [way_back] }, []);
+  unread.addStep([], [range(30, 0, 34, 2)]);
+  unread.addStep([way_back], []);
   expect(() => unread.takeRest()).toThrow("left out an operation");
 
   expect(unread.takeBefore(way_back)).toEqual([range(30, 0, 34, 2)]);

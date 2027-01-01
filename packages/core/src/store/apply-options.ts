@@ -1,7 +1,7 @@
-import type { UnreadCells } from "../transaction-inverses.js";
 import type { DocumentOp } from "../types/document.js";
 import type { EditOrigin } from "./applied-rows.js";
 import type { UnloadedIssue } from "./unloaded-cells.js";
+import type { UnreadCells } from "./unread-cells.js";
 
 /** How `StoreDataEngine.applyPatches` applies operations, and what it tells its caller. */
 export interface ApplyOptions {
