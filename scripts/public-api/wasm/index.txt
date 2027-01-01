@@ -944,7 +944,7 @@ class NumberFormatter
   }
 
 type PackedCells
-  export type PackedCells = Omit<CellBlock, "row" | "col" | "styles">;
+  export type PackedCells = Omit<CellBlock, "row" | "col">;
 
 interface PageDownload
   export interface PageDownload {

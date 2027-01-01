@@ -42,6 +42,13 @@ fn a_block_from_outside_holds_only_what_a_person_could_write() {
         with_last_cell(|block| formula(block, "A1", None, None)),
         with_last_cell(|block| formula(block, "=A1", None, Some(CellSource::Number(1.0)))),
         with_last_cell(|block| formula(block, "=A1", BlockSize::new(2, 2), None)),
+        with_last_cell(|block| {
+            let cell = formula(block, "=A1", None, None);
+            if let CellSource::Formula(entered) = cell {
+                block.set_array_area(entered, BlockSize::ONE_CELL).unwrap();
+            }
+            cell
+        }),
     ];
     for bytes in refused {
         let message = refusal([bytes]).message;
