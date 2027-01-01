@@ -7427,7 +7427,7 @@
         "IRR, RATE and XIRR search for a rate in the same way as Excel. When several rates fit, they give the one that Excel gives, apart from rare cases. They also return an error where Excel's search finds no rate, as in IRR({-2753,-351,119}). Excel's XIRR stops at about the eighth decimal and Sheetwrite's at the last digits.",
         "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ.",
         "Measured against Excel 16: IRR differs by up to 6E-11, or 3E-11 of a rate above 1, RATE by up to 7E-9 where the rate is 0, XIRR by up to 6E-8 of the rate, and YIELD by up to 2E-11 apart from the basis 2 case.",
-        "IRR({-1000,3600,-4310,1716},0.149) is 0.2 in Excel and 0.3 in Sheetwrite; both rates fit. IRR({-3755,-345,-133,114},-0.05) is -0.749 in Excel and #NUM! in Sheetwrite. Excel returns #NUM! for IRR({-100,1E10}) and #VALUE! for a guess of 1E+20 or more, where Sheetwrite finds a rate. For some savings plans with hundreds of payments, Excel's IRR returns #DIV/0! where Sheetwrite finds the rate. When the first amount is 0, Excel's XIRR can show 3E-9, which is no answer; Sheetwrite returns a rate that fits."
+        "IRR({-1000,3600,-4310,1716},0.149) is 0.2 in Excel and 0.3 in Sheetwrite; both rates fit. IRR({-3755,-345,-133,114}) is -0.749 in Excel and #NUM! in Sheetwrite. Excel returns #NUM! for IRR({-100,1E10}) and #VALUE! for a guess of 1E+20 or more, where Sheetwrite finds a rate. For some plans with hundreds of payments, mostly with a guess far above the rate, Excel's IRR returns #DIV/0! where Sheetwrite finds the rate. When the first amount is 0, Excel's XIRR can show 3E-9, which is no answer; Sheetwrite returns a rate that fits."
       ]
     },
     "excel-math-library": {

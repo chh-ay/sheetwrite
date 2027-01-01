@@ -698,8 +698,7 @@ fn irr_with_several_right_rates() {
     ]);
 }
 
-/// Recorded in Excel 16.0.20625. With many payments, the search from a guess far above the rate
-/// overflows, which is `#DIV/0!`.
+/// Recorded in Excel 16.0.20625, apart from the last two.
 #[test]
 fn irr_of_long_plans() {
     assert_results(&[
@@ -719,15 +718,28 @@ fn irr_of_long_plans() {
             "=IRR(VSTACK(-100000,SEQUENCE(600,,440.12,0)),0.05)",
             "0.004±2E-7",
         ),
-        ("=IRR(VSTACK(-100000,SEQUENCE(460,,217.39,0)))", "#DIV/0!"),
-        ("=IRR(VSTACK(-100000,SEQUENCE(480,,208.33,0)))", "#DIV/0!"),
-        ("=IRR(VSTACK(-100000,SEQUENCE(480,,234.38,0)))", "#DIV/0!"),
+        // Excel shows `#DIV/0!` for these two, as its search from the guess overflows.
         (
             "=IRR(VSTACK(-100000,SEQUENCE(480,,469.03,0)),0.3)",
-            "#DIV/0!",
+            "0.004±2E-7",
         ),
-        ("=IRR(VSTACK(-100000,SEQUENCE(360,,524.67,0)),1)", "#DIV/0!"),
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(360,,524.67,0)),1)",
+            "0.004±2E-7",
+        ),
     ]);
+}
+
+/// Recorded in Excel 16.0.20625: loans and savings plans of 120, 240 and 360 months, and uneven
+/// series of 110 to 361 payments. In five of the uneven ones, the search from the guess overflows.
+#[test]
+fn irr_of_plans_over_many_months() {
+    let cases: Vec<_> = include_str!("recorded_irr_plans.tsv")
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .collect();
+    assert_eq!(cases.len(), 89);
+    assert_results(&cases);
 }
 
 /// Recorded in Excel 16.0.20625. Equal payments in, and less than that back at the end.

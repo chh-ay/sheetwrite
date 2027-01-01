@@ -138,14 +138,14 @@ fn irr(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     // After a heavy loss, both searches can miss the rate, and Excel shows
     // `#NUM!`, as for `IRR({-2753,-351,119})`.
     let factor = 1.0 / (1.0 + guess);
-    match find_internal_rate(&cashflows, factor, factor + IRR_FIRST_STEP) {
-        Err(FormulaError::Num) => find_internal_rate(
-            &cashflows,
-            IRR_SECOND_START,
-            IRR_SECOND_START - IRR_FIRST_STEP,
-        ),
-        rate => rate,
+    let from_guess = find_internal_rate(&cashflows, factor, factor + IRR_FIRST_STEP);
+    if from_guess.is_ok() {
+        return from_guess;
     }
+    // After an overflow, Excel often shows `#DIV/0!`, but not always, and the recorded results show
+    // no rule. So the second search runs then, too, and a rate that it finds is right.
+    let second = IRR_SECOND_START - IRR_FIRST_STEP;
+    find_internal_rate(&cashflows, IRR_SECOND_START, second).or(from_guess)
 }
 
 /// The rate that the search finds from two discount factors.
@@ -212,7 +212,7 @@ struct Secant {
 }
 
 impl Secant {
-    /// The place where `value_at` is 0; `#DIV/0!` when a value overflows before one is found.
+    /// The place where `value_at` is 0. Without one, `#DIV/0!` after an overflow, otherwise `#NUM!`.
     fn root(&self, value_at: impl Fn(f64) -> f64) -> FormulaResult<f64> {
         let mut before = self.first;
         let mut place = self.second;
