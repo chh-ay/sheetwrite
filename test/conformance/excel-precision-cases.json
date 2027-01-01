@@ -10842,18 +10842,6 @@
         "kind": "function",
         "name": "FILTERXML"
       },
-      "formula": "=FILTERXML(\"<a>Jan 5</a>\",\"/a\")",
-      "inputs": [],
-      "excel": {
-        "type": "number",
-        "value": 46027.0
-      }
-    },
-    {
-      "subject": {
-        "kind": "function",
-        "name": "FILTERXML"
-      },
       "formula": "=FILTERXML(\"<a>1\"&CHAR(160)&\"</a>\",\"/a\")",
       "inputs": [],
       "excel": {

@@ -774,6 +774,199 @@ fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
     );
 }
 
+/// Excel calculates them with every edit. If they kept the file's results, a new sum over them
+/// would not fit the cells that it adds.
+#[test]
+fn results_that_follow_the_clock_are_renewed_with_an_edit() {
+    let unrelated = "<c r=\"B1\"><f>1+1</f><v>99</v></c>";
+    let yesterday = [
+        json!({"cell": "Data!C1", "formula": "=TODAY()+A1", "saved": 46_024, "calculated": 46_025}),
+        json!({"cell": "Data!D1", "formula": "=C1*2", "saved": 92_048, "calculated": 92_050}),
+    ];
+    let sum =
+        json!({"cell": "Data!H1", "formula": "=SUM(C1:D1)", "saved": null, "calculated": 138_075});
+
+    for (saved_days, renewed) in [([46_024, 92_048], &yesterday[..]), ([46_025, 92_050], &[])] {
+        for (value, new_result) in [
+            (json!({"formula": "=SUM(C1:D1)"}), Some(&sum)),
+            (json!(5), None),
+        ] {
+            let rows = format!(
+                "<row r=\"1\"><c r=\"A1\"><v>2</v></c>{unrelated}\
+                 <c r=\"C1\"><f>TODAY()+A1</f><v>{}</v></c>\
+                 <c r=\"D1\"><f>C1*2</f><v>{}</v></c></row>",
+                saved_days[0], saved_days[1]
+            );
+            let book = one_sheet("clock.xlsx", &rows);
+            let edits = write_edits(
+                "clock.json",
+                &json!([{"action": "writeCells", "target": "Data!H1", "values": value}]),
+            );
+            let output = new_path("clock-saved.xlsx");
+            let command = [
+                "edit",
+                &book,
+                "--edits",
+                &edits,
+                "--now",
+                "2026-01-01T00:00",
+            ];
+
+            let (exit_code, report) =
+                run_for_json(&[&command[..], &["--output", &output]].concat());
+
+            assert_eq!(exit_code, 0, "{report}");
+            let expected: Vec<_> = renewed.iter().chain(new_result).collect();
+            assert_eq!(report["results"]["changes"], json!(expected), "{report}");
+            let xml = sheet_xml(&output);
+            let saved = "<f>TODAY()+A1</f><v>46025</v></c><c r=\"D1\"><f>C1*2</f><v>92050</v></c>";
+            assert!(xml.contains(saved), "{xml}");
+            assert!(xml.contains(unrelated), "{xml}");
+        }
+    }
+}
+
+/// Their results would be the same at most other times, or differ only beside their own cell.
+#[test]
+fn a_formula_that_reads_the_clock_is_renewed_whatever_it_gives() {
+    // Saved on 1 June 2024, day 45444. The edit is made on 2 January 2026, day 46024.
+    let last_30_days = r#"COUNTIFS(A1:A2,"&gt;="&amp;TODAY()-30,A1:A2,"&lt;="&amp;TODAY())"#;
+    for (first, renewed) in [
+        (
+            format!("<c r=\"C1\"><f>{last_30_days}</f><v>2</v></c>"),
+            json!([["Data!C1", 2, 0]]),
+        ),
+        (
+            "<c r=\"C1\"><f>IF(YEAR(TODAY())=2024,1,0)</f><v>1</v></c>\
+             <c r=\"D1\"><f>C1+1</f><v>2</v></c>"
+                .to_owned(),
+            json!([["Data!C1", 1, 0], ["Data!D1", 2, 1]]),
+        ),
+        (
+            "<c r=\"C1\" t=\"str\" cm=\"1\"><f t=\"array\" ref=\"C1:D1\">_xlfn.HSTACK(\"Date\",TODAY())</f>\
+             <v>Date</v></c><c r=\"D1\"><v>45444</v></c>"
+                .to_owned(),
+            json!([["Data!C1", "Date", "Date"]]),
+        ),
+        (
+            "<c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1\">_xlfn.SEQUENCE(DAY(TODAY()))</f><v>1</v></c>"
+                .to_owned(),
+            json!([["Data!C1", 1, 1]]),
+        ),
+    ] {
+        let rows = format!(
+            "<row r=\"1\"><c r=\"A1\"><v>45430</v></c>{first}</row>\
+             <row r=\"2\"><c r=\"A2\"><v>45440</v></c></row>"
+        );
+        let book = one_sheet("reads-clock.xlsx", &rows);
+        let sum = json!([{"action": "writeCells", "target": "Data!H1", "values": {"formula": "=SUM(C1:D2)"}}]);
+        let edits = write_edits("reads-clock.json", &sum);
+        let output = new_path("reads-clock-saved.xlsx");
+
+        let (_, report) = run_for_json(&[
+            "edit", &book, "--edits", &edits, "--now", "2026-01-02", "--output", &output,
+        ]);
+
+        let changes = report["results"]["changes"].as_array().unwrap().iter();
+        let of_file: Vec<_> = changes
+            .filter(|change| change["cell"] != "Data!H1")
+            .map(|change| json!([change["cell"], change["saved"], change["calculated"]]))
+            .collect();
+        assert_eq!(json!(of_file), renewed, "{report}");
+        // The date explains the difference.
+        assert_eq!(report["problems"], json!([]), "{report}");
+        let (_, again) = run_for_json(&["recalc", &output, "--now", "2026-01-02"]);
+        assert_eq!(again["changes"], json!([]), "{first}: {again}");
+    }
+}
+
+/// This program gets 2 in B1, so its results for the cells that read B1 are no better.
+#[test]
+fn a_right_result_is_not_replaced_by_one_that_reads_a_doubtful_cell() {
+    let kept = "<c r=\"B1\"><f>1+1</f><v>99</v></c><c r=\"C1\"><f>B1+TODAY()</f><v>46122</v></c>\
+                <c r=\"D1\"><f>B1+RAND()</f><v>99.5</v></c><c r=\"E1\"><f>C1*2</f><v>92244</v></c>\
+                <c r=\"G1\"><f>D1*2</f><v>199</v></c>";
+    let of_edit = "<c r=\"F2\"><f>B1+A1+TODAY()</f><v>46124</v></c>";
+    let rows =
+        format!("<row r=\"1\"><c r=\"A1\"><v>2</v></c>{kept}</row><row r=\"2\">{of_edit}</row>");
+    let book = one_sheet("held-back.xlsx", &rows);
+    let edits = write_edits(
+        "held-back.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 3}]),
+    );
+    let output = new_path("held-back-saved.xlsx");
+
+    let (_, report) = run_for_json(&[
+        "edit",
+        &book,
+        "--edits",
+        &edits,
+        "--now",
+        "2026-01-01",
+        "--output",
+        &output,
+    ]);
+
+    let changed = json!([{"cell": "Data!F2", "formula": "=B1+A1+TODAY()", "saved": 46_124, "calculated": 46_028}]);
+    assert_eq!(report["results"]["changes"], changed, "{report}");
+    assert!(sheet_xml(&output).contains(kept), "{report}");
+    // One warning for the cells that stay, and one for the new result.
+    let problems = report["problems"].as_array().unwrap().iter();
+    let warned: Vec<_> = problems
+        .map(|problem| json!([problem["code"], problem["location"], problem["count"]]))
+        .collect();
+    let code = "saved-result-differs";
+    let expected = json!([[code, "Data!F2", 1], [code, "Data!B1", 5]]);
+    assert_eq!(json!(warned), expected, "{report}");
+}
+
+#[test]
+fn random_numbers_are_renewed_without_a_warning() {
+    for formula in ["RAND()", "RANDBETWEEN(1,1000000)", "_xlfn.RANDARRAY(1,1)"] {
+        let rows = format!("<row r=\"1\"><c r=\"A1\"><f>{formula}</f><v>0.5</v></c></row>");
+        let book = one_sheet("random.xlsx", &rows);
+        let edit = json!([{"action": "writeCells", "target": "Data!B1", "values": 5}]);
+        let edits = write_edits("random.json", &edit);
+
+        let (_, report) = run_for_json(&["edit", &book, "--edits", &edits]);
+
+        assert_eq!(report["problems"], json!([]), "{report}");
+        assert_eq!(
+            report["results"]["changes"][0]["cell"], "Data!A1",
+            "{report}"
+        );
+    }
+}
+
+/// What a circle shows depends on what was done before, so nobody can calculate it again.
+#[test]
+fn a_result_that_reads_a_circle_stays_also_when_it_follows_the_clock() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>B1+TODAY()</f><v>7</v></c><c r=\"B1\"><f>A1-TODAY()</f><v>7</v></c>\
+                <c r=\"C1\"><f>A1+TODAY()</f><v>46029</v></c><c r=\"D1\"><f>RAND()</f><v>0.5</v></c></row>";
+    let book = one_sheet("circle.xlsx", rows);
+
+    for (value, renewed) in [(5, vec!["Data!D1"]), (0, vec![])] {
+        // Clearing a blank cell changes nothing.
+        let edit = if value == 0 {
+            json!({"action": "clearCells", "target": "Data!H1"})
+        } else {
+            json!({"action": "writeCells", "target": "Data!H1", "values": value})
+        };
+        let edits = write_edits("circle.json", &json!([edit]));
+        let command = ["edit", &book, "--edits", &edits, "--now", "2026-01-01"];
+
+        let (_, report) = run_for_json(&command);
+
+        let results = &report["results"];
+        let changes = results["changes"].as_array().unwrap().iter();
+        let cells: Vec<_> = changes
+            .map(|change| change["cell"].as_str().unwrap())
+            .collect();
+        assert_eq!(cells, renewed, "{report}");
+        assert_eq!(results["circularCount"], 2, "{report}");
+    }
+}
+
 /// `NOW()` differs from the file at any time, which says nothing about the engine.
 #[test]
 fn a_result_that_no_edit_reaches_stays_and_is_named_when_ours_differs() {
