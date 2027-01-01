@@ -54,6 +54,7 @@ export type ProblemCode =
   | "invalid-document"
   | "newer-document"
   | "object-left-out"
+  | "object-lost-sheet"
   | "pivot-source-gone"
   | "file-too-large"
   | "too-large-to-save"

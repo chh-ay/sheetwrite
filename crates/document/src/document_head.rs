@@ -164,19 +164,14 @@ impl DocumentHead {
     /// Takes out of the head what the document holds from now on. Only an empty document can
     /// take these changes, and it checks them like any others.
     pub fn take_changes(&mut self) -> DocumentChanges {
-        let mut changes = DocumentChanges::default();
+        let mut changes = DocumentChanges {
+            tabs: self.tabs_to_add(),
+            ..DocumentChanges::default()
+        };
         let of_workbook = std::mem::take(&mut self.objects);
         let mut objects = put_all(&ObjectScope::Workbook, of_workbook);
 
-        for (place, sheet) in self.sheets.0.iter_mut().enumerate() {
-            changes.tabs.push(TabChange::Add {
-                place,
-                tab: Tab {
-                    sheet_id: sheet.sheet_id.clone(),
-                    name: sheet.name.clone(),
-                    visibility: sheet.visibility.unwrap_or(SheetVisibility::Visible),
-                },
-            });
+        for sheet in &mut self.sheets.0 {
             let settings = std::mem::take(&mut sheet.settings).into_changes();
             let own = settings.map(|change| (sheet.sheet_id.clone(), change));
             changes.settings.extend(own);
@@ -187,6 +182,19 @@ impl DocumentHead {
         changes.objects = ObjectChanges::new(objects)
             .expect("the reader has refused an object that is there twice or in a wrong place");
         changes
+    }
+
+    fn tabs_to_add(&self) -> Vec<TabChange> {
+        let sheets = self.sheets.0.iter().enumerate();
+        let add = sheets.map(|(place, sheet)| TabChange::Add {
+            place,
+            tab: Tab {
+                sheet_id: sheet.sheet_id.clone(),
+                name: sheet.name.clone(),
+                visibility: sheet.visibility.unwrap_or(SheetVisibility::Visible),
+            },
+        });
+        add.collect()
     }
 
     /// What no single field shows.

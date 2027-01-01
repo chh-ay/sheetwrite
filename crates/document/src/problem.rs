@@ -27,6 +27,8 @@ choice! {
         NewerDocument = "newer-document",
         /// The object needs another one that is gone, so the document opened without it.
         ObjectLeftOut = "object-left-out",
+        /// The object stays, without what it read or wrote on a sheet that is gone.
+        ObjectLostSheet = "object-lost-sheet",
         /// The pivot keeps its last result, and nothing can refresh it.
         PivotSourceGone = "pivot-source-gone",
         FileTooLarge = "file-too-large",
@@ -206,6 +208,7 @@ impl ProblemCode {
             | Self::WorkbookChanged
             | Self::Validation => ProblemSeverity::Error,
             Self::ObjectLeftOut
+            | Self::ObjectLostSheet
             | Self::PivotSourceGone
             | Self::CircularReference
             | Self::SavedResultDiffers
@@ -253,6 +256,7 @@ impl ProblemCode {
         if matches!(
             self,
             Self::ObjectLeftOut
+                | Self::ObjectLostSheet
                 | Self::PivotSourceGone
                 | Self::RichText
                 | Self::UnknownFormat
@@ -297,6 +301,7 @@ impl ProblemCode {
             Self::InvalidDocument => "Correct this place, then open the document again.",
             Self::NewerDocument => "Open it with a newer version of Sheetwrite.",
             Self::ObjectLeftOut => "Add it again if you still need it.",
+            Self::ObjectLostSheet => "Choose other cells for it, or delete it.",
             Self::PivotSourceGone => "Choose another source for the pivot, or delete it.",
             Self::FileTooLarge => "Raise the limit if you trust the file.",
             Self::TooLargeToSave => "Save fewer sheets or rows.",
