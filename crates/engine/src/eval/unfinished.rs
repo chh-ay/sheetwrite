@@ -39,6 +39,10 @@ struct Unfinished {
     is_started: bool,
     /// Read after a placeholder, so perhaps not read at all.
     is_guess: bool,
+    /// The place of the nearest started guess below this entry.
+    guess_below: Option<usize>,
+    /// The place from which on everything up to this entry is in the open loop.
+    loop_from: Option<usize>,
     /// How many results waited to be written when it started.
     pulled_before: usize,
     host_calls: Vec<HostCall>,
@@ -69,6 +73,9 @@ struct HostCall {
 #[derive(Default)]
 pub(crate) struct UnfinishedFormulas {
     stack: Vec<Unfinished>,
+    /// Where each formula started on the stack. Only [`Self::place_of`] reads it, because
+    /// a formula that has left keeps its last place here.
+    places: FormulaMap<usize>,
     /// The lowest entry that the running level may drop. Those below belong to
     /// outer levels, and to the formula that [`CellStore::finish_missing`] runs for.
     floor: usize,
@@ -206,16 +213,38 @@ impl UnfinishedFormulas {
 
     /// The lowest guess that waits for `id`, directly or not.
     fn guess_after(&self, id: FormulaId) -> Option<usize> {
-        let mut lowest = None;
-        for (position, entry) in self.stack.iter().enumerate().rev() {
-            if entry.is_started && entry.id == id {
-                return lowest;
-            }
-            if entry.is_started && entry.is_guess {
-                lowest = Some(position);
-            }
+        let place = self.place_of(id);
+        let is_above = |guess: &usize| place.is_none_or(|own| *guess > own);
+        let next = |&guess: &usize| self.stack[guess].guess_below.filter(is_above);
+        std::iter::successors(self.guess_under(self.stack.len()).filter(is_above), next).last()
+    }
+
+    /// The place on the stack where `id` has started and waits.
+    fn place_of(&self, id: FormulaId) -> Option<usize> {
+        let place = *self.places.get(id)?;
+        let entry = self.stack.get(place)?;
+        (entry.is_started && entry.id == id && entry.sweep.is_none()).then_some(place)
+    }
+
+    /// The place of the nearest started guess below `place`.
+    fn guess_under(&self, place: usize) -> Option<usize> {
+        let below = place.checked_sub(1)?;
+        let entry = &self.stack[below];
+        if entry.is_started && entry.is_guess {
+            Some(below)
+        } else {
+            entry.guess_below
         }
-        lowest
+    }
+
+    /// Marks the topmost entry as started.
+    fn start_top(&mut self) {
+        let Some(place) = self.stack.len().checked_sub(1) else {
+            return;
+        };
+        let top = &mut self.stack[place];
+        top.is_started = true;
+        *self.places.get_or_insert(top.id, place) = place;
     }
 
     fn push(&mut self, id: FormulaId, is_guess: bool) {
@@ -226,6 +255,8 @@ impl UnfinishedFormulas {
             id,
             is_started: false,
             is_guess,
+            guess_below: self.guess_under(self.stack.len()),
+            loop_from: None,
             pulled_before: 0,
             host_calls: Vec::new(),
             sweep: None,
@@ -525,7 +556,9 @@ impl CellStore {
 
         results.unfinished.met_loop = true;
         if self.circular.is_iterating() {
-            results.unfinished.open_loop_at(id);
+            if let Some(place) = results.unfinished.place_of(id) {
+                results.unfinished.open_loop_from(place);
+            }
             return self.starting_value(cell);
         }
         Value::Error(FormulaError::Circular)
@@ -565,8 +598,7 @@ impl CellStore {
         }
 
         let unfinished = &results.unfinished;
-        let is_start = |entry: &Unfinished| entry.is_started && entry.id == id;
-        let start = unfinished.stack.iter().rposition(is_start)?;
+        let start = unfinished.place_of(id)?;
         if start < unfinished.floor {
             return None;
         }
@@ -615,12 +647,15 @@ impl CellStore {
         let enclosing_floor = std::mem::replace(&mut unfinished.floor, first_waiting);
         unfinished.stack.push(Unfinished {
             id: reader,
-            is_started: true,
+            is_started: false,
             is_guess: false,
+            guess_below: unfinished.guess_under(unfinished.stack.len()),
+            loop_from: None,
             pulled_before,
             host_calls: std::mem::take(&mut unfinished.host_calls),
             sweep: None,
         });
+        unfinished.start_top();
         unfinished.queue_missing();
         self.run_waiting(first_waiting, pulled_before, affected, results);
 
@@ -693,7 +728,8 @@ impl CellStore {
         }
         results.unfinished.calls_made = 0;
         results.unfinished.host_calls = std::mem::take(&mut top.host_calls);
-        if !std::mem::replace(&mut top.is_started, true) {
+        if !top.is_started {
+            results.unfinished.start_top();
             if results.has(id) {
                 results.unfinished.stack.pop();
                 return;

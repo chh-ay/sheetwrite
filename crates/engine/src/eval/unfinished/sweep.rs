@@ -108,10 +108,21 @@ impl UnfinishedFormulas {
     }
 
     /// What is on the stack from `place` on is one loop, which is swept once the formula
-    /// at `place` ends.
-    fn open_loop_from(&mut self, place: usize) {
+    /// at `place` ends. The running formula closed it. All that it reads of this loop
+    /// afterwards changes nothing.
+    pub(super) fn open_loop_from(&mut self, place: usize) {
+        let running = self.stack.last();
+        if running.is_some_and(|top| {
+            top.loop_from.is_some_and(|from| from <= place) && self.open_loop.contains(&top.id)
+        }) {
+            return;
+        }
+
         let formulas = self.take_started_from(place);
         self.open_loop.extend(formulas);
+        if let Some(top) = self.stack.last_mut() {
+            top.loop_from = Some(place);
+        }
     }
 
     /// The formulas that have started from `place` on, and those in the sweeps there.
@@ -193,10 +204,6 @@ impl UnfinishedFormulas {
         if !self.open_loop.contains(&id) {
             return self.join_sweep_of(id);
         }
-        let running = self.stack.last();
-        if running.is_some_and(|top| self.open_loop.contains(&top.id)) {
-            return true;
-        }
         let Some(start) = self.open_loop_start() else {
             return true;
         };
@@ -206,14 +213,6 @@ impl UnfinishedFormulas {
         }
         self.open_loop_from(start);
         true
-    }
-
-    /// The running formula read `head`, which waits for it.
-    pub(super) fn open_loop_at(&mut self, head: FormulaId) {
-        let is_head = |entry: &Unfinished| entry.is_started && entry.id == head;
-        if let Some(place) = self.stack.iter().rposition(is_head) {
-            self.open_loop_from(place);
-        }
     }
 
     fn push_sweep(&mut self, sweep: Sweep) {
@@ -226,6 +225,8 @@ impl UnfinishedFormulas {
             id,
             is_started: true,
             is_guess: false,
+            guess_below: self.guess_under(place),
+            loop_from: None,
             pulled_before: 0,
             host_calls: Vec::new(),
             sweep: Some(Box::new(sweep)),
