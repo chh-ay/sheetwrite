@@ -573,6 +573,10 @@ impl CellStore {
 
     /// [`Self::eval_ast`] for an operand of `*` or `>`. Most are a cell or a number, which
     /// are read here without another call.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node goes to eval_ast, which lists them all"
+    )]
     #[inline(always)]
     fn eval_operand(
         &self,

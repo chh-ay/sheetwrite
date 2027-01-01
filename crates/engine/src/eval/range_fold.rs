@@ -7,7 +7,7 @@ use super::areas::has_areas;
 use super::argument::{may_pass_reference, ArgumentList, ArgumentSlot, ValueSource};
 use super::cells::{Cells, ColumnRows, Rows, Run};
 use super::clipped_range::ClippedRange;
-use super::functions::{treats_cell_as_reference, ReductionFold};
+use super::functions::ReductionFold;
 use super::matrix::EvalMatrix;
 use super::preview_limits::{self, RangeRead};
 use super::range_reader::RangeReader;
@@ -145,17 +145,18 @@ impl CellStore {
         let mut sum = MixedFold::new(Func::Sum)?;
         for argument in arguments {
             let at = EvalAt::new(sheet, depth);
-            let result = match argument {
-                Ast::Cell(..) | Ast::AbsCell(..) => sum.push(
+            let result = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..)) {
+                sum.push(
                     &self.eval_operand(argument, sheet, pass, depth),
                     ValueSource::Cell,
-                ),
-                _ => match sum_scalar_or_range(argument, names, || pass.shapes(names))? {
+                )
+            } else {
+                match sum_scalar_or_range(argument, names, || pass.shapes(names))? {
                     SumArg::Range(range) => self
                         .fold_range(range, &mut sum.fold, pass, depth)
                         .map(|_| ()),
                     SumArg::Scalar => self.sum_argument(argument, &mut sum, at, pass),
-                },
+                }
             };
             if let Err(error) = result {
                 return Some(Value::Error(error));
@@ -545,10 +546,6 @@ fn fold_paged_number_column(
 }
 
 /// How the accumulator reads one `SUM` argument.
-#[expect(
-    variant_size_differences,
-    reason = "a stack value per `SUM` argument; boxing the range would allocate per argument on the common path"
-)]
 enum SumArg {
     Range(CellRange),
     Scalar,
