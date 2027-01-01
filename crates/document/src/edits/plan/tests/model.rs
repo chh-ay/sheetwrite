@@ -41,6 +41,7 @@ use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::validation_rule::ValidationRule;
+use crate::version::{Opening, Version};
 use in_steps::ModelInSteps;
 
 /// A lock that names a range and still depends on the row it is in.
@@ -64,7 +65,7 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) cells: Cells,
     pub(in crate::edits) not_loaded: BTreeSet<Place>,
     pub(in crate::edits) undo: Vec<Cells>,
-    pub(in crate::edits) revision: u32,
+    pub(in crate::edits) version: Version,
     pub(in crate::edits) protected: Vec<ProtectedRange>,
     pub(in crate::edits) sheet_protection: Option<SheetProtection>,
     /// Cells of a protected sheet that their format leaves open.
@@ -92,7 +93,7 @@ impl Default for Model {
             cells: Cells::new(),
             not_loaded: BTreeSet::new(),
             undo: Vec::new(),
-            revision: 7,
+            version: Version::first(Opening::new(7)),
             protected: Vec::new(),
             sheet_protection: None,
             unlocked: None,
@@ -459,8 +460,8 @@ impl ProtectedWorkbook for Model {
 }
 
 impl EditedWorkbook for Model {
-    fn local_revision(&self) -> u32 {
-        self.revision
+    fn version(&self) -> Version {
+        self.version
     }
 
     fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {

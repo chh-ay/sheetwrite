@@ -16,6 +16,7 @@ use crate::object::change::ObjectChanges;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{write_list, Field, ObjectWriter, Record, TypeScript};
 use crate::style::Style;
+use crate::version::{Opening, Version};
 
 const TYPES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -46,30 +47,33 @@ fn declare_result(types: &mut TypeScript) {
     let cells = A1Reference::new(Some("Data"), Area::new(CellPos::A1, CellPos::A1));
     let answer = EditResult {
         status: EditStatus::Changed,
-        local_revision: 7,
+        version: Version::first(Opening::new(7)),
         written_cells: vec![cells.clone()],
         moved_cells: vec![NewPlace {
             source: cells.clone(),
             target: cells,
         }],
+        moves_cells: true,
         changed_objects: ObjectChanges::default(),
         problems: vec![Problem::new(ProblemCode::NoChange, "Nothing changed.")],
     };
 
     types.interface("EditResult", |own| {
-        let fields = vec![
+        let mut fields = vec![
             Field::of::<EditStatus>("status", own),
-            Field::of::<u32>("localRevision", own),
+            Field::of::<Version>("version", own),
             list_field("writtenCells", &answer.written_cells, own),
             list_field("movedCells", &answer.moved_cells, own),
+            Field::of::<bool>("movesCells", own),
             list_field("problems", &answer.problems, own),
         ];
 
         let values = [
             r#""changed""#.to_owned(),
-            "7".to_owned(),
+            r#""0000000000000007-0""#.to_owned(),
             json_of_list(&answer.written_cells),
             json_of_list(&answer.moved_cells),
+            "true".to_owned(),
             json_of_list(&answer.problems),
         ];
         let mut json = String::new();
@@ -79,6 +83,8 @@ fn declare_result(types: &mut TypeScript) {
         }
         object.close();
         assert_eq!(json, answer.to_json());
+        // Apps aren't promised it.
+        fields.retain(|field| field.name != "movesCells");
         fields
     });
 }

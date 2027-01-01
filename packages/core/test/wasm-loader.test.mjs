@@ -273,6 +273,20 @@ describe("plain-value engine functions", () => {
     }
   });
 
+  it("gives each opening of the same bytes versions of its own", async () => {
+    const { engine } = await loaded();
+    const saved = new engine.CellStore();
+    const bytes = saved.exportMemoryState();
+    const opened = [saved, ...[1, 2].map(() => engine.CellStore.importMemoryState(bytes))];
+    try {
+      const versions = opened.map((store) => JSON.parse(store.check("[]", "{}", [])).version);
+      expect(new Set(versions).size).toBe(3);
+      for (const version of versions) expect(version).toMatch(/^[0-9a-f]{16}-0$/);
+    } finally {
+      for (const store of opened) store.free();
+    }
+  });
+
   for (const write of BLOCK_WRITES) {
     it(`${write.helper} writes the cells its raw method writes`, async () => {
       const { loader, engine } = await loaded();

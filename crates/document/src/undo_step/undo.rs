@@ -167,11 +167,17 @@ impl Undo {
         self.count_bytes();
     }
 
+    /// Sorts too, and cells that aren't stored.
+    #[must_use]
+    pub fn moves_cells(&self) -> bool {
+        self.parts.iter().any(|own| own.part.moves_cells())
+    }
+
     /// Whether every cell ends as it is now: only its last write counts. `is_there` says it of
     /// one write. A move or an object counts as a change.
     #[must_use]
     pub fn changes_nothing(&self, is_there: impl Fn(&CellChange) -> bool) -> bool {
-        if self.parts.iter().any(|own| own.part.moves_cells()) {
+        if self.moves_cells() {
             return false;
         }
 

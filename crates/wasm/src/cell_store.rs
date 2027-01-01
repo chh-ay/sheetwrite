@@ -3,10 +3,10 @@ use std::mem::ManuallyDrop;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 
-use crate::javascript::random_seed;
-use sheetwrite_document::NewIds;
 use sheetwrite_engine::{FindSession, Workbook};
 use wasm_bindgen::prelude::*;
+
+use crate::javascript::new_opening;
 
 /// Someone who reads the store over several calls.
 pub(crate) trait Reader {
@@ -83,12 +83,12 @@ impl Deref for WatchedStore {
 }
 
 impl CellStore {
-    pub(crate) fn of(store: sheetwrite_engine::CellStore) -> Self {
+    pub(crate) fn of(store: sheetwrite_engine::CellStore) -> Result<Self, JsError> {
         let watched = WatchedStore {
-            workbook: ManuallyDrop::new(Workbook::new(store, NewIds::new(random_seed()))),
+            workbook: ManuallyDrop::new(Workbook::new(store, new_opening()?)),
             readers: Vec::new(),
         };
-        Self(watched, FindSession::default())
+        Ok(Self(watched, FindSession::default()))
     }
 }
 

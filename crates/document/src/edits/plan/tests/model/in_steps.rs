@@ -33,6 +33,7 @@ use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
+use crate::version::Version;
 
 /// The model while a list of edits is made.
 pub(in crate::edits::plan) struct ModelInSteps<'m> {
@@ -96,8 +97,8 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
 }
 
 impl EditedWorkbook for ModelInSteps<'_> {
-    fn local_revision(&self) -> u32 {
-        self.model.local_revision()
+    fn version(&self) -> Version {
+        self.model.version
     }
 
     fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
@@ -317,9 +318,10 @@ impl EditableWorkbook for ModelInSteps<'_> {
         }
         // Each list of a test has all the room.
         self.model.unsaved.clear();
-        self.model.revision += 1;
+        self.model.version = self.model.version.next();
         Ok(FinishedEdit {
-            local_revision: self.model.revision,
+            version: self.model.version,
+            moves_cells: false,
             changed_objects: ObjectChanges::default(),
         })
     }
