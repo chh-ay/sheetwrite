@@ -34,16 +34,20 @@ impl PassedEdit {
         earlier: Vec<Change>,
         formulas: &dyn FormulaReferences,
     ) -> Result<Self, BlockError> {
-        let (passed, _) = Self::of(changes, earlier, formulas)?;
-        Ok(passed)
+        let (left, passing) = Self::pass_all(changes, earlier, formulas)?;
+        Ok(Self {
+            left,
+            earlier: passing.earlier,
+            is_shortened: passing.is_shortened,
+        })
     }
 
-    /// Also whether the track of an earlier change is lost, as [`Passing`] says.
-    fn of(
+    /// What is left of the changes, and what they went past.
+    fn pass_all(
         changes: &[Change],
         earlier: Vec<Change>,
         formulas: &dyn FormulaReferences,
-    ) -> Result<(Self, bool), BlockError> {
+    ) -> Result<(Vec<Change>, Passing), BlockError> {
         let must_be_whole = changes.iter().any(is_out_of_lines);
         let earlier_without_mine = must_be_whole.then(|| earlier.clone());
         let mut passing = Passing::new(earlier);
@@ -51,23 +55,12 @@ impl PassedEdit {
         for change in changes {
             left.extend(passing.pass(change.clone(), formulas)?);
             if let (true, Some(before)) = (passing.is_shortened, &earlier_without_mine) {
-                let mut earlier = Self::taking_back(changes);
-                earlier.extend(before.iter().cloned());
-                let nothing = Self {
-                    left: Vec::new(),
-                    earlier,
-                    is_shortened: true,
-                };
-                return Ok((nothing, passing.has_lost_track));
+                passing.earlier = Self::taking_back(changes);
+                passing.earlier.extend(before.iter().cloned());
+                return Ok((Vec::new(), passing));
             }
         }
-
-        let passed = Self {
-            left,
-            earlier: passing.earlier,
-            is_shortened: passing.is_shortened,
-        };
-        Ok((passed, passing.has_lost_track))
+        Ok((left, passing))
     }
 
     /// The earlier changes for the edits after one that isn't made at all.
@@ -90,6 +83,8 @@ pub(crate) struct Passing {
     /// Where an earlier cut or push goes without the changes so far can't be told. It's in
     /// [`Self::earlier`] as it was.
     pub has_lost_track: bool,
+    /// Lines that one of the changes moves together have others between them now.
+    pub is_parted: bool,
 }
 
 impl Passing {
@@ -98,6 +93,7 @@ impl Passing {
             earlier,
             is_shortened: false,
             has_lost_track: false,
+            is_parted: false,
         }
     }
 
@@ -117,6 +113,7 @@ impl Passing {
                 let pair = one_past_all(part, others, formulas)?;
                 self.is_shortened |= pair.is_shortened;
                 self.has_lost_track |= pair.has_lost_track;
+                self.is_parted |= pair.is_parted;
                 left.extend(pair.mine);
                 others = pair.theirs;
             }
@@ -135,6 +132,7 @@ struct Pair {
     theirs: Vec<Change>,
     is_shortened: bool,
     has_lost_track: bool,
+    is_parted: bool,
 }
 
 /// `theirs` are more than one when an earlier part of my change took them apart.
@@ -147,12 +145,13 @@ fn one_past_all(
         return both_ways(&mine, only, formulas);
     }
 
-    let (passed, has_lost_track) = PassedEdit::of(&[mine], theirs, formulas)?;
+    let (left, passing) = PassedEdit::pass_all(&[mine], theirs, formulas)?;
     Ok(Pair {
-        mine: passed.left,
-        theirs: passed.earlier,
-        is_shortened: passed.is_shortened,
-        has_lost_track,
+        mine: left,
+        theirs: passing.earlier,
+        is_shortened: passing.is_shortened,
+        has_lost_track: passing.has_lost_track,
+        is_parted: passing.is_parted,
     })
 }
 
@@ -170,12 +169,14 @@ fn both_ways(
         edit: their_edit,
         formulas,
     };
-    let (left, is_shortened) = match mine.after(earlier)? {
+    let after = mine.after(earlier)?;
+    let is_parted = matches!(after, AfterEarlier::Parted);
+    let (left, is_shortened) = match after {
         AfterEarlier::Left {
             changes,
             is_shortened,
         } => (changes, is_shortened),
-        AfterEarlier::NoLongerFits => (Vec::new(), true),
+        AfterEarlier::NoLongerFits | AfterEarlier::Parted => (Vec::new(), true),
     };
 
     let theirs_after = match lines_of(mine) {
@@ -195,6 +196,7 @@ fn both_ways(
         theirs: theirs_after,
         is_shortened,
         has_lost_track: false,
+        is_parted,
     })
 }
 
@@ -209,6 +211,7 @@ fn beside_no_lines(
         theirs: vec![theirs.clone()],
         is_shortened: false,
         has_lost_track: false,
+        is_parted: false,
     };
     let Change::Move(moved) = theirs else {
         return Ok(pair);
@@ -244,9 +247,9 @@ fn beside_no_lines(
                         changes,
                         is_shortened: false,
                     } => pair.theirs = changes,
-                    AfterEarlier::Left { .. } | AfterEarlier::NoLongerFits => {
-                        pair.has_lost_track = true;
-                    }
+                    AfterEarlier::Left { .. }
+                    | AfterEarlier::NoLongerFits
+                    | AfterEarlier::Parted => pair.has_lost_track = true,
                 }
             } else {
                 let theirs_at = moved.moved_areas();

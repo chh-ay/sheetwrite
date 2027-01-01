@@ -3,6 +3,7 @@
 use super::{CellChange, Change, MoveChange};
 use crate::document::DocumentChanges;
 use crate::object::change::ObjectKey;
+use crate::object::patch::ObjectPatch;
 use crate::record::ChangedFields;
 
 /// What takes a part back is a part again.
@@ -29,6 +30,9 @@ pub struct MovePart {
 pub enum InPlaceChange {
     Cells(CellChange),
     Objects(DocumentChanges),
+    /// They only changed because a move took them along. For formulas in cells, this is
+    /// [`CellChange::FollowedFormulas`].
+    FollowedObjects(DocumentChanges),
 }
 
 impl From<CellChange> for InPlaceChange {
@@ -47,7 +51,9 @@ impl From<InPlaceChange> for Change {
     fn from(change: InPlaceChange) -> Self {
         match change {
             InPlaceChange::Cells(cells) => Self::Cells(cells),
-            InPlaceChange::Objects(changes) => Self::Document(changes),
+            InPlaceChange::Objects(changes) | InPlaceChange::FollowedObjects(changes) => {
+                Self::Document(changes)
+            }
         }
     }
 }
@@ -56,15 +62,23 @@ impl InPlaceChange {
     pub(crate) const fn as_cells(&self) -> Option<&CellChange> {
         match self {
             Self::Cells(cells) => Some(cells),
-            Self::Objects(_) => None,
+            Self::Objects(_) | Self::FollowedObjects(_) => None,
         }
     }
 
     pub(crate) const fn as_objects(&self) -> Option<&DocumentChanges> {
         match self {
             Self::Cells(_) => None,
-            Self::Objects(changes) => Some(changes),
+            Self::Objects(changes) | Self::FollowedObjects(changes) => Some(changes),
         }
+    }
+}
+
+impl MovePart {
+    #[must_use]
+    pub fn brings_content_back(&self) -> bool {
+        let mut cells = self.after.iter().filter_map(InPlaceChange::as_cells);
+        cells.any(|own| own.parts().has_content())
     }
 }
 
@@ -156,11 +170,38 @@ impl EditPart {
         std::iter::once(first).chain(second)
     }
 
-    pub(crate) fn changes_object(&self, key: &ObjectKey) -> bool {
-        let mut changes = self.in_place().filter_map(InPlaceChange::as_objects);
-        changes.any(|own| {
-            let mut patches = own.patches.iter();
-            own.objects.get(key).is_some() || patches.any(|patch| patch.key() == *key)
+    /// A move takes formulas and objects along to where they are by now. What it deletes is kept
+    /// for the way back from the sheet, so nobody has to write it first.
+    pub(crate) fn leave_out_what_its_move_does(&mut self) {
+        let Self::Move(own) = self else {
+            return;
+        };
+        let deleted = own.moved.deleted_cells();
+        let is_deleted = |cells: &CellChange| {
+            deleted.as_ref().is_some_and(|gone| {
+                let mut areas = cells.written_areas().into_iter();
+                gone.sheet_id == *cells.sheet_id() && areas.all(|area| gone.area.covers(area))
+            })
+        };
+
+        own.before.retain_mut(|change| match change {
+            InPlaceChange::Cells(CellChange::FollowedFormulas { .. }) => false,
+            InPlaceChange::Cells(cells) => !is_deleted(cells),
+            InPlaceChange::Objects(_) => true,
+            InPlaceChange::FollowedObjects(changes) => {
+                // The edit itself had taken those that go.
+                changes.objects.retain(|_, object| object.is_none());
+                changes.patches.clear();
+                !changes.is_empty()
+            }
+        });
+    }
+
+    pub fn changed_objects(&self) -> impl Iterator<Item = ObjectKey> + '_ {
+        let changes = self.in_place().filter_map(InPlaceChange::as_objects);
+        changes.flat_map(|own| {
+            let whole = own.objects.iter().map(|(key, _)| key.clone());
+            whole.chain(own.patches.iter().map(ObjectPatch::key))
         })
     }
 
@@ -171,7 +212,7 @@ impl EditPart {
         for changes in self.in_place_lists() {
             changes.retain_mut(|change| match change {
                 InPlaceChange::Cells(_) => true,
-                InPlaceChange::Objects(changes) => {
+                InPlaceChange::Objects(changes) | InPlaceChange::FollowedObjects(changes) => {
                     is_in_it |= changes.leave_out(key, fields);
                     !changes.is_empty()
                 }
@@ -185,7 +226,7 @@ impl EditPart {
         let held = self.in_place().map(|change| {
             let of_cells = match change {
                 InPlaceChange::Cells(cells) => cells.byte_length(),
-                InPlaceChange::Objects(_) => 0,
+                InPlaceChange::Objects(_) | InPlaceChange::FollowedObjects(_) => 0,
             };
             size_of_val(change) + of_cells
         });

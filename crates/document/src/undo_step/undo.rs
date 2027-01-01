@@ -3,7 +3,7 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::Area;
 
-use super::already_closed::AlreadyClosed;
+use super::when_made::WhenMade;
 use crate::area_index::AreaIndex;
 use crate::cell_block::builder::BlockParts;
 use crate::change::edit_part::{EditPart, InPlaceChange};
@@ -19,16 +19,15 @@ use crate::sheet_area::SheetArea;
 #[derive(Clone, Debug)]
 pub struct UndoPart {
     pub part: EditPart,
-    /// What stopped it already, right after its part was made. Its cells are where they are
-    /// when its turn comes.
-    pub already_closed: AlreadyClosed,
+    /// What stopped it or hid its cells already.
+    pub when_made: WhenMade,
 }
 
 impl From<EditPart> for UndoPart {
     fn from(part: EditPart) -> Self {
         Self {
             part,
-            already_closed: AlreadyClosed::default(),
+            when_made: WhenMade::default(),
         }
     }
 }
@@ -54,8 +53,33 @@ impl ChangedCells {
                     area,
                 }));
             }
-            InPlaceChange::Objects(changes) => self.has_more |= !is_marks_of_spills(changes),
+            InPlaceChange::Objects(changes) | InPlaceChange::FollowedObjects(changes) => {
+                self.has_more |= !is_marks_of_spills(changes);
+            }
         }
+    }
+}
+
+/// Where the areas of one sheet were written last, as places in the list of writes.
+struct LastWrites {
+    places: FxHashMap<Area, usize>,
+    index: AreaIndex,
+}
+
+impl From<FxHashMap<Area, usize>> for LastWrites {
+    fn from(places: FxHashMap<Area, usize>) -> Self {
+        let index = places.keys().copied().collect();
+        Self { places, index }
+    }
+}
+
+impl LastWrites {
+    /// The areas near these cells that were written after `place`. One question for all of the
+    /// cells: a clear has many places, and the same area can meet each of them.
+    fn after(&self, place: usize, cells: &CellChange) -> Vec<Area> {
+        let around = cells.written_areas().into_iter().reduce(Area::around);
+        let met = around.into_iter().flat_map(|area| self.index.meeting(area));
+        met.filter(|area| self.places[area] < place).collect()
     }
 }
 
@@ -66,28 +90,22 @@ fn are_last_writes_there(
     is_there: &impl Fn(&CellChange) -> bool,
 ) -> bool {
     let writes: Vec<_> = last_first.iter().filter(|own| has(own.parts())).collect();
-    // Each area once, with the place of its last write.
-    let mut last_writes: FxHashMap<&SheetId, FxHashMap<Area, usize>> = FxHashMap::default();
+    let mut places: FxHashMap<&SheetId, FxHashMap<Area, usize>> = FxHashMap::default();
     for (place, cells) in writes.iter().enumerate() {
-        let on_sheet = last_writes.entry(cells.sheet_id()).or_default();
+        let on_sheet = places.entry(cells.sheet_id()).or_default();
         for area in cells.written_areas() {
             on_sheet.entry(area).or_insert(place);
         }
     }
-    let with_index = last_writes.into_iter().map(|(sheet, places)| {
-        let index: AreaIndex = places.keys().copied().collect();
-        (sheet, (places, index))
-    });
-    let by_sheet: FxHashMap<_, _> = with_index.collect();
+    let sheets = places.into_iter();
+    let last_writes: FxHashMap<_, LastWrites> =
+        sheets.map(|(sheet, own)| (sheet, own.into())).collect();
 
     writes.iter().enumerate().all(|(place, cells)| {
         if is_there(cells) {
             return true;
         }
-        let (places, index) = &by_sheet[cells.sheet_id()];
-        let areas = cells.written_areas().into_iter();
-        let met = areas.flat_map(|area| index.meeting(area));
-        let later: Vec<_> = met.filter(|area| places[area] < place).collect();
+        let later = last_writes[cells.sheet_id()].after(place, cells);
         let own = cells.split().into_iter().filter(|part| has(part.parts()));
         let mut rest = own.map(|part| part.without(&later));
         rest.all(|made| made.is_ok_and(|left| left.changes.iter().all(is_there)))
@@ -135,6 +153,17 @@ impl Undo {
 
     pub(crate) fn into_parts(self) -> Vec<UndoPart> {
         self.parts
+    }
+
+    /// What takes an undo back. Somebody can have changed since what its moves take along, so
+    /// it never writes that as it was.
+    #[must_use]
+    pub fn for_redo(mut self) -> Self {
+        for own in &mut self.parts {
+            own.part.leave_out_what_its_move_does();
+        }
+        self.count_bytes();
+        self
     }
 
     /// Whether every cell ends as it is now: only its last write counts. `is_there` says it of
@@ -189,7 +218,10 @@ impl Undo {
     fn count_bytes(&mut self) {
         let parts = self.parts.iter();
         self.byte_length = parts
-            .map(|own| own.part.byte_length() + own.already_closed.byte_length())
+            .map(|own| own.part.byte_length() + own.when_made.byte_length())
             .sum();
     }
 }
+
+#[cfg(test)]
+mod tests;

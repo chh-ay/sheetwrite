@@ -643,10 +643,11 @@ pub use undo_step::already_closed::AlreadyClosed;
 pub use undo_step::undo::ChangedCells;
 pub use undo_step::undo::Undo;
 pub use undo_step::undo::UndoPart;
+pub use undo_step::when_made::WhenMade;
 pub use undo_step::PassingChanges;
 pub use undo_step::UndoStep;
 pub use undo_step::{
-    cells_of_object, covered_cells, objects_that_hold, older_merges_beside, OthersChange,
+    cells_of_object, covered_cells, merges_beside, objects_that_hold, OthersChange,
 };
 pub use undo_steps::others_cells::OthersCells;
 pub use undo_steps::ActionId;

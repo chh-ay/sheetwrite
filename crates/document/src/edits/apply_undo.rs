@@ -1,6 +1,6 @@
 //! Takes back what a person did, or does it again, where the locks allow it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 
@@ -8,6 +8,7 @@ use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
+use crate::document::DocumentChanges;
 use crate::edits::allowed_change::AllowedUndo;
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edits::closed_cells::Asked;
@@ -19,12 +20,15 @@ use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::{ObjectScope, SheetId};
 use crate::merge::MergeArea;
+
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::record;
 use crate::sheet_area::SheetArea;
+use crate::undo_step::already_closed::AlreadyClosed;
+use crate::undo_step::when_made::WhenMade;
 use crate::undo_step::{
     can_cover_cells, cells_of_object, each_once, places_after, places_before, without_covered,
     LeftOfStep, PartsLeft, UndoStep,
@@ -225,7 +229,7 @@ fn is_one_whole(part: &EditPart, workbook: &impl UndoableWorkbook) -> bool {
     part.moves_cells()
         || part.in_place().any(|change| match change {
             InPlaceChange::Cells(_) => false,
-            InPlaceChange::Objects(changes) => {
+            InPlaceChange::Objects(changes) | InPlaceChange::FollowedObjects(changes) => {
                 let mut objects = changes.objects.iter();
                 let mut patches = changes.patches.iter();
                 objects.any(|(key, after)| changes_shape(key, after))
@@ -246,6 +250,46 @@ struct MadeParts {
     has_made_any: bool,
 }
 
+impl WhenMade {
+    /// Asked right after a part of an edit was made, about what takes that part back.
+    #[must_use]
+    pub fn right_after(
+        closed: AlreadyClosed,
+        way_back: &EditPart,
+        workbook: &impl UndoableWorkbook,
+    ) -> Self {
+        Self::new(closed, way_back, under_merges(way_back, workbook))
+    }
+}
+
+/// The cells under merges that the content of the part could come back to: behind its move.
+/// Cells that stay in their places are under the same merge as before.
+fn under_merges(part: &EditPart, workbook: &impl UndoableWorkbook) -> Vec<SheetArea> {
+    match part {
+        EditPart::Move(own) if own.brings_content_back() => {
+            let merges = workbook.merges_beside(&[&own.moved]);
+            workbook.covered_cells(&merges, Some(&own.moved))
+        }
+        EditPart::Move(_) | EditPart::InPlace(_) => Vec::new(),
+    }
+}
+
+/// Merges that somebody can have changed since without naming them, such as by pushing cells.
+/// What the step does to a merge itself, its edit had done as well.
+fn older_merges(left: &PartsLeft, workbook: &impl UndoableWorkbook) -> Vec<ObjectKey> {
+    if !left.has_met_others {
+        return Vec::new();
+    }
+
+    let parts = left.parts.iter();
+    let moves: Vec<_> = parts.clone().filter_map(|own| own.part.moved()).collect();
+    let mut merges = workbook.merges_beside(&moves);
+    let of_step = parts.flat_map(|own| own.part.changed_objects());
+    let known: BTreeSet<_> = of_step.chain(left.others_objects.iter().cloned()).collect();
+    merges.retain(|key| !known.contains(key));
+    merges
+}
+
 /// When something is refused or held, the rest is only made to ask about all of it.
 fn make_parts(
     left: PartsLeft,
@@ -260,8 +304,7 @@ fn make_parts(
         .filter(|key| can_cover_cells(key))
         .cloned()
         .collect();
-    let mut older = workbook.older_merges_beside(&covering);
-    older.retain(|key| !left.parts.iter().any(|own| own.part.changes_object(key)));
+    let older = older_merges(&left, workbook);
     let on_cells = |own: &_, keys: &[ObjectKey]| -> Vec<Vec<SheetArea>> {
         let places = |key| UndoableWorkbook::cells_of_object(own, key);
         keys.iter().map(places).collect()
@@ -276,14 +319,18 @@ fn make_parts(
     let mut moves: Vec<MoveChange> = Vec::new();
     let mut coming_back = MergesComingBack::new();
     for own in left.parts {
-        // Only what others have made is looked up through them.
-        let moved = own.part.moved().filter(|_| !theirs.is_empty()).cloned();
+        // Only what others have made or changed is looked up through them.
+        let moved = own.part.moved().filter(|_| left.has_met_others).cloned();
         if let Some(own_move) = &moved {
             let holding = workbook.objects_that_hold(theirs, own_move);
             all.held_by.extend(places_before(&moves, holding));
         }
         let covered = |made| workbook.covered_cells(&covering, made);
-        let [before, after] = [None, moved.as_ref()].map(covered);
+        let [before, mut after] = [None, moved.as_ref()].map(covered);
+        if left.has_met_others {
+            let hiding = under_merges(&own.part, workbook);
+            after.extend(own.when_made.without_hidden(hiding));
+        }
         let mut part = without_covered(own.part, before, after, &mut all.covered)
             .map_err(ChangeRefusal::from)?;
         let ruled = cells_ruled_by(theirs, workbook);
@@ -295,7 +342,7 @@ fn make_parts(
             continue;
         }
 
-        let asked = Asked::for_undo(&options.permissions, &own.already_closed);
+        let asked = Asked::for_undo(&options.permissions, own.when_made.closed());
         let undone = AllowedUndo::ask(part, workbook, &asked)?;
         all.left_out.extend(undone.left_out);
         all.stopped.extend(undone.problems);
@@ -304,7 +351,7 @@ fn make_parts(
         }
         if let Some(allowed) = undone.allowed {
             list_made(&allowed, workbook, list, &mut all.written);
-            if !covering.is_empty() {
+            if left.has_met_others {
                 add_merges(&mut coming_back, allowed.part(), moves_before);
             }
             match workbook.make_undo(allowed) {
@@ -366,14 +413,14 @@ fn leave_out_ruled_cells(
         .zip([ruled, after_move.unwrap_or_default()])
     {
         for change in changes.iter_mut() {
-            if let InPlaceChange::Objects(own) = change {
+            if let InPlaceChange::Objects(own) | InPlaceChange::FollowedObjects(own) = change {
                 let cells = own
                     .leave_out_ruled_cells(&ruled, workbook.formula_references())
                     .map_err(|refusal| ChangeRefusal::Document(refusal.into()))?;
                 left_out.extend(cells);
             }
         }
-        changes.retain(|change| !matches!(change, InPlaceChange::Objects(own) if own.is_empty()));
+        changes.retain(|change| !change.as_objects().is_some_and(DocumentChanges::is_empty));
     }
     Ok(left_out)
 }
@@ -472,7 +519,8 @@ fn list_made(
         EditPart::InPlace(changes) => {
             let cells = changes.iter().filter_map(|change| match change {
                 InPlaceChange::Cells(CellChange::FollowedFormulas { .. })
-                | InPlaceChange::Objects(_) => None,
+                | InPlaceChange::Objects(_)
+                | InPlaceChange::FollowedObjects(_) => None,
                 InPlaceChange::Cells(cells) => Some(cells),
             });
 

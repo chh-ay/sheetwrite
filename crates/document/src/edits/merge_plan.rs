@@ -35,7 +35,7 @@ impl Planner<'_> {
                 .iter()
                 .position(|other| other.area.intersects(merges.area))
             {
-                let joined = merges.area.joined_with(grown.remove(met).area);
+                let joined = merges.area.around(grown.remove(met).area);
                 merges = self.merges_grown_from(&sheet.sheet_id, joined);
             }
             grown.push(merges);
@@ -74,7 +74,7 @@ impl Planner<'_> {
 
             let grown = inside[known..]
                 .iter()
-                .fold(area, |all, own| all.joined_with(own.area.area()));
+                .fold(area, |all, own| all.around(own.area.area()));
             added = grown.without(area);
             asked = Some(area);
             area = grown;

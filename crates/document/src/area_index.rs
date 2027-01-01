@@ -1,44 +1,59 @@
 //! Finds the areas that meet another one without going through all of them.
 
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, Axis};
 
-/// Areas of one sheet, by their first row.
+/// Areas of one sheet.
 #[derive(Debug, Default)]
-pub(crate) struct AreaIndex {
+pub(crate) struct AreaIndex(Vec<OfOneHeight>);
+
+/// Areas of about the same height, by their first row. One tall area would otherwise make every
+/// question go through all the low ones below its first row.
+#[derive(Debug)]
+struct OfOneHeight {
+    /// Of the tallest that belongs here. The next lower heights go to half of it.
+    rows_max: u32,
     areas: Vec<Area>,
-    /// The last row of all the areas up to this one.
-    last_rows: Vec<u32>,
 }
 
 impl FromIterator<Area> for AreaIndex {
     fn from_iter<I: IntoIterator<Item = Area>>(areas: I) -> Self {
-        let mut index = Self {
-            areas: areas.into_iter().collect(),
-            last_rows: Vec::new(),
-        };
-        let by_first_cell = |area: &Area| (area.first().row.index(), area.first().col.index());
-        index.areas.sort_unstable_by_key(by_first_cell);
-
-        let mut last = 0;
-        index.last_rows.extend(index.areas.iter().map(|area| {
-            last = last.max(area.last().row.index());
-            last
-        }));
-        index
+        let rows_max = |area: &Area| area.lines(Axis::Row).count().next_power_of_two();
+        let mut all: Vec<Area> = areas.into_iter().collect();
+        all.sort_unstable_by_key(|area| {
+            let first = area.first();
+            (rows_max(area), first.row.index(), first.col.index())
+        });
+        let heights = all.chunk_by(|one, next| rows_max(one) == rows_max(next));
+        let groups = heights.map(|own| OfOneHeight {
+            rows_max: rows_max(&own[0]),
+            areas: own.to_vec(),
+        });
+        Self(groups.collect())
     }
 }
 
 impl AreaIndex {
     pub(crate) fn all(&self) -> impl Iterator<Item = Area> + '_ {
-        self.areas.iter().copied()
+        self.0.iter().flat_map(|own| own.areas.iter().copied())
     }
 
     pub(crate) fn meeting(&self, area: Area) -> impl Iterator<Item = Area> + '_ {
-        let end = self
-            .areas
-            .partition_point(|own| own.first().row.index() <= area.last().row.index());
-        let start = self.last_rows[..end].partition_point(|&last| last < area.first().row.index());
-        let near = self.areas[start..end].iter().copied();
-        near.filter(move |own| own.intersects(area))
+        self.near(area).filter(move |own| own.intersects(area))
+    }
+
+    /// The areas that have to be looked at.
+    fn near(&self, area: Area) -> impl Iterator<Item = Area> + '_ {
+        let [first, last] = [area.first(), area.last()].map(|cell| cell.row.index());
+        self.0.iter().flat_map(move |own| {
+            let row_of = |one: &Area| one.first().row.index();
+            let start = own
+                .areas
+                .partition_point(|one| row_of(one) + own.rows_max <= first);
+            let end = own.areas.partition_point(|one| row_of(one) <= last);
+            own.areas[start..end].iter().copied()
+        })
     }
 }
+
+#[cfg(test)]
+mod tests;

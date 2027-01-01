@@ -127,7 +127,9 @@ fn stops(
         EditPart::InPlace(changes) => {
             let of_changes = changes.iter().map(|change| match change {
                 InPlaceChange::Cells(cells) => stops_of_cells(cells, workbook, asked),
-                InPlaceChange::Objects(objects) => stops_of_objects(objects, workbook, asked),
+                InPlaceChange::Objects(objects) | InPlaceChange::FollowedObjects(objects) => {
+                    stops_of_objects(objects, workbook, asked)
+                }
             });
             of_changes.collect()
         }
@@ -272,7 +274,7 @@ fn without(
         }
         let cells = match change {
             InPlaceChange::Cells(cells) => cells,
-            InPlaceChange::Objects(mut objects) => {
+            InPlaceChange::Objects(mut objects) | InPlaceChange::FollowedObjects(mut objects) => {
                 for key in of_change.iter().filter_map(|stop| stop.object.as_ref()) {
                     objects.leave_out(key, None);
                 }

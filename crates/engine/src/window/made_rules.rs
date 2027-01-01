@@ -50,7 +50,7 @@ impl FormatRule {
         let areas = format.areas.as_slice().to_vec();
         let first_cell = areas.first().map_or(CellPos::A1, |area| area.first());
         let at_first = Area::new(first_cell, first_cell);
-        let bounds = areas.iter().copied().fold(at_first, Area::joined_with);
+        let bounds = areas.iter().copied().fold(at_first, Area::around);
 
         let read = ReadFormulas {
             store,

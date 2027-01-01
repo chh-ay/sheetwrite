@@ -177,11 +177,11 @@ impl Workbook {
             }
         }
         if let Some(MadeEdit { changes, .. }) = changed {
-            let back = match direction {
-                Direction::Undo => Direction::Redo,
-                Direction::Redo => Direction::Undo,
+            let (back, undo) = match direction {
+                Direction::Undo => (Direction::Redo, changes.undo.for_redo()),
+                Direction::Redo => (Direction::Undo, changes.undo),
             };
-            let step_back = UndoStep::new(changes.undo, step.revision());
+            let step_back = UndoStep::new(undo, step.revision());
             self.steps.put(back, step_back);
         }
         let formulas = self.store.object_formulas();

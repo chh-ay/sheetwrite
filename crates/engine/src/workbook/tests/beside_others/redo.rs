@@ -1,0 +1,107 @@
+//! A redo makes its moves again, and they take formulas and objects along by themselves.
+
+use super::*;
+
+const DELETE_ROWS_3_AND_4: &str = r#"{"action":"deleteCells","target":"Data!3:4"}"#;
+
+fn objects(workbook: &Workbook, object_type: &str) -> String {
+    let objects = workbook.store().sheet_objects(0, object_type);
+    objects.unwrap_or_default()
+}
+
+/// Each cell with its formula or its value, and the table.
+pub(super) fn whole_sheet(workbook: &Workbook) -> Vec<String> {
+    let places = (0..8).flat_map(|row| (0..4).map(move |column| (row, column)));
+    let cells = places.map(|(row, column)| {
+        let cell = workbook.store().get_cell(0, row, column);
+        let value = cell.string().unwrap_or_else(|| cell.num().to_string());
+        format!("{}{value}", formula(workbook, row, column))
+    });
+    cells.chain([objects(workbook, "table")]).collect()
+}
+
+fn with_numbers_in_d() -> Workbook {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!D1:D6", "[[1],[2],[7],[4],[5],[6]]");
+    workbook
+}
+
+#[test]
+fn a_redo_follows_cells_that_somebody_has_cut_since_the_undo() {
+    for is_edited_before_the_undo in [false, true] {
+        let mut workbook = with_numbers_in_d();
+        write(&mut workbook, "Data!B2", r#"[[{"formula":"=D3"}]]"#);
+        let rule =
+            r#"{"id":"c1","areas":["A1:A2"],"priority":1,"condition":{"formula":"=$D$3>5"}}"#;
+        put_as_other(&mut workbook, "conditionalFormat", rule);
+        make(&mut workbook, DELETE_ROWS_3_AND_4);
+        if is_edited_before_the_undo {
+            insert_row_as_other(&mut workbook, 5);
+        }
+        workbook.undo(&UndoOptions::default());
+
+        cut_as_other(&mut workbook, Area::new(at(2, 3), at(2, 3)), at(7, 2));
+        remove_row_as_other(&mut workbook, 2);
+        let redone = workbook.redo(&UndoOptions::default());
+
+        assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
+        assert_eq!(formula(&workbook, 1, 1), "=C6");
+        assert_eq!(workbook.store().get_cell(0, 1, 1).num(), 7.0);
+        let rules = objects(&workbook, "conditionalFormat");
+        assert!(rules.contains("=$C$6>5"), "{rules}");
+    }
+}
+
+#[test]
+fn a_second_undo_gives_what_the_first_one_gave() {
+    for edits in [
+        DELETE_ROWS_3_AND_4,
+        r#"{"action":"writeCells","target":"Data!D3","values":[[70]]},
+            {"action":"deleteCells","target":"Data!3:3"}"#,
+        r#"{"action":"writeCells","target":"Data!D1","values":[[70]]},
+            {"action":"deleteCells","target":"Data!3:3"}"#,
+        r#"{"action":"insertCells","target":"Data!3:3"},
+            {"action":"writeCells","target":"Data!D3","values":[[70]]}"#,
+        r#"{"action":"deleteCells","target":"Data!B:B"}"#,
+        r#"{"action":"moveCells","source":"Data!D3","startCell":"Data!D5"}"#,
+    ] {
+        let mut workbook = with_table();
+        write(&mut workbook, "Data!A1:B1", r#"[["Item","Count"]]"#);
+        write(&mut workbook, "Data!D1:D6", "[[1],[2],[7],[4],[5],[6]]");
+        write(&mut workbook, "Data!B2:B3", "[[8],[9]]");
+        write(
+            &mut workbook,
+            "Data!C1:C2",
+            r#"[[{"formula":"=D3"}],[{"formula":"=B3+D5"}]]"#,
+        );
+        write(
+            &mut workbook,
+            "Data!D7",
+            r#"[[{"formula":"=SUM(Sales[Count])"}]]"#,
+        );
+        let before = whole_sheet(&workbook);
+        make(&mut workbook, edits);
+        let edited = whole_sheet(&workbook);
+
+        for _ in 0..2 {
+            workbook.undo(&UndoOptions::default());
+            assert_eq!(whole_sheet(&workbook), before, "undo of {edits}");
+            workbook.redo(&UndoOptions::default());
+            assert_eq!(whole_sheet(&workbook), edited, "redo of {edits}");
+        }
+    }
+}
+
+#[test]
+fn a_redo_deletes_no_row_that_somebody_has_written_into_since() {
+    let mut workbook = with_numbers_in_d();
+    make(&mut workbook, DELETE_ROWS_3_AND_4);
+    workbook.undo(&UndoOptions::default());
+
+    write_as_other(&mut workbook, (2, 3), Content::Number(99.0));
+    let before = whole_sheet(&workbook);
+    let redone = workbook.redo(&UndoOptions::default());
+
+    assert_eq!(codes(&redone), [ProblemCode::ChangedByOther]);
+    assert_eq!(whole_sheet(&workbook), before);
+}

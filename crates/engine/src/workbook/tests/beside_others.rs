@@ -6,6 +6,9 @@ use sheetwrite_document::{from_json, PassedEdit, RowOrder, RowSort, SheetArea, S
 use super::*;
 
 mod each_change;
+mod moved_rows;
+mod older_merges;
+mod redo;
 
 const BOLD: &str = r#"{"font":{"bold":true}}"#;
 
@@ -788,49 +791,23 @@ fn an_older_merge_goes_when_too_few_of_its_cells_are_left() {
     }
 }
 
-/// They delete a row of the merge and put a new one between the rows that I had moved. My moves
-/// would leave its two cells apart: enough for a merge, but no longer one area.
-#[test]
-fn an_older_merge_that_a_redo_would_tear_into_single_cells_holds_it() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(6, 14);
-    store.set_sheet_name(sheet, "s1", "Data");
-    let mut workbook = workbook_of(store);
-    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"B2:B4"}"#);
-    let moves = r#"[{"action":"moveCells","source":"Data!8:9","startCell":"Data!A4","destinationMode":"insert"},
-        {"action":"moveCells","source":"Data!6:7","startCell":"Data!A5","destinationMode":"insert"}]"#;
-    let made = workbook.edit(edits_from_json(moves).unwrap(), &EditOptions::default());
-    assert_eq!(codes(&made), []);
-    workbook.undo(&UndoOptions::default());
-    remove_row_as_other(&mut workbook, 1);
-    insert_row_as_other(&mut workbook, 7);
-    put_as_other(&mut workbook, "merge", r#"{"id":"o9","area":"E11:F12"}"#);
-
-    let redone = workbook.redo(&UndoOptions::default());
-
-    assert_eq!(redone.status, EditStatus::Refused, "{redone:?}");
-    assert_eq!(places_named(&redone), [("Data!B2:B3".to_owned(), 1)]);
-    let merges = workbook.store().sheet_objects(0, "merge").unwrap();
-    assert!(merges.contains("B2:B3"), "{merges}");
-}
-
-/// One step deletes rows 5 and 3. Where the formula was before both is what counts.
+/// The formula stands below both rows, so each of the two moves changes where it is.
 #[test]
 fn a_broken_formula_behind_two_moves_of_one_step_is_named() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A5", "[[7]]");
-    write(&mut workbook, "Data!B4", r#"[[{"formula":"=A5"}]]"#);
+    write(&mut workbook, "Data!B8", r#"[[{"formula":"=A5"}]]"#);
     let rows = r#"[{"action":"deleteCells","target":"Data!5:5"},
         {"action":"deleteCells","target":"Data!3:3"}]"#;
     let made = workbook.edit(edits_from_json(rows).unwrap(), &EditOptions::default());
     assert_eq!(codes(&made), []);
-    assert_eq!(formula(&workbook, 2, 1), "=#REF!");
-    cut_as_other(&mut workbook, Area::new(at(2, 1), at(2, 1)), at(2, 3));
+    assert_eq!(formula(&workbook, 5, 1), "=#REF!");
+    cut_as_other(&mut workbook, Area::new(at(5, 1), at(5, 1)), at(5, 3));
 
     let undone = workbook.undo(&UndoOptions::default());
 
-    assert_eq!(formula(&workbook, 3, 3), "=#REF!", "{undone:?}");
-    assert_eq!(places_named(&undone), [("Data!D4".to_owned(), 1)]);
+    assert_eq!(formula(&workbook, 7, 3), "=#REF!", "{undone:?}");
+    assert_eq!(places_named(&undone), [("Data!D8".to_owned(), 1)]);
 }
 
 /// My cut goes over a merge, which is there again after the undo. The redo removes it as the

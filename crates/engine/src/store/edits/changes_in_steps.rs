@@ -6,8 +6,7 @@ use std::iter::from_fn;
 
 use sheetwrite_document::{
     AllowedChange, CellChange, Change, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange,
-    MadeBy, MovePart, NewIds, ObjectChanges, ObjectKey, ObjectPatch, SheetId, StyleTable, Undo,
-    UndoPart,
+    MadeBy, MovePart, NewIds, ObjectChanges, ObjectKey, SheetId, StyleTable, Undo, UndoPart,
 };
 
 use super::carried_along::CarriedAlong;
@@ -292,19 +291,30 @@ impl ChangesInSteps<'_> {
                 back.extend(undo.into_iter().rev().map(BackStep::OfUndo));
                 continue;
             }
+            if let [InPlaceChange::FollowedObjects(objects)] = alike {
+                let undo = self.store.make_document_change(objects, made_by, without)?;
+                let followed = undo.into_iter().rev().map(|change| match change {
+                    InPlaceChange::Objects(before) => InPlaceChange::FollowedObjects(before),
+                    other @ (InPlaceChange::Cells(_) | InPlaceChange::FollowedObjects(_)) => other,
+                });
+                back.extend(followed.map(BackStep::OfUndo));
+                continue;
+            }
 
             let side_by_side: Vec<_> = alike
                 .iter()
                 .filter_map(|change| match change {
                     InPlaceChange::Cells(cells) => Some(cells),
-                    InPlaceChange::Objects(_) => None,
+                    InPlaceChange::Objects(_) | InPlaceChange::FollowedObjects(_) => None,
                 })
                 .collect();
             let given_later: Vec<_> = later
                 .iter()
                 .filter_map(|change| match change {
                     InPlaceChange::Cells(_) => None,
-                    InPlaceChange::Objects(objects) => Some(objects.objects.iter()),
+                    InPlaceChange::Objects(objects) | InPlaceChange::FollowedObjects(objects) => {
+                        Some(objects.objects.iter())
+                    }
                 })
                 .flat_map(|objects| objects.map(|(key, _)| key))
                 .collect();
@@ -435,14 +445,7 @@ impl ChangesInSteps<'_> {
     fn changed_objects(&self) -> BTreeSet<ObjectKey> {
         let parts = self.made.iter();
         let ways_back = parts.map(|own| own.with_names.as_ref().unwrap_or(&own.undo.part));
-        let mut keys = BTreeSet::new();
-        for change in ways_back.flat_map(EditPart::in_place) {
-            if let InPlaceChange::Objects(undo) = change {
-                keys.extend(undo.objects.iter().map(|(key, _)| key.clone()));
-                keys.extend(undo.patches.iter().map(ObjectPatch::key));
-            }
-        }
-        keys
+        ways_back.flat_map(EditPart::changed_objects).collect()
     }
 
     /// Whether the edit could be finished as it is now.
