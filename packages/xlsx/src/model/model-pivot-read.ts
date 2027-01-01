@@ -26,6 +26,7 @@ import { serialIsoDate } from "../format.js";
 import type { OpcPackage } from "../opc.js";
 import type { PivotSheetCells } from "../pivot-cells.js";
 import { SLICER_CACHE_REL, TIMELINE_CACHE_REL } from "../pivot-slicers.js";
+import { pivotSourceExists } from "../pivot-source.js";
 import {
   PAGE_FILTER_COLUMN_WIDTH,
   PAGE_FILTER_GAP_ROWS,
@@ -33,7 +34,6 @@ import {
   pivotStyle,
   type ReadPivot,
 } from "../pivot.js";
-import { pivotSourceExists } from "../pivot-source.js";
 import { isAbort, type XlsxCodecContext } from "../resources.js";
 import {
   decodeXstring,
