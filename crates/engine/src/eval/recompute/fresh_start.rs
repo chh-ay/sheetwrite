@@ -6,6 +6,9 @@
 //! formulas of the pass and all that they reach lose what is left over, and run as in a
 //! new sheet.
 //!
+//! A spill outside that wants cells which one of them had filled isn't part of it. It is
+//! asked again once that one has its result.
+//!
 //! **Why this ends.** They start again only when the run reached a formula outside. The
 //! set never shrinks, so that happens once for each formula at most. [`super::waits`]
 //! says why each run ends, and its counts start anew with it.
@@ -43,13 +46,12 @@ impl CellStore {
             }
             let known = affected.len();
             self.run_spills(affected, results);
-            let is_done = if is_fresh {
-                self.select_readers_of_areas(affected, results);
-                affected.len() == known
+            let starts_again = if is_fresh {
+                self.joined_the_circle(known, affected, results)
             } else {
-                !self.has_spill_circle(affected, results)
+                self.has_spill_circle(affected, results)
             };
-            if is_done {
+            if !starts_again {
                 return;
             }
             is_fresh = true;
@@ -72,7 +74,6 @@ impl CellStore {
         while let Some(id) = affected.id_at(place) {
             place += 1;
             affected.extend(self.readers_of_areas(id, results.spill_pass()));
-            affected.extend(self.kept_out_by(id));
             if let Some(known) = self.circular.take_spill_loop_of(id) {
                 let live = |id: &FormulaId| self.formula_slots.get(*id).is_some();
                 let selected = affected.len();
@@ -90,23 +91,35 @@ impl CellStore {
             self.empty_spill(id, results.spill_pass());
             results.unsettle(id);
         }
-        results.spill_pass().start_again();
+        let spill_pass = results.spill_pass();
+        spill_pass.start_again();
+        spill_pass.again.retain(|&(id, _)| !affected.contains(id));
         results.unfinished = UnfinishedFormulas::default();
     }
 
-    /// The spills that show `#SPILL!` because `id` fills cells they want. It loses these
-    /// cells now, and may not get them again.
-    fn kept_out_by(&self, id: FormulaId) -> Vec<FormulaId> {
-        let Some(key) = self.formula_slots.location(id) else {
-            return Vec::new();
-        };
-        let SheetData {
-            formulas, spill, ..
-        } = &self.sheets[key.sheet];
-        let filled = spill.installed(key.local());
-        let waiting = filled.map(|range| spill.anchors_colliding_with(key.local(), range));
-        let anchors = waiting.into_iter().flatten();
-        anchors.filter_map(|anchor| formulas.id(anchor)).collect()
+    /// Whether what joined the pass after its first `known` formulas leads back to one of
+    /// these. Then it is part of the circle, and all of them have to start again. What
+    /// only reads the circle runs after it as in any pass.
+    fn joined_the_circle(
+        &self,
+        known: usize,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) -> bool {
+        let mut started = FormulaWork::default();
+        started.extend(affected.ids().take(known));
+        let mut reached = FormulaWork::default();
+        reached.extend(affected.ids());
+        self.select_readers_of_areas(&mut reached, results);
+
+        let leads_back = reached.ids().skip(known).any(|id| {
+            let readers = self.readers_of_areas(id, results.spill_pass());
+            readers.iter().any(|&reader| started.contains(reader))
+        });
+        if leads_back {
+            affected.extend(reached.ids());
+        }
+        leads_back
     }
 
     /// Selects what reads a cell that a formula of the pass fills or wants: a spill in

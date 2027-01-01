@@ -73,12 +73,14 @@ pub(in crate::eval) struct RecordedRun {
 
 impl SpillPass {
     /// Forgets what the runs so far found out. Kept are who held which cells before the
-    /// pass, the random numbers, what loops showed before it, and what was written.
+    /// pass, the random numbers, what loops showed before it, what was written, and the
+    /// spills that may get cells now.
     pub(super) fn start_again(&mut self) {
         let before = std::mem::take(self);
         self.held_before = before.held_before;
         self.seeded_sheets = before.seeded_sheets;
         self.written = before.written;
+        self.again = before.again;
         self.seeds = before.seeds;
         self.waits = before.waits.start_again_all();
     }
