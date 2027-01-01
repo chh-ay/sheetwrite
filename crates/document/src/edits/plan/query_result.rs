@@ -236,8 +236,8 @@ impl Planner<'_> {
                 let whole = A1Reference::new(Some(&sheet.name), table.area);
                 return Err(Box::new(problem.at(whole)));
             }
-            Some((sheet, table)) => {
-                let (sheet, table) = self.with_data_row(sheet, table)?;
+            Some((own_sheet, found)) => {
+                let (sheet, table) = self.with_data_row(own_sheet, found)?;
                 self.fit_table(&sheet, &table, &refreshed)?
             }
             None => self.add_output_table(&refreshed)?,
