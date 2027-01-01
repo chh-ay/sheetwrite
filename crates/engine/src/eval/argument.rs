@@ -277,6 +277,7 @@ impl CellStore {
                 );
             }
             Some(Ok(Ast::Missing)) => Argument::Value(Value::Blank),
+            Some(Ok(Ast::Num(number))) => Argument::Value(Value::number(*number)),
             Some(Ok(chosen)) => {
                 let evaluated = self.eval_argument(chosen, at, pass);
                 let is_empty = matches!(evaluated, Argument::Value(Value::Blank));
