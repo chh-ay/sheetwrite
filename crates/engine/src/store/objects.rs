@@ -251,6 +251,11 @@ impl CellStore {
         has_marks || document.open_spill_holders(sheet_id, cells)
     }
 
+    #[cfg(test)]
+    pub(crate) fn probe_objects(&self, object_type: &str) -> String {
+        objects_answer(&self.objects.document, None, object_type).unwrap()
+    }
+
     /// The objects of one type on a sheet as a JSON list; `None` for a type or a
     /// sheet that doesn't exist.
     #[must_use]
