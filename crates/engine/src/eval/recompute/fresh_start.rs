@@ -11,7 +11,6 @@
 //! says why each run ends, and its counts start anew with it.
 
 use super::spill_order::{cells_in, spill_cells};
-use crate::eval::loop_members::circles;
 use crate::eval::*;
 use crate::formula_slots::FormulaMap;
 use crate::sorting::sort_by_key96;
@@ -122,27 +121,53 @@ impl CellStore {
     }
 
     /// Whether the cells that a spill fills or wants lead back to it, by what the
-    /// formulas name and what OFFSET and INDIRECT chose.
+    /// formulas name and what OFFSET and INDIRECT chose. Also if they only lead to it
+    /// from a circle beside it: then the formulas start again without need, which never
+    /// shows.
+    ///
+    /// Counts the connections and keeps none: running sums have as many as the square of
+    /// their number.
     fn has_spill_circle(&self, affected: &FormulaWork, results: &mut FormulaResults) -> bool {
-        let spills = &results.spill_pass().spills.ids;
-        if !affected.ids().any(|id| spills.contains(id)) {
+        let spill_pass = results.spill_pass();
+        let mut reached = FormulaWork::default();
+        let of_pass = affected.ids();
+        reached.extend(of_pass.filter(|&id| spill_pass.spills.ids.contains(id)));
+        let spills: Vec<FormulaId> = reached.ids().collect();
+        let mut readers_in_pass = |id: FormulaId| {
+            let mut readers = self.readers_of_areas(id, spill_pass);
+            readers.retain(|&reader| affected.contains(reader));
+            readers
+        };
+
+        let mut leading_to: FormulaMap<usize> = FormulaMap::default();
+        let mut place = 0;
+        while let Some(id) = reached.id_at(place) {
+            place += 1;
+            let readers = readers_in_pass(id);
+            for &reader in &readers {
+                *leading_to.get_or_insert(reader, 0) += 1;
+            }
+            reached.extend(readers);
+        }
+
+        let is_led_to = |id: &FormulaId, leading_to: &FormulaMap<usize>| {
+            leading_to.get(*id).is_some_and(|&count| count > 0)
+        };
+        if !spills.iter().any(|id| is_led_to(id, &leading_to)) {
             return false;
         }
 
-        let ids: Vec<FormulaId> = affected.ids().collect();
-        let mut nodes = FormulaMap::default();
-        for (node, &id) in ids.iter().enumerate() {
-            nodes.get_or_insert(id, node);
+        // Without those that nothing leads to, only circles are left and what they lead to.
+        let all = reached.ids();
+        let mut free: Vec<FormulaId> = all.filter(|id| !is_led_to(id, &leading_to)).collect();
+        while let Some(id) = free.pop() {
+            let readers = readers_in_pass(id).into_iter();
+            free.extend(readers.filter(|&reader| {
+                let count = leading_to.get_or_insert(reader, 0);
+                *count -= 1;
+                *count == 0
+            }));
         }
-        let mut readers = Vec::with_capacity(ids.len());
-        for &id in &ids {
-            let found = self.readers_of_areas(id, results.spill_pass()).into_iter();
-            let within = found.filter_map(|reader| nodes.get(reader).copied());
-            readers.push(within.collect());
-        }
-
-        let spills = &results.spill_pass().spills.ids;
-        let has_spill = |circle: &Vec<usize>| circle.iter().any(|&node| spills.contains(ids[node]));
-        circles(&readers).iter().any(has_spill)
+        spills.iter().any(|id| is_led_to(id, &leading_to))
     }
 }

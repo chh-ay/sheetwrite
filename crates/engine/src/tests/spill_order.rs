@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::convert::u32_from_usize;
+use crate::tests::live_bytes::most_bytes;
 
 const ROWS: usize = 9;
 const COLUMNS: usize = 6;
@@ -148,6 +149,37 @@ fn after_each_edit_every_formula_shows_what_it_gives_alone() {
 
 /// Each case: how row `row` of `rows` is filled, and what the first or last row
 /// shows in column B after F1 went from 1 to 2.
+/// Running sums have as many connections as the square of their number. Kept in a list,
+/// they would fill the memory of a tab at some 30,000 rows.
+#[test]
+fn a_spill_beside_running_sums_takes_no_memory_for_their_connections() {
+    const SUMS: usize = 1500;
+    for (above, below) in [
+        ("=A1", "=SEQUENCE(3,1,A1)"),
+        ("=SEQUENCE(1500,1,A1)", "=SEQUENCE(MIN(3,D2))"),
+    ] {
+        let mut store = CellStore::new();
+        store.add_sheet(6, SUMS);
+        store.set_number(0, 0, 0, 1.0, 0);
+        store.set_formula(0, 0, 1, above, 0);
+        store.set_formula(0, 0, 5, below, 0);
+        for row in 1..=SUMS {
+            store.set_formula(0, row - 1, 2, &format!("=$A$1+B{row}"), 0);
+            store.set_formula(0, row - 1, 3, &format!("=SUM(C$1:C{row})"), 0);
+        }
+        store.commit_sources();
+        store.set_number(0, 0, 0, 2.0, 0);
+        let needed = most_bytes(|| {
+            store.commit_sources();
+        });
+        let for_each = needed / (2 * SUMS);
+        assert!(
+            for_each < 250,
+            "{above} {below}: {for_each} bytes for each formula"
+        );
+    }
+}
+
 #[test]
 fn chains_of_spills_run_each_formula_at_most_three_times() {
     type Chain = (&'static str, fn(usize, usize) -> String, bool, f64);
