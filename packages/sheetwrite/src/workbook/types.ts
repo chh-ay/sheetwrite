@@ -114,7 +114,10 @@ export type ProblemCode =
   | "hidden-rows-not-read"
   | "pivot-table-not-read"
   | "excel-name-not-read"
-  | "sheet-protection-not-read"
+  | "damaged-password"
+  | "password-needed"
+  | "wrong-password"
+  | "unsupported-password"
   | "edit-rules-not-read";
 
 export type ProblemSeverity = "error" | "warning" | "info";
