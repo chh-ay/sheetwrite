@@ -2,7 +2,7 @@
 
 use rustc_hash::FxHashMap;
 
-use super::definitions::table_objects::query_statement;
+use super::definitions::table_objects::takes_whole_query;
 use super::definitions::{leave_out, LeftOut, LeftOuts};
 use super::new_model::TableQuery;
 use super::source_cipher::sealed_query;
@@ -67,7 +67,7 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
             });
             if query
                 .as_ref()
-                .is_some_and(|read| query_statement(read) != *statement)
+                .is_some_and(|read| !takes_whole_query(statement, read))
             {
                 leave_out(left_out, LeftOut::QuerySelection);
             }

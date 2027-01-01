@@ -417,14 +417,6 @@ fn check_keys(
     mut old: Option<&mut OldModel>,
     losses: &mut FileProblems,
 ) -> Result<(), Refused> {
-    let place_of = |tables: &[PlannedTable], name: &ColumnName| {
-        let table = tables.iter().position(|table| table.name == name.table)?;
-        let mut columns = tables[table].columns.iter();
-        Some((
-            table,
-            columns.position(|column| column.name == name.column)?,
-        ))
-    };
     let mut groups: Vec<(Vec<(usize, usize)>, StoredColumnType)> = Vec::new();
     for relationship in std::mem::take(&mut definitions.relationships) {
         let names = (&relationship.foreign_key, &relationship.primary_key);
@@ -460,9 +452,8 @@ fn check_keys(
             }
         });
         let too_long = columns_in_old.find(|(.., old_table, index)| {
-            let mut file = old.as_deref_mut();
-            file.as_mut()
-                .is_some_and(|file| file.has_long_numbers(*old_table, *index))
+            old.as_deref_mut()
+                .is_some_and(|model| model.has_long_numbers(*old_table, *index))
         });
         if let Some((table, column, ..)) = too_long {
             let key = ColumnName {
@@ -483,7 +474,18 @@ fn check_keys(
             tables[table].columns[column].column_type = common;
         }
     }
+    check_date_columns(tables, definitions)
+}
 
+/// The places of the table and the column.
+fn place_of(tables: &[PlannedTable], name: &ColumnName) -> Option<(usize, usize)> {
+    let table = tables.iter().position(|table| table.name == name.table)?;
+    let mut columns = tables[table].columns.iter();
+    let column = columns.position(|column| column.name == name.column)?;
+    Some((table, column))
+}
+
+fn check_date_columns(tables: &[PlannedTable], definitions: &Definitions) -> Result<(), Refused> {
     for definition in &definitions.tables {
         let Some(date_column) = &definition.date_column else {
             continue;

@@ -635,8 +635,18 @@ pub(in crate::data_model) fn partition(
     })
 }
 
-pub(in crate::data_model) fn query_statement(query: &TableQuery) -> String {
-    format!("SELECT * FROM [{}]", query.name.replace(']', "]]"))
+fn query_statement(query: &TableQuery) -> String {
+    format!("SELECT * FROM {}", bracketed(&query.name))
+}
+
+/// Excel has two spellings for a table that takes all rows and columns of its query.
+pub(in crate::data_model) fn takes_whole_query(statement: &str, query: &TableQuery) -> bool {
+    let name = bracketed(&query.name);
+    statement == query_statement(query) || statement == format!("SELECT {name}.*   FROM {name}")
+}
+
+fn bracketed(name: &str) -> String {
+    format!("[{}]", name.replace(']', "]]"))
 }
 
 /// The table that a query loads, in the view. `source` is needed for all but the view's own.

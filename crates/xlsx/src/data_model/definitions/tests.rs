@@ -1,4 +1,5 @@
 use super::*;
+use crate::data_model::new_model::TableQuery;
 
 const TABLES: &str = r#"<Load><ObjectDefinition><Dimension><ID>Sales_1</ID><Name>Sales</Name><Type>Regular</Type>
 <Attributes>
@@ -111,6 +112,25 @@ fn every_setting_that_a_new_model_loses_is_counted() {
         LeftOut::Element("Novelty".to_owned()),
     ];
     assert_eq!(read.left_outs, expected.map(|what| (what, 1)).into());
+}
+
+#[test]
+fn a_query_that_gives_its_table_only_a_part_is_told_from_a_whole_one() {
+    let query = TableQuery {
+        name: "Plan 2026/27".to_owned(),
+        connection: String::new(),
+        data_source: String::new(),
+    };
+    let takes_all = |statement| table_objects::takes_whole_query(statement, &query);
+
+    assert!(takes_all("SELECT * FROM [Plan 2026/27]"));
+    assert!(takes_all("SELECT [Plan 2026/27].*   FROM [Plan 2026/27]"));
+    assert!(!takes_all(
+        "SELECT [Plan 2026/27].[Region]   FROM [Plan 2026/27]"
+    ));
+    assert!(!takes_all(
+        "SELECT [Plan 2026/27].*   FROM [Plan 2026/27]   WHERE ([Region] = 'East')"
+    ));
 }
 
 #[test]
