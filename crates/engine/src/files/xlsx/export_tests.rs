@@ -143,12 +143,11 @@ fn probe_a_table_renamed_onto_a_variable_is_saved() {
         println!("PROBE saved | {what} | renamed {} (answer {})", told(&store, sheet), answer.chars().take(160).collect::<String>());
 
         let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
-        let spelled: Vec<_> = xml.split("<f").skip(1).map(|piece| piece.split("</f>").next().unwrap()).collect();
+        let spelled = xml.split("<f>").nth(1).and_then(|piece| piece.split("</f>").next()).unwrap();
         println!("PROBE saved | {what} | in the file {spelled:?}");
-        let (_, from_rows) = xml.split_once("<sheetData>").unwrap();
-        let (saved_rows, _) = from_rows.split_once("</sheetData>").unwrap();
+        let saved_rows = rows.replace("<c r=\"E1\">", &format!("<c r=\"C1\"><f>{spelled}</f></c><c r=\"E1\">"));
         let after = table_xml("Rate");
-        let (opened, again) = load(write_workbook_with(&[saved_rows], &Extras { table: Some(&after), ..Extras::default() }));
+        let (opened, again) = load(write_workbook_with(&[&saved_rows], &Extras { table: Some(&after), ..Extras::default() }));
         let mut opened = opened;
         println!("PROBE saved | {what} | opened {}", told(&opened, again.sheets[0]));
         opened.recompute_all_sheets();
