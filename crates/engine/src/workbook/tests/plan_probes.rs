@@ -70,6 +70,73 @@ fn p21b_what_the_renamed_column_loses() {
     }
 }
 
+/// A person has given the columns each other's names, and the result has another order too.
+#[test]
+fn p28_swapped_names_and_another_order() {
+    for (typed, names) in [
+        (r#"["Q2","Q1","Q3"]"#, ["Q2", "Q1", "Q3"]),
+        (r#"["Q2","Q3","Q1"]"#, ["Q3", "Q2", "Q1"]),
+        (r#"["Q3","Q1","Q2"]"#, ["Q2", "Q1", "Q3"]),
+        (r#"["Q3","Q1","Q2"]"#, ["Q3", "Q2", "Q1"]),
+        (r#"["Q2","Q3","Q1"]"#, ["Q1", "Q3", "Q2"]),
+    ] {
+        let mut workbook = new(11, 14);
+        make(&mut workbook, &refresh(&["Q1", "Q2", "Q3"], r#"[["q1","q2","q3"]]"#));
+        write(&mut workbook, "Data!B2:D2", r#"[["x","y","z"]]"#);
+        write(&mut workbook, "Data!B2:D2", &format!("[{typed}]"));
+        for (row, at) in [(8, "B"), (9, "C"), (10, "D")] {
+            let header = cell_text(workbook.store(), 0, 1, row - 7);
+            write(&mut workbook, &format!("Data!A{row}"), &format!(r#"[[{{"formula":"=INDEX(Signups[{header}],1)&\"{at}\""}}]]"#));
+        }
+        let before = columns(&workbook);
+        let values: Vec<_> = names.iter().map(|name| name.to_lowercase()).collect();
+        tell(&format!("{typed}, then {names:?}"), &try_edit(&mut workbook, &refresh(&names, &format!("[{values:?}]"))));
+        let now = columns(&workbook);
+        let readers: Vec<_> = (7..10).map(|row| cell_text(workbook.store(), 0, row, 0)).collect();
+        let is_right = now[1..=3].iter().zip(["Q1", "Q2", "Q3"]).all(|(cells, name)| cells[0] == name && cells[1] == name.to_lowercase())
+            && readers == ["q1B", "q2C", "q3D"];
+        println!("   {} {:?} {readers:?}", if is_right { "RIGHT" } else { "WRONG" }, &now[1..=3]);
+        workbook.undo(&UndoOptions::default());
+        println!("   undo {}", if columns(&workbook) == before { "RIGHT" } else { "WRONG" });
+        workbook.redo(&UndoOptions::default());
+        println!("   redo {}", if columns(&workbook) == now { "RIGHT" } else { "WRONG" });
+    }
+}
+
+/// As many columns as in `p14`, turned round.
+#[test]
+fn p29_growth_when_turned_round() {
+    for count in [250_usize, 500, 1_000, 2_000] {
+        let names: Vec<_> = (0..count).map(|number| format!("c{number}")).collect();
+        let mut names: Vec<_> = names.iter().map(String::as_str).collect();
+        let mut workbook = new(count + 4, 14);
+        let row = |names: &[&str]| format!("[{names:?},{names:?}]");
+        make(&mut workbook, &refresh(&names, &row(&names)));
+        names.reverse();
+        let start = std::time::Instant::now();
+        let result = try_edit(&mut workbook, &refresh(&names, &row(&names)));
+        println!("{count} columns turned round: {:?} {:?}", start.elapsed(), result.status);
+    }
+}
+
+/// Two entries of a stored query that name one column.
+#[test]
+fn p30_one_column_named_twice() {
+    for entries in [
+        r#"{"name":"Name","columnId":"column-2"},{"name":"Class","columnId":"column-2"},{"name":"Meal","columnId":"column-4"}"#,
+        r#"{"name":"Name","columnId":"column-2"},{"name":"name","columnId":"column-3"},{"name":"Meal","columnId":"column-4"}"#,
+    ] {
+        let mut workbook = with_result();
+        write(&mut workbook, "Data!E2:E4", r#"[["Own"],["o1"],["o2"]]"#);
+        let answer = workbook.store.change_objects(&format!(
+            r#"[{{"type":"savedQuery","put":{{"id":"q1","name":"Signups","source":{{"host":{{"sourceId":"form","columns":[{{"id":"a","name":"A","type":"text"}}]}}}},"steps":[],"output":{{"tableId":"t1","tableName":"Signups","startCell":{{"sheetId":"s1","cell":"B2"}},"columns":[{entries}]}}}}}}]"#
+        ));
+        println!("== put: {}", &answer[..answer.len().min(160)]);
+        tell("refresh", &try_edit(&mut workbook, &refresh(&THREE, TWO_ROWS)));
+        say("after", &workbook);
+    }
+}
+
 /// The undo of the first refresh, beside that of a plain new table.
 #[test]
 fn p27_undo_of_the_first_refresh() {
