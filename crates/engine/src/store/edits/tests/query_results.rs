@@ -4,7 +4,7 @@ use sheetwrite_document::{
     apply_edits, edits_from_json, EditOptions, EditStatus, NewIds, OnRefusedCell, ProblemCode, Undo,
 };
 
-use super::{apply, codes, open, put, store, write};
+use super::{apply, codes, open, put, store, without_numbers, write};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 use crate::tests::support::shown;
@@ -329,18 +329,10 @@ fn check_way_back(store: &mut CellStore, before: &[String], undo: &Undo, edits: 
     );
 }
 
-/// The first line counts the edits, and a table remembers how many columns it has had. An undo
-/// takes neither back.
+/// The first line counts the edits, and an undo is one.
 fn but_for_counts(lines: Vec<String>) -> Vec<String> {
-    let number = r#","lastRemovedNumber":"#;
-    let without = |line: String| {
-        let mut parts = line.split(number);
-        let first = parts.next().unwrap_or_default().to_owned();
-        parts.fold(first, |start, rest| {
-            start + rest.trim_start_matches(|digit: char| digit.is_ascii_digit())
-        })
-    };
-    lines.into_iter().skip(1).map(without).collect()
+    let rest = lines.into_iter().skip(1);
+    rest.map(|line| without_numbers(&line)).collect()
 }
 
 /// It stays right after the column to its left, whichever columns of the query go.
@@ -426,35 +418,33 @@ fn column_numbers(store: &CellStore) -> Vec<u32> {
 #[test]
 fn no_column_gets_the_number_of_one_that_was_there() {
     let mut store = store_with_result();
+    assert_eq!(column_numbers(&store), [2, 3, 4]);
     let (_, added) = apply(&mut store, &resize("B2:E4"));
-    assert_eq!(column_numbers(&store), [1, 2, 3, 4]);
+    assert_eq!(column_numbers(&store), [2, 3, 4, 5]);
 
     // Others add one more and remove it before this person's undo.
     made(&mut store, &resize("B2:F4"));
     made(&mut store, &resize("B2:E4"));
     store.make_undo(&added.unwrap().changes.undo).unwrap();
-    assert_eq!(column_numbers(&store), [1, 2, 3]);
+    assert_eq!(column_numbers(&store), [2, 3, 4]);
     made(&mut store, &resize("B2:E4"));
-    assert_eq!(column_numbers(&store), [1, 2, 3, 6]);
+    assert_eq!(column_numbers(&store), [2, 3, 4, 7]);
 
     let (_, removed) = apply(&mut store, &resize("B2:D4"));
     store.make_undo(&removed.unwrap().changes.undo).unwrap();
     assert_eq!(
         column_numbers(&store),
-        [1, 2, 3, 6],
+        [2, 3, 4, 7],
         "the same one comes back"
     );
 
     // Somebody puts the whole table, and doesn't know of the removed ones.
     made(&mut store, &resize("B2:D4"));
-    let number = r#""lastRemovedNumber":6,"#;
+    let number = r#","lastRemovedNumber":7"#;
     change_table(&mut store, &[(number, "")]);
     assert!(store.sheet_objects(0, "table").unwrap().contains(number));
-    made(
-        &mut store,
-        &refresh(&["Name", "Class", "Meal", "Age"], "[]"),
-    );
-    assert_eq!(column_numbers(&store), [1, 2, 3, 7]);
+    made(&mut store, &resize("B2:E4"));
+    assert_eq!(column_numbers(&store), [2, 3, 4, 8]);
 }
 
 /// Neither becomes the same as another header of the table.
