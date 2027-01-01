@@ -582,6 +582,9 @@ fn rate_between_places(
     /// Enough to leave a single rate in the interval, for Newton's method to end at.
     const HALVINGS: usize = 26;
     const NEWTON_STEPS: usize = 3;
+    /// So close to -100%, the last digit of the rate moves the value a lot, and Excel gives up. It
+    /// still has a rate where that digit is worth 0.000006, and none where it is worth 0.0013.
+    const LAST_DIGIT_MAX: f64 = 1e-4;
 
     let starts_above_zero = gain >= 0.0;
     let mut before = 0.0;
@@ -622,6 +625,9 @@ fn rate_between_places(
             break;
         }
         rate = next;
+    }
+    if discount(rate).derivative.abs() * (f64::EPSILON / 2.0) > LAST_DIGIT_MAX {
+        return Err(FormulaError::Num);
     }
     Ok(rate)
 }

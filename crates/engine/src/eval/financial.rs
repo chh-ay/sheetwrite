@@ -5,10 +5,7 @@ use super::functions::{number_arg, require_arity, FuncAccumulator, FuncValue};
 use super::math::excel_power_of;
 use super::value::aggregate_number;
 
-/// The walk from the guess to a root: its longest first step in log growth, which doubles with
-/// each step, and how many steps it takes.
-const ROOT_FIRST_STEP: f64 = 0.125;
-const ROOT_WALK_STEPS: usize = 64;
+const ROOT_BRACKET_STEPS: usize = 14;
 const ROOT_SOLVE_STEPS: usize = 100;
 /// A root is accepted once the cashflows cancel to a few roundings of their
 /// size, so the rate is right to its last digits, as Excel's usually is.
@@ -22,18 +19,24 @@ const ROOT_X_REL_TOLERANCE: f64 = 4.0 * f64::EPSILON;
 const ROOT_X_MIN: f64 = -36.0;
 const ROOT_X_MAX: f64 = 700.0;
 
-/// RATE's search, verified in Excel 16.0.20625: how far its second rate lies
-/// below the guess, and below which step and which remaining balance it stops.
+/// The search of RATE and IRR, verified in Excel 16.0.20625: below which step
+/// of the rate and which remaining value it stops.
+const SECANT_LAST_STEP: f64 = 1e-7;
+const SECANT_LAST_VALUE: f64 = 1e-7;
+/// The value of millions may never come below [`SECANT_LAST_VALUE`], as its
+/// last digits are worth more. Excel finds the rate of such loans, so this
+/// share of the amounts is enough then.
+const SECANT_ROUNDING: f64 = 1e-9;
+/// How far RATE's second rate lies below the guess.
 const RATE_SECOND_GUESS: f64 = -0.001;
-const RATE_LAST_STEP: f64 = 1e-7;
-const RATE_LAST_BALANCE: f64 = 1e-7;
 /// Excel finds rates after 200 steps and gives up on one that takes 210. Where
 /// between them the limit lies isn't recorded.
 const RATE_STEPS: usize = 200;
-/// The balance of a loan of millions may never come below
-/// [`RATE_LAST_BALANCE`], as its last digits are worth more. Excel finds the
-/// rate of such loans, so this share of the loan is enough then.
-const RATE_ROUNDING: f64 = 1e-9;
+/// IRR searches the discount factor, 1 / (1 + rate), and its second place lies
+/// this far above the first.
+const IRR_SECOND_FACTOR: f64 = 0.001;
+/// Excel finds the rate of every recorded series within 100 steps.
+const IRR_STEPS: usize = 100;
 /// The search can also end at -100%, which is a zero of the balance but no
 /// rate. Excel accepts -0.9999987 and refuses -0.9999995.
 const RATE_ABOVE_MINUS_ONE: f64 = 1e-6;
@@ -137,7 +140,43 @@ fn irr(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     }
 
     let guess = number_arg(values, 1, Some(0.1))?;
-    solve_root(guess, |log_growth| irr_sample(&cashflows, log_growth))
+    if guess <= -1.0 {
+        return Err(FormulaError::Value);
+    }
+    // With several right rates, the search decides which one Excel shows:
+    // `IRR({-1000,3600,-4310,1716},0.145)` is 10%, and with 0.147 it is 30%.
+    // Where it finds none from the guess, Excel starts again from 0. For a
+    // heavy loss, neither may lead to the rate. What Excel shows then isn't
+    // recorded, so the closest rate to the guess is the result.
+    find_internal_rate(&cashflows, guess)
+        .or_else(|| find_internal_rate(&cashflows, 0.0))
+        .map_or_else(
+            || solve_root(guess, |log_growth| irr_sample(&cashflows, log_growth)),
+            Ok,
+        )
+}
+
+fn find_internal_rate(cashflows: &[f64], guess: f64) -> Option<f64> {
+    let first = 1.0 / (1.0 + guess);
+    let search = Secant {
+        first,
+        second: first + IRR_SECOND_FACTOR,
+        steps: IRR_STEPS,
+        scale: cashflows.iter().map(|cashflow| cashflow.abs()).sum(),
+        is_last_step: |before, factor| {
+            let growth = 1.0 / factor;
+            before > 0.0
+                && factor > 0.0
+                && (growth - 1.0 / before).abs() < SECANT_LAST_STEP * growth.max(1.0)
+        },
+    };
+    let factor = search.root(|factor| {
+        cashflows
+            .iter()
+            .rev()
+            .fold(0.0, |value, cashflow| value * factor + cashflow)
+    })?;
+    Some(1.0 / factor - 1.0)
 }
 
 fn rate(values: &FuncAccumulator) -> Result<f64, FormulaError> {
@@ -156,37 +195,61 @@ fn rate(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     find_rate(terms, guess)
 }
 
-/// Excel's own search, the secant method, so that RATE has its last digits and
-/// finds no rate where Excel finds none.
 fn find_rate(terms: RateTerms, guess: f64) -> FormulaResult<f64> {
-    let mut before = guess;
-    let mut rate = guess + RATE_SECOND_GUESS;
-    let mut balance_before = terms.future_balance(before);
-    let mut balance = terms.future_balance(rate);
-    let mut found = None;
-    for _ in 0..RATE_STEPS {
-        let next = rate - balance * (rate - before) / (balance - balance_before);
-        // After two equal balances, or beyond the largest number.
-        if !next.is_finite() {
-            break;
-        }
-        before = rate;
-        balance_before = balance;
-        rate = next;
-        balance = terms.future_balance(rate);
-        if (rate - before).abs() < RATE_LAST_STEP {
-            if balance.abs() < RATE_LAST_BALANCE {
-                found = Some(rate);
-                break;
-            }
-            if balance.abs() <= RATE_ROUNDING * terms.size() {
-                found = Some(rate);
-            }
-        }
-    }
-    found
+    let search = Secant {
+        first: guess,
+        second: guess + RATE_SECOND_GUESS,
+        steps: RATE_STEPS,
+        scale: terms.size(),
+        is_last_step: |before, rate| (rate - before).abs() < SECANT_LAST_STEP,
+    };
+    search
+        .root(|rate| terms.future_balance(rate))
         .filter(|rate| 1.0 + rate > RATE_ABOVE_MINUS_ONE)
         .ok_or(FormulaError::Num)
+}
+
+/// Excel's own search, the secant method, so that a result has its last digits
+/// and there is none where Excel finds none.
+struct Secant {
+    first: f64,
+    second: f64,
+    steps: usize,
+    /// The size of the amounts, which [`SECANT_ROUNDING`] is a share of.
+    scale: f64,
+    /// Whether the step between two places is short enough to end with.
+    is_last_step: fn(f64, f64) -> bool,
+}
+
+impl Secant {
+    /// The place where `value_at` is 0.
+    fn root(&self, value_at: impl Fn(f64) -> f64) -> Option<f64> {
+        let mut before = self.first;
+        let mut place = self.second;
+        let mut value_before = value_at(before);
+        let mut value = value_at(place);
+        let mut found = None;
+        for _ in 0..self.steps {
+            let next = place - value * (place - before) / (value - value_before);
+            // After two equal values, or beyond the largest number.
+            if !next.is_finite() {
+                break;
+            }
+            before = place;
+            value_before = value;
+            place = next;
+            value = value_at(place);
+            if (self.is_last_step)(before, place) {
+                if value.abs() < SECANT_LAST_VALUE {
+                    return Some(place);
+                }
+                if value.abs() <= SECANT_ROUNDING * self.scale {
+                    found = Some(place);
+                }
+            }
+        }
+        found
+    }
 }
 
 fn ipmt(values: &FuncAccumulator) -> Result<f64, FormulaError> {
@@ -428,34 +491,16 @@ const fn finite(value: f64) -> Result<f64, FormulaError> {
 #[derive(Clone, Copy)]
 struct RootSample {
     value: f64,
-    /// How the value changes with the discount factor, 1 / (1 + rate).
-    slope: f64,
     scale: f64,
 }
 
 impl RootSample {
-    const fn new(value: f64, slope: f64, scale: f64) -> Result<Self, FormulaError> {
-        if value.is_nan() || slope.is_nan() || scale.is_nan() {
+    const fn new(value: f64, scale: f64) -> Result<Self, FormulaError> {
+        if value.is_nan() || scale.is_nan() {
             Err(FormulaError::Num)
         } else {
-            Ok(Self {
-                value,
-                slope,
-                scale,
-            })
+            Ok(Self { value, scale })
         }
-    }
-
-    /// Whether the value comes closer to 0 as the rate grows.
-    fn falls_with_rate(self) -> bool {
-        (self.value > 0.0) == (self.slope > 0.0)
-    }
-
-    /// Newton's step in log growth; `None` where the discount factor has no such step.
-    fn newton_step(self, log_growth: f64) -> Option<f64> {
-        let factor = (-log_growth).exp() - self.value / self.slope;
-        let step = -factor.ln() - log_growth;
-        step.is_finite().then_some(step)
     }
 
     fn converged(self) -> bool {
@@ -473,14 +518,12 @@ impl RootSample {
 fn irr_sample(cashflows: &[f64], log_growth: f64) -> Result<RootSample, FormulaError> {
     let inverse_growth = (-log_growth).exp();
     let mut value = 0.0;
-    let mut slope = 0.0;
     let mut scale = 0.0;
     for &cashflow in cashflows.iter().rev() {
-        slope = slope * inverse_growth + value;
         value = value * inverse_growth + cashflow;
         scale = scale * inverse_growth + cashflow.abs();
     }
-    RootSample::new(value, slope, scale)
+    RootSample::new(value, scale)
 }
 
 #[derive(Clone, Copy)]
@@ -491,9 +534,6 @@ struct RootBracket {
     high: RootSample,
 }
 
-/// With several roots, Excel's is the first one on the side where the value falls toward 0 from
-/// the guess: `IRR({-100,230,-132},0.15)` is 20%, not 10%. The other side counts only when that
-/// one has none.
 fn solve_root(
     guess: f64,
     mut sample: impl FnMut(f64) -> Result<RootSample, FormulaError>,
@@ -511,61 +551,82 @@ fn solve_root(
         return rate_from_x(initial_x);
     }
 
-    let toward_zero = if initial.falls_with_rate() { 1.0 } else { -1.0 };
-    walk_to_root(initial_x, initial, toward_zero, &mut sample)
-        .or_else(|| walk_to_root(initial_x, initial, -toward_zero, &mut sample))
-        .ok_or(FormulaError::Num)
+    let mut left_x = initial_x;
+    let mut left = initial;
+    let mut right_x = initial_x;
+    let mut right = initial;
+    let mut step = 0.125;
+    for _ in 0..ROOT_BRACKET_STEPS {
+        let mut left_bracket = None;
+        let next_left_x = (left_x - step).max(ROOT_X_MIN);
+        if next_left_x < left_x {
+            let next_left = sample(next_left_x)?;
+            if next_left.converged() {
+                return rate_from_x(next_left_x);
+            }
+            if opposite_signs(next_left, left) {
+                left_bracket = Some(RootBracket {
+                    low_x: next_left_x,
+                    low: next_left,
+                    high_x: left_x,
+                    high: left,
+                });
+            }
+            left_x = next_left_x;
+            left = next_left;
+        }
+
+        let mut right_bracket = None;
+        let next_right_x = (right_x + step).min(ROOT_X_MAX);
+        if next_right_x > right_x {
+            let next_right = sample(next_right_x)?;
+            if next_right.converged() {
+                return rate_from_x(next_right_x);
+            }
+            if opposite_signs(right, next_right) {
+                right_bracket = Some(RootBracket {
+                    low_x: right_x,
+                    low: right,
+                    high_x: next_right_x,
+                    high: next_right,
+                });
+            }
+            right_x = next_right_x;
+            right = next_right;
+        }
+
+        if let Some(bracket) = choose_bracket(left_bracket, right_bracket, initial_x) {
+            return solve_bracket(bracket, &mut sample);
+        }
+        if left_x == ROOT_X_MIN && right_x == ROOT_X_MAX {
+            break;
+        }
+        step *= 2.0;
+    }
+    Err(FormulaError::Num)
 }
 
-/// The first root from `start_x` in `direction`, 1 for higher rates and -1 for lower ones. Newton's
-/// step limits each step, so that two roots close to each other aren't passed in one.
-fn walk_to_root(
-    start_x: f64,
-    mut current: RootSample,
-    direction: f64,
-    sample: &mut impl FnMut(f64) -> Result<RootSample, FormulaError>,
-) -> Option<f64> {
-    let mut current_x = start_x;
-    let mut longest = ROOT_FIRST_STEP;
-    for _ in 0..ROOT_WALK_STEPS {
-        let newton = current.newton_step(current_x).map(|step| step * direction);
-        let step = newton
-            .filter(|&step| step > 0.0)
-            .map_or(longest, |step| step.min(longest));
-        let next_x = (current_x + direction * step).clamp(ROOT_X_MIN, ROOT_X_MAX);
-        if next_x == current_x {
-            return current
-                .within(ROOT_VALUE_ACCEPTED_TOLERANCE)
-                .then(|| rate_from_x(current_x).ok())?;
-        }
-
-        let next = sample(next_x).ok()?;
-        if next.converged() {
-            return rate_from_x(next_x).ok();
-        }
-        if opposite_signs(current, next) {
-            let bracket = if next_x < current_x {
-                RootBracket {
-                    low_x: next_x,
-                    low: next,
-                    high_x: current_x,
-                    high: current,
-                }
+fn choose_bracket(
+    left_bracket: Option<RootBracket>,
+    right_bracket: Option<RootBracket>,
+    initial_x: f64,
+) -> Option<RootBracket> {
+    match (left_bracket, right_bracket) {
+        (Some(left), Some(right)) => {
+            if bracket_distance(left, initial_x) <= bracket_distance(right, initial_x) {
+                Some(left)
             } else {
-                RootBracket {
-                    low_x: current_x,
-                    low: current,
-                    high_x: next_x,
-                    high: next,
-                }
-            };
-            return solve_bracket(bracket, sample).ok();
+                Some(right)
+            }
         }
-        current_x = next_x;
-        current = next;
-        longest *= 2.0;
+        (Some(bracket), None) | (None, Some(bracket)) => Some(bracket),
+        (None, None) => None,
     }
-    None
+}
+
+fn bracket_distance(bracket: RootBracket, initial_x: f64) -> f64 {
+    let estimate = secant_candidate(bracket).unwrap_or((bracket.low_x + bracket.high_x) * 0.5);
+    (estimate - initial_x).abs()
 }
 
 fn solve_bracket(

@@ -658,8 +658,8 @@ fn rate_of_ordinary_loans() {
     assert_results(&cases);
 }
 
-/// Recorded in Excel 16.0.20625. With several right rates, the guess decides by the slope of the
-/// value at that place, not by the distance.
+/// Recorded in Excel 16.0.20625. With several right rates, the result is the one that the secant
+/// search reaches from the guess, which needn't be the closest.
 #[test]
 fn irr_with_several_right_rates() {
     assert_results(&[
@@ -676,6 +676,23 @@ fn irr_with_several_right_rates() {
         (
             "=IRR({-1000,3600,-4310,1716},0.26)",
             "0.29999999998032845±1E-9",
+        ),
+        (
+            "=IRR({-1000,3600,-4310,1716},0.14)",
+            "0.10000000000000009±1E-9",
+        ),
+        (
+            "=IRR({-1000,3600,-4310,1716},0.142)",
+            "0.10000000001328813±1E-9",
+        ),
+        // Found only from the second start, at 0.
+        (
+            "=IRR({-1000,3600,-4310,1716},0.256)",
+            "0.10000000000000009±1E-9",
+        ),
+        (
+            "=IRR({-4791,737,-777,-465,73,636,-555,316,-101,123,-51,1295,42,696,996,-223,-375,636,647,1392,-428,-862,-641,-271})",
+            "-0.054843138780812706±1E-9",
         ),
         ("=IRR({-100,210,-120})", "#NUM!"),
     ]);
@@ -750,6 +767,15 @@ fn xirr_with_several_right_rates() {
         ),
         (
             "=XIRR({-3925,-636,-252,289,-327,726},{45000,45365,45730,46095,46460,46825},1.0)",
+            "#NUM!",
+        ),
+        (
+            "=XIRR({-2415,11,-667,-47,1236,590,-292,278,-418,-368,-772,400},{45000,45136,45228,45374,45476,45608,45614,45680,45793,45978,46023,46087})",
+            "-0.99399701484605107±2E-8",
+        ),
+        // -99.89% would fit, but that close to -100% Excel gives up.
+        (
+            "=XIRR({-2415,11,-667,-47,1236,590,-292,278,-418,-368,-772,281},{45000,45136,45228,45374,45476,45608,45614,45680,45793,45978,46023,46087})",
             "#NUM!",
         ),
     ]);
