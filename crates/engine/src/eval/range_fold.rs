@@ -150,10 +150,6 @@ impl CellStore {
                     &self.eval_operand(argument, sheet, pass, depth),
                     ValueSource::Cell,
                 ),
-                // The walk above let only a call pass that is no array, and this one stays none.
-                Ast::Func(.., shape) if shape.get() == Shape::Scalar => {
-                    self.sum_argument(argument, &mut sum, at, pass)
-                }
                 _ => match sum_scalar_or_range(argument, names, || pass.shapes(names))? {
                     SumArg::Range(range) => self
                         .fold_range(range, &mut sum.fold, pass, depth)
@@ -579,6 +575,8 @@ fn sum_scalar_or_range<'s>(
         },
         Ast::Cell(..) | Ast::AbsCell(..) => Some(SumArg::Scalar),
         Ast::Missing | Ast::Func(Func::Union | Func::Intersect, ..) | Ast::SheetSpan(_) => None,
+        // Asked for each argument, so the call's stored shape answers before anything else.
+        Ast::Func(.., shape) if shape.get() == Shape::Scalar => Some(SumArg::Scalar),
         _ if produces_array_with(argument, &shapes) => None,
         Ast::Num(_)
         | Ast::Str(_)
