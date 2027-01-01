@@ -676,13 +676,14 @@ impl<'a, 'f> Fields<'a, 'f> {
     }
 }
 
-pub(crate) struct ObjectWriter<'o> {
+#[derive(Debug)]
+pub struct ObjectWriter<'o> {
     out: &'o mut String,
     is_empty: bool,
 }
 
 impl<'o> ObjectWriter<'o> {
-    pub(crate) fn open(out: &'o mut String) -> Self {
+    pub fn open(out: &'o mut String) -> Self {
         out.push('{');
         Self {
             out,
@@ -703,12 +704,12 @@ impl<'o> ObjectWriter<'o> {
     }
 
     /// `json` is a whole value.
-    pub(crate) fn json(&mut self, name: &str, json: &str) {
+    pub fn json(&mut self, name: &str, json: &str) {
         self.name(name);
         self.out.push_str(json);
     }
 
-    pub(crate) fn string(&mut self, name: &str, text: &str) {
+    pub fn string(&mut self, name: &str, text: &str) {
         self.name(name);
         write_string(self.out, text);
     }
@@ -728,12 +729,12 @@ impl<'o> ObjectWriter<'o> {
         self.out.push(':');
     }
 
-    pub(crate) fn close(self) {
+    pub fn close(self) {
         self.out.push('}');
     }
 }
 
-pub(crate) fn write_string(out: &mut String, text: &str) {
+pub fn write_string(out: &mut String, text: &str) {
     out.push('"');
     for character in text.chars() {
         match character {

@@ -550,8 +550,8 @@ pub(super) fn check_sheet_size(rows: usize, columns: usize) -> Result<(), String
     let places = rows.checked_mul(columns).map(u32::try_from);
     if !matches!(places, Some(Ok(_))) {
         return Err(format!(
-            "{columns} columns by {rows} rows is more than the {} places that one sheet can have",
-            u32::MAX
+            "Its cells reach down to row {rows} and across {columns} columns. Sheetwrite can't hold \
+             a sheet that is so long and so wide at once"
         ));
     }
 

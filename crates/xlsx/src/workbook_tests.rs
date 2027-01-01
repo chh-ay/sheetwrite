@@ -13,7 +13,7 @@ use crate::{
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
-struct Spelled;
+pub(crate) struct Spelled;
 
 impl FormulaText for Spelled {
     fn convert(&mut self, _at: CellPos, formula: FileFormula<'_>, text: &mut String) {
@@ -33,7 +33,7 @@ impl FormulaText for Spelled {
 /// Six formats that are all the same.
 const STYLES: &str = "<cellXfs><xf/><xf/><xf/><xf/><xf/><xf/></cellXfs>";
 
-fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
+pub(crate) fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
     write_styled_workbook(workbook, strings, STYLES, sheet)
 }
 
@@ -820,7 +820,8 @@ fn an_empty_formula_marks_a_cell_that_an_array_fills() {
 fn a_cell_without_a_format_takes_none_from_its_row_or_column() {
     let sheet = "<cols><col min=\"1\" max=\"3\" style=\"1\"/></cols><sheetData>\
          <row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"1\"><v>1</v></c><c r=\"C1\"/><c r=\"D1\"/></row>\
-         <row r=\"2\" s=\"1\" customFormat=\"1\"><c r=\"A2\"><v>1</v></c></row></sheetData>";
+         <row r=\"2\" s=\"1\" customFormat=\"1\"><c r=\"A2\"><v>1</v></c><c r=\"E2\"/></row>\
+         <row r=\"3\" s=\"1\"><c r=\"E3\"/></row></sheetData>";
     let file = write_workbook(ONE_SHEET, "", sheet);
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let mut reader = workbook.sheet(0).unwrap().unwrap();
@@ -846,5 +847,5 @@ fn a_cell_without_a_format_takes_none_from_its_row_or_column() {
     };
     let shown = [(0, 0), (0, 1), (1, 0)].map(found);
     assert_eq!(shown, [Some(0), Some(1), Some(0)]);
-    assert_eq!(plain_blanks, [(0, 2)]);
+    assert_eq!(plain_blanks, [(0, 2), (1, 4)]);
 }

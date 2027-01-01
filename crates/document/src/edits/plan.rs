@@ -1109,7 +1109,8 @@ fn area_for_block(address: &A1Reference, size: BlockSize) -> Result<Area, Refusa
 
 /// Whole columns and rows end with the last line that the sheet stores: `B:B` with its last
 /// row. A smaller area stays as it is, also where it goes past the stored cells.
-pub(super) fn without_unused_lines(area: Area, stored: Area) -> Area {
+#[must_use]
+pub fn without_unused_lines(area: Area, stored: Area) -> Area {
     let used = [Axis::Row, Axis::Column].into_iter().filter_map(|axis| {
         let lines = area.lines(axis);
         let is_whole = lines.count() == axis.length();

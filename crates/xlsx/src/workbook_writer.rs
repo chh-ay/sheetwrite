@@ -18,6 +18,7 @@ pub use self::pieces::{NewRelationship, SheetPieces, WorkbookPieces};
 use self::shared_strings::write_shared_strings;
 pub use self::sheet::{NewSheet, SheetWriter};
 use self::written_metadata::WrittenMetadata;
+use crate::data_model::model_writer::BuiltModel;
 use crate::date_system::DateSystem;
 use crate::defined_names::DefinedName;
 use crate::distinct_texts::DistinctTexts;
@@ -145,6 +146,19 @@ impl<W: Write> WorkbookWriter<W> {
             new_part.write(ids.put_into(xml)?.as_bytes())?;
         }
 
+        self.package = new_part.finish()?;
+        Ok(self)
+    }
+
+    /// Writes Excel's data model. The workbook's pieces have to name its tables and connections.
+    pub fn add_data_model(
+        mut self,
+        name: &str,
+        content_type: &str,
+        model: &BuiltModel,
+    ) -> Result<Self> {
+        let mut new_part = self.package.start_part(name, content_type)?;
+        model.write_to(|bytes| new_part.write(bytes))?;
         self.package = new_part.finish()?;
         Ok(self)
     }
