@@ -54,6 +54,12 @@ impl CellStore {
     #[cold]
     #[inline(never)]
     fn forget_earlier(&mut self, affected: &mut FormulaWork, results: &mut FormulaResults) {
+        #[cfg(test)]
+        if LOOP_TRIAL.get() == LoopTrial::Wider {
+            let all = self.formula_slots.occupied();
+            let more = all.filter(|(_, key)| (key.row + key.column).is_multiple_of(2));
+            affected.extend(more.map(|(id, _)| id));
+        }
         self.select_readers(0, affected);
         let mut place = 0;
         while let Some(id) = affected.id_at(place) {

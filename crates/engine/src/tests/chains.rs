@@ -554,6 +554,20 @@ fn groups_of_formulas_never_show() {
     }
 }
 
+/// What starts again with a loop has to be enough, so more changes nothing.
+#[test]
+fn a_wider_restart_shows_the_same() {
+    for formulas in LOOP_SHEETS.into_iter().chain(CONTESTED_LOOPS) {
+        for count in [1, 2, formulas.len()] {
+            let expected = loops_shown(formulas, count, false);
+            eval::LOOP_TRIAL.set(eval::LoopTrial::Wider);
+            let wider = loops_shown(formulas, count, false);
+            eval::LOOP_TRIAL.set(eval::LoopTrial::Off);
+            assert_eq!(wider, expected, "{count} at a time: {formulas:?}");
+        }
+    }
+}
+
 /// Loops through spills whose size follows from the loop.
 #[test]
 fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {

@@ -161,7 +161,9 @@ thread_local! {
     /// formula ran, which no value can show.
     pub(crate) static FORMULA_EVALUATIONS: Cell<usize> = const { Cell::new(0) };
     /// How the loops of the next passes on this thread are put to the test.
-    pub(crate) static LOOP_TRIAL: Cell<LoopTrial> = const { Cell::new(LoopTrial::Off) };
+    pub(crate) static LOOP_TRIAL: Cell<LoopTrial> = Cell::new(
+        std::env::var_os("CH_WIDER").map_or(LoopTrial::Off, |_| LoopTrial::Wider)
+    );
 }
 
 #[cfg(test)]
@@ -172,6 +174,8 @@ pub(crate) enum LoopTrial {
     OneGroup,
     /// A pass takes the first group for one that never ends.
     GivesUp,
+    /// A pass that starts again takes in more formulas than it has to.
+    Wider,
 }
 
 /// State shared by every evaluation in one recompute pass: the formulas the

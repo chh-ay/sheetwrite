@@ -756,6 +756,8 @@ impl CellStore {
             unfinished.stack.pop();
             if let Some(spill_pass) = results.spill_pass.as_deref_mut() {
                 let is_too_often = spill_pass.waits.count_run(affected.len());
+                #[cfg(test)]
+                assert!(!is_too_often, "a formula ran again without a new wait");
                 debug_assert!(!is_too_often, "a formula ran again without a new wait");
             }
             match run {
