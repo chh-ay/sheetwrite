@@ -21,21 +21,29 @@ export interface Selection {
   readonly corner: Cell;
   /** Where Tab began in this row; Enter goes back to this column. */
   readonly enterColumn: number | null;
+  /**
+   * The workbook's revision in the picture where its oldest part was chosen. What is done to the
+   * cells goes by it, so only a selection that is made from nothing gets a new one.
+   */
+  readonly chosenAt: number;
 }
 
-/** Every change of a selection. */
-export type Step = (selection: Selection, sheet: Sheet) => Selection;
+/** Every change of a selection. `shownAt` is the revision of the picture that one sees. */
+export type Step = (selection: Selection, sheet: Sheet, shownAt: number) => Selection;
 
 export const stay: Step = (selection) => selection;
 
 export function press(cell: Cell, whole: Whole): Step {
-  return () => ({ ...oneCell(cell), areas: [areaBetween(cell, cell, whole)] });
+  return (_selection, _sheet, shownAt) => ({
+    ...oneCell(cell, shownAt),
+    areas: [areaBetween(cell, cell, whole)],
+  });
 }
 
 /** With Ctrl, the other areas stay selected. */
 export function pressMore(cell: Cell, whole: Whole): Step {
-  return ({ areas }) => ({
-    ...oneCell(cell),
+  return ({ areas, chosenAt }) => ({
+    ...oneCell(cell, chosenAt),
     areas: [...areas, areaBetween(cell, cell, whole)],
     activeArea: areas.length,
   });
@@ -51,37 +59,37 @@ export function extendTo(cell: Cell, whole?: Whole): Step {
 }
 
 export function extendBy(down: number, right: number): Step {
-  return (selection, sheet) => {
+  return (selection, sheet, shownAt) => {
     const { row, column } = selection.corner;
     const corner = nearestOnSheet({ row: row + down, column: column + right }, sheet);
-    return extendTo(corner)(selection, sheet);
+    return extendTo(corner)(selection, sheet, shownAt);
   };
 }
 
 export function arrow(down: number, right: number): Step {
-  return ({ activeCell: { row, column } }, sheet) =>
-    oneCell(nearestOnSheet({ row: row + down, column: column + right }, sheet));
+  return ({ activeCell: { row, column } }, sheet, shownAt) =>
+    oneCell(nearestOnSheet({ row: row + down, column: column + right }, sheet), shownAt);
 }
 
 /** To the next row, or to the next cell of what is selected. */
 export function enter(direction: 1 | -1): Step {
-  return (selection, sheet) => {
+  return (selection, sheet, shownAt) => {
     const { activeCell, enterColumn } = selection;
     if (!isOneCell(selection)) return walk(selection, sheet, "columns", direction);
 
     const column = enterColumn ?? activeCell.column;
-    return oneCell(nearestOnSheet({ row: activeCell.row + direction, column }, sheet));
+    return oneCell(nearestOnSheet({ row: activeCell.row + direction, column }, sheet), shownAt);
   };
 }
 
 export function tab(direction: 1 | -1): Step {
-  return (selection, sheet) => {
+  return (selection, sheet, shownAt) => {
     const { activeCell, enterColumn } = selection;
     if (!isOneCell(selection)) return walk(selection, sheet, "rows", direction);
 
     const column = activeCell.column + direction;
     return {
-      ...oneCell(nearestOnSheet({ row: activeCell.row, column }, sheet)),
+      ...oneCell(nearestOnSheet({ row: activeCell.row, column }, sheet), shownAt),
       enterColumn: enterColumn ?? activeCell.column,
     };
   };
@@ -89,26 +97,27 @@ export function tab(direction: 1 | -1): Step {
 
 /** The whole lines of what is selected. Whole rows with their columns are the whole sheet. */
 export function wholeLines(whole: "rows" | "columns"): Step {
-  return (selection, sheet) => {
+  return (selection, sheet, shownAt) => {
     const area = activeAreaOf(selection);
-    if (area.whole && area.whole !== whole) return everything(selection, sheet);
+    if (area.whole && area.whole !== whole) return everything(selection, sheet, shownAt);
     return withActiveArea(selection, { ...area, whole });
   };
 }
 
-export const everything: Step = ({ activeCell }, { rowCount, columnCount }) => {
+export const everything: Step = ({ activeCell }, { rowCount, columnCount }, chosenAt) => {
   const corner = { row: rowCount - 1, column: columnCount - 1 };
   const all = areaBetween({ row: 0, column: 0 }, corner, "rows");
-  return { areas: [all], activeArea: 0, activeCell, corner, enterColumn: null };
+  return { areas: [all], activeArea: 0, activeCell, corner, enterColumn: null, chosenAt };
 };
 
-export function oneCell(cell: Cell): Selection {
+export function oneCell(cell: Cell, chosenAt: number): Selection {
   return {
     areas: [areaBetween(cell, cell, null)],
     activeArea: 0,
     activeCell: cell,
     corner: cell,
     enterColumn: null,
+    chosenAt,
   };
 }
 

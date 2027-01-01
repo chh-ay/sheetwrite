@@ -10,14 +10,7 @@ import {
   type Step,
   withoutOverlaps,
 } from "#grid/selection";
-import {
-  type Draft,
-  type GridState,
-  type Place,
-  type Typing,
-  typingIn,
-  type WatchedState,
-} from "#grid/state";
+import { type Draft, type GridState, type Place, typingIn, type WatchedState } from "#grid/state";
 import { fillText, TEXTS } from "#grid/texts";
 import type { Sheet } from "#workbook/sheet";
 import type { Problem } from "#workbook/types";
@@ -45,6 +38,8 @@ export class Editor {
   readonly #workbook: Workbook;
   readonly #edits: Edits;
   readonly #notices: Notices;
+  /** The revision of the picture that one sees. */
+  readonly #shownAt: () => number;
   /** A formula that waits for its answer. */
   #waiting: Promise<boolean> | null = null;
   /** Everything that came after that formula, in its order. */
@@ -61,12 +56,14 @@ export class Editor {
     workbook: Workbook,
     edits: Edits,
     notices: Notices,
+    shownAt: () => number,
   ) {
     this.#field = field;
     this.#state = state;
     this.#workbook = workbook;
     this.#edits = edits;
     this.#notices = notices;
+    this.#shownAt = shownAt;
     this.#fill("");
   }
 
@@ -162,15 +159,9 @@ export class Editor {
     if (this.openDraft) return;
 
     this.#state.update((state) => {
-      const chosen = this.#chosen(step, typingIn(state));
-      return state.next ? { next: { ...chosen, draft: null } } : chosen;
+      const selection = step(typingIn(state).selection, this.#sheet, this.#shownAt());
+      return state.next ? { next: { selection, draft: null } } : { selection };
     });
-  }
-
-  /** Whoever goes on or presses sees the cells as they are now, so that's a new choice. */
-  #chosen(step: Step, { selection, selectedAt }: Typing): Omit<Typing, "draft"> {
-    if (step === stay) return { selection, selectedAt };
-    return { selection: step(selection, this.#sheet), selectedAt: this.#workbook.revision };
   }
 
   /** Runs at once, or in its order after a formula that waits. */
@@ -185,9 +176,8 @@ export class Editor {
    * cells.
    */
   enter(step: Step = stay, fills = false): Promise<boolean> {
-    const typing = typingIn(this.#state.current);
-    const { selection, draft } = typing;
-    const after = this.#chosen(step, typing);
+    const { selection, draft } = typingIn(this.#state.current);
+    const after = step(selection, this.#sheet, this.#shownAt());
     const entry = draft && { draft, selection, fills: fills && !isOneCell(selection) };
     if (this.#waiting) {
       this.#enterLater(entry, after);
@@ -195,19 +185,19 @@ export class Editor {
     }
 
     if (!entry) {
-      this.#state.update(() => after);
+      this.#state.update(() => ({ selection: after }));
       return Promise.resolve(true);
     }
 
     this.#fill("");
     if (isFormula(entry.draft)) {
       this.#later = [entry];
-      this.#state.update(() => ({ next: { ...after, draft: null } }));
+      this.#state.update(() => ({ next: { selection: after, draft: null } }));
       this.#waiting = this.#enterInOrder();
       return this.#waiting;
     }
     this.#state.update(({ sending }) => ({
-      ...after,
+      selection: after,
       draft: null,
       draftProblems: [],
       sending: [...sending, entry.draft],
@@ -237,28 +227,29 @@ export class Editor {
 
   /** Opens a refused text again: in its own cell, or in the selected one if the cells have moved. */
   async editAgain(noticeId: number): Promise<void> {
+    const { notices, sheetId } = this.#state.current;
+    const draft = notices.find(({ id }) => id === noticeId)?.draft;
+    if (!draft) return;
+
+    // Noted now, because the selection goes on while the open text is entered.
+    const { activeCell, chosenAt } = typingIn(this.#state.current).selection;
+    const place = this.isSameCell(draft)
+      ? { sheetId: draft.sheetId, selection: oneCell(draft.cell, draft.revision) }
+      : { sheetId, selection: oneCell(activeCell, chosenAt) };
     while (this.#state.current.draft || this.#word) {
       await this.#word?.promise;
       if (!(await this.#enterOpen()) && this.#state.current.draft) return;
     }
 
-    const { notices, sheetId, selection } = this.#state.current;
-    const draft = notices.find(({ id }) => id === noticeId)?.draft;
-    if (!draft) return;
-
-    const { cell, ...place } = this.isSameCell(draft)
-      ? draft
-      : { sheetId, cell: selection.activeCell };
-    const chosen = { selection: oneCell(cell), selectedAt: this.#workbook.revision };
     this.#fill(draft.text);
     this.#field.focus({ preventScroll: true });
     this.#state.update((state) => {
-      const shown = { ...state, ...chosen, sheetId: place.sheetId, next: null };
+      const shown = { ...state, ...place, next: null };
       return {
         ...shown,
         draft: { ...this.#newDraft(shown, draft.text), isReopened: true },
         draftProblems: [],
-        notices: notices.filter(({ id }) => id !== noticeId),
+        notices: state.notices.filter(({ id }) => id !== noticeId),
       };
     });
   }
@@ -277,12 +268,12 @@ export class Editor {
     return this.#workbook.sheetWithId(this.#state.current.sheetId);
   }
 
-  #enterLater(entry: Entry | null, after: Omit<Typing, "draft">): void {
+  #enterLater(entry: Entry | null, after: Selection): void {
     if (entry) this.#later.push(entry);
     this.#fill("");
 
     this.#state.update(({ sending }) => ({
-      next: { ...after, draft: null },
+      next: { selection: after, draft: null },
       sending: entry ? [...sending, entry.draft] : sending,
     }));
   }
@@ -306,7 +297,6 @@ export class Editor {
       draft,
       draftProblems: [],
       selection,
-      selectedAt: draft.revision,
       sending: sending.filter(({ id }) => id !== draft.id),
     }));
     // A refused one gets the field back, with its reasons beside it.
@@ -377,10 +367,10 @@ export class Editor {
   }
 
   #newDraft(state: GridState, text: string): Draft {
-    const { selection, selectedAt } = typingIn(state);
+    const { activeCell, chosenAt } = typingIn(state).selection;
     const { sheetId } = state;
     this.#lastId += 1;
-    return { id: this.#lastId, sheetId, cell: selection.activeCell, text, revision: selectedAt };
+    return { id: this.#lastId, sheetId, cell: activeCell, text, revision: chosenAt };
   }
 }
 

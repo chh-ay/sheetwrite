@@ -65,6 +65,19 @@ const lookAt = (page: Page, cell: string) =>
     [Number(cell.slice(1)) - 1, cell.charCodeAt(0) - 65],
   );
 
+/** From now on nothing is drawn, until `release` is called. */
+const holdFrames = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const held: FrameRequestCallback[] = [];
+    const ask = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (callback) => held.push(callback);
+    const release = (): void => {
+      globalThis.requestAnimationFrame = ask;
+      for (const callback of held) ask(callback);
+    };
+    Object.assign(globalThis, { held, release });
+  });
+
 test("a drag selects an area, and first enters what was typed elsewhere", async ({ page }) => {
   await openStory(page);
   await pressCell(page, "B8");
@@ -314,6 +327,97 @@ test("after cells have moved, a selection has to be made anew before something i
   await expect.poll(() => cellText(page, "D6")).toBe("");
 });
 
+const insertAbove = (page: Page): Promise<unknown> =>
+  page.evaluate(() => firstLook!.workbook.edit([{ action: "insertCells", target: "Data!4:4" }]));
+
+for (const way of ["a held pointer", "Shift", "another area"]) {
+  test(`a selection stays as old as its oldest part, extended with ${way}`, async ({ page }) => {
+    await openStory(page);
+    const box = (await page.locator(first).boundingBox())!;
+    const from = placeOf("D5");
+    await page.mouse.move(box.x + from.x, box.y + from.y);
+    await page.mouse.down();
+    if (way === "a held pointer") {
+      await page.mouse.move(box.x + from.x, box.y + box.height + 40);
+      await nextFrame(page);
+    }
+    await insertAbove(page);
+    await nextFrame(page);
+    const [before] = await selected(page);
+    if (way === "a held pointer") {
+      await expect.poll(async () => (await selected(page))[0]).not.toBe(before);
+    }
+    await page.mouse.up();
+    if (way === "Shift") await page.keyboard.press("Shift+ArrowDown");
+    if (way === "another area") await pressCell(page, "F8", ["ControlOrMeta"]);
+
+    await page.keyboard.press("Delete");
+    await expect(page.locator(first).getByRole("status")).toContainText("Select them again.");
+    expect([await cellText(page, "D5"), await cellText(page, "D6")]).toEqual(["403", "503"]);
+  });
+}
+
+test("a press chooses what the picture shows, also when the cells have moved already", async ({
+  page,
+}) => {
+  await openStory(page);
+  await holdFrames(page);
+  await insertAbove(page);
+  await pressCell(page, "D5");
+  await page.keyboard.type("now");
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => Reflect.get(globalThis, "release")());
+  const notices = page.locator(first).getByRole("status");
+  await expect(notices).toContainText("“now” was not entered, because the cells have moved");
+  expect([await cellText(page, "D5"), await cellText(page, "D6")]).toEqual(["403", "503"]);
+
+  await pressCell(page, "D6");
+  await page.keyboard.type("then");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "D6")).toBe("then");
+});
+
+for (const joined of ["completes", "permissions", "a sort"]) {
+  test(`after an undo that moves cells, one has to choose anew: ${joined}`, async ({ page }) => {
+    await openStory(page);
+    await page.evaluate(async (joined) => {
+      const { workbook } = firstLook!;
+      const first = await workbook.edit([
+        joined === "a sort"
+          ? {
+              action: "sortRows",
+              target: "Data!A4:D6",
+              keys: [{ column: "A", by: { value: {} }, isDescending: true }],
+            }
+          : { action: "insertCells", target: "Data!D4", shift: "down" },
+      ]);
+      const options =
+        joined === "permissions" ? { permissions: ["r9"] } : { completes: first.localRevision };
+      await workbook.edit([{ action: "enterText", target: "Data!G1", text: "extra" }], options);
+    }, joined);
+    for (const step of ["undo", "redo"] as const) {
+      await nextFrame(page);
+      await pressCell(page, "D4");
+      const status = await page.evaluate(
+        async (step) => (await firstLook!.workbook[step]()).status,
+        step,
+      );
+      // Rust refuses the redo after an edit with permissions, so nothing moves there.
+      if (step === "redo" && joined === "permissions") {
+        expect(status).toBe("refused");
+        return;
+      }
+      expect(status).toBe("changed");
+      await nextFrame(page);
+      const shown = await cellText(page, "D4");
+      await page.keyboard.press("Delete");
+      const notices = page.locator(first).getByRole("status").locator("p");
+      await expect(notices).toHaveCount(step === "undo" ? 1 : 2);
+      expect(await cellText(page, "D4")).toBe(shown);
+    }
+  });
+}
+
 test("pasting and extending go by the area with the active cell", async ({ page }) => {
   await openStory(page);
   await copyText(page, "pasted");
@@ -374,16 +478,7 @@ test("a closing grid finishes its commands, and then takes no more", async ({ pa
 test("a press goes by the picture that one sees, also right after the wheel", async ({ page }) => {
   await openStory(page);
   await page.locator(first).hover({ position: placeOf("C8") });
-  await page.evaluate(() => {
-    const held: FrameRequestCallback[] = [];
-    const ask = globalThis.requestAnimationFrame;
-    globalThis.requestAnimationFrame = (callback) => held.push(callback);
-    const release = (): void => {
-      globalThis.requestAnimationFrame = ask;
-      for (const callback of held) ask(callback);
-    };
-    Object.assign(globalThis, { held, release });
-  });
+  await holdFrames(page);
   await page.mouse.wheel(0, 3 * ROW_HEIGHT);
   await expect.poll(() => page.evaluate(() => Reflect.get(globalThis, "held").length)).toBe(1);
   await page.mouse.down();

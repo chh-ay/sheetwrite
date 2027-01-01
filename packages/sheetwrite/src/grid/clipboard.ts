@@ -48,10 +48,10 @@ export class Clipboard {
     if (block.texts.length === 0) return;
 
     const { sheetId } = this.#state.current;
-    const { selection, selectedAt } = typingIn(this.#state.current);
+    const { selection } = typingIn(this.#state.current);
     const area = activeAreaOf(selection);
     const { first } = withWholeLines(area, this.#workbook.sheetWithId(sheetId));
-    const paste = { sheetId, cell: first, revision: selectedAt, block };
+    const paste = { sheetId, cell: first, revision: selection.chosenAt, block };
     this.#editor.inOrder(
       () => void this.#write(paste, {}),
       () => this.#notices.add({ message: TEXTS.notices.notPasted, problems: [] }),

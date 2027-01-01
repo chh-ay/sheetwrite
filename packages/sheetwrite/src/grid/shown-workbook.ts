@@ -30,6 +30,8 @@ export class ShownWorkbook {
   readonly editor: Editor;
   readonly notices: Notices;
   readonly pointer: Pointer;
+  /** The workbook's revision in the picture that one sees. */
+  shownAt: number;
   readonly #edits: Edits;
   readonly #reader: GridReader;
   readonly #end = new AbortController();
@@ -46,10 +48,10 @@ export class ShownWorkbook {
     // A closed workbook throws here, before anything of the grid has changed.
     this.#reader = workbook.openReader();
 
+    this.shownAt = workbook.revision;
     this.state = new WatchedState<GridState>({
       sheetId: sheet.id,
-      selection: oneCell({ row: 0, column: 0 }),
-      selectedAt: workbook.revision,
+      selection: oneCell({ row: 0, column: 0 }, this.shownAt),
       draft: null,
       draftProblems: [],
       next: null,
@@ -62,7 +64,8 @@ export class ShownWorkbook {
       pasteOthers: (id) => void clipboard.pasteOthers(id),
     });
     this.#edits = new Edits(this.notices);
-    this.editor = new Editor(field, this.state, workbook, this.#edits, this.notices);
+    const shownAt = (): number => this.shownAt;
+    this.editor = new Editor(field, this.state, workbook, this.#edits, this.notices, shownAt);
     const clipboard = new Clipboard(this.state, workbook, this.#edits, this.notices, this.editor);
     this.pointer = new Pointer(element, viewport, this.editor);
     const keyboard = new Keyboard(
@@ -117,14 +120,15 @@ export class ShownWorkbook {
     if ("run" in command) return () => this.#edits.make(command.run(workbook));
 
     const { sheetId } = this.state.current;
-    const { selection, selectedAt } = typingIn(this.state.current);
+    const { selection } = typingIn(this.state.current);
+    const { chosenAt } = selection;
     const cells = areasName(withoutOverlaps(selection.areas));
     const target = onSheet(workbook.sheetWithId(sheetId), cells);
     const look = (): PaintedStyle => lookOf(workbook, sheetId, selection.activeCell);
     return () => {
-      const asked = workbook.editPlaces(selectedAt, () => command.edits({ target, value, look }));
+      const asked = workbook.editPlaces(chosenAt, () => command.edits({ target, value, look }));
       return this.#edits.make(asked, (result) =>
-        problemsOfSelection(result, !workbook.keepsPlacesSince(selectedAt)),
+        problemsOfSelection(result, !workbook.keepsPlacesSince(chosenAt)),
       );
     };
   }
