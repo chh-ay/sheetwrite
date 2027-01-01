@@ -8,6 +8,7 @@ const MOVES_CELLS: Readonly<Record<Edit["action"], boolean>> = {
   enterText: false,
   writeCells: false,
   clearCells: false,
+  setCellStyle: false,
   insertCells: true,
   sortRows: true,
 };
@@ -69,15 +70,18 @@ export class Workbook {
     return this.editInTurn(() => ({ edits, options, blocks }));
   }
 
-  /** An edit of cells that were chosen at `revision`. The engine refuses it if they have moved since. */
+  /**
+   * Edits of cells that were chosen at `revision`. The engine refuses them if the cells have moved
+   * since. `edits` is called when their turn has come.
+   */
   editPlaces(
     revision: number,
-    edit: Edit,
+    edits: () => readonly Edit[],
     options: EditOptions = {},
     blocks: Uint8Array[] = [],
   ): Promise<EditResult> {
     return this.editInTurn(() => ({
-      edits: [edit],
+      edits: edits(),
       options: this.keepsPlacesSince(revision)
         ? options
         : { ...options, expectedLocalRevision: revision },
@@ -101,6 +105,14 @@ export class Workbook {
   undo(): Promise<EditResult> {
     return this.#inTurn(() => {
       const result = this.#engine.undo();
+      this.#announce(result, true);
+      return result;
+    });
+  }
+
+  redo(): Promise<EditResult> {
+    return this.#inTurn(() => {
+      const result = this.#engine.redo();
       this.#announce(result, true);
       return result;
     });

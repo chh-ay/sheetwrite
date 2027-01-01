@@ -1,7 +1,7 @@
 /** Everything that a person reads or hears from the grid. */
 export const TEXTS = {
   grid: { label: "Spreadsheet" },
-  editor: { label: "Cell {cell}" },
+  editor: { label: "Cell {cell}", labelInSelection: "Cell {cell}, {cells} selected" },
   notices: {
     label: "Messages",
     notEntered: "“{text}” was not entered.",

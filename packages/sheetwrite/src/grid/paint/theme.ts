@@ -6,29 +6,65 @@ export interface Theme {
   readonly headerBackground: string;
   readonly headerText: string;
   readonly selectionBorder: string;
+  readonly selectionFill: string;
   /** In device pixels. */
   readonly fontSize: number;
   readonly fontFamily: string;
 }
 
-/** A cell's own look over the theme's. */
+export type HorizontalPlace = "left" | "center" | "right";
+
+/** A cell's own look over the theme's, prepared for the canvas. */
 export interface Look {
   readonly font: string;
+  /** In device pixels. */
+  readonly fontSize: number;
   readonly color: string;
   readonly fill: string | null;
-  readonly align: "left" | "center" | "right" | null;
+  /** `null` goes by the kind of the value. */
+  readonly align: HorizontalPlace | null;
+  readonly vertical: "top" | "middle" | "bottom";
+  /** In CSS pixels. */
+  readonly indent: number;
+  readonly underlines: 0 | 1 | 2;
+  readonly isStruck: boolean;
+  readonly border: PaintedBorder | null;
 }
 
-/** What `paintedStylesAsJson` says, as far as the grid draws it. */
-interface PaintedStyle {
+export interface PaintedLine {
+  readonly color?: string;
+  /** In CSS pixels. */
+  readonly width: number;
+  readonly style: "solid" | "dashed" | "dotted";
+}
+
+interface PaintedBorder {
+  readonly top?: PaintedLine;
+  readonly right?: PaintedLine;
+  readonly bottom?: PaintedLine;
+  readonly left?: PaintedLine;
+}
+
+/** What `painted_as_json` of crates/document says, as far as the grid draws it. */
+export interface PaintedStyle {
   readonly bold?: boolean;
   readonly italic?: boolean;
+  readonly underline?: boolean | "double" | "singleAccounting" | "doubleAccounting";
+  readonly strikethrough?: boolean;
+  /** In CSS pixels. */
+  readonly fontSize?: number;
+  readonly fontFamily?: string;
   readonly color?: string;
   readonly backgroundColor?: string;
-  readonly align?: "left" | "center" | "right";
+  readonly align?: string;
+  readonly verticalAlign?: string;
+  readonly indent?: number;
+  readonly border?: PaintedBorder;
 }
 
 const LOOKS_MAX = 1_000;
+/** Excel's indent is three times as wide as a blank. */
+const INDENT_WIDTH = 9;
 
 export function readTheme(element: HTMLElement, pixelRatio: number): Theme {
   const style = getComputedStyle(element);
@@ -41,6 +77,7 @@ export function readTheme(element: HTMLElement, pixelRatio: number): Theme {
     headerBackground: read("--sheetwrite-header-bg", "#f6f8fa"),
     headerText: read("--sheetwrite-header-fg", "#57606a"),
     selectionBorder: read("--sheetwrite-selection-border", "#0969da"),
+    selectionFill: read("--sheetwrite-selection-bg", "rgba(9, 105, 218, 0.12)"),
     fontSize: Number.parseFloat(style.fontSize) * pixelRatio,
     fontFamily: style.fontFamily,
   };
@@ -49,23 +86,55 @@ export function readTheme(element: HTMLElement, pixelRatio: number): Theme {
 /** Looks by their JSON, prepared for the canvas. */
 export class Looks {
   readonly #prepared = new Map<string, Look>();
+  readonly #pixelRatio: number;
 
-  constructor(readonly theme: Theme) {}
+  constructor(
+    readonly theme: Theme,
+    pixelRatio: number,
+  ) {
+    this.#pixelRatio = pixelRatio;
+  }
 
   of(json: string): Look {
     const known = this.#prepared.get(json);
     if (known) return known;
 
-    const style: PaintedStyle = JSON.parse(json);
-    const { fontSize, fontFamily, text } = this.theme;
-    const look: Look = {
-      font: `${style.italic ? "italic " : ""}${style.bold ? "bold " : ""}${fontSize}px ${fontFamily}`,
-      color: style.color ?? text,
-      fill: style.backgroundColor ?? null,
-      align: style.align ?? null,
-    };
+    const look = this.#prepare(JSON.parse(json));
     if (this.#prepared.size === LOOKS_MAX) this.#prepared.clear();
     this.#prepared.set(json, look);
     return look;
   }
+
+  #prepare(style: PaintedStyle): Look {
+    const { theme } = this;
+    const fontSize = style.fontSize ? style.fontSize * this.#pixelRatio : theme.fontSize;
+    const family = style.fontFamily
+      ? `${JSON.stringify(style.fontFamily)}, ${theme.fontFamily}`
+      : theme.fontFamily;
+    return {
+      font: `${style.italic ? "italic " : ""}${style.bold ? "bold " : ""}${fontSize}px ${family}`,
+      fontSize,
+      color: style.color ?? theme.text,
+      fill: style.backgroundColor ?? null,
+      align: isHorizontal(style.align) ? style.align : null,
+      vertical: isVertical(style.verticalAlign) ? style.verticalAlign : "bottom",
+      indent: (style.indent ?? 0) * INDENT_WIDTH,
+      underlines: underlinesOf(style.underline),
+      isStruck: style.strikethrough === true,
+      border: style.border ?? null,
+    };
+  }
+}
+
+function underlinesOf(underline: PaintedStyle["underline"]): 0 | 1 | 2 {
+  if (!underline) return 0;
+  return underline === "double" || underline === "doubleAccounting" ? 2 : 1;
+}
+
+function isHorizontal(word: string | undefined): word is HorizontalPlace {
+  return word === "left" || word === "center" || word === "right";
+}
+
+function isVertical(word: string | undefined): word is Look["vertical"] {
+  return word === "top" || word === "middle" || word === "bottom";
 }

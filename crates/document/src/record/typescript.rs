@@ -43,13 +43,23 @@ impl TypeScript {
     }
 
     pub(crate) fn union_of_words(&mut self, name: &'static str, words: &[&str]) -> String {
-        self.declare(name, |_| {
-            let quoted: Vec<_> = words.iter().map(|word| format!("\"{word}\"")).collect();
-            let line = format!("export type {name} = {};\n", quoted.join(" | "));
+        self.union(name, |_| {
+            words.iter().map(|word| format!("\"{word}\"")).collect()
+        })
+    }
+
+    pub(crate) fn union(
+        &mut self,
+        name: &'static str,
+        members: impl FnOnce(&mut Self) -> Vec<String>,
+    ) -> String {
+        self.declare(name, |types| {
+            let texts = members(types);
+            let line = format!("export type {name} = {};\n", texts.join(" | "));
             if line.trim_end().len() <= LINE_WIDTH {
                 line
             } else {
-                format!("export type {name} =\n  | {};\n", quoted.join("\n  | "))
+                format!("export type {name} =\n  | {};\n", texts.join("\n  | "))
             }
         })
     }

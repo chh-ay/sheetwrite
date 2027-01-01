@@ -1,8 +1,9 @@
 import type { CommandResult } from "#grid/edits";
 import { cancelFrame, type FramePart, orderFrame } from "#grid/frame";
 import { Painter } from "#grid/paint";
+import { lastArea, type Selection } from "#grid/selection";
 import { type GridParts, ShownWorkbook } from "#grid/shown-workbook";
-import { type Cell, type GridState, typingCell } from "#grid/state";
+import { type GridState, typingIn } from "#grid/state";
 import { TEXTS } from "#grid/texts";
 import { type Frozen, Viewport } from "#grid/viewport";
 import type { Workbook } from "#workbook/workbook";
@@ -18,7 +19,7 @@ export class Grid implements FramePart {
   #shown: ShownWorkbook;
   /** Counts the calls of `show` and `close`: only the newest may change what the grid shows. */
   #newestCall = 0;
-  #lastActiveCell: Cell | null = null;
+  #lastSelection: Selection | null = null;
 
   constructor(host: HTMLElement, workbook: Workbook, frozen: Frozen = NOTHING_FROZEN) {
     const element = document.createElement("div");
@@ -83,6 +84,11 @@ export class Grid implements FramePart {
     return { status: "changed", problems: [] };
   }
 
+  /** One of the commands of `grid/commands.ts`, such as `bold`. */
+  run(commandId: string, value?: unknown): Promise<CommandResult> {
+    return this.#shown.run(commandId, value);
+  }
+
   /**
    * Takes the grid off the page at once. A text that is still open is entered, but nobody is left
    * to tell if it's refused: an app that has to know calls `show` with another workbook first.
@@ -97,10 +103,11 @@ export class Grid implements FramePart {
   }
 
   read(): void {
-    const cell = typingCell(this.state);
-    if (cell !== this.#lastActiveCell) this.#viewport.reveal(cell);
+    this.#shown.pointer.scrollAtEdge();
+    const { selection } = typingIn(this.state);
+    this.#reveal(selection);
     this.#painter.read((parts) => this.#shown.view(parts));
-    this.#lastActiveCell = cell;
+    this.#lastSelection = selection;
   }
 
   draw(): void {
@@ -115,14 +122,23 @@ export class Grid implements FramePart {
       this.#painter.forgetCells();
       orderFrame(this);
     });
-    this.#painter.forgetCells();
+    this.#painter.clear();
     this.#viewport.showSheet(workbook.sheetWithId(shown.state.current.sheetId));
     shown.state.subscribe(() => {
       if (!shown.hasEnded) orderFrame(this);
     });
-    this.#lastActiveCell = null;
+    this.#lastSelection = null;
     orderFrame(this);
     return shown;
+  }
+
+  /** The corner that has moved, or else the active cell. Whole lines are in sight already. */
+  #reveal(selection: Selection): void {
+    const last = this.#lastSelection;
+    if (selection === last || lastArea(selection).whole) return;
+
+    const isExtended = last !== null && last.activeCell === selection.activeCell;
+    this.#viewport.reveal(isExtended ? selection.corner : selection.activeCell);
   }
 
   #scroll(event: WheelEvent): void {
@@ -133,9 +149,10 @@ export class Grid implements FramePart {
 
   /** It lies over the active cell also while nobody types, so that an input method begins there. */
   #placeField(): void {
+    const { activeCell } = typingIn(this.state).selection;
     const { editor } = this.#shown;
     const { field } = this.#parts;
-    const { x, y, width, height } = this.#viewport.boxOf(typingCell(this.state));
+    const { x, y, width, height } = this.#viewport.boxOf(activeCell);
     field.style.translate = `${x}px ${y}px`;
     field.style.width = `${width}px`;
     field.style.height = `${height}px`;

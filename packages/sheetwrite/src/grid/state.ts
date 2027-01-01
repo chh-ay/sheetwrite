@@ -1,4 +1,5 @@
 import type { TextBlock } from "#grid/clipboard";
+import type { Selection } from "#grid/selection";
 import type { Problem } from "#workbook/types";
 
 /** Counted from 0. */
@@ -20,6 +21,8 @@ export interface Draft extends Place {
   readonly text: string;
   /** It was opened with its text, so that arrows move the caret and don't enter it. */
   readonly isReopened?: boolean;
+  /** Ctrl+Enter writes it into all of these. */
+  readonly fills?: Selection;
 }
 
 export interface Notice {
@@ -33,27 +36,28 @@ export interface Notice {
   readonly paste?: Place & { readonly block: TextBlock };
 }
 
-export interface GridState {
+/** Where somebody is, and what he types there. */
+export interface Typing {
+  readonly selection: Selection;
+  readonly draft: Draft | null;
+}
+
+export interface GridState extends Typing {
   readonly sheetId: string;
-  readonly activeCell: Cell;
-  /** Where Tab began in this row; Enter goes back to this column. */
-  readonly enterColumn: number | null;
-  /** What is being typed. */
+  /** What is being typed, or a formula that waits for its answer. */
   readonly draft: Draft | null;
   /** Why the draft can't be entered as it is. */
   readonly draftProblems: readonly Problem[];
-  /** Where the next text goes, while the draft is a formula that waits for its answer. */
-  readonly nextCell: Cell | null;
-  /** What is being typed there. */
-  readonly nextDraft: Draft | null;
+  /** Where one goes on while the draft is a formula that waits. */
+  readonly next: Typing | null;
   /** Entered, not answered yet. */
   readonly sending: readonly Draft[];
   readonly notices: readonly Notice[];
 }
 
-/** The cell where somebody types now, also while a formula waits. Nobody reads the two apart. */
-export function typingCell({ nextCell, activeCell }: GridState): Cell {
-  return nextCell ?? activeCell;
+/** Where somebody is now, also while a formula waits. */
+export function typingIn(state: GridState): Typing {
+  return state.next ?? state;
 }
 
 /** A record that is replaced as a whole. */

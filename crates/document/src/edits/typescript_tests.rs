@@ -14,6 +14,7 @@ use crate::cell_block::builder::{BlockParts, CellBlockBuilder};
 use crate::cell_block::BlockSize;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{write_list, Field, ObjectWriter, Record, TypeScript};
+use crate::style::Style;
 
 const TYPES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -85,6 +86,7 @@ fn typescript_has_the_types_of_the_records() {
     let mut types = TypeScript::default();
     EditOptions::typescript(&mut types);
     UndoOptions::typescript(&mut types);
+    Style::typescript(&mut types);
     declare_result(&mut types);
     let text = format!(
         "// Written by a test of crates/document from its records.\n\n{}",
