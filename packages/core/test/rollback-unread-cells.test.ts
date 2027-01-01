@@ -15,6 +15,7 @@ import {
   takeTransactionReplayRollback,
   transactionStorageRevision,
 } from "../src/transaction-admission.js";
+import type { InverseApplicationOptions } from "../src/transaction-inverses.js";
 import type { CellValue, Range, RowData } from "../src/types.js";
 
 const ROWS = 32;
@@ -306,6 +307,30 @@ it("a rollback that leaves out the way back of a move stops instead of naming ot
 
   expect(unread.takeBefore(way_back)).toEqual([range(30, 0, 34, 2)]);
   expect(unread.takeRest()).toEqual([]);
+});
+
+it("an edit that throws leaves the marks from before the stored edits in place", () => {
+  const store = partly_loaded_store("paged");
+  const type_into = (row: number): DocumentOp => ({
+    op: "set",
+    addr: { sheet, row, col: 0 },
+    value: { kind: "literal", value: 1 },
+  });
+  const unread = new UnreadCells();
+  unread.addStep([], [range(20, 0, 21, 0)]);
+  unread.addStep([{ op: "removeRows", sheet, at: 1, count: 3 }], []);
+  const throws: InverseApplicationOptions = { source: "remote", unread };
+  const { unsaved } = storeEngine(store)!;
+  store.applyTransaction({ patches: [type_into(3)] });
+
+  unsaved.beginReplay();
+  store.applyTransaction({ patches: [type_into(4)] });
+  const patches: DocumentOp[] = [type_into(5), { op: "addRows", sheet, at: 8, count: 1 }];
+  expect(() => store.applyTransaction({ patches }, throws)).toThrow("left out an operation");
+  unsaved.endReplay(true);
+
+  expect(store.getPagedStats(sheet).dirtyCells).toBe(1);
+  store.dispose();
 });
 
 it("a stored edit isn't taken back when the host's store drops what the rollback says", () => {

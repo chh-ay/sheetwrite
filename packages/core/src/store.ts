@@ -1447,6 +1447,7 @@ export class SheetwriteStore implements Store {
       });
     } catch (error) {
       inverses?.dispose();
+      if (!isEngineTrap(error)) this.engine.unsaved.forget();
       throw error;
     }
     // Listeners and the result hand the operations to callers.
