@@ -2307,3 +2307,47 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
     { model: { table: excel_id } },
   ]);
 });
+
+it("PROBE two model tables with one sheet name", async () => {
+  const file = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored({ relationships: [orders_to_customers] }),
+  );
+  const rename = (name: string): DocumentOp => ({
+    op: "updateTable",
+    sheet: "data",
+    tableId: "orders",
+    patch: { name },
+  });
+  const removal: DocumentOp = { op: "removeTable", sheet: "data", tableId: "customers" };
+  const measure: DocumentOp = {
+    op: "setMeasure",
+    measure: { id: "rows", name: "Rows", table: "orders", formula: "=1" },
+  };
+  const cases: [string, DocumentOp[]][] = [
+    ["a new measure", [measure]],
+    ["deleted, a new measure", [removal, measure]],
+    ["renamed to another name, a new measure", [rename("Buyers"), measure]],
+    ["deleted, the other takes its name", [removal, rename("Customers"), measure]],
+  ];
+  for (const [what, patches] of cases) {
+    const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(file));
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    try {
+      const applied = store.applyTransaction({ patches });
+      const saved = await toXlsxWorkbook(store, { onWarning: on_warning });
+      const names = [...partText(saved, "xl/workbook.xml").matchAll(/<definedName [^>]*>[^<]*/gu)];
+      const connections = [
+        ...partText(saved, "xl/connections.xml").matchAll(/<connection id="\d+"[^>]*? name="[^"]*"/gu),
+      ];
+      const sources = [
+        ...partText(saved, "xl/connections.xml").matchAll(/<x15:connection id="[^"]*"><x15:rangePr[^>]*>/gu),
+      ];
+      console.log(
+        `PROBE ${what} | applied ${JSON.stringify(applied).slice(0, 80)}\n  ${names.join("\n  ")}\n  ${connections.join("\n  ")}\n  ${sources.join("\n  ")}\n  problems ${JSON.stringify(packageProblems(saved))}\n  warnings ${JSON.stringify(warnings.map((warning) => warning.message))}`,
+      );
+    } catch (error) {
+      console.log(`PROBE ${what} | THROWS ${String(error)}`);
+    }
+    store.dispose();
+  }
+});

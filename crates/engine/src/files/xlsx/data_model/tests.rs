@@ -15,6 +15,8 @@ use super::save::for_excel::definitions_for_excel;
 use super::save::{plan_model, ModelRows, OldModel};
 use super::*;
 
+mod probes;
+
 fn id(text: &str) -> ObjectId {
     ObjectId::new(text).unwrap()
 }
