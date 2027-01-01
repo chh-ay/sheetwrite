@@ -2,7 +2,6 @@
 use std::collections::BTreeMap;
 
 use sheetwrite_document::PackedValue;
-use sheetwrite_xlsx::TableQuery;
 
 use super::*;
 
