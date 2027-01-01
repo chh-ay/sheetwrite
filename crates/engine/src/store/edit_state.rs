@@ -10,6 +10,8 @@ pub(super) enum WriteMode {
     /// An edit of this store, with the revision from [`EditState::next_cell_revision`].
     /// Without one, the cell is set while a load is open and counts as saved.
     Edit { revision: Option<u64> },
+    /// What a data source holds. The caller marks whoever reads the cells.
+    Arrived,
     /// One cell of an edited range. The caller has taken the spills off the range
     /// and marks it for recalculation as a whole.
     RangeEdit { revision: Option<u64> },
@@ -19,7 +21,7 @@ impl WriteMode {
     /// `None` for a write that doesn't have to be saved.
     pub(super) const fn revision(self) -> Option<u64> {
         match self {
-            Self::Load | Self::PeerEdit => None,
+            Self::Load | Self::PeerEdit | Self::Arrived => None,
             Self::Edit { revision } | Self::RangeEdit { revision } => revision,
         }
     }

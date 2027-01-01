@@ -6,7 +6,7 @@ use sheetwrite_document::{
     ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
-use super::cell_writing::{Origin, ReservedWrite};
+use super::cell_writing::{MarksBefore, Origin, ReservedWrite};
 use super::cells_before::parts_of;
 use super::held_cells::{cells_of, Place};
 use super::room::{NeededRoom, UnsavedLimit};
@@ -88,6 +88,10 @@ impl CellStore {
             .map_err(ChangeRefusal::NoRoom)?;
 
         Ok(CheckedChanges { writes, room })
+    }
+
+    pub(super) fn note_marks(&self, checked: &CheckedChanges<'_>, marks: &mut MarksBefore) {
+        self.note_marks_of(&checked.writes, marks);
     }
 
     /// Gives the sheets of a checked list the size that it needs.

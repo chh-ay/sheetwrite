@@ -921,6 +921,20 @@ impl CellStorage {
             .map_or_else(Vec::new, |own| own.unsaved_cells())
     }
 
+    /// The edit whose save the cell waits for.
+    pub(crate) fn waits_for_save(&self, row: usize, column: usize) -> Option<u64> {
+        self.paged.as_ref()?.waits_for_save(row, column)
+    }
+
+    /// The cells hold what they did, and now wait for the same saves as then.
+    pub(crate) fn restore_marks(&mut self, before: &[((u32, u32), Option<u64>)]) {
+        if let Some(own) = &mut self.paged {
+            for &((row, column), revision) in before {
+                own.restore_mark(usize_from_u32(row), usize_from_u32(column), revision);
+            }
+        }
+    }
+
     pub(crate) fn restore_unsaved(&mut self, before: &[UnsavedCell]) {
         if let Some(own) = &mut self.paged {
             own.restore_unsaved(before);

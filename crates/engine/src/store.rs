@@ -1150,7 +1150,9 @@ impl CellStore {
 
         let cell = SourceCell::new(kind, payload, style);
         let written = match mode {
-            WriteMode::Load | WriteMode::PeerEdit => sheet_data.hydrate_cell(row, column, cell),
+            WriteMode::Load | WriteMode::PeerEdit | WriteMode::Arrived => {
+                sheet_data.hydrate_cell(row, column, cell)
+            }
             WriteMode::Edit { revision } => sheet_data.write_cell(row, column, cell, revision),
             WriteMode::RangeEdit { revision } => {
                 sheet_data.cells.write_cell(row, column, cell, revision)
@@ -1169,7 +1171,7 @@ impl CellStore {
             WriteMode::Load => sheet_data.formulas.mark_all_dirty(),
             WriteMode::PeerEdit => sheet_data.formulas.mark_peer_cells_dirty([key]),
             WriteMode::Edit { .. } => sheet_data.formulas.mark_cell_dirty(key),
-            WriteMode::RangeEdit { .. } => {}
+            WriteMode::RangeEdit { .. } | WriteMode::Arrived => {}
         }
         true
     }

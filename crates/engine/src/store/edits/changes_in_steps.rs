@@ -9,7 +9,7 @@ use sheetwrite_document::{
 };
 
 use super::carried_along::CarriedAlong;
-use super::cell_writing::Origin;
+use super::cell_writing::{MarksBefore, Origin};
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use crate::cells::StorageSize;
@@ -50,6 +50,7 @@ struct MadePart {
     formulas: ChangedFormulas,
     /// For a part that moved cells.
     carried: Option<CarriedAlong>,
+    marks: MarksBefore,
 }
 
 /// The cells of a loop, and the areas that its spills want.
@@ -181,13 +182,18 @@ impl ChangesInSteps<'_> {
         let carried = part.moves_cells().then(|| CarriedAlong::of(self.store));
         self.store.formula_slots.begin_saving(std::iter::empty());
         let mut back = BackSoFar::default();
-        let made = self.write_part(part, made_by, &mut back);
+        let mut marks = MarksBefore::default();
+        if part.moves_cells() {
+            self.store.note_all_marks(&mut marks);
+        }
+        let made = self.write_part(part, made_by, &mut back, &mut marks);
         let formulas = self.store.formula_slots.end_saving();
 
         self.made.push(MadePart {
             undo: UndoPart::from(EditPart::from(back)),
             formulas,
             carried,
+            marks,
         });
         if made.is_err() {
             self.take_back_to(self.made.len() - 1);
@@ -201,11 +207,14 @@ impl ChangesInSteps<'_> {
         part: &EditPart,
         made_by: MadeBy,
         back: &mut BackSoFar,
+        marks: &mut MarksBefore,
     ) -> Result<(), ChangeRefusal> {
         match part {
-            EditPart::InPlace(changes) => self.write_in_place(changes, made_by, &mut back.before),
+            EditPart::InPlace(changes) => {
+                self.write_in_place(changes, made_by, &mut back.before, marks)
+            }
             EditPart::Move(own) => {
-                self.write_in_place(&own.before, made_by, &mut back.before)?;
+                self.write_in_place(&own.before, made_by, &mut back.before, marks)?;
                 self.store.note_results_before_move(&own.moved);
                 let saved = if made_by == MadeBy::Peer {
                     self.store.saved_sheets_of(&own.moved)
@@ -215,7 +224,7 @@ impl ChangesInSteps<'_> {
                 let made = self.store.make_move_of(own, made_by)?;
                 self.store.mark_sheets_saved(&saved);
                 back.moved = Some(made.back);
-                self.write_in_place(made.left, made_by, &mut back.after)
+                self.write_in_place(made.left, made_by, &mut back.after, marks)
             }
         }
     }
@@ -226,6 +235,7 @@ impl ChangesInSteps<'_> {
         changes: &[InPlaceChange],
         made_by: MadeBy,
         back: &mut Vec<InPlaceChange>,
+        marks: &mut MarksBefore,
     ) -> Result<(), ChangeRefusal> {
         let are_cells = |change: &InPlaceChange| matches!(change, InPlaceChange::Cells(_));
         for alike in changes.chunk_by(|one, next| are_cells(one) && are_cells(next)) {
@@ -257,6 +267,7 @@ impl ChangesInSteps<'_> {
                 .checked(&side_by_side, UnsavedLimit::OfWholeEdit)?;
             self.store.grow_for(&checked)?;
             let before = self.store.changes_back(&checked)?;
+            self.store.note_marks(&checked, marks);
             let origin = match made_by {
                 MadeBy::ThisPerson | MadeBy::Undo => Origin::Own,
                 MadeBy::Peer => Origin::Others,
@@ -301,6 +312,7 @@ impl ChangesInSteps<'_> {
             // In place of what the way back made of them.
             self.store.restore_formulas(changed_on_the_way);
             self.store.restore_formulas(before);
+            self.store.restore_marks(made.marks);
         }
     }
 
