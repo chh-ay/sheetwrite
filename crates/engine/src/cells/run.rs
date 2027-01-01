@@ -83,6 +83,31 @@ impl CellStorage {
             .map(|(row, _)| row)
     }
 
+    /// Whether the cells of these rows are all loaded and blank, as far as one look at their
+    /// kinds tells. `false` also where edits or calculated values lie apart from them.
+    pub(crate) fn is_seen_blank(&self, column: usize, rows: Range<usize>) -> bool {
+        debug_assert!(
+            column < self.n_cols() && rows.end <= self.row_count(),
+            "the rows are in the sheet"
+        );
+        let base = self.column_start(column);
+        let run = self.tile_run(base + rows.start, base + rows.end);
+        if run.end < base + rows.end {
+            return false;
+        }
+        if run.is_blank() {
+            return run.is_local;
+        }
+
+        let is_whole =
+            run.is_dense || run.is_local && run.dirty.is_none() && run.calculated.is_empty();
+        let first = run.start - run.source_base;
+        let kinds = run.kinds.get(first..first + rows.len());
+        // Without an early end, the compiler compares many cells at once.
+        let are_empty = |cells: &[u8]| cells.iter().fold(0, |seen, kind| seen | kind) == KIND_EMPTY;
+        is_whole && kinds.is_some_and(are_empty)
+    }
+
     /// The cells of `column` in `rows` that show a value or have a style, with
     /// their rows, ascending. Pages without any are skipped whole.
     pub(crate) fn used_cells(

@@ -163,7 +163,11 @@ fn a_merge_that_begins_outside_brings_its_first_cell() {
 fn texts_beside(store: &CellStore, asked: ViewedPart) -> Vec<(u32, u32, String)> {
     let mut memory = ViewMemory::default();
     let views = store
-        .view(&[asked.clone()], &NumberLocales::default(), &mut memory)
+        .view(
+            std::slice::from_ref(&asked),
+            &NumberLocales::default(),
+            &mut memory,
+        )
         .unwrap();
     let view = &views[0];
     let mut texts: Vec<_> = view
@@ -229,6 +233,12 @@ fn the_nearest_text_beside_a_part_comes_with_it() {
     .map(|(row, column, text)| (row, column, text.to_owned()));
     let rows: Vec<u32> = (0..12).rev().collect();
     assert_eq!(texts_beside(&store, part(&rows, &[4, 5])), expected);
+
+    let far_apart = [11, 0];
+    assert_eq!(
+        texts_beside(&store, part(&far_apart, &[4, 5])),
+        expected[..1]
+    );
 
     let cells = &mut store.sheets[0].cells;
     cells.convert_to_local_paged().unwrap();

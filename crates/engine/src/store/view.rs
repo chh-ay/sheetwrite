@@ -388,9 +388,12 @@ impl<'w, 'r> Reader<'w, 'r> {
         let merges = objects.meeting(&scope, ObjectType::Merge, &[cells]);
         merges
             .into_iter()
-            .filter_map(|object| match object {
-                DocumentObject::Merge(merge) => Some(merge.area),
-                _ => None,
+            .filter_map(|object| {
+                if let DocumentObject::Merge(merge) = object {
+                    Some(merge.area)
+                } else {
+                    None
+                }
             })
             .collect()
     }
