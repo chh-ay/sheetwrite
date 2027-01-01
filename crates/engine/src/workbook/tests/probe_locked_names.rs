@@ -230,8 +230,10 @@ fn probe_locks_behind_names_stay_closed() {
 fn without_locks(workbook: &mut Workbook) {
     let removed = ["r1", "r2", "r3", "r4"]
         .map(|id| format!(r#"{{"type":"protectedRange","sheetId":"s1","remove":"{id}"}}"#));
-    let answer = workbook.store.change_objects(&format!("[{}]", removed.join(",")));
-    assert!(!answer.contains("\"code\""), "{answer}");
+    let changes = format!("[{}]", removed.join(","));
+    let objects: sheetwrite_document::ObjectChanges = sheetwrite_document::from_json(&changes).unwrap();
+    let change = sheetwrite_document::DocumentChanges::from(objects);
+    workbook.make_confirmed(vec![sheetwrite_document::Change::Document(change)]).unwrap();
 }
 
 /// Story 1456: the table with totals gets a row more, and its undo is refused.
@@ -257,9 +259,12 @@ fn probe_the_undo_of_a_larger_table() {
         let undone = workbook.undo(&UndoOptions::default());
         println!("LOCKS larger   undo {:?} {:?}", undone.status, undone.problems);
         if undone.status == EditStatus::Refused {
+            let twice = workbook.undo(&UndoOptions::default());
+            println!("LOCKS larger   again, with the locks: {:?}", twice.status);
             without_locks(&mut workbook);
             let again = workbook.undo(&UndoOptions::default()).status;
-            println!("LOCKS larger   without the locks: undo {again:?}, closed {:?}", closed(&workbook));
+            let column: Vec<_> = (0..7).map(|row| shown(workbook.store(), 0, row, 10)).collect();
+            println!("LOCKS larger   without the locks: undo {again:?}, closed {:?}, K {column:?}", closed(&workbook));
         }
     }
 }
