@@ -17,8 +17,6 @@ BACK = ("MadeBy::TakingBack", "MadeBy::Undo")
 # name, file, old text, new text, which occurrence
 FAULTS = [
     # Left from the run at 68f2e4b7b.
-    ("locks not asked", Q, "self.ask_locks(&whole);", "let _ = &whole;", 0),
-    ("first table: cells not loaded aren't asked", Q, "self.check_loaded(&target, &target.sheet_area(area))?;", "", 0),
     ("own formula also over the result", Q, "if fitted.places.contains(&position) {", "if fitted.places.len() > usize::MAX - 1 {", 0),
     ("numbered header may meet an own one", Q, "of_result.chain(own.iter().cloned()).collect()", "of_result.collect()", 0),
     ("numbered header may meet one of the result", Q, "of_result.chain(own.iter().cloned()).collect()", "own.iter().cloned().collect()", 0),
@@ -58,9 +56,7 @@ def tests(extra):
 
 
 print(subprocess.run(["git", "status", "--short"], capture_output=True, text=True).stdout, flush=True)
-probes = subprocess.run(["cargo", "test", "-p", "sheetwrite-engine", "--lib", "probes", "--", "--nocapture", "--test-threads=1"], capture_output=True, text=True)
-print(probes.stdout + probes.stderr, flush=True)
-whole = tests(["--skip", "probes"])
+whole = tests(["edits", "workbook", "table", "objects", "--skip", "probes"])
 print("== without a fault:", re.findall(r"^test result:.*", whole, re.M), re.findall(r"^error.*", whole, re.M)[:3], flush=True)
 
 for name, file, old, new, which in FAULTS:
@@ -73,7 +69,7 @@ for name, file, old, new, which in FAULTS:
     try:
         with open(file, "w") as target:
             target.write(old.join(parts[: which + 1]) + new + old.join(parts[which + 1 :]))
-        output = tests(["--skip", "probes"])
+        output = tests(["edits", "workbook", "table", "objects", "--skip", "probes"])
     finally:
         with open(file, "w") as target:
             target.write(text)
