@@ -2,7 +2,7 @@
 
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    apply_edits, check_edits, edits_from_json, from_json, CellInput, Change, DocumentChanges,
+    apply_edits, check_edits, edits_from_json, from_json, CellInput, Change, DocumentChanges, Edit,
     EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, Permissions, ProblemCode,
     RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, TriedCell, UndoList,
 };
@@ -22,6 +22,7 @@ mod fills;
 mod locks;
 mod moves;
 mod past_the_end;
+mod pasted_texts;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;
@@ -76,9 +77,8 @@ fn open<T>(
     then: impl FnOnce(OpenWorkbook<'_>) -> T,
 ) -> (T, Option<MadeEdit>) {
     let permissions = Permissions::new(Vec::new()).unwrap();
-    let read_typing = |text: &str, cell_format: Option<&str>, locale: &str| {
-        NumberFormatter::default().typed_input(text, cell_format, locale)
-    };
+    let numbers = NumberFormatter::default();
+    let read_typing = |locale: &str| numbers.text_reader(locale).boxed();
     let mut made = None;
     let answer = then(OpenWorkbook::new(
         store,
@@ -100,7 +100,10 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
 }
 
 pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
-    let list = edits_from_json(edits).unwrap();
+    apply_list(store, edits_from_json(edits).unwrap())
+}
+
+fn apply_list(store: &mut CellStore, list: Vec<Edit>) -> (EditResult, Option<MadeEdit>) {
     open(store, |workbook| {
         without_fault(apply_edits(list, workbook, &EditOptions::default()))
     })
