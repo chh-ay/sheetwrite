@@ -596,19 +596,8 @@ impl CellStore {
                 lookup.value(self, lookup.number)
             }
             Func::XLookup => {
-                let found = self.xlookup_position(arguments, at, pass)?;
-                let result = self.lookup_arg(&arguments[2], at.deeper(), ListPart::Whole, pass)?;
-                let WrittenShape { rows, columns, .. } = result.written();
-
-                Ok(match found.block(rows, columns)? {
-                    Some(block) => result
-                        .cell(self, block.rows.start, block.columns.start)
-                        .unwrap_or(Value::Error(FormulaError::Ref)),
-                    None => optional_ast(arguments, 3)
-                        .map_or(Value::Error(FormulaError::Na), |argument| {
-                            scalar(argument, pass)
-                        }),
-                })
+                let returned = self.eval_xlookup_array(arguments, at, pass)?;
+                Ok(returned.value(0, 0))
             }
             _ => Err(FormulaError::Value),
         }

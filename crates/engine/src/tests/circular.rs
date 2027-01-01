@@ -139,6 +139,39 @@ fn a_loop_that_offset_or_indirect_closes_is_listed() {
     );
 }
 
+/// Excel 16's results. XLOOKUP reads only what it returns: the return array if it finds
+/// the key, and the fourth argument if not. D1 is found in E1, D2 isn't.
+#[test]
+fn xlookup_is_in_a_loop_only_through_what_it_returns() {
+    for (name, formula, expected, in_loop) in [
+        ("B1", "=XLOOKUP(D2,E1:E1,B1,C6)/2+5", "B1=5", false),
+        ("B1", "=XLOOKUP(D1,E1:E1,C6,B1)/2+5", "B1=5", false),
+        ("A7", "=XLOOKUP(D2,E1:E1,C3,B8)/2+5", "A7=5", false),
+        ("A7", "=XLOOKUP(D1,E1:E1,B8,C3)/2+5", "A7=5", false),
+        ("A7", "=XLOOKUP(D1,E1:E1,C3,B8)/2+5", "A7=0", false),
+        ("B1", "=XLOOKUP(D1,E1:E1,B1,C6)/2+5", "B1=0", true),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(10, 10);
+        store.set_number(sheet, 0, 3, 1.0, 0);
+        store.set_number(sheet, 1, 3, 0.0, 0);
+        store.set_number(sheet, 0, 4, 1.0, 0);
+        store.set_formula(sheet, 2, 2, "=C3+1", 0);
+        let (row, column) = cell(name);
+        store.set_formula(sheet, row, column, formula, 0);
+        store.commit_sources();
+
+        assert_eq!(shown(&store, sheet, &[name]), expected, "{formula}");
+        let (of_b1, of_c3) = (vec![1, 0, 0, 1], vec![1, 0, 2, 2]);
+        let loops = if in_loop {
+            [of_b1, of_c3].concat()
+        } else {
+            of_c3
+        };
+        assert_eq!(store.circular_references(), loops, "{formula}");
+    }
+}
+
 /// Excel 16's results. The first two ranges hold G4 itself.
 #[test]
 fn a_spill_over_its_own_cell_is_a_loop_before_it_is_blocked() {
