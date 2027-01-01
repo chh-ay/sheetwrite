@@ -23,6 +23,7 @@ mod functions;
 mod growing_while_calculating;
 mod indirect;
 mod iteration;
+mod late_rings;
 mod local_paged;
 mod loops;
 mod missing_module;
