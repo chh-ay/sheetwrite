@@ -111,6 +111,51 @@ fn saved_and_opened(store: &mut CellStore, sheet: u32, names: &str) -> (CellStor
     (opened, attached.sheets[0])
 }
 
+#[test]
+fn probe_a_table_renamed_onto_a_variable_is_saved() {
+    let table_xml = |name: &str| {
+        format!(
+            "<table xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" id=\"1\" name=\"{name}\" displayName=\"{name}\" ref=\"A1:A3\">\
+             <tableColumns count=\"1\"><tableColumn id=\"1\" name=\"Count\"/></tableColumns></table>"
+        )
+    };
+    let rows = "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Count</v></c><c r=\"E1\"><v>1</v></c></row>\
+                <row r=\"2\"><c r=\"A2\"><v>20</v></c></row><row r=\"3\"><c r=\"A3\"><v>25</v></c></row>";
+    for (what, text) in [
+        ("whole table", "=LET(rate,3,rate+SUM(Total))"),
+        ("its column", "=LET(rate,3,rate+SUM(Total[Count]))"),
+        ("outside the LET", "=LET(rate,3,rate)+SUM(Total)"),
+    ] {
+        let before = table_xml("Total");
+        let file = write_workbook_with(&[rows], &Extras { table: Some(&before), ..Extras::default() });
+        let (mut store, attached) = load(file);
+        let sheet = attached.sheets[0];
+        store.set_formula(sheet, 0, 2, text, 0);
+        store.recompute(sheet);
+        let told = |store: &CellStore, sheet| format!("{:?} {}", formula(store, sheet, 0, 2), shown(store, sheet, 0, 2));
+        println!("PROBE saved | {what} | before {}", told(&store, sheet));
+
+        let tables = store.sheet_objects(sheet, "table").unwrap();
+        let sheet_id = "sheet-1";
+        let renamed = tables.trim_start_matches('[').trim_end_matches(']').replace("\"Total\"", "\"Rate\"");
+        let answer = store.change_objects(&format!("[{{\"type\":\"table\",\"sheetId\":\"{sheet_id}\",\"put\":{renamed}}}]"));
+        store.recompute_all_sheets();
+        println!("PROBE saved | {what} | renamed {} (answer {})", told(&store, sheet), answer.chars().take(160).collect::<String>());
+
+        let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+        let spelled: Vec<_> = xml.split("<f").skip(1).map(|piece| piece.split("</f>").next().unwrap()).collect();
+        println!("PROBE saved | {what} | in the file {spelled:?}");
+        let (_, from_rows) = xml.split_once("<sheetData>").unwrap();
+        let (saved_rows, _) = from_rows.split_once("</sheetData>").unwrap();
+        let after = table_xml("Rate");
+        let (opened, again) = load(write_workbook_with(&[saved_rows], &Extras { table: Some(&after), ..Extras::default() }));
+        let mut opened = opened;
+        println!("PROBE saved | {what} | opened {}", told(&opened, again.sheets[0]));
+        opened.recompute_all_sheets();
+        println!("PROBE saved | {what} | opened, all calculated {}", told(&opened, again.sheets[0]));
+    }
+}
+
 /// Every cell's formula and shown value, row by row.
 fn content(store: &CellStore, sheet: u32) -> Vec<String> {
     let columns = store.sheets[SheetHandle::from_raw(sheet)].cells.n_cols();
