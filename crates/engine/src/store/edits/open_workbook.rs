@@ -5,11 +5,12 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, AllowedUndo, AlreadyClosed, BlockError, BlockSize, CalculatedCells, CellBlock,
-    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
-    EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, LockState, MadeBy, MoveChange, NewIds, NoCells, NoOrder, NoTyping, ObjectId,
-    ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
+    cells_of_object, covered_cells, objects_that_hold, older_merges_beside, AllowedChange,
+    AllowedUndo, AlreadyClosed, BlockError, BlockSize, CalculatedCells, CellBlock, ChangeRefusal,
+    CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook, EditedSheet,
+    EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaReference, FormulaReferences,
+    LockState, MadeBy, MoveChange, NewIds, NoCells, NoOrder, NoTyping, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
     RowsToRemove, RuleAnswer, RuleValue, SeriesCells, SheetArea, SheetId, SheetProtection,
     SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook,
 };
@@ -498,6 +499,31 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 }
 
 impl UndoableWorkbook for OpenWorkbook<'_> {
+    fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea> {
+        self.read(|store| {
+            let object = store.objects.document().objects().object(key);
+            object.map_or_else(Vec::new, |own| cells_of_object(key, own))
+        })
+    }
+
+    fn objects_that_hold(&self, theirs: &[ObjectKey], moved: &MoveChange) -> Vec<SheetArea> {
+        self.read(|store| {
+            let objects = store.objects.document().objects();
+            objects_that_hold(objects, theirs, moved, &store.object_formulas())
+        })
+    }
+
+    fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea> {
+        self.read(|store| {
+            let objects = store.objects.document().objects();
+            covered_cells(objects, theirs, moved, &store.object_formulas())
+        })
+    }
+
+    fn older_merges_beside(&self, theirs: &[ObjectKey]) -> Vec<ObjectKey> {
+        self.read(|store| older_merges_beside(store.objects.document().objects(), theirs))
+    }
+
     fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {
         let steps = self.steps.get_mut();
         steps.make_part(&part.into_part(), MadeBy::Undo)?;

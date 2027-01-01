@@ -263,6 +263,7 @@ struct Kind {
     theirs: Option<String>,
 }
 
+#[expect(clippy::too_many_lines, reason = "one table of object kinds")]
 fn kinds() -> Vec<Kind> {
     let field = |object_type: &str, object: &str| {
         edit_of(
@@ -493,9 +494,11 @@ fn check_undo_and_redo(workbook: &mut Workbook, edits: &[String]) {
         let objects = store.document().objects();
         let tables: Vec<_> = objects
             .iter(&sheet, ObjectType::Table)
-            .filter_map(|object| match object {
-                DocumentObject::Table(table) => Some((table.area, table.columns.clone())),
-                _ => None,
+            .map(|object| {
+                let DocumentObject::Table(table) = object else {
+                    unreachable!("only tables were asked for");
+                };
+                (table.area, table.columns.clone())
             })
             .collect();
         (
