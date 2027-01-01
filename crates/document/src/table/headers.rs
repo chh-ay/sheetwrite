@@ -166,17 +166,19 @@ fn next_id(last_number: &mut u32) -> ColumnId {
 }
 
 fn name_columns(columns: &mut [TableColumn], typed: &[(usize, &str)]) {
-    let is_typed = |position| typed.iter().any(|(other, _)| *other == position);
+    // Of two texts for one place, the later one counts.
+    let last_orders: BTreeMap<_, _> = (0..)
+        .zip(typed)
+        .map(|(order, (position, _))| (*position, order))
+        .collect();
     let others = columns.iter().enumerate();
-    let mut taken =
-        TakenNames::of(others.filter_map(|(at, column)| (!is_typed(at)).then_some(column)));
+    let mut taken = TakenNames::of(
+        others.filter_map(|(at, column)| (!last_orders.contains_key(&at)).then_some(column)),
+    );
 
-    for (order, (position, whole)) in typed.iter().enumerate() {
-        let is_replaced = typed
-            .iter()
-            .skip(order + 1)
-            .any(|(later, _)| later == position);
-        let Some(column) = columns.get_mut(*position).filter(|_| !is_replaced) else {
+    for (order, (position, whole)) in (0_usize..).zip(typed) {
+        let counts = last_orders.get(position) == Some(&order);
+        let Some(column) = columns.get_mut(*position).filter(|_| counts) else {
             continue;
         };
 

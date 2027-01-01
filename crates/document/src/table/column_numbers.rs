@@ -5,13 +5,20 @@
 use sheetwrite_base::number_conversion::u32_from_usize;
 
 use super::Table;
+use crate::record::whole_number;
+
+whole_number! {
+    /// Nobody gets to the end of them by adding columns. A file that says so gets no new ones.
+    #[derive(PartialOrd, Ord)]
+    ColumnNumber(u32), 1..=1_000_000_000
+}
 
 impl Table {
     /// New columns are numbered from the one after it.
     pub(super) fn last_number(&self) -> u32 {
         let count = u32_from_usize(self.columns.as_slice().len());
-        self.highest_number()
-            .map_or(count, |highest| highest.max(count))
+        let highest = self.highest_number().map_or(0, ColumnNumber::get);
+        highest.max(count)
     }
 
     /// This table, which takes the place of `before`, with the highest number of both. So it never
@@ -28,21 +35,11 @@ impl Table {
         })
     }
 
-    /// Whether only the numbers that they remember are different, if anything is.
-    pub(crate) fn is_same_but_for_numbers(&self, other: &Self) -> bool {
-        self.columns == other.columns
-            && *self
-                == Self {
-                    last_removed_number: self.last_removed_number,
-                    ..other.clone()
-                }
-    }
-
-    fn highest_number(&self) -> Option<u32> {
+    fn highest_number(&self) -> Option<ColumnNumber> {
         self.highest_number_there().max(self.last_removed_number)
     }
 
-    fn highest_number_there(&self) -> Option<u32> {
+    fn highest_number_there(&self) -> Option<ColumnNumber> {
         let columns = self.columns.as_slice().iter();
         columns.filter_map(|column| column.id.number()).max()
     }

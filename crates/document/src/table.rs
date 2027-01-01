@@ -3,6 +3,7 @@ mod filter;
 mod headers;
 mod special_rows;
 
+pub use column_numbers::ColumnNumber;
 pub use filter::TableFilter;
 pub use filter::TableFilterColumn;
 pub use filter::TableFilterColumns;
@@ -140,7 +141,7 @@ record! {
         columns: TableColumns = "columns",
         /// The highest number in the id of a column that was removed, while no column of the
         /// table has a higher one. [`crate::document::Document`] sets it, and it never goes down.
-        last_removed_number: Option<u32> = "lastRemovedNumber",
+        last_removed_number: Option<ColumnNumber> = "lastRemovedNumber",
         style: Option<TableStyle> = "style",
         filter: Option<TableFilter> = "filter",
         /// How its rows were sorted last. Nothing sorts them again by itself.

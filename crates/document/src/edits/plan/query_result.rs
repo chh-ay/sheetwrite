@@ -308,7 +308,9 @@ impl Planner<'_> {
         let table = TableName::new(output.table_name.as_str())
             .and_then(|name| Table::plain(output.table_id.clone(), name, area, &headers))
             .ok_or_else(|| invalid("The result has no columns for a table.", "Name them."))?;
-        let place = ObjectPlace::on_sheet(sheet.clone());
+        // Before they are headers, so that an undo finds them as plain cells again.
+        self.write_headers(&sheet, &table, area.lines(Axis::Column))?;
+        let place = ObjectPlace::on_sheet(sheet);
         self.keep_object(
             &place,
             EditedObject::New(DocumentObject::Table(Box::new(table))),
@@ -338,16 +340,58 @@ impl Planner<'_> {
         }
 
         let (own_sheet, now) = self.planned_table(table)?;
-        let headers = headers_of(&plan, names);
-        let after = renewed(&now, &plan, &shown, &headers)
-            .ok_or_else(|| outside_sheet(&own_sheet, now.area.first()))?;
-        let [before, whole] =
-            [now, after.clone()].map(|table| DocumentObject::Table(Box::new(table)));
-        let place = ObjectPlace::on_sheet(own_sheet.clone());
-        self.keep_changed(&place, before, whole);
+        if !self.is_open(&own_sheet, &now) {
+            return Ok(FittedTable {
+                places,
+                new_rows: None,
+            });
+        }
+        self.name_columns(&own_sheet, &now, &places, &headers_of(&plan, names))?;
 
-        let new_rows = self.fit_rows(&own_sheet, &after, refreshed.row_count())?;
+        let new_rows = self.fit_rows(&own_sheet, &now, refreshed.row_count())?;
         Ok(FittedTable { places, new_rows })
+    }
+
+    /// Whether all of the table can be written. Otherwise the whole refresh is refused.
+    fn is_open(&mut self, sheet: &EditedSheet, table: &Table) -> bool {
+        let whole = Target {
+            sheet,
+            area: table.area,
+        };
+        let open = self.ask_locks(&whole).open();
+        let is_whole = matches!(open.as_slice(), [all] if all.area() == table.area);
+        self.list.is_refused |= !is_whole;
+        is_whole
+    }
+
+    /// Gives the columns at these places their names, all at once, so that two can also swap
+    /// theirs. One that a person has renamed gets its name back and stays the same column.
+    fn name_columns(
+        &mut self,
+        sheet: &EditedSheet,
+        table: &Table,
+        places: &[usize],
+        headers: &[String],
+    ) -> Result<(), Refusal> {
+        let named: Vec<_> = places
+            .iter()
+            .copied()
+            .zip(headers.iter().map(String::as_str))
+            .collect();
+        let after = table.with_headers(&named);
+        if table.hides_header {
+            let [before, whole] =
+                [table.clone(), after].map(|own| DocumentObject::Table(Box::new(own)));
+            self.keep_changed(&ObjectPlace::on_sheet(sheet.clone()), before, whole);
+            return Ok(());
+        }
+
+        // The names follow from the cells, there and back.
+        for run in runs(places) {
+            let columns = table_columns(sheet, table, &run.places)?;
+            self.write_headers(sheet, &after, columns)?;
+        }
+        Ok(())
     }
 
     /// The table after all that is planned so far.
@@ -422,6 +466,19 @@ impl Planner<'_> {
             .resized(table.area.with_lines(columns), &[])
             .ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
 
+        // Before they are headers, so that an undo finds them as plain cells again.
+        if !now.hides_header {
+            let [first, old_first] = [&wide, &now].map(|own| own.area.lines(Axis::Column).first());
+            let on_left = usize_from_u32(old_first - first);
+            let old_end = on_left + now.columns.as_slice().len();
+            for new in [0..on_left, old_end..column_count] {
+                if !new.is_empty() {
+                    let cells = table_columns(&own_sheet, &wide, &new)?;
+                    self.write_headers(&own_sheet, &wide, cells)?;
+                }
+            }
+        }
+
         let [before, after] = [now, wide].map(|table| DocumentObject::Table(Box::new(table)));
         self.keep_changed(&ObjectPlace::on_sheet(own_sheet), before, after);
         Ok(())
@@ -469,22 +526,12 @@ impl Planner<'_> {
             .cells()
             .data_rows()
             .ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
-        let whole = Target {
-            sheet,
-            area: table.area,
-        };
-        let open = self.ask_locks(&whole).open();
-        if !matches!(open.as_slice(), [all] if all.area() == table.area) {
-            self.list.is_refused = true;
+        if !self.is_open(sheet, table) {
             return Ok(());
         }
 
         for run in runs(&fitted.places) {
             let columns = table_columns(sheet, table, &run.places)?;
-            if !table.hides_header {
-                self.write_headers(sheet, table, columns)?;
-            }
-
             let area = table.area.with_lines(columns).with_lines(data);
             let target = Target { sheet, area };
             match rows {
@@ -679,31 +726,6 @@ fn headers_of(plan: &ColumnPlan, names: &[ColumnName]) -> Vec<String> {
             .unwrap_or_default()
     });
     texts.collect()
-}
-
-/// The table with the columns of the result. One that is there already gets its name back when
-/// a person has given it another, and stays the same column.
-fn renewed(
-    table: &Table,
-    plan: &ColumnPlan,
-    shown: &[Option<ColumnId>],
-    headers: &[String],
-) -> Option<Table> {
-    let columns = table.columns.as_slice().iter().enumerate();
-    let places: BTreeMap<_, _> = columns.map(|(at, column)| (&column.id, at)).collect();
-    let known: Vec<_> = shown
-        .iter()
-        .zip(headers)
-        .filter_map(|(id, header)| Some((*places.get(id.as_ref()?)?, header.as_str())))
-        .collect();
-
-    let mut of_result = headers.iter().map(String::as_str);
-    let names: Vec<_> = plan
-        .own_headers
-        .iter()
-        .filter_map(|own| own.as_deref().or_else(|| of_result.next()))
-        .collect();
-    table.with_headers(&known).with_columns_named(&names)
 }
 
 fn runs(places: &[usize]) -> Vec<Run> {

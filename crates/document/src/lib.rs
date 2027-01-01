@@ -618,6 +618,7 @@ pub use style::VerticalAlignment;
 pub use style::CELL_FORMATS_MAX;
 pub use style_runs::StyleRun;
 pub use style_runs::StyleRuns;
+pub use table::ColumnNumber;
 pub use table::ColumnTotal;
 pub use table::HeaderText;
 pub use table::Table;
