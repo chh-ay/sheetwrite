@@ -139,6 +139,45 @@ fn edits_of_objects_are_undone_and_redone() {
     }
 }
 
+/// The last edit of each list splits a piece off one rule and joins it with another one.
+#[test]
+fn a_redo_joins_the_rules_that_the_edit_had_joined() {
+    let rule = |areas: &str| {
+        edit_of(
+            "setObject",
+            "validationRule",
+            &format!(
+                r#""object":{{"areas":["{areas}"],"condition":{{"formula":"=A1<2"}},"alert":{{"style":"stop"}}}}"#
+            ),
+        )
+    };
+    let insert = r#"{"action":"insertCells","target":"Data!2:2"}"#.to_owned();
+    // The content of B3 goes to B2, and F7 reads it there.
+    let merge = r#"{"action":"mergeCells","target":"Data!B2:D4"}"#.to_owned();
+    let cut = r#"{"action":"moveCells","source":"Data!D3:D4","startCell":"Data!C6"}"#.to_owned();
+    let delete = r#"{"action":"deleteCells","target":"Data!3:3"}"#.to_owned();
+
+    for edits in [[rule("E5:G6"), insert, merge], [rule("B2:D4"), cut, delete]] {
+        let mut workbook = empty();
+        write(&mut workbook, "Data!B2", "1");
+        for edit in &edits {
+            make(&mut workbook, edit);
+        }
+        let after = objects(&workbook, "validationRule");
+
+        for _ in 0..2 {
+            for _ in &edits {
+                workbook.undo(&UndoOptions::default());
+            }
+            assert_eq!(objects(&workbook, "validationRule"), "[]", "{edits:?}");
+            for _ in &edits {
+                workbook.redo(&UndoOptions::default());
+            }
+            assert_eq!(objects(&workbook, "validationRule"), after, "{edits:?}");
+        }
+    }
+}
+
 /// The name is the same before and after the edit, but not between its two parts.
 #[test]
 fn a_name_that_an_edit_changes_and_changes_back_stays_right() {
