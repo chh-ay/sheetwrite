@@ -21,6 +21,12 @@ pub(in crate::store) struct AlikeCells {
     pub look: Look,
 }
 
+impl AlikeCells {
+    pub(in crate::store) fn cell_count(&self) -> u64 {
+        u64::from(self.area.lines(Axis::Row).count())
+    }
+}
+
 impl CellStore {
     pub(in crate::store) fn looks(&mut self, cells: &SheetArea, column: Col) -> Vec<AlikeCells> {
         let Some(sheet) = self.tabs.with_id(&cells.sheet_id) else {

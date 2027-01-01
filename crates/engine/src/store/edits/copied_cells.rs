@@ -1,10 +1,11 @@
 //! What a copy of cells takes along, and what a paste makes of the formats.
 
+use rustc_hash::FxHashMap;
 use sheetwrite_document::{
-    ChangeRefusal, CopiedCells, CopiedStyles, SheetArea, SheetId, Style, StyleId, StyleRuns,
+    ChangeRefusal, CopiedCells, CopiedStyles, SheetArea, SheetId, Style, StyleId, StyleRun,
+    StyleRuns,
 };
 
-use super::held_cells::cells_of;
 use super::typing::columns_of;
 use crate::store::CellStore;
 
@@ -22,15 +23,10 @@ impl CellStore {
         let area = cells.area;
         let content = self.copied_content(sheet, area, is_values)?;
 
-        let mut shown = Vec::new();
-        for column in columns_of(area) {
-            for alike in self.looks(cells, column) {
-                let number = Some(alike.look.shown.number());
-                shown.extend(cells_of(alike.area).map(|_| number));
-            }
-        }
-        let styles =
-            StyleRuns::new(area, shown).ok_or(ChangeRefusal::Fault("the styles of a copy"))?;
+        let shown = self.shown_styles(cells).into_iter();
+        let counts = shown.map(|(cell_count, style)| (cell_count, Some(style.number())));
+        let styles = StyleRuns::from_counts(area, counts)
+            .ok_or(ChangeRefusal::Fault("the styles of a copy"))?;
         let column_styles = columns_of(area)
             .map(|column| self.style_of_column(sheet_id, column).number())
             .collect();
@@ -39,6 +35,16 @@ impl CellStore {
             styles,
             column_styles,
         })
+    }
+
+    /// How many cells show a style, down one column after the other.
+    fn shown_styles(&mut self, cells: &SheetArea) -> Vec<(u64, StyleId)> {
+        let mut shown = Vec::new();
+        for column in columns_of(cells.area) {
+            let looks = self.looks(cells, column).into_iter();
+            shown.extend(looks.map(|alike| (alike.cell_count(), alike.look.shown)));
+        }
+        shown
     }
 
     /// A cell that shows the style already keeps its own, or none.
@@ -53,33 +59,29 @@ impl CellStore {
             sheet_id: sheet_id.clone(),
             area: pasted.area(),
         };
-        let mut shown_styles = Vec::new();
-        for column in columns_of(cells.area) {
-            for alike in self.looks(&cells, column) {
-                shown_styles.extend(cells_of(alike.area).map(|_| alike.look.shown));
+        let shown_styles = self.shown_styles(&cells);
+
+        let mut known: FxHashMap<(StyleId, u32), StyleId> = FxHashMap::default();
+        let mut style_after = |shown: StyleId, number: u32| -> Option<StyleId> {
+            if let Some(&style) = known.get(&(shown, number)) {
+                return Some(style);
             }
-        }
-
-        // Cells below each other mostly show one style and get one.
-        let mut last = None;
-        let mut after = Vec::with_capacity(shown_styles.len());
-        for cell in shown_styles.into_iter().zip(pasted.styles()) {
-            let style = match (last, cell) {
-                (Some((known, style)), _) if known == cell => style,
-                (_, (_, None)) => None,
-                (_, (shown, Some(number))) => {
-                    let new = StyleId::from_number(number);
-                    let style = self
-                        .pasted_style(new, shown, parts, keeps_locks)
-                        .ok_or(ChangeRefusal::Fault("the number of a pasted style"))?;
-                    (style != shown).then(|| style.number())
-                }
-            };
-            last = Some((cell, style));
-            after.push(style);
-        }
-
-        StyleRuns::new(pasted.area(), after).ok_or(ChangeRefusal::Fault("the styles after a paste"))
+            let new = StyleId::from_number(number);
+            let style = self.pasted_style(new, shown, parts, keeps_locks)?;
+            known.insert((shown, number), style);
+            Some(style)
+        };
+        // An unknown number ends the runs too early.
+        let after =
+            overlaps(shown_styles, pasted.runs()).map_while(|(cell_count, shown, given)| {
+                let Some(number) = given else {
+                    return Some((cell_count, None));
+                };
+                let style = style_after(shown, number)?;
+                Some((cell_count, (style != shown).then(|| style.number())))
+            });
+        StyleRuns::from_counts(pasted.area(), after)
+            .ok_or(ChangeRefusal::Fault("the styles after a paste"))
     }
 
     /// `None` for a number that this workbook hasn't given.
@@ -112,4 +114,31 @@ impl CellStore {
         }
         Some(self.styles.add(style))
     }
+}
+
+/// So many cells that show one style and are given one. Both lists are about the same cells.
+fn overlaps(
+    shown: Vec<(u64, StyleId)>,
+    given: &[StyleRun],
+) -> impl Iterator<Item = (u64, StyleId, Option<u32>)> + '_ {
+    let mut shown = shown.into_iter();
+    let mut given = given.iter().copied();
+    let mut next = (shown.next(), given.next());
+    std::iter::from_fn(move || {
+        let (Some(own), Some(run)) = (&mut next.0, &mut next.1) else {
+            return None;
+        };
+        let cell_count = own.0.min(run.cell_count);
+        let both = (cell_count, own.1, run.style);
+        own.0 -= cell_count;
+        run.cell_count -= cell_count;
+
+        if own.0 == 0 {
+            next.0 = shown.next();
+        }
+        if next.1.is_some_and(|rest| rest.cell_count == 0) {
+            next.1 = given.next();
+        }
+        Some(both)
+    })
 }
