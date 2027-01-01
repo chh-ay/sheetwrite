@@ -40,7 +40,7 @@ pub(crate) fn pieces_after_move(
                 range,
                 lock,
                 after,
-                moved.follow_areas(scope, &range.areas),
+                moved.follow_protected(scope, &range.areas),
                 formulas,
             );
         }

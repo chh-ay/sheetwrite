@@ -6,7 +6,7 @@ use sheetwrite_base::number_conversion::u64_from_usize;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
 use sheetwrite_document::{
     Color, DocumentObject, Font, ObjectScope, ObjectType, Rgb, SheetArea, SheetId, Style, StyleId,
-    Tint, Underline,
+    StyleRuns, Tint, Underline,
 };
 
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -124,6 +124,39 @@ impl CellStore {
         }
 
         locked
+    }
+
+    /// The cells that these styles would unlock, or whose hidden formula they would show.
+    pub(in crate::store) fn less_protected_by(
+        &mut self,
+        sheet_id: &SheetId,
+        styles: &StyleRuns,
+    ) -> Vec<Area> {
+        let mut weaker = Vec::new();
+        for (style, area) in styles.styled_columns() {
+            let column = area.first().col;
+            let after = match StyleId::from_number(style) {
+                StyleId::NOT_LISTED => self.style_of_column(sheet_id, column),
+                own => own,
+            };
+            let (locks, hides) = (self.is_locked_by(after), self.hides_formula(after));
+            let cells = SheetArea {
+                sheet_id: sheet_id.clone(),
+                area,
+            };
+            let looks = self.looks(&cells, column).into_iter();
+            let losing = looks.filter(|alike| {
+                let now = alike.look.shown;
+                (!locks && self.is_locked_by(now)) || (!hides && self.hides_formula(now))
+            });
+            weaker.extend(losing.map(|alike| alike.area));
+        }
+        weaker
+    }
+
+    fn hides_formula(&self, shown: StyleId) -> bool {
+        let style = self.styles.get(shown);
+        style.is_some_and(|own| own.protection.formula_hidden == Some(true))
     }
 
     fn is_locked_by(&self, shown: StyleId) -> bool {

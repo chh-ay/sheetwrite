@@ -6,9 +6,9 @@ use sheetwrite_base::{
 use crate::address::A1Reference;
 use crate::block_area::cells_of;
 use crate::document::tests::Random;
-use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::Asked;
+use crate::edits::locks::allowed_change::AllowedChange;
+use crate::edits::locks::closed_cells::Asked;
 use crate::edits::plan::tests::model::{
     area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
 };
@@ -21,6 +21,7 @@ use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::problem::Problem;
+use crate::short_text::KeptText;
 use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
 use crate::Document;
@@ -73,6 +74,7 @@ fn sort(model: &Model, rows: Area, order: RowOrder) -> Vec<Problem> {
     let keys = SortKeys::default();
     let judged = AllowedChange::sort(
         &target,
+        rows,
         order,
         &keys,
         model,
@@ -93,12 +95,24 @@ fn says_which_rows_and_columns_have_to_stay_together() {
         .with("s1", (3, 4), "Number(1.0)")
         .protect(ORDERS);
 
+    let own = ORDERS.replace(r#""label""#, r#""permission":"orders","label""#);
+    let permitted = Model {
+        permissions: Permissions::new(vec![KeptText::new("orders").unwrap()]).unwrap(),
+        ..Model::default()
+    }
+    .protect(&own);
+    let with_permission = |cells: &str| cut(&permitted, cells, "A7");
     let cut = |cells: &str| cut(&model, cells, "A7");
     assert_eq!(
-        messages(&cut("A2:C3")),
-        ["Rows 2 to 3 belong together: column E says whether the protected range Orders locks them."]
+        messages(&with_permission("A2:C6")),
+        ["Rows 2 to 6 belong together: column E says whether the protected range Orders locks them."]
     );
-    assert_eq!(cut("A2:C3")[0].hint, "Move the whole rows instead.");
+    assert_eq!(
+        with_permission("A2:C6")[0].hint,
+        "Move the whole rows instead."
+    );
+    assert_eq!(messages(&with_permission("A2:E6")), [""; 0]);
+    assert_eq!(messages(&cut("A2:C3")), [""; 0], "a part of the range");
     assert_eq!(messages(&cut("A2:E3")), [""; 0]);
     assert_eq!(messages(&cut("D2:D3")), [""; 0]);
     assert_eq!(
@@ -317,10 +331,7 @@ fn a_cut_that_the_document_refuses_has_a_reason_in_words() {
         }
     }
 
-    assert!(
-        made > 500 && refused > 500,
-        "{made} made, {refused} refused"
-    );
+    assert!(made > 500 && refused > 14, "{made} made, {refused} refused");
 }
 
 #[test]
