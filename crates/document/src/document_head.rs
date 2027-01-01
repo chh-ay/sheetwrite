@@ -1,6 +1,8 @@
 //! A whole document without its cells, as JSON: what is there, not what was changed. Every
 //! document comes in through it, whoever has read the file.
 
+mod missing_targets;
+
 use std::collections::BTreeSet;
 
 use sheetwrite_base::{Area, Axis, CellPos, JsonReader};

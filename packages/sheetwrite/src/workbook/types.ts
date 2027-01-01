@@ -53,6 +53,8 @@ export type ProblemCode =
   | "invalid-workbook"
   | "invalid-document"
   | "newer-document"
+  | "object-left-out"
+  | "pivot-source-gone"
   | "file-too-large"
   | "too-large-to-save"
   | "invalid-address"

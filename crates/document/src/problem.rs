@@ -25,6 +25,10 @@ choice! {
         InvalidDocument = "invalid-document",
         /// The document has something that only a newer version of Sheetwrite knows.
         NewerDocument = "newer-document",
+        /// The object needs another one that is gone, so the document opened without it.
+        ObjectLeftOut = "object-left-out",
+        /// The pivot keeps its last result, and nothing can refresh it.
+        PivotSourceGone = "pivot-source-gone",
         FileTooLarge = "file-too-large",
         TooLargeToSave = "too-large-to-save",
         InvalidAddress = "invalid-address",
@@ -201,7 +205,9 @@ impl ProblemCode {
             | Self::FileChanged
             | Self::WorkbookChanged
             | Self::Validation => ProblemSeverity::Error,
-            Self::CircularReference
+            Self::ObjectLeftOut
+            | Self::PivotSourceGone
+            | Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
             | Self::ValidationAlert
@@ -246,7 +252,9 @@ impl ProblemCode {
     pub const fn affected_formulas(self) -> AffectedFormulas {
         if matches!(
             self,
-            Self::RichText
+            Self::ObjectLeftOut
+                | Self::PivotSourceGone
+                | Self::RichText
                 | Self::UnknownFormat
                 | Self::SimplifiedFormat
                 | Self::NamedStyle
@@ -288,6 +296,8 @@ impl ProblemCode {
             Self::InvalidWorkbook => "Open the file in Excel and save it again.",
             Self::InvalidDocument => "Correct this place, then open the document again.",
             Self::NewerDocument => "Open it with a newer version of Sheetwrite.",
+            Self::ObjectLeftOut => "Add it again if you still need it.",
+            Self::PivotSourceGone => "Choose another source for the pivot, or delete it.",
             Self::FileTooLarge => "Raise the limit if you trust the file.",
             Self::TooLargeToSave => "Save fewer sheets or rows.",
             Self::InvalidAddress => "Write cells as in Data!B2:C5.",
