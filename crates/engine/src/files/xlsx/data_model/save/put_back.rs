@@ -3,8 +3,8 @@
 use sheetwrite_xlsx::{ColumnName, Definitions, RelationshipDefinition, TableDefinition};
 
 use super::PlannedTable;
-use crate::calc::same_name;
 use crate::files::xlsx::data_model::objects::ExcelObject;
+use sheetwrite_base::same_name;
 
 pub(super) struct PutBack<'a> {
     tables: &'a [PlannedTable],

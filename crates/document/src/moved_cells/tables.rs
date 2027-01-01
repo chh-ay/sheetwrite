@@ -3,7 +3,7 @@
 //! the table goes on with the rows that stay together.
 
 use super::MadeBy;
-use sheetwrite_base::{Area, Axis, LineMove, LineShift, Lines, PartShift, Shift};
+use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
 use super::{EffectOnSheet, MoveRefusal, MovedCells};
 use crate::ids::ObjectScope;
@@ -59,6 +59,17 @@ impl TableCells {
         self.data_rows().is_some() || (self.has_header && self.rows().count() == fixed_rows)
     }
 
+    /// Rows that come in right below a header that stands alone are its table's again.
+    fn with_new_rows(self, new: Lines) -> Option<Self> {
+        let header = self.rows();
+        let stands_alone = self.data_rows().is_none() && !self.has_totals;
+        if !stands_alone || new.first() != header.last() + 1 {
+            return None;
+        }
+
+        Lines::between(Axis::Row, header.first(), new.last()).map(|rows| self.with_lines(rows))
+    }
+
     const fn with_lines(self, lines: Lines) -> Self {
         Self {
             area: self.area.with_lines(lines),
@@ -78,23 +89,23 @@ impl MovedCells<'_> {
     /// `None` when the table stays as it is.
     pub(crate) fn follow_table(&self, scope: &ObjectScope, table: TableCells) -> AfterEdit {
         let after = match self.effect_in(scope) {
-            None | Some(EffectOnSheet::PastedOver(_)) => None,
+            None => None,
             Some(EffectOnSheet::CutAway(cut)) => cut
                 .source()
                 .covers(table.area)
                 .then(|| cut.moved_part(table.area))
                 .flatten()
                 .map(|area| TableAfter::OnTargetSheet(TableCells { area, ..table })),
-            Some(EffectOnSheet::Shift(Shift::Cut(cut))) => cut
-                .source()
-                .covers(table.area)
-                .then(|| cut.moved_part(table.area))
-                .flatten()
+            Some(EffectOnSheet::Shift(Shift::Cut(cut))) if cut.source().covers(table.area) => cut
+                .moved_part(table.area)
                 .map(|area| on_own_sheet(TableCells { area, ..table })),
+            Some(EffectOnSheet::PastedOver(cut) | EffectOnSheet::Shift(Shift::Cut(cut))) => {
+                under_a_paste(cut, table)
+            }
             Some(EffectOnSheet::Shift(Shift::Lines(shift))) => {
                 let after = self.after_lines(shift, table);
                 let gives_way = match self.made_by {
-                    MadeBy::ThisPerson | MadeBy::Undo => false,
+                    MadeBy::ThisPerson | MadeBy::Undo | MadeBy::TakingBack => false,
                     MadeBy::Peer => shift.axis() == Axis::Row,
                 };
                 if after.is_err() && gives_way {
@@ -125,7 +136,11 @@ impl MovedCells<'_> {
     fn after_part(&self, part: PartShift, table: TableCells) -> AfterEdit {
         let across = part.across();
         let beside = table.area.lines(across.axis());
-        if !across.meets(beside) {
+        let is_below = matches!(
+            part.shift(),
+            LineShift::Insert(new) if new.axis() == Axis::Row && new.first() > table.rows().last()
+        );
+        if !across.meets(beside) || (is_below && !across.covers(beside)) {
             return Ok(None);
         }
 
@@ -160,7 +175,9 @@ impl MovedCells<'_> {
         let cells = table.with_lines(carried);
 
         match (shift, shift.axis()) {
-            (LineShift::Insert(_), Axis::Row) => Ok(Some(on_own_sheet(cells))),
+            (LineShift::Insert(new), Axis::Row) => Ok(Some(on_own_sheet(
+                table.with_new_rows(new).unwrap_or(cells),
+            ))),
             (LineShift::Remove(removed), Axis::Row) => self.without_rows(removed, table, cells),
             (LineShift::Move(moved), Axis::Row) => {
                 if stays_among_data(moved, table) {
@@ -168,7 +185,7 @@ impl MovedCells<'_> {
                 }
                 let is_allowed = match self.made_by {
                     MadeBy::ThisPerson | MadeBy::Peer => false,
-                    MadeBy::Undo => is_between_others(moved, table),
+                    MadeBy::Undo | MadeBy::TakingBack => is_between_others(moved, table),
                 };
                 if moves_out_of(moved, table) && !is_allowed {
                     return Err(MoveRefusal::TearsTable);
@@ -205,7 +222,11 @@ impl MovedCells<'_> {
         }
 
         // An undo takes a row away that came to a table without rows.
-        let may_lose_all = before.has_header && self.made_by == MadeBy::Undo;
+        let may_lose_all = before.has_header
+            && match self.made_by {
+                MadeBy::ThisPerson | MadeBy::Peer => false,
+                MadeBy::Undo | MadeBy::TakingBack => true,
+            };
         let loses_all = before.data_rows().is_some_and(|data| removed.covers(data));
         if loses_all && !may_lose_all {
             return Err(MoveRefusal::RemovesTableRows);
@@ -217,6 +238,11 @@ impl MovedCells<'_> {
             ..after
         })))
     }
+}
+
+/// A block that covers the whole table takes its place.
+fn under_a_paste(cut: Cut, table: TableCells) -> Option<TableAfter> {
+    cut.target().covers(table.area).then_some(TableAfter::Gone)
 }
 
 /// Whether new lines there would have some of `around` on both sides.

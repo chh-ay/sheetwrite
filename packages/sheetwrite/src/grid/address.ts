@@ -1,3 +1,4 @@
+import type { Area } from "#grid/selection";
 import type { Cell } from "#grid/state";
 import type { Sheet } from "#workbook/sheet";
 
@@ -17,8 +18,22 @@ export function cellName({ row, column }: Cell): string {
   return columnName(column) + (row + 1);
 }
 
-/** Such as `Data!B2` or `'My sheet'!B2`. */
-export function cellOnSheet({ name }: Sheet, cell: Cell): string {
+/** Such as `B2`, `B2:C3`, `C:D` or `2:4`. */
+export function areaName({ first, last, whole }: Area): string {
+  if (whole === "rows") return `${first.row + 1}:${last.row + 1}`;
+  if (whole === "columns") return `${columnName(first.column)}:${columnName(last.column)}`;
+
+  const names = [cellName(first), cellName(last)];
+  return names[0] === names[1] ? cellName(first) : names.join(":");
+}
+
+/** Such as `B2:C3,E:E`. */
+export function areasName(areas: readonly Area[]): string {
+  return areas.map(areaName).join(",");
+}
+
+/** Such as `Data!B2` or `'My sheet'!B2:C3,E:E`. */
+export function onSheet({ name }: Sheet, cells: string): string {
   const isPlain = PLAIN_SHEET_NAME.test(name) && !LOOKS_LIKE_CELL.test(name);
-  return `${isPlain ? name : `'${name.replaceAll("'", "''")}'`}!${cellName(cell)}`;
+  return `${isPlain ? name : `'${name.replaceAll("'", "''")}'`}!${cells}`;
 }

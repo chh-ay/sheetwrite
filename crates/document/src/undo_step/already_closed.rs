@@ -10,6 +10,8 @@ use crate::undo_steps::others_cells::OthersCells;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Closer {
     Range(ObjectId),
+    /// The range itself, for people without its permission.
+    PermissionOf(ObjectId),
     /// Its lock reads cells that would be parted from the ones that it locks.
     PartOfRange(ObjectId),
     /// The cells are locked, and their sheet is protected.

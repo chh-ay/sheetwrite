@@ -4,11 +4,12 @@ use sheetwrite_base::{Area, LineShift};
 
 use super::already_closed::AlreadyClosed;
 use super::marks::MarkedAreas;
-use super::{cells_of_object, places_of};
+use super::places_of;
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::on_sheet;
 use crate::ids::SheetId;
 use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::objects::cells_of_object;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
 

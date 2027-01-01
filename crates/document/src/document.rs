@@ -1,13 +1,18 @@
 pub(crate) mod moved_formulas;
 mod moved_rules;
+mod names;
 mod on_demand_move;
+mod patches;
 mod tables;
+pub(crate) mod without_cells;
 
-pub use tables::RenamedColumn;
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
 
-use moved_formulas::with_new_formulas;
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+
+use moved_formulas::with_older_formulas_changed;
 use on_demand_move::follow_family;
 
 use crate::formula::{Formula, FormulaReferences};
@@ -18,12 +23,15 @@ use crate::moved_cells::{
     AfterMove, LineEdit, MadeBy, MoveRefusal, MovedCells, WithoutMissingSheets,
 };
 use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::patch::ObjectPatch;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::problem::Problem;
+use crate::record::ChangedFields;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
 use crate::tabs::{TabChange, TabRefusal, Tabs};
@@ -54,6 +62,74 @@ pub struct DocumentChanges {
     pub tabs: Vec<TabChange>,
     pub settings: Vec<(SheetId, SettingsChange)>,
     pub objects: ObjectChanges,
+    /// Of objects that are there, or that `objects` puts there.
+    pub patches: Vec<ObjectPatch>,
+}
+
+impl DocumentChanges {
+    /// Of an undo: each object that it gives back, whole or in some fields, as it was.
+    #[must_use]
+    pub fn objects_before(&self) -> Cow<'_, ObjectChanges> {
+        if self.patches.is_empty() {
+            return Cow::Borrowed(&self.objects);
+        }
+
+        let mut all = self.objects.clone();
+        for patch in &self.patches {
+            all.insert(patch.key(), Some(patch.shared().clone()));
+        }
+        Cow::Owned(all)
+    }
+
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        let Self {
+            tabs,
+            settings,
+            objects,
+            patches,
+        } = self;
+        tabs.is_empty() && settings.is_empty() && objects.is_empty() && patches.is_empty()
+    }
+
+    /// Whether a name or a table changes. Formulas that read it can then give something else,
+    /// although nobody has written to a cell.
+    pub(crate) fn changes_what_formulas_read(&self) -> bool {
+        let whole = self.objects.iter().map(|(key, _)| key.object_type);
+        let in_fields = self.patches.iter().map(|patch| patch.key().object_type);
+        whole.chain(in_fields).any(ObjectType::is_read_by_formulas)
+    }
+
+    /// Whatever it makes of this object, or only of the `fields` that somebody else has changed.
+    /// An object that this would remove stays then, with what they changed. Returns whether
+    /// there was something to leave out.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey, fields: Option<&ChangedFields>) -> bool {
+        let own = self.objects.get(key);
+        let mut is_in_it = own.is_some_and(|after| fields.is_none() || after.is_none());
+        if is_in_it {
+            self.objects.remove(key);
+        }
+
+        let patches = std::mem::take(&mut self.patches).into_iter();
+        let left = patches.filter_map(|patch| {
+            if patch.key() != *key {
+                return Some(patch);
+            }
+            let rest = fields.and_then(|some| patch.clone().without_fields(some));
+            is_in_it |= rest.as_ref() != Some(&patch);
+            rest
+        });
+        self.patches = left.collect();
+        is_in_it
+    }
+
+    /// Of an undo: takes back first what was changed after it. An object that it gives
+    /// back whole is right already.
+    pub fn add_later_patches(&mut self, mut later: Vec<ObjectPatch>) {
+        later.retain(|patch| self.objects.get(&patch.key()).is_none());
+        later.append(&mut self.patches);
+        self.patches = later;
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,7 +157,7 @@ pub struct ShiftedObjects {
     pub lists: Vec<(ObjectScope, ObjectType)>,
 }
 
-/// What moving cells did to the objects.
+/// What moving or loading cells did to the objects.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovedObjects {
     /// The changed objects as they were before, without the shifted ones.
@@ -91,6 +167,8 @@ pub struct MovedObjects {
     pub not_restored_by_moving_back: ObjectChanges,
     /// The same objects as moving the cells back leaves them.
     pub after_moving_back: ObjectChanges,
+    /// What a load corrected in the saved objects.
+    pub problems: Vec<Problem>,
 }
 
 impl MovedObjects {
@@ -102,17 +180,34 @@ impl MovedObjects {
             .is_some_and(|all| !all.lists.is_empty());
         self.previous.is_empty() && self.not_restored_by_moving_back.is_empty() && !has_shifted
     }
+
+    /// What an undo has to change after it has moved the cells back. Of an object that is there
+    /// then, only the fields that are still wrong: others can have changed the rest since.
+    #[must_use]
+    pub fn into_way_back(self) -> DocumentChanges {
+        let mut objects = self.not_restored_by_moving_back;
+        let mut patches = Vec::new();
+        for (key, returned) in self.after_moving_back.iter() {
+            let original = objects.get(key).cloned().flatten();
+            let Some((left, before)) = returned.zip(original) else {
+                continue;
+            };
+            if let Some(patch) = ObjectPatch::between(key.scope.clone(), left, before) {
+                objects.remove(key);
+                patches.push(patch);
+            }
+        }
+
+        DocumentChanges {
+            objects,
+            patches,
+            ..DocumentChanges::default()
+        }
+    }
 }
 
 /// The tabs change before the objects, as in [`DocumentChanges`].
 pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
-
-impl DocumentChanges {
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.tabs.is_empty() && self.settings.is_empty() && self.objects.is_empty()
-    }
-}
 
 impl From<ObjectChanges> for DocumentChanges {
     fn from(objects: ObjectChanges) -> Self {
@@ -219,8 +314,9 @@ impl Document {
         changes: DocumentChanges,
         made_by: MadeBy,
     ) -> Result<DocumentChanges, DocumentRefusal> {
-        let (tabs, objects) =
-            self.change_tabs_and_objects(changes.tabs, changes.objects, made_by)?;
+        let patched = self.with_patched_objects(changes.objects, changes.patches)?;
+        let (tabs, mut objects) =
+            self.change_tabs_and_objects(changes.tabs, patched.changes, made_by)?;
 
         let mut settings_undo = Vec::new();
         for sheet_id in self.removed_by(&tabs) {
@@ -242,10 +338,12 @@ impl Document {
 
         // The undo removes an added sheet, and its settings with it.
         settings_undo.retain(|(sheet_id, _)| !removes(&tabs, sheet_id));
+        let patches = self.patches_back(&mut objects, patched.keys);
         Ok(DocumentChanges {
             tabs,
             settings: settings_undo,
             objects,
+            patches,
         })
     }
 
@@ -381,29 +479,56 @@ impl Document {
         Ok(previous)
     }
 
-    /// Takes away the merges that have met a table through somebody else's edit or an
-    /// undo. Everyone's document comes to this by itself, so it is part of what has
-    /// changed, but not of the edit. Returns `previous` with those merges.
-    fn without_merges_on_tables(
+    /// Takes away what gives way to other objects after somebody else's edit or an undo. It
+    /// is part of what has changed, but not of the edit. Returns `previous` with it.
+    fn without_those_giving_way(
         &mut self,
         previous: ObjectChanges,
         made_by: MadeBy,
     ) -> ObjectChanges {
         let leaving = match made_by {
-            MadeBy::ThisPerson => Vec::new(),
-            MadeBy::Undo | MadeBy::Peer => rules::merges_on_tables(&self.objects, &previous),
+            MadeBy::ThisPerson => BTreeSet::new(),
+            MadeBy::Undo | MadeBy::TakingBack => rules::merges_on_tables(&self.objects, &previous),
+            MadeBy::Peer => rules::giving_way(&self.objects, &previous),
         };
         if leaving.is_empty() {
             return previous;
         }
 
-        let removed = ObjectChanges::default().removing(leaving.clone());
+        let removed = ObjectChanges::default().removing(leaving.iter().cloned().collect());
         let gone = self.objects.apply(removed);
         let mut changed = previous.joined_with(gone);
-        // Where a merge came with this edit and goes, nothing has changed.
-        changed.retain(|key, before| before.is_some() || leaving.binary_search(key).is_err());
+        // Where one came with this edit and goes, nothing has changed.
+        changed.retain(|key, before| before.is_some() || !leaving.contains(key));
 
         changed
+    }
+
+    /// Puts changed objects in, for everybody who makes a change, an undo or a move. Returns
+    /// them as they were before.
+    fn take_in(&mut self, mut changes: ObjectChanges, made_by: MadeBy) -> ObjectChanges {
+        for (key, change) in changes.as_mut_slice() {
+            self.keep_numbers(key, change, made_by);
+        }
+        self.objects.apply(changes)
+    }
+
+    /// A table goes on counting its columns where it was. After an edit that is taken back it
+    /// must not: the others would give its next column another number.
+    fn keep_numbers(&self, key: &ObjectKey, change: &mut Option<SharedObject>, made_by: MadeBy) {
+        if made_by == MadeBy::TakingBack {
+            return;
+        }
+        let Some(DocumentObject::Table(after)) = change.as_deref() else {
+            return;
+        };
+        let before = match self.objects.object(key) {
+            Some(DocumentObject::Table(before)) => Some(&**before),
+            _ => None,
+        };
+        if let Some(table) = after.with_numbers_of(before) {
+            *change = Some(DocumentObject::Table(Box::new(table)).into());
+        }
     }
 
     /// Returns `moved` with the changed objects, all as they were before the
@@ -414,8 +539,8 @@ impl Document {
         moved: ObjectChanges,
         made_by: MadeBy,
     ) -> Result<ObjectChanges, ObjectRefusal> {
-        let applied = self.objects.apply(changes);
-        let replaced = self.without_merges_on_tables(applied, made_by);
+        let applied = self.take_in(changes, made_by);
+        let replaced = self.without_those_giving_way(applied, made_by);
         let mut outcome = rules::check(&self.objects, &self.images, &replaced);
         if made_by == MadeBy::ThisPerson {
             outcome = outcome.and_then(|()| rules::check_that_rows_stay(&self.objects, &replaced));
@@ -511,6 +636,7 @@ impl Document {
                 tabs: Vec::new(),
                 settings: self.move_settings(moved),
                 objects: objects.not_restored_by_moving_back,
+                patches: Vec::new(),
             },
         })
     }
@@ -522,6 +648,7 @@ impl Document {
             shifted: outcome.shifted_objects,
             not_restored_by_moving_back: outcome.not_restored_by_moving_back.objects,
             after_moving_back: ObjectChanges::default(),
+            problems: Vec::new(),
         });
         self.move_settings(&moved.reversed());
         self.restore_settings(outcome.not_restored_by_moving_back.settings);
@@ -545,7 +672,7 @@ impl Document {
             // it was before.
             (
                 Err(ObjectRefusal::OverlapsMerge(_) | ObjectRefusal::OverlapsTable(_)),
-                MadeBy::Undo | MadeBy::Peer,
+                MadeBy::Undo | MadeBy::TakingBack | MadeBy::Peer,
             ) => self.move_and_record(moved, changes, formulas),
             (moved_or_refused, _) => Ok(moved_or_refused?),
         }
@@ -575,13 +702,14 @@ impl Document {
                 continue;
             }
 
-            let after = object_after(object, scope, moved)?;
+            let key = ObjectKey::of(object, scope);
+            let mut after = object_after(object, scope, moved)?;
+            self.keep_numbers(&key, &mut after, moved.maker());
             let returned = match &after {
                 Some(there) => object_after(there, scope, &back)?,
                 None => None,
             };
 
-            let key = ObjectKey::of(object, scope);
             if returned.as_ref() != Some(object) {
                 let restored = Some(object.clone());
                 outcome
@@ -602,12 +730,12 @@ impl Document {
 
         let lists = self.objects.shift(&edit);
         outcome.shifted = Some(ShiftedObjects { edit, lists });
-        outcome.previous = self.objects.apply(changes);
+        outcome.previous = self.take_in(changes, moved.maker());
         if !some_follow_on_demand {
             return Ok(outcome);
         }
 
-        let previous = self.objects.apply(on_demand);
+        let previous = self.take_in(on_demand, moved.maker());
         self.objects.read_formulas(formulas);
         let left = rules::check_tables(&self.objects, &previous)
             .and_then(|()| follow_family(self, &back, formulas, ObjectChanges::default()))
@@ -635,8 +763,9 @@ impl Document {
         changes: ObjectChanges,
         formulas: &dyn FormulaReferences,
     ) -> Result<MovedObjects, DocumentRefusal> {
+        let made_by = moved.maker();
         self.objects.read_formulas(formulas);
-        let moved_objects = self.objects.apply(self.changes_of_move(moved, formulas)?);
+        let moved_objects = self.take_in(self.changes_of_move(moved, formulas)?, made_by);
         let existing = match self.on_existing_sheets(changes) {
             Ok(existing) => existing,
             Err(refusal) => {
@@ -645,9 +774,8 @@ impl Document {
             }
         };
 
-        let made_by = moved.maker();
         let changed = self.change_after_move(existing, moved_objects, made_by)?;
-        let previous = self.without_merges_on_tables(changed, made_by);
+        let previous = self.without_those_giving_way(changed, made_by);
         self.objects.read_formulas(formulas);
         let checked = rules::check_tables(&self.objects, &previous);
         let back = match checked.and_then(|()| self.changes_of_move(&moved.reversed(), formulas)) {
@@ -667,6 +795,7 @@ impl Document {
             shifted: None,
             not_restored_by_moving_back,
             after_moving_back,
+            problems: Vec::new(),
         })
     }
 
@@ -778,6 +907,17 @@ impl Document {
         &mut self,
         change: &FormulaRewrite<'_>,
     ) -> Result<ObjectChanges, ObjectRefusal> {
+        self.change_older_formulas(&ObjectChanges::default(), change)
+    }
+
+    /// `before` has the objects as they were before the change that gave the new name. A text
+    /// that came with that change is right already: when two columns trade their names, it
+    /// would get the wrong one.
+    fn change_older_formulas(
+        &mut self,
+        before: &ObjectChanges,
+        change: &FormulaRewrite<'_>,
+    ) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         for (scope, object) in self.objects.all() {
             if object.with_formulas(None, &mut Formula::clone).is_none() {
@@ -785,7 +925,12 @@ impl Document {
             }
 
             let key = ObjectKey::of(object, scope);
-            let after = with_new_formulas(object, None, &mut |formula| change(formula.as_str()))
+            let was = match before.get(&key) {
+                Some(None) => continue,
+                Some(Some(was)) => Some(&**was),
+                None => None,
+            };
+            let after = with_older_formulas_changed(object, was, change)
                 .ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
             if after != **object {
                 changes.push(key, Some(after.into()));
@@ -793,6 +938,19 @@ impl Document {
         }
 
         Ok(self.objects.apply(changes))
+    }
+
+    /// As [`Self::change_formulas`], after the change that `undo` takes back. Texts that came
+    /// with it stay. What undoes this leaves the other fields alone.
+    pub fn change_formulas_by_field(
+        &mut self,
+        undo: &DocumentChanges,
+        change: &FormulaRewrite<'_>,
+    ) -> Result<Vec<ObjectPatch>, ObjectRefusal> {
+        let mut older = self.change_older_formulas(&undo.objects_before(), change)?;
+        let keys = older.iter().map(|(key, _)| key.clone()).collect();
+
+        Ok(self.patches_back(&mut older, keys))
     }
 
     fn object_after<'d>(

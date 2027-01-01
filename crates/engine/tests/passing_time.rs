@@ -3,10 +3,9 @@
 
 use std::cell::Cell;
 
-use sheetwrite_engine::{CellStore, ChosenClock, Clock};
+use sheetwrite_engine::{CellStore, ChosenClock, Clock, MadeBy};
 
 const DAY_IN_MILLISECONDS: f64 = 86_400_000.0;
-const FORMULA_KIND: u8 = 6;
 
 thread_local! {
     /// Since 1970-01-01. Every test runs in a thread of its own.
@@ -21,17 +20,11 @@ static PASSING_TIME: Clock = Clock::new(|| {
 /// Whether the rule marks the first cell.
 fn is_marked(store: &mut CellStore, sheet: u32, formula: &str) -> bool {
     let mut window_with = |source: &str| {
-        store.set_conditional_rules(
-            sheet,
-            &[FORMULA_KIND],
-            &[0, 0, 0, 0],
-            &[0.0],
-            vec![source.to_owned()],
-            &[0],
-            &[],
-            Vec::new(),
-            &[],
+        let change = format!(
+            r#"[{{"type":"conditionalFormat","sheetId":"s1","put":{{"id":"c1","areas":["A1"],"priority":1,"condition":{{"formula":"{source}"}},"style":{{}}}}}}]"#
         );
+        let answer = store.change_objects_made_by(&change, MadeBy::Peer);
+        assert!(!answer.contains("refused"), "{answer}");
         store.get_window(sheet, 0, 1, &[0]).take_packed()
     };
 
@@ -58,6 +51,7 @@ fn a_rule_follows_the_date_and_agrees_with_the_cells() {
     let clock = ChosenClock::choose(&PASSING_TIME).unwrap();
     let mut store = CellStore::for_host(clock, 0);
     let sheet = store.new_sheet(2, 4).unwrap();
+    store.set_sheet_name(sheet, "s1", "Data");
 
     // No cell has a formula, and nobody has edited anything yet: 1970-01-01.
     assert!(is_marked(&mut store, sheet, "=TODAY()=25569"));
@@ -86,6 +80,7 @@ fn after_an_edit_of_styles_only_rules_can_be_ahead_of_the_cells() {
     let clock = ChosenClock::choose(&PASSING_TIME).unwrap();
     let mut store = CellStore::for_host(clock, 0);
     let sheet = store.new_sheet(2, 4).unwrap();
+    store.set_sheet_name(sheet, "s1", "Data");
     store.set_formula(sheet, 0, 0, "=TODAY()", 0);
     edit(&mut store, sheet);
     assert!(is_marked(&mut store, sheet, "=A1=TODAY()"));
@@ -105,6 +100,7 @@ fn an_edit_that_needs_no_time_does_not_ask_the_clock() {
     let clock = ChosenClock::choose(&PASSING_TIME).unwrap();
     let mut store = CellStore::for_host(clock, 0);
     let sheet = store.new_sheet(2, 4).unwrap();
+    store.set_sheet_name(sheet, "s1", "Data");
     store.set_formula(sheet, 0, 0, "=A4+RAND()", 0);
     assert!(is_marked(&mut store, sheet, "=A1<2"));
 

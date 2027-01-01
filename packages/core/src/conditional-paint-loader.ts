@@ -13,10 +13,3 @@ export const conditionalPaint = lazyPaintModule(async () => {
   conditionalDraw.current = paint.conditionalDrawing;
   return paint;
 });
-
-/**
- * The formulas of cell-value, text, blank, error and date rules, loaded only
- * by documents that hold one. Until it arrives such a rule holds nowhere;
- * its arrival repaints, which sends the rules to the engine again.
- */
-export const conditionalFormulas = lazyPaintModule(() => import("./conditional-formulas.js"));

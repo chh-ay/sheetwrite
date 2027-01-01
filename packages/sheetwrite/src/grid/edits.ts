@@ -4,6 +4,9 @@ import type { EditResult } from "#workbook/types";
 
 export type CommandResult = Pick<EditResult, "status" | "problems">;
 
+export const CHANGED: CommandResult = { status: "changed", problems: [] };
+export const UNCHANGED: CommandResult = { status: "unchanged", problems: [] };
+
 /** Every change that a grid asks for, until it's answered. */
 export class Edits {
   readonly #notices: Notices;
@@ -52,6 +55,16 @@ export class Edits {
 export function problemsOf({ problems }: CommandResult): NoticeContent | null {
   if (problems.length === 0) return null;
   return { message: problems.map(({ message }) => message).join(" "), problems };
+}
+
+/** For a change of selected cells. If they have moved since, the person has to choose anew. */
+export function problemsOfSelection(
+  result: CommandResult,
+  haveCellsMoved: boolean,
+): NoticeContent | null {
+  const told = problemsOf(result);
+  if (!told || result.status !== "refused" || !haveCellsMoved) return told;
+  return { ...told, message: TEXTS.notices.selectionMoved };
 }
 
 /** One that throws answers like a refused one, so that nobody waits forever or loses a text. */

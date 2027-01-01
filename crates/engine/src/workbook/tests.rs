@@ -1,14 +1,17 @@
 mod beside_others;
 mod copies;
+mod emptied_tables;
 mod locked_by_status;
 mod opened_locks;
 mod undo;
+mod undone_objects;
+mod whole_edits;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     edits_from_json, CellChange, Change, DocumentChanges, EditOptions, EditResult, EditStatus,
-    MoveChange, OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId,
-    UndoOptions,
+    MoveChange, NewIds, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
+    OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId, UndoOptions,
 };
 
 use super::steps::Finished;
@@ -16,6 +19,7 @@ use super::Workbook;
 use crate::store::edits::made_changes::tests::{at, block, cells, Content};
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
 use crate::store::CellStore;
+use crate::tests::support::formula_text;
 
 /// Closes the rows in which column B says "Done".
 const ROWS_THAT_ARE_DONE: &str = r#"{"id":"r1","areas":["A1:B6"],"lockedWhen":"=$B1=\"Done\""}"#;
@@ -23,11 +27,15 @@ const INSERT_ROW_1: &str = r#"{"action":"insertCells","target":"Data!1:1"}"#;
 const SORT_DOWN: &str = r#"{"action":"sortRows","target":"Data!A1:B2","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#;
 const STATUS_OF_FIRST_ROW: &str = r#"{"id":"r2","areas":["B1"]}"#;
 
+fn workbook_of(store: CellStore) -> Workbook {
+    Workbook::new(store, NewIds::new(1))
+}
+
 fn empty() -> Workbook {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 8);
     store.set_sheet_name(sheet, "s1", "Data");
-    Workbook::new(store)
+    workbook_of(store)
 }
 
 fn write(workbook: &mut Workbook, target: &str, values: &str) -> EditResult {
@@ -96,6 +104,38 @@ fn shown(workbook: &Workbook) -> [String; 4] {
 fn codes(result: &EditResult) -> Vec<ProblemCode> {
     let problems = result.problems.iter();
     problems.map(|problem| problem.code).collect()
+}
+
+/// My formula waits for the server while somebody else turns its table into cells. Their
+/// edit counts first, so mine is taken off, and goes on again after it.
+#[test]
+fn a_formula_whose_table_became_cells_meanwhile_is_the_same_for_everybody() {
+    let removal = ObjectChange::Remove(ObjectKey {
+        scope: ObjectScope::Sheet(SheetId::new("s1").unwrap()),
+        object_type: ObjectType::Table,
+        id: ObjectId::new("t1").unwrap(),
+    });
+    let to_cells = Change::Document(ObjectChanges::new(vec![removal]).unwrap().into());
+    let formula = r#"[[{"formula":"=SUM(Sales[Count])"}]]"#;
+    let in_c1 = |workbook: &Workbook| {
+        let store = workbook.store();
+        let shown = store.get_cell(0, 0, 2).string();
+        (formula_text(store, 0, 0, 2), shown)
+    };
+
+    let mut mine = with_table();
+    write(&mut mine, "Data!C1", formula);
+    let taken_off = mine.undo(&UndoOptions::default());
+    assert_eq!(taken_off.status, EditStatus::Changed);
+    mine.make_confirmed(vec![to_cells.clone()]).unwrap();
+    write(&mut mine, "Data!C1", formula);
+
+    let mut theirs = with_table();
+    theirs.make_confirmed(vec![to_cells]).unwrap();
+    write(&mut theirs, "Data!C1", formula);
+
+    assert_eq!(in_c1(&mine), in_c1(&theirs));
+    assert_eq!(in_c1(&mine).1.as_deref(), Some("#NAME?"));
 }
 
 #[test]
@@ -407,7 +447,7 @@ fn steps_that_cannot_be_fitted_go() {
 #[test]
 fn a_column_of_a_table_goes_again_after_an_undo() {
     let mut workbook = with_table();
-    write(&mut workbook, "Data!A2:B2", "[[1,2]]");
+    write(&mut workbook, "Data!A1:B2", r#"[["Item","Count"],[1,2]]"#);
     make(
         &mut workbook,
         r#"{"action":"deleteCells","target":"Data!A:A"}"#,
@@ -500,7 +540,7 @@ fn filled_4_by_4() -> Workbook {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(6, 6);
     store.set_sheet_name(sheet, "s1", "Data");
-    let mut workbook = Workbook::new(store);
+    let mut workbook = workbook_of(store);
     let numbers: Vec<_> = (1_u8..=16)
         .map(|number| Content::Number(f64::from(number)))
         .collect();
@@ -676,6 +716,47 @@ fn insert_row_with(workbook: &mut Workbook, options: &EditOptions) {
     assert_eq!(result.status, EditStatus::Changed, "{result:?}");
 }
 
+/// Its cells are closed in any case. The permission from before the edit counts.
+#[test]
+fn a_protected_range_is_changed_by_everyone_unless_it_has_a_permission() {
+    const REMOVED: &str =
+        r#"{"action":"removeObject","sheetName":"Data","type":"protectedRange","id":"r"}"#;
+    const RENAMED: &str = r#"{"action":"setObject","sheetName":"Data","type":"protectedRange","id":"r","object":{"label":"Totals"}}"#;
+    const OPENED: &str = r#"{"action":"setObject","sheetName":"Data","type":"protectedRange","id":"r","object":{"permission":null}}"#;
+    let open = r#"{"id":"r","areas":["A1"]}"#;
+    let open_with_lock = r#"{"id":"r","areas":["A1"],"lockedWhen":"=TRUE"}"#;
+    let of_finance = r#"{"id":"r","areas":["A1"],"permission":"finance"}"#;
+
+    for (range, edit, given, status) in [
+        (open, REMOVED, "[]", EditStatus::Changed),
+        (open, RENAMED, "[]", EditStatus::Changed),
+        (open_with_lock, REMOVED, "[]", EditStatus::Changed),
+        (of_finance, REMOVED, "[]", EditStatus::Refused),
+        (of_finance, RENAMED, "[]", EditStatus::Refused),
+        (of_finance, OPENED, "[]", EditStatus::Refused),
+        (of_finance, REMOVED, r#"["finance"]"#, EditStatus::Changed),
+        (of_finance, RENAMED, r#"["finance"]"#, EditStatus::Changed),
+    ] {
+        let mut workbook = empty();
+        protect(&mut workbook, range);
+        let write = r#"[{"action":"writeCells","target":"Data!A1","values":1}]"#;
+        let written = workbook.edit(edits_from_json(write).unwrap(), &EditOptions::default());
+        assert_eq!(written.status, EditStatus::Refused, "{range}");
+
+        let options = EditOptions {
+            permissions: sheetwrite_document::from_json(given).unwrap(),
+            ..EditOptions::default()
+        };
+        let edits = edits_from_json(&format!("[{edit}]")).unwrap();
+        let result = workbook.edit(edits, &options);
+
+        assert_eq!(
+            result.status, status,
+            "{edit} on {range} with {given}: {result:?}"
+        );
+    }
+}
+
 /// The user can't undo such an edit, but the own steps have to follow it.
 #[test]
 fn an_edit_with_a_permission_moves_the_steps_before_it() {
@@ -813,7 +894,7 @@ fn a_redo_does_not_write_into_a_pivot_that_somebody_made_since() {
     let (mut store, source, output) = fixture(12);
     store.set_sheet_name(source, "s1", "Data");
     store.set_sheet_name(output, "s2", "Report");
-    let mut workbook = Workbook::new(store);
+    let mut workbook = workbook_of(store);
     write(&mut workbook, "Report!B2", "[[1]]");
     workbook.undo(&UndoOptions::default());
 

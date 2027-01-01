@@ -1,9 +1,12 @@
 mod by_area;
 mod by_name;
 mod by_named_sheet;
+mod revisions;
 mod sorted_blocks;
 
-use sheetwrite_base::Area;
+use std::collections::BTreeSet;
+
+use sheetwrite_base::{Area, NameKey};
 
 use crate::formula::FormulaReferences;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
@@ -12,16 +15,17 @@ use crate::object::change::{ChangedObject, ObjectChanges, ObjectKey};
 use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
-use crate::object_type::ObjectType;
+use crate::object_type::{MovedBy, ObjectType};
+use crate::sheet_area::SheetArea;
 use by_area::IdsByArea;
 use by_name::IdsByName;
-use by_named_sheet::{can_name_sheets, is_found_by_sheet, ObjectsByNamedSheet};
+use by_named_sheet::ObjectsByNamedSheet;
 
 pub(crate) use by_area::for_each_area;
 pub(crate) use by_name::own_name;
-pub(crate) use by_name::own_name_key;
 pub(crate) use by_named_sheet::references_of;
 pub(crate) use by_named_sheet::ObjectReferences;
+pub(crate) use revisions::Revisions;
 
 /// The objects of a workbook in the order of their keys, so that every peer has
 /// them in the same order.
@@ -30,10 +34,12 @@ pub struct Objects {
     /// In the order of scope and type, none of them empty.
     lists: Vec<ObjectList>,
     by_named_sheet: ObjectsByNamedSheet,
+    revisions: Revisions<(ObjectScope, ObjectType)>,
 }
 
 impl PartialEq for Objects {
-    /// `by_named_sheet` says nothing that the objects don't.
+    /// `by_named_sheet` says nothing that the objects don't, and two ways to the same
+    /// objects can have other revisions.
     fn eq(&self, other: &Self) -> bool {
         self.lists == other.lists
     }
@@ -52,10 +58,36 @@ struct ObjectList {
     by_name: IdsByName,
 }
 
+/// None for an object of the workbook.
+#[must_use]
+pub fn cells_of_object(key: &ObjectKey, object: &DocumentObject) -> Vec<SheetArea> {
+    let mut cells = Vec::new();
+    if let ObjectScope::Sheet(sheet_id) = &key.scope {
+        for_each_area(object, &mut |area| {
+            cells.push(SheetArea {
+                sheet_id: sheet_id.clone(),
+                area,
+            });
+        });
+    }
+    cells
+}
+
 impl Objects {
     #[must_use]
     pub fn object(&self, key: &ObjectKey) -> Option<&DocumentObject> {
         self.shared(key).map(|object| &**object)
+    }
+
+    /// These objects as they are now. One that isn't there goes.
+    #[must_use]
+    pub fn as_changes(&self, keys: BTreeSet<ObjectKey>) -> ObjectChanges {
+        let mut changes = ObjectChanges::default();
+        for key in keys {
+            let object = self.shared(&key).cloned();
+            changes.push(key, object);
+        }
+        changes
     }
 
     pub(crate) fn shared(&self, key: &ObjectKey) -> Option<&SharedObject> {
@@ -119,6 +151,12 @@ impl Objects {
         concerned
     }
 
+    /// Another number whenever an object of this type has changed there.
+    #[must_use]
+    pub fn revision(&self, scope: &ObjectScope, object_type: ObjectType) -> u64 {
+        self.revisions.of(&(scope.clone(), object_type))
+    }
+
     pub(crate) fn count(&self, scope: &ObjectScope, object_type: ObjectType) -> usize {
         self.list(scope, object_type)
             .map_or(0, |list| list.objects.len())
@@ -135,12 +173,12 @@ impl Objects {
     pub(crate) fn named<'n>(
         &'n self,
         object_types: &'n [ObjectType],
-        folded_name: &'n str,
+        name: &'n NameKey,
     ) -> impl Iterator<Item = ObjectKey> + 'n {
         let of_types = move |list: &&ObjectList| object_types.contains(&list.object_type);
 
         self.lists.iter().filter(of_types).flat_map(move |list| {
-            list.by_name.ids(folded_name).map(|id| ObjectKey {
+            list.by_name.ids(name).map(|id| ObjectKey {
                 scope: list.scope.clone(),
                 object_type: list.object_type,
                 id: id.clone(),
@@ -219,6 +257,16 @@ impl Objects {
             .flat_map(|list| list.objects.iter().map(|object| (&list.scope, &**object)))
     }
 
+    pub(crate) fn shared_of_type(
+        &self,
+        object_type: ObjectType,
+    ) -> impl Iterator<Item = (&ObjectScope, &SharedObject)> {
+        let lists = self.lists.iter();
+        lists
+            .filter(move |list| list.object_type == object_type)
+            .flat_map(|list| list.objects.iter().map(|object| (&list.scope, object)))
+    }
+
     /// Makes the changes without a check, and returns the changed objects as
     /// they were before.
     pub(crate) fn apply(&mut self, mut changes: ObjectChanges) -> ObjectChanges {
@@ -232,6 +280,7 @@ impl Objects {
             let (of_one_list, others) = rest.split_at_mut(count);
             rest = others;
 
+            self.revisions.raise(&(scope.clone(), object_type));
             let place = match self.place(&scope, object_type) {
                 Ok(place) => place,
                 Err(place) => {
@@ -258,7 +307,9 @@ impl Objects {
         for list in &mut self.lists {
             let concerned = list.concerned_by(&[edit.sheet_id()], &self.by_named_sheet);
             if list.shift(edit, &concerned) {
-                changed.push((list.scope.clone(), list.object_type));
+                let shifted = (list.scope.clone(), list.object_type);
+                self.revisions.raise(&shifted);
+                changed.push(shifted);
             }
         }
 
@@ -307,12 +358,13 @@ impl ObjectList {
     fn concerned_by(&self, sheet_ids: &[&SheetId], by_sheet: &ObjectsByNamedSheet) -> Concerned {
         let is_edited =
             matches!(&self.scope, ObjectScope::Sheet(sheet_id) if sheet_ids.contains(&sheet_id));
-        if is_edited || !is_found_by_sheet(self.object_type) {
+        if is_edited {
             return Concerned::All;
         }
-
-        if !can_name_sheets(self.object_type) {
-            return Concerned::At(Vec::new());
+        match self.object_type.moved_by() {
+            MovedBy::AnySheet => return Concerned::All,
+            MovedBy::ItsOwnSheet => return Concerned::At(Vec::new()),
+            MovedBy::NamedSheets => {}
         }
 
         // Taking back a refused edit doesn't read the formulas first.

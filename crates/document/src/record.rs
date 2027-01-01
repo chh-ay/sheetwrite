@@ -5,19 +5,36 @@
 //! The first fault is kept and checked at the end. An early return at each
 //! field made the WebAssembly code of all objects more than twice as large.
 
+mod by_id;
 mod choice;
+mod list_order;
 mod numbers;
+mod patch;
 mod positions;
 mod shapes;
 #[cfg(test)]
 mod typescript;
 
+pub use by_id::ById;
+pub use by_id::ByIdChange;
+pub use by_id::ByIdPatch;
+pub use by_id::Keyed;
 pub(crate) use choice::choice;
 pub(crate) use choice::Choice;
+pub use list_order::ListOrder;
 pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;
 pub(crate) use numbers::write_whole_number;
+pub(crate) use patch::are_all_fields;
+pub(crate) use patch::change_between;
+pub(crate) use patch::read_onto;
+pub(crate) use patch::ChangedByField;
+pub use patch::ChangedFields;
+pub(crate) use patch::EntryChange;
+pub use patch::EntryKeys;
+pub use patch::FieldChange;
+pub(crate) use patch::ReadFields;
 pub(crate) use shapes::checked_list;
 pub(crate) use shapes::checked_text;
 pub(crate) use shapes::one_of;
@@ -110,6 +127,28 @@ pub trait Record: Sized {
         false
     }
 
+    /// Reads what a patch says of this field. A list by key gets the changes of its
+    /// entries; anything else is replaced.
+    fn read_change(&self, input: &mut Input<'_, '_>) -> (Self, FieldChange) {
+        (Self::read(input), FieldChange::Whole)
+    }
+
+    /// What a patch has to name so that it makes this value of the other one, which is not
+    /// the same.
+    fn change_from(&self, _other: &Self) -> FieldChange {
+        FieldChange::Whole
+    }
+
+    /// With the entries of these keys as they are in `source`, or without them if they
+    /// aren't there. Only a key that the patch adds brings in an entry that this list lacks.
+    /// `None` for too many entries.
+    fn with_entries_of(&self, source: &Self, _keys: &EntryKeys) -> Option<Self>
+    where
+        Self: Clone,
+    {
+        Some(source.clone())
+    }
+
     /// Its type in TypeScript. The types that it is made of are declared in `types`.
     #[cfg(test)]
     fn typescript(_types: &mut TypeScript) -> String {
@@ -131,8 +170,16 @@ pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
     from_json_with(text, OnDemandCode::Loaded)
 }
 
-/// [`from_json`] in a browser, where the code for some objects can be missing.
+/// [`from_json`] where the code for some objects may not be loaded yet.
 pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, RecordError> {
+    read_with(text, code, T::read)
+}
+
+pub(crate) fn read_with<T>(
+    text: &str,
+    code: OnDemandCode,
+    read: impl FnOnce(&mut Input<'_, '_>) -> T,
+) -> Result<T, RecordError> {
     let mut whole = JsonReader::new(text.as_bytes());
     if whole.skip().and_then(|()| whole.end()).is_err() {
         return Err(RecordError::NotJson);
@@ -142,7 +189,7 @@ pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, Re
         first: Cell::new(None),
         code,
     };
-    let value = T::read(&mut Input {
+    let value = read(&mut Input {
         json: JsonReader::new(text.as_bytes()),
         path: Path {
             parent: None,
@@ -335,6 +382,13 @@ impl<'a> Input<'a, '_> {
         None
     }
 
+    /// The text of an object that is read later.
+    pub(crate) fn raw_object(&mut self) -> Box<str> {
+        let is_object = self.kind() == Some(JsonKind::Object);
+        let raw = self.json.raw().ok().filter(|_| is_object);
+        Box::from(self.checked(raw, || "{}"))
+    }
+
     pub(crate) fn kind(&mut self) -> Option<JsonKind> {
         self.json.kind().ok()
     }
@@ -468,13 +522,21 @@ pub(crate) fn write_list<'r, T: Record + 'r>(
     out: &mut String,
     entries: impl IntoIterator<Item = &'r T>,
 ) {
+    write_list_with(out, entries, Record::write);
+}
+
+pub(crate) fn write_list_with<T>(
+    out: &mut String,
+    entries: impl IntoIterator<Item = T>,
+    write: impl Fn(T, &mut String),
+) {
     out.push('[');
     for (position, entry) in entries.into_iter().enumerate() {
         if position > 0 {
             out.push(',');
         }
 
-        entry.write(out);
+        write(entry, out);
     }
 
     out.push(']');
@@ -537,6 +599,19 @@ impl<'a, 'f> Fields<'a, 'f> {
 
     pub(crate) fn field<T: Record>(&self, name: &'static str) -> T {
         T::read(&mut self.input_of(name, T::CAN_BE_LEFT_OUT))
+    }
+
+    /// The field after a patch, and what the patch changes in it.
+    pub(crate) fn changed<T: Record + Clone>(
+        &self,
+        name: &'static str,
+        before: &T,
+    ) -> (T, FieldChange) {
+        if !self.has(name) {
+            return (before.clone(), FieldChange::Nothing);
+        }
+
+        before.read_change(&mut self.input_of(name, T::CAN_BE_LEFT_OUT))
     }
 
     /// For a value that is only read. It can't be left out.
@@ -752,6 +827,48 @@ impl<T: Record> Record for Option<T> {
 }
 
 macro_rules! record {
+    ($(#[$attribute:meta])* $record:ident changed by field {
+        $($(#[$field_attribute:meta])* $field:ident: $type:ty = $name:literal),* $(,)?
+    }) => {
+        $crate::record::record! {
+            $(#[$attribute])*
+            $record {
+                $($(#[$field_attribute])* $field: $type = $name),*
+            }
+        }
+
+        impl $crate::record::ChangedByField for $record {
+            const FIELDS: &'static [&'static str] = &[$($name),*];
+
+            fn with_read_fields(
+                &self,
+                fields: &$crate::record::Fields<'_, '_>,
+            ) -> $crate::record::ReadFields<Self> {
+                $(let $field = fields.changed($name, &self.$field);)*
+
+                $crate::record::ReadFields {
+                    fields: $crate::record::ChangedFields::new(vec![$($field.1),*]),
+                    record: Self { $($field: $field.0),* },
+                }
+            }
+
+            fn with_fields_of(
+                &self,
+                other: &Self,
+                fields: &$crate::record::ChangedFields,
+            ) -> Option<Self> {
+                let mut values = fields.values();
+                Some(Self { $($field: values.next(&self.$field, &other.$field)?),* })
+            }
+
+            fn fields_unlike(&self, other: &Self) -> $crate::record::ChangedFields {
+                $crate::record::ChangedFields::new(vec![
+                    $($crate::record::change_between(&self.$field, &other.$field)),*
+                ])
+            }
+        }
+    };
+
     ($(#[$attribute:meta])* $record:ident {
         $($(#[$field_attribute:meta])* $field:ident: $type:ty = $name:literal),* $(,)?
     }) => {

@@ -304,7 +304,7 @@ import {
   visibleSheetNeighbor,
 } from "./ranges.js";
 import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
-import { type MovedRestores, NO_RESTORES, SheetObjects } from "./sheet-objects.js";
+import { type MovedRestores, NO_RESTORES, SheetObjects } from "./sheet-objects.slop.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
@@ -567,7 +567,7 @@ const REFUSED_ENGINE = "The engine refused this operation.";
 
 /** By the code of `crates/document/src/object/refusal.rs`; any other object is a merge. */
 const REFUSED_BY_TABLE: Readonly<Record<string, string>> = {
-  "tears-table": REFUSED_IN_TABLE,
+  "splits-table": REFUSED_IN_TABLE,
   "overlaps-table": REFUSED_IN_TABLE,
   "overlaps-merge": REFUSED_MERGE_IN_TABLE,
   "removes-table-header": REFUSED_HEADER,
@@ -743,6 +743,7 @@ export class StoreDataEngine {
       () => this.wasm,
       this.sheets,
       () => this.by_peer,
+      (sheet) => this.window_reader.slop_conditional_formats_moved(sheet),
     );
     this.filled = new FilledCells(
       () => this.wasm,
@@ -2427,6 +2428,18 @@ export class StoreDataEngine {
    */
   private commit_engine_sources(): void {
     this.recalculated_rect_count = this.wasm.commitSources(this.keeps_spill_holders);
+    for (const problem of this.slop_read_repaired_tables()) {
+      this.loadProblems.tell(problem);
+    }
+  }
+
+  // Really wanted: the grid asks `Workbook` for a sheet's tables and keeps none itself.
+  private slop_read_repaired_tables(): readonly Problem[] {
+    const problems = this.objects.slop_take_repaired();
+    if (problems === undefined) return [];
+
+    this.refresh_named_formulas();
+    return problems;
   }
 
   /** Keep one bounded engine report per commit only while charts are observed. */
@@ -5561,6 +5574,8 @@ export class StoreDataEngine {
     if (cells) {
       // The snapshot has none. This also calculates, once.
       fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
+      // The import report names what it corrected.
+      this.slop_read_repaired_tables();
       for (const { id } of snapshot.sheets) this.window_reader.conditionalRulesChanged(id);
     } else {
       this.write_snapshot_cells(snapshot);

@@ -18,6 +18,13 @@ pub(super) fn sheet_of(
             .at(address.clone())
     })?;
 
+    sheet_called(workbook, name).map_err(|problem| Box::new(problem.at(address.clone())))
+}
+
+pub(super) fn sheet_called(
+    workbook: &dyn EditedWorkbook,
+    name: &str,
+) -> Result<EditedSheet, Refusal> {
     workbook.sheet(name).map_err(|reason| {
         let problem = match reason {
             NoCells::NoSuchSheet => {
@@ -30,7 +37,7 @@ pub(super) fn sheet_of(
                     .with_hint("Add rows to its data source first.")
             }
         };
-        Box::new(problem.at(address.clone()))
+        Box::new(problem)
     })
 }
 

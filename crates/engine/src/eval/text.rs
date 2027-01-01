@@ -495,6 +495,37 @@ fn code_point_byte_offset(text: &str, index: usize) -> Option<usize> {
     (seen == index).then_some(text.len())
 }
 
+/// What FIND or SEARCH looks for.
+#[derive(Debug)]
+pub(crate) enum SearchedText {
+    Exact(Box<str>),
+    /// For SEARCH, which knows wildcards and ignores the case.
+    Pattern(Wildcard),
+}
+
+impl SearchedText {
+    /// Excel's SEARCH refuses long text to find, which FIND takes.
+    pub(crate) fn new(text: &str, case_sensitive: bool) -> Result<Self, FormulaError> {
+        if case_sensitive {
+            Ok(Self::Exact(text.into()))
+        } else if is_long_text(text) {
+            Err(FormulaError::Value)
+        } else {
+            Wildcard::parse_lookup(text).map(Self::Pattern)
+        }
+    }
+
+    /// The byte offset of the first place at or after `start`. SEARCH finds nothing past the
+    /// last character, where FIND finds "".
+    pub(crate) fn find_in(&self, text: &str, start: usize) -> Option<usize> {
+        match self {
+            Self::Exact(exact) => text[start..].find(&**exact).map(|offset| start + offset),
+            Self::Pattern(_) if start == text.len() => None,
+            Self::Pattern(pattern) => pattern.find(text, start),
+        }
+    }
+}
+
 fn find_search(values: &FuncAccumulator, case_sensitive: bool) -> Value {
     if let Err(error) = require_arity(values, 2, 3) {
         return Value::Error(error);
@@ -521,20 +552,9 @@ fn find_search(values: &FuncAccumulator, case_sensitive: bool) -> Value {
     let Some(start_byte) = code_point_byte_offset(&haystack_text, start) else {
         return Value::Error(FormulaError::Value);
     };
-    let found = if case_sensitive {
-        haystack_text[start_byte..]
-            .find(&*needle_text)
-            .map(|offset| start_byte + offset)
-    } else {
-        // Excel's SEARCH refuses long text to find, which FIND takes, and a
-        // start past the last character, where FIND finds "".
-        if is_long_text(&needle_text) || start_byte == haystack_text.len() {
-            return Value::Error(FormulaError::Value);
-        }
-        match Wildcard::parse_lookup(&needle_text) {
-            Ok(pattern) => pattern.find(&haystack_text, start_byte),
-            Err(error) => return Value::Error(error),
-        }
+    let found = match SearchedText::new(&needle_text, case_sensitive) {
+        Ok(searched) => searched.find_in(&haystack_text, start_byte),
+        Err(error) => return Value::Error(error),
     };
     found.map_or(Value::Error(FormulaError::Value), |offset| {
         let position = start + haystack_text[start_byte..offset].chars().count() + 1;

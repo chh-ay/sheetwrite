@@ -4,8 +4,8 @@
 use super::moved_formulas::pieces_after_move;
 use super::{refusal_of, Document};
 use crate::formula::FormulaReferences;
-use crate::ids::ObjectScope;
-use crate::moved_cells::{MadeBy, MovedCells};
+use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::MovedCells;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
@@ -53,10 +53,7 @@ pub(super) fn follow_family(
         }
     }
 
-    // An undo writes its rules as they were, so none of them may have the cells of another one.
-    if !matches!(moved.maker(), MadeBy::Undo) {
-        document.join_equal_rules(&mut changes, formulas);
-    }
+    document.join_equal_rules(&mut changes, moved.maker(), formulas);
     Ok(changes)
 }
 
@@ -75,7 +72,6 @@ impl Document {
         }
     }
 
-    /// The lowest number that is free, so every peer makes the same id.
     fn add_with_free_id(
         &self,
         changes: &mut ObjectChanges,
@@ -83,18 +79,16 @@ impl Document {
         added: DocumentObject,
     ) {
         let mut object = added;
-        let mut key = ObjectKey::of(&object, scope);
-        let own_id = key.id.clone();
+        let own_key = ObjectKey::of(&object, scope);
+        let with_id = |id: &ObjectId| ObjectKey {
+            id: id.clone(),
+            ..own_key.clone()
+        };
+        let is_taken = |id: &ObjectId| self.object_after(changes, &with_id(id)).is_some();
+        let id = own_key.id.clone().first_free(is_taken);
+        let key = with_id(&id);
 
-        for number in 2.. {
-            if self.object_after(changes, &key).is_none() {
-                break;
-            }
-
-            key.id = own_id.with_number(number);
-            object.set_id(key.id.clone());
-        }
-
+        object.set_id(id);
         changes.insert(key, Some(object.into()));
     }
 }

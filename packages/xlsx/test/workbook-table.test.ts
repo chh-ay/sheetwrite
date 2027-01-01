@@ -296,6 +296,38 @@ describe("native XLSX workbook tables", () => {
     },
   );
 
+  // Excel 16.0 (build 20625) takes all of these, and changes none.
+  it.each([
+    "ទំនិញ",
+    "ខ្មែរ",
+    "ราคา",
+    "ที่",
+    "मूल्य",
+    "سِعْر",
+    "gia\u0301",
+    "gi\u00E1",
+    "😀",
+    "a€b",
+    "\u0E35a",
+    "→",
+    "½",
+  ])("opens, calculates and saves a table called %s", async (name) => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const file = native_table_package(
+      `<table xmlns="${TRANSITIONAL_MAIN}" id="1" name="${name}" displayName="${name}" ref="A1:A3"><tableColumns count="1"><tableColumn id="1" name="តម្លៃ"/></tableColumns></table>`,
+      {
+        rows: `<row r="1"><c r="A1" t="inlineStr"><is><t>តម្លៃ</t></is></c><c r="C1"><f>SUM(${name}[តម្លៃ])</f><v>0</v></c></row><row r="2"><c r="A2"><v>3</v></c></row><row r="3"><c r="A3"><v>4</v></c></row>`,
+      },
+    );
+    const opened = await backend.fromXlsxWorkbook(file, { onWarning: on_warning });
+    const saved = await backend.toXlsxWorkbook(opened, { onWarning: on_warning });
+
+    expect(warnings).toEqual([]);
+    expect(partText(saved, TABLE_PART)).toContain(`displayName="${name}"`);
+    const cells = partText(saved, "xl/worksheets/sheet1.xml");
+    expect(cells).toContain(`SUM(${name}[តម្លៃ])</f><v>7</v>`);
+  });
+
   it("keeps Excel autofilters that carry revision uid attributes", async () => {
     const { table, warnings } = await reimported(
       rule_table(
@@ -572,7 +604,7 @@ describe("native XLSX workbook tables", () => {
   it("reads back a totals-row text longer than a name may be", async () => {
     const text = "n".repeat(300);
     const { table, warnings } = await reimported(rule_table("", "", ` totalsRowLabel="${text}"`), {
-      rows: `<row r="4"><c r="A4" t="inlineStr"><is><t>${text}</t></is></c></row>`,
+      rows: `<row r="1"><c r="A1" t="inlineStr"><is><t>Amount</t></is></c></row><row r="4"><c r="A4" t="inlineStr"><is><t>${text}</t></is></c></row>`,
     });
     expect(table?.columns[0]?.totalsRowLabel).toBe(text);
     expect(warnings).toEqual([]);
@@ -666,6 +698,7 @@ describe("native XLSX workbook tables", () => {
     );
   });
 
+  // The engine leaves such a table out. Only the grid of 0.8 still reads tables by itself.
   it("refuses a table that has the name of a defined name, as Excel does", async () => {
     const imported = backend.fromXlsxWorkbook(
       native_table_package(
@@ -677,6 +710,6 @@ describe("native XLSX workbook tables", () => {
       ),
     );
 
-    await expect(imported).rejects.toThrow("its name is taken in xl/tables/table1.xml");
+    await expect(imported).rejects.toThrow("Sales, because a table has the same name");
   });
 });

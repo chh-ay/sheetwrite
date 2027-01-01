@@ -29,15 +29,15 @@ pub(in crate::eval) fn collect_affected_formulas(
 /// The formulas that Excel calculates whenever it calculates, which a file
 /// marks `ca="1"`: every volatile formula, every member of a circular
 /// reference, every formula whose spill something blocks, and every formula
-/// that reads one of them, directly or through other formulas.
+/// that reads one of them, directly or through other formulas and the cells
+/// that they fill.
 pub(crate) fn always_calculated_formulas(
     sheets: &[SheetData],
     slots: &FormulaStore,
     index: &DepIndex,
+    in_loops: impl Iterator<Item = FormulaId>,
 ) -> FormulaWork {
-    let formulas: Vec<FormulaId> = sheets.iter().flat_map(|data| data.formulas.ids()).collect();
-    let components = circular_components(slots, index, &formulas, &formulas, None);
-    let mut seeds: Vec<AbsCellKey> = Vec::new();
+    let mut seeds: Vec<AbsCellKey> = in_loops.filter_map(|id| slots.location(id)).collect();
     for (sheet, data) in SheetHandle::enumerate(sheets.iter()) {
         if data.formulas.has_volatile() {
             let volatile = data.formulas.volatile_keys(slots);
@@ -47,17 +47,12 @@ pub(crate) fn always_calculated_formulas(
         let blocked = data.spill.blocked_ranges();
         seeds.extend(blocked.map(|range| AbsCellKey::from_local(sheet, range.anchor)));
     }
-    for (members, circular) in components.iter() {
-        if circular {
-            seeds.extend_from_slice(members);
-        }
-    }
     with_group_marks(index, |fired| {
         let mut walk = DirtyWalk::new(sheets, slots, index, fired);
         for &seed in &seeds {
             walk.select_cell(seed);
         }
-        walk.follow_readers(FilledCells::Ignored);
+        walk.follow_readers(FilledCells::Followed);
         walk.affected
     })
 }
@@ -77,6 +72,36 @@ pub(crate) fn all_readers(
         }
         walk.follow_readers(FilledCells::Followed);
         walk.affected
+    })
+}
+
+/// `first` with everything that rests on it, through other formulas and the cells that
+/// their spills fill, if one of `spills` is among it. Visits each formula once.
+/// `choosers_of` gives the formulas that OFFSET or INDIRECT led to what a formula shows,
+/// because no written reference tells that.
+pub(in crate::eval) fn what_leads_to_a_spill(
+    sheets: &[SheetData],
+    slots: &FormulaStore,
+    index: &DepIndex,
+    first: FormulaWork,
+    spills: &FormulaWork,
+    choosers_of: &mut dyn FnMut(FormulaId) -> Vec<FormulaId>,
+) -> Option<FormulaWork> {
+    with_group_marks(index, |fired| {
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
+        walk.affected = first;
+        let mut reaches_one = false;
+        let mut cursor = 0;
+        while let Some(id) = walk.affected.id_at(cursor) {
+            cursor += 1;
+            reaches_one |= spills.contains(id);
+            if let Some(formula) = slots.location(id) {
+                walk.readers(formula);
+                walk.readers_of_filled_cells(formula);
+                walk.affected.extend(choosers_of(id));
+            }
+        }
+        reaches_one.then_some(walk.affected)
     })
 }
 
@@ -133,17 +158,64 @@ impl<'a> DirtyWalk<'a> {
         }
     }
 
+    /// Looks the cells up one by one, until going through all that is read costs less.
     fn readers_of_filled_cells(&mut self, formula: AbsCellKey) {
+        // Looking up one cell took about 60 ns, and passing one source 1 to 2 ns.
+        const SOURCES_PER_CELL: usize = 32;
         let sheet = self.sheets.get(formula.sheet.index());
         let Some(spill) = sheet.and_then(|data| data.spill.installed(formula.local())) else {
             return;
         };
 
+        let filled = DirtyRect {
+            row_start: spill.anchor.0,
+            col_start: spill.anchor.1,
+            row_end: spill.row_end,
+            col_end: spill.col_end,
+        };
+        let sources = self.index.exact_sources + self.index.range_groups.len();
         let columns = spill.anchor.1..=spill.col_end;
         let cells = (spill.anchor.0..=spill.row_end)
             .flat_map(|row| columns.clone().map(move |column| (row, column)));
+        let mut passed = 0;
         for cell in cells {
+            if passed > sources {
+                self.readers_in(formula.sheet, &|area| filled.intersects(area));
+                return;
+            }
             self.readers(AbsCellKey::from_local(formula.sheet, cell));
+            // Every range over the cell is passed again for the next one.
+            passed += SOURCES_PER_CELL + self.range_matches.len();
+        }
+    }
+
+    /// Selects the readers of every cell and range of `sheet` that `is_in` holds, by
+    /// going through all that are read.
+    fn readers_in(&mut self, sheet: SheetHandle, is_in: &dyn Fn(DirtyRect) -> bool) {
+        let index = self.index;
+        for (cell, readers) in index.exact_sources_of(sheet) {
+            let (row, column) = cell.local();
+            if is_in(DirtyRect {
+                row_start: row,
+                col_start: column,
+                row_end: row,
+                col_end: column,
+            }) {
+                self.select_readers(readers);
+            }
+        }
+        for (group, entry) in index.range_groups.iter().enumerate() {
+            let range = entry.range;
+            if range.sheet == sheet
+                && is_in(DirtyRect {
+                    row_start: range.row_start,
+                    col_start: range.col_start,
+                    row_end: range.row_end,
+                    col_end: range.col_end,
+                })
+            {
+                self.fire_group(group);
+            }
         }
     }
 
@@ -275,26 +347,10 @@ impl<'a> DirtyWalk<'a> {
         for cell in sheet.formulas.keys().filter(|&cell| contains(cell)) {
             self.select_cell(AbsCellKey::from_local(seed, cell));
         }
-        for (cell, readers) in index.exact_sources_of(seed) {
-            if contains(cell.local()) {
-                self.select_readers(readers);
-            }
-        }
-        for (group, entry) in index.range_groups.iter().enumerate() {
-            let range = entry.range;
-            if range.sheet == seed
-                && rects.iter().filter(|rect| !is_small(rect)).any(|rect| {
-                    rect.intersects(DirtyRect {
-                        row_start: range.row_start,
-                        col_start: range.col_start,
-                        row_end: range.row_end,
-                        col_end: range.col_end,
-                    })
-                })
-            {
-                self.fire_group(group);
-            }
-        }
+        self.readers_in(seed, &|area| {
+            let mut large = rects.iter().filter(|rect| !is_small(rect));
+            large.any(|rect| rect.intersects(area))
+        });
     }
 }
 

@@ -56,6 +56,23 @@ fn iterative_calculation_matches_closed_forms_for_interest_and_newton_steps() {
     assert_close(number(&store, sheet, 1, 0), 2f64.sqrt());
 }
 
+/// An edit calculates the loop of D1 and E1 again. A1 reads it, and counts on.
+#[test]
+fn a_counter_beside_a_loop_through_a_spill_goes_on_counting() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 8);
+    assert!(store.set_iterative_calculation(true, 10, EXCEL_MAX_CHANGE));
+    store.set_formula(sheet, 0, 3, "=SEQUENCE(2,1,E2+F1*0,0)", 0);
+    store.set_formula(sheet, 0, 4, "=SEQUENCE(2,1,D2,0)", 0);
+    store.set_formula(sheet, 0, 0, "=A1+1+0*D2", 0);
+    store.commit_sources();
+    assert_close(number(&store, sheet, 0, 0), 10.0);
+
+    store.set_number(sheet, 0, 5, 1.0, 0);
+    store.commit_sources();
+    assert_close(number(&store, sheet, 0, 0), 20.0);
+}
+
 #[test]
 fn iterative_calculation_keeps_the_last_values_of_a_cycle_that_does_not_converge() {
     let mut store = CellStore::new();

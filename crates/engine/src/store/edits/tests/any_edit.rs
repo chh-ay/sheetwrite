@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use sheetwrite_document::{
-    edits_from_json, BlockCells, CellChange, EditOptions, EditStatus, OnRefusedCell, ProblemCode,
-    SheetId, UndoOptions,
+    edits_from_json, BlockCells, CellChange, EditOptions, EditStatus, NewIds, OnRefusedCell,
+    ProblemCode, SheetId, UndoOptions,
 };
 
 use super::locks::{protect, protect_as};
@@ -16,6 +16,7 @@ use crate::store::CellStore;
 use crate::workbook::Workbook;
 
 const ROUNDS: u32 = 150;
+const QUERY_SOURCE: &str = r#""source":{"host":{"sourceId":"form","columns":[{"id":"a","name":"A","type":"text"}]}},"steps":[]"#;
 const COLUMNS: [&str; 8] = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
 struct Random(u32);
@@ -85,6 +86,7 @@ impl Random {
         ])
     }
 
+    #[expect(clippy::too_many_lines, reason = "one table of sample edits")]
     fn edit(&mut self, action: &str) -> String {
         let (area, other, cell) = (self.area(), self.area(), self.cell());
         let style = self.style();
@@ -140,6 +142,53 @@ impl Random {
                 let key = r#"{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}"#;
                 format!(r#""target":"Data!A{first}:D{last}","keys":[{key}]"#)
             }
+            "mergeCells" => format!(r#""target":"{area}""#),
+            "setObject" => {
+                let cells = area.trim_start_matches("Data!");
+                let object = match self.below(5) {
+                    0 => r#""type":"note","object":{"cell":"B9","text":"new"}"#.to_owned(),
+                    1 => format!(
+                        r#""type":"link","object":{{"areas":["{cells}"],"target":{{"web":"https://example.com/"}}}}"#
+                    ),
+                    2 => format!(
+                        r#""type":"validationRule","object":{{"areas":["{cells}"],"condition":{{"formula":"=A1>1"}},"alert":{{"style":"stop"}}}}"#
+                    ),
+                    3 => format!(
+                        r#""type":"conditionalFormat","object":{{"areas":["{cells}"],"priority":1,"condition":{{"formula":"=A1>1"}},"style":{{}}}}"#
+                    ),
+                    _ => {
+                        r#""type":"protectedRange","id":"r1","object":{"areas":["A9"]}"#.to_owned()
+                    }
+                };
+                format!(r#""sheetName":"Data",{object}"#)
+            }
+            "removeObject" => {
+                let named = self.one_of(&[
+                    r#""type":"note","id":"n1""#,
+                    r#""type":"protectedRange","id":"r1""#,
+                ]);
+                format!(r#""sheetName":"Data",{named}"#)
+            }
+            "setQueryResult" => {
+                let id = self.one_of(&["q1", "q2"]);
+                format!(
+                    r#""id":"{id}","definitions":[{{"id":"{id}","object":{{"name":"{id} rows",{QUERY_SOURCE}}}}}],"columnNames":["A"],"rows":[["x"],["y"]]"#
+                )
+            }
+            "createTable" => {
+                let cells = self.one_of(&["A8:B10", "A5:B8", "A1:B4"]);
+                format!(r#""target":"Data!{cells}","hasHeaderRow":true,"name":"New""#)
+            }
+            "tableToCells" => r#""name":"Sales""#.to_owned(),
+            "resizeTable" => {
+                let columns = self.one_of(&["D2:E", "F8:G"]);
+                let last = self.below(4) + 9;
+                format!(r#""name":"Sales","target":"Data!{columns}{last}""#)
+            }
+            "setTableRows" => {
+                let rows = self.one_of(&[r#""totals":true"#, r#""header":false"#]);
+                format!(r#""name":"Sales",{rows}"#)
+            }
             _ => String::new(),
         };
         let separator = if fields.is_empty() { "" } else { "," };
@@ -172,7 +221,26 @@ fn locked_workbook(kind: &str) -> CellStore {
         store.set_string(status, row, 0, "Done", 0);
         store.set_string(0, row, 7, "Done", 0);
     }
+    for (column, header) in [(5, "Item"), (6, "Amount")] {
+        store.set_string(0, 7, column, header, 0);
+    }
     store.commit_sources();
+    put(
+        &mut store,
+        &[
+            ("note", r#"{"id":"n1","cell":"E9","text":"old"}"#),
+            (
+                "table",
+                r#"{"id":"t1","name":"Sales","area":"F8:G9","columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Amount"}]}"#,
+            ),
+        ],
+    );
+    for (id, first) in [("q1", "B2"), ("q2", "F2")] {
+        let answer = store.change_objects(&format!(
+            r#"[{{"type":"savedQuery","put":{{"id":"{id}","name":"{id} rows",{QUERY_SOURCE},"output":{{"tableId":"{id}t","tableName":"Rows_{id}","startCell":{{"sheetId":"s1","cell":"{first}"}}}}}}}}]"#
+        ));
+        assert!(!answer.contains("\"code\""), "{answer}");
+    }
     lock(&mut store, kind);
     store
 }
@@ -328,13 +396,19 @@ impl State {
 }
 
 /// These leave every cell in its place.
-const IN_PLACE: [&str; 6] = [
+const IN_PLACE: [&str; 12] = [
     "writeCells",
     "enterText",
     "setCellStyle",
     "clearCells",
     "copyCells",
     "fillCells",
+    "mergeCells",
+    "setObject",
+    "removeObject",
+    "createTable",
+    "tableToCells",
+    "resizeTable",
 ];
 
 /// Somebody else, whom no lock stops, says that all rows are done.
@@ -351,7 +425,7 @@ fn lock_all_rows(workbook: &mut Workbook, kind: &str) {
 
 /// What an edit did wrong, `None` if it changed nothing.
 fn faults(kind: &str, action: &str, edit: &str) -> Option<Vec<String>> {
-    let mut workbook = Workbook::new(locked_workbook(kind));
+    let mut workbook = Workbook::new(locked_workbook(kind), NewIds::new(1));
     let before = State::of(&mut workbook);
     let edits = edits_from_json(&format!("[{edit}]")).unwrap();
     if workbook.edit(edits, &EditOptions::default()).status != EditStatus::Changed {

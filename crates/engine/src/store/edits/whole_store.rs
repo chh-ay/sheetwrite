@@ -12,7 +12,7 @@ use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 
 /// One line for each thing, so that a failed comparison shows what differs.
-pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
+pub(crate) fn whole_store(store: &CellStore) -> Vec<String> {
     let CellStore {
         sheets,
         tabs,
@@ -23,7 +23,7 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         formula_results: _,   // only during a calculation
         recalculation: _,     // begins anew with each edit
         graph: _,             // compared by the edits made after it
-        conditional_rules: _, // no edit in steps changes them: their owner sends them
+        conditional_rules: _, // read from the document again
         custom_functions: _,  // likewise
         styles: _,            // an undo leaves the numbers of new styles, which no cell has then
         regex_patterns: _,    // compiled again when needed

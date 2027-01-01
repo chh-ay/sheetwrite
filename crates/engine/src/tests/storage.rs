@@ -64,7 +64,6 @@ fn edits_on_a_missing_sheet_or_outside_a_sheet_do_not_panic() {
         store.set_sheet_name(99, "missing", "Missing");
         store.mark_range_clean(99, 0, 1, 0, 1);
         store.set_bool(99, 0, 0, true, 0);
-        store.set_conditional_rules(99, &[], &[], &[], Vec::new(), &[], &[], Vec::new(), &[]);
         store.commit_sources();
     });
 }

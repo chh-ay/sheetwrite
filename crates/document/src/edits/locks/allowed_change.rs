@@ -2,22 +2,38 @@
 
 mod moves;
 mod undo;
+mod undone_objects;
 
 pub(in crate::edits) use moves::{CutLines, Judged};
 pub use undo::AllowedUndo;
 
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
+use crate::cell_block::builder::BlockError;
 use crate::cell_block::CellBlock;
-use crate::change::{BlockCells, CellChange, Change};
-use crate::edits::locks::closed_cells::{refused_content, refused_formats, Asked, FormatWish};
+use crate::change::{BlockCells, CellChange, Change, MoveChange, RespellFormula};
+use crate::document::without_cells::{without_cells, WithoutCells};
+use crate::document::DocumentChanges;
+use crate::edits::apply::Permissions;
+use crate::edits::locks::closed_cells::{
+    refused_content, refused_formats, refused_on_sheet, refused_range, Asked, FormatWish,
+};
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
-use crate::edits::workbook::{CalculatedCells, EditedWorkbook, ProtectedWorkbook};
+use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
+use crate::formula::FormulaReferences;
+use crate::ids::ObjectScope;
 use crate::moved_cells::MadeBy;
-use crate::problem::Problem;
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::patch::ObjectPatch;
+use crate::object::refusal::ObjectRefusal;
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::objects::for_each_area;
+use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
+use crate::sheet_protection::SheetAction;
 use crate::style_runs::StyleRuns;
 
 /// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
@@ -57,6 +73,293 @@ impl AllowedChange {
     #[must_use]
     pub fn into_change(self) -> Change {
         self.change
+    }
+
+    /// With its formulas as `respell` writes them, for names that the edit changes. The
+    /// cells stay the ones whose locks were asked.
+    ///
+    /// # Errors
+    ///
+    /// When there is no room for the texts.
+    pub fn with_formulas(mut self, respell: &RespellFormula<'_>) -> Result<Self, BlockError> {
+        if let Change::Cells(cells @ CellChange::Block { .. }) = &mut self.change {
+            cells.respell_formulas(respell)?;
+        }
+
+        Ok(self)
+    }
+}
+
+/// What an edit makes of one object.
+pub(in crate::edits) enum EditedObject {
+    New(DocumentObject),
+    Changed {
+        before: DocumentObject,
+        patch: ObjectPatch,
+    },
+    Removed(DocumentObject),
+}
+
+impl EditedObject {
+    pub(in crate::edits) fn object_type(&self) -> ObjectType {
+        match self {
+            Self::New(object) | Self::Removed(object) => object.object_type(),
+            Self::Changed { patch, .. } => patch.whole().object_type(),
+        }
+    }
+
+    const fn before(&self) -> Option<&DocumentObject> {
+        match self {
+            Self::New(_) => None,
+            Self::Changed { before, .. } | Self::Removed(before) => Some(before),
+        }
+    }
+
+    fn after(&self) -> Option<&DocumentObject> {
+        match self {
+            Self::New(object) => Some(object),
+            Self::Changed { patch, .. } => Some(patch.whole()),
+            Self::Removed(_) => None,
+        }
+    }
+
+    /// The cells that it is on before or after the edit.
+    fn areas(&self) -> Vec<Area> {
+        let mut areas = Vec::new();
+        if let Some(object) = self.before() {
+            for_each_area(object, &mut |area| areas.push(area));
+        }
+
+        let mut after = self.areas_after();
+        after.retain(|area| !areas.contains(area));
+        areas.append(&mut after);
+        areas
+    }
+
+    fn areas_after(&self) -> Vec<Area> {
+        let mut areas = Vec::new();
+        if let Some(object) = self.after() {
+            for_each_area(object, &mut |area| areas.push(area));
+        }
+        areas
+    }
+
+    /// What speaks against the edit.
+    fn problems(
+        &self,
+        sheet: Option<&EditedSheet>,
+        workbook: &dyn ProtectedWorkbook,
+        asked: &Asked<'_>,
+    ) -> Vec<Problem> {
+        let Some(locks) = locks_of(self.object_type()) else {
+            return vec![Problem::new(
+                ProblemCode::EditNotSupported,
+                "Objects of this type can't be edited here yet.",
+            )];
+        };
+        let refused = self.refused(locks, sheet, self.areas(), workbook, asked);
+        refused.into_iter().map(|cells| cells.problem).collect()
+    }
+
+    /// Why the caller may not change it on these cells. An object of the workbook has no
+    /// sheet, and nothing closes it.
+    fn refused(
+        &self,
+        locks: LocksOfObject,
+        sheet: Option<&EditedSheet>,
+        areas: Vec<Area>,
+        workbook: &dyn ProtectedWorkbook,
+        asked: &Asked<'_>,
+    ) -> Vec<RefusedCells> {
+        let Some(own_sheet) = sheet else {
+            return Vec::new();
+        };
+        let forbidden = locks
+            .action()
+            .and_then(|action| refused_on_sheet(own_sheet, action, workbook, asked));
+        if let Some(on_sheet) = forbidden {
+            return vec![on_sheet];
+        }
+
+        match locks {
+            LocksOfObject::ItsCells { of_cells, .. } => {
+                of_cells.refused(own_sheet, &areas, workbook, asked)
+            }
+            LocksOfObject::ItsPermission => {
+                let before = self.before().into_iter();
+                before
+                    .filter_map(|range| refused_range(range, &own_sheet.sheet_id, workbook, asked))
+                    .collect()
+            }
+            LocksOfObject::Sheet(_) | LocksOfObject::None => Vec::new(),
+        }
+    }
+
+    fn into_changes(self, scope: ObjectScope) -> DocumentChanges {
+        match self {
+            Self::New(object) => ObjectChanges::of_one(&scope, object).into(),
+            Self::Removed(object) => {
+                let key = ObjectKey::of(&object, &scope);
+                ObjectChanges::default().removing(vec![key]).into()
+            }
+            Self::Changed { patch, .. } => DocumentChanges {
+                patches: vec![patch],
+                ..DocumentChanges::default()
+            },
+        }
+    }
+}
+
+pub(in crate::edits) struct AllowedObject {
+    pub(in crate::edits) change: AllowedChange,
+    /// The cells that the object is on after the edit, if their content may change.
+    pub(in crate::edits) open: Vec<OpenCells>,
+}
+
+/// What an edit of an object asks.
+#[derive(Clone, Copy)]
+enum LocksOfObject {
+    /// One closed cell refuses it, before or after the edit. On a protected sheet, the
+    /// action has to be allowed, too.
+    ItsCells {
+        of_cells: AskedLocks,
+        action: Option<SheetAction>,
+    },
+    /// Its own permission, as it was before the edit.
+    ItsPermission,
+    /// Only whether a protected sheet allows it.
+    Sheet(SheetAction),
+    None,
+}
+
+impl LocksOfObject {
+    const fn action(self) -> Option<SheetAction> {
+        match self {
+            Self::ItsCells { action, .. } => action,
+            Self::Sheet(action) => Some(action),
+            Self::ItsPermission | Self::None => None,
+        }
+    }
+}
+
+/// Which locks of its cells count.
+#[derive(Clone, Copy)]
+enum AskedLocks {
+    Content,
+    Format,
+}
+
+impl AskedLocks {
+    fn refused(
+        self,
+        sheet: &EditedSheet,
+        areas: &[Area],
+        workbook: &dyn ProtectedWorkbook,
+        asked: &Asked<'_>,
+    ) -> Vec<RefusedCells> {
+        match self {
+            Self::Content => refused_content(sheet, areas, workbook, asked),
+            Self::Format => refused_formats(sheet, areas, workbook, asked, FormatWish::KeepsLocks),
+        }
+    }
+}
+
+/// `None` for the types that nobody has decided about yet. For a protected sheet as recorded
+/// in Excel with real keys. Clearing cells asks nothing here: a link then goes with their
+/// content.
+const fn locks_of(object_type: ObjectType) -> Option<LocksOfObject> {
+    let (of_cells, action) = match object_type {
+        ObjectType::Merge => (AskedLocks::Content, Some(SheetAction::MergeCells)),
+        ObjectType::Link => (AskedLocks::Content, Some(SheetAction::InsertLinks)),
+        ObjectType::ValidationRule => (AskedLocks::Content, Some(SheetAction::SetValidationRules)),
+        ObjectType::ConditionalFormat => (AskedLocks::Format, None),
+        ObjectType::Table => (AskedLocks::Content, Some(SheetAction::ChangeTables)),
+        ObjectType::ProtectedRange => return Some(LocksOfObject::ItsPermission),
+        ObjectType::Note => return Some(LocksOfObject::Sheet(SheetAction::EditObjects)),
+        ObjectType::DefinedName | ObjectType::SavedQuery => return Some(LocksOfObject::None),
+        ObjectType::SpillHolder
+        | ObjectType::NamedView
+        | ObjectType::Picture
+        | ObjectType::SparklineGroup
+        | ObjectType::Chart
+        | ObjectType::Slicer
+        | ObjectType::Timeline
+        | ObjectType::DashboardItem
+        | ObjectType::Relationship
+        | ObjectType::Measure
+        | ObjectType::CalculatedColumn
+        | ObjectType::DateTable
+        | ObjectType::Hierarchy
+        | ObjectType::StoredTable
+        | ObjectType::Pivot => return None,
+    };
+    Some(LocksOfObject::ItsCells { of_cells, action })
+}
+
+impl AllowedChange {
+    /// `sheet` is `None` for an object of the workbook. `Err` has the reasons against it.
+    pub(in crate::edits) fn object(
+        sheet: Option<&EditedSheet>,
+        object: EditedObject,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Result<AllowedObject, Vec<Problem>> {
+        let problems = object.problems(sheet, workbook, &Asked::for_edit(given));
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+
+        let locks = locks_of(object.object_type());
+        // One closed cell would have refused the object, so all of them are open.
+        let open = match (locks, sheet) {
+            (
+                Some(LocksOfObject::ItsCells {
+                    of_cells: AskedLocks::Content,
+                    ..
+                }),
+                Some(own),
+            ) => {
+                let cells = |area| Target { sheet: own, area }.sheet_area(area);
+                let areas = object.areas_after().into_iter();
+                areas.map(|area| OpenCells(cells(area))).collect()
+            }
+            _ => Vec::new(),
+        };
+
+        let scope = sheet.map_or(ObjectScope::Workbook, |own| {
+            ObjectScope::Sheet(own.sheet_id.clone())
+        });
+        let change = Change::Document(object.into_changes(scope));
+        Ok(AllowedObject {
+            change: Self::of_this_person(change),
+            open,
+        })
+    }
+
+    /// Takes the cells, all of one sheet, from an object. `None` if it isn't on them. Its other
+    /// cells can be locked, because nothing changes for them.
+    pub(in crate::edits) fn without_cells(
+        before: DocumentObject,
+        taken: &[AskedCells<'_>],
+        formulas: &dyn FormulaReferences,
+    ) -> Result<Option<Self>, ObjectRefusal> {
+        let Some(first) = taken.first() else {
+            return Ok(None);
+        };
+
+        let scope = ObjectScope::Sheet(first.cells().sheet_id.clone());
+        let areas: Vec<_> = taken.iter().map(|asked| asked.cells().area).collect();
+        let key = ObjectKey::of(&before, &scope);
+        let edited = match without_cells(&before, &areas, &key, formulas)? {
+            WithoutCells::Same => None,
+            WithoutCells::Gone => Some(EditedObject::Removed(before)),
+            WithoutCells::Smaller(rest) => {
+                ObjectPatch::between(scope.clone(), &before, rest.into())
+                    .map(|patch| EditedObject::Changed { before, patch })
+            }
+        };
+
+        Ok(edited.map(|object| Self::of_this_person(Change::Document(object.into_changes(scope)))))
     }
 }
 
@@ -156,6 +459,22 @@ impl RestylableCells {
     }
 }
 
+/// Cells whose locks were asked for what an edit takes from them.
+#[derive(Clone, Copy)]
+pub(in crate::edits) enum AskedCells<'a> {
+    Content(&'a OpenCells),
+    Format(&'a RestylableCells),
+}
+
+impl AskedCells<'_> {
+    pub(in crate::edits) const fn cells(&self) -> &SheetArea {
+        match self {
+            Self::Content(open) => open.cells(),
+            Self::Format(open) => open.cells(),
+        }
+    }
+}
+
 /// Open cells that no pivot fills. A value may stop a spill, as in Excel.
 pub(in crate::edits) struct WritableCells(OpenCells);
 
@@ -182,9 +501,27 @@ impl WritableCells {
         })
     }
 
-    /// The format that a typed text brings, such as that of 5%. As in Excel, a protected
-    /// sheet needs no permission for it.
-    pub(in crate::edits) fn restyle_as_typed(&self, styles: StyleRuns) -> Option<AllowedChange> {
+    /// Empties them. A spill that shows something in them gives way.
+    pub(in crate::edits) fn clear(self) -> AllowedChange {
+        AllowedChange::of_this_person(Change::Cells(CellChange::ClearCells(self.0 .0)))
+    }
+
+    /// As a cut does, so the formulas that read the cell follow it.
+    pub(in crate::edits) fn move_cell(&self, from: CellPos, to: CellPos) -> Option<AllowedChange> {
+        let SheetArea { sheet_id, area } = &self.0 .0;
+        let cut = Cut::new(Area::new(from, from), to)
+            .filter(|_| area.contains(from) && area.contains(to))?;
+        Some(AllowedChange::of_this_person(Change::Move(
+            MoveChange::Shift {
+                sheet: sheet_id.clone(),
+                shift: Shift::Cut(cut),
+            },
+        )))
+    }
+
+    /// The format that comes with a change of the content: that of a typed 5%, or none for
+    /// cells that a merge covers. As in Excel, a protected sheet needs no permission for it.
+    pub(in crate::edits) fn restyle_along(&self, styles: StyleRuns) -> Option<AllowedChange> {
         restyled(&self.0 .0, styles)
     }
 

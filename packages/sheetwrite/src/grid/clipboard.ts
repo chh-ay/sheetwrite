@@ -1,11 +1,12 @@
 import { packCellBlock } from "@sheetwrite/wasm";
 
-import { cellOnSheet } from "#grid/address";
+import { cellName, onSheet } from "#grid/address";
 import type { Editor } from "#grid/editor";
-import { type Edits, problemsOf } from "#grid/edits";
+import { type Edits, problemsOfSelection } from "#grid/edits";
 import type { Notices } from "#grid/notices";
 import { KIND_BLANK, KIND_TEXT } from "#grid/paint/shown-cells";
-import { type GridState, type Notice, typingCell, type WatchedState } from "#grid/state";
+import { activeAreaOf, withWholeLines } from "#grid/selection";
+import { type GridState, type Notice, typingIn, type WatchedState } from "#grid/state";
 import { TEXTS } from "#grid/texts";
 import type { EditOptions } from "#workbook/types";
 import type { Workbook } from "#workbook/workbook";
@@ -47,8 +48,10 @@ export class Clipboard {
     if (block.texts.length === 0) return;
 
     const { sheetId } = this.#state.current;
-    const { revision } = this.#workbook;
-    const paste = { sheetId, cell: typingCell(this.#state.current), revision, block };
+    const { selection } = typingIn(this.#state.current);
+    const area = activeAreaOf(selection);
+    const { first } = withWholeLines(area, this.#workbook.sheetWithId(sheetId));
+    const paste = { sheetId, cell: first, revision: selection.chosenAt, block };
     this.#editor.inOrder(
       () => void this.#write(paste, {}),
       () => this.#notices.add({ message: TEXTS.notices.notPasted, problems: [] }),
@@ -74,17 +77,19 @@ export class Clipboard {
     });
     const asked = this.#workbook.editPlaces(
       revision,
-      {
-        action: "writeCells",
-        target: cellOnSheet(sheet, cell),
-        values: { block: 0 },
-        parseTexts: true,
-      },
+      () => [
+        {
+          action: "writeCells",
+          target: onSheet(sheet, cellName(cell)),
+          values: { block: 0 },
+          parseTexts: true,
+        },
+      ],
       options,
       [packed],
     );
     await this.#edits.make(asked, (result) => {
-      const told = problemsOf(result);
+      const told = problemsOfSelection(result, !this.#workbook.keepsPlacesSince(revision));
       const isLocked =
         result.status === "refused" && result.problems.every(({ code }) => code === "protected");
       return told && isLocked ? { ...told, paste } : told;

@@ -12,6 +12,7 @@ use crate::document::DocumentChanges;
 use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
+use crate::record::ChangedFields;
 use crate::sheet_area::SheetArea;
 
 /// What takes one part of an edit back.
@@ -117,9 +118,13 @@ fn is_marks_of_spills(changes: &DocumentChanges) -> bool {
         tabs,
         settings,
         objects,
+        patches,
     } = changes;
     let is_mark = |key: &ObjectKey| key.object_type == ObjectType::SpillHolder;
-    tabs.is_empty() && settings.is_empty() && objects.iter().all(|(key, _)| is_mark(key))
+    tabs.is_empty()
+        && settings.is_empty()
+        && patches.is_empty()
+        && objects.iter().all(|(key, _)| is_mark(key))
 }
 
 /// What takes an edit back, the last part first.
@@ -128,7 +133,8 @@ pub struct Undo {
     parts: Vec<UndoPart>,
     /// Every new edit asks it of all steps.
     byte_length: usize,
-    /// Formulas that only followed a move. Every write by others asks it of all steps.
+    /// Formulas that only followed a move or a table. Every write by others asks it of all
+    /// steps.
     has_repairs: bool,
 }
 
@@ -202,11 +208,12 @@ impl Undo {
         self.byte_length
     }
 
-    /// Somebody else has changed this object since. Returns whether the undo changes it, too.
-    pub(crate) fn leave_out(&mut self, key: &ObjectKey) -> bool {
+    /// Somebody else has changed this object since, or only the `fields`. Returns whether the
+    /// undo changes them, too.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey, fields: Option<&ChangedFields>) -> bool {
         let mut is_in_it = false;
         for own in &mut self.parts {
-            is_in_it |= own.part.leave_out(key);
+            is_in_it |= own.part.leave_out(key, fields);
         }
         self.parts.retain(|own| !own.part.is_empty());
         self.count_bytes();
@@ -218,8 +225,8 @@ impl Undo {
         self.byte_length = parts
             .map(|own| own.part.byte_length() + own.when_made.byte_length())
             .sum();
-        let mut moves = self.parts.iter().filter(|own| own.part.moves_cells());
-        self.has_repairs = moves.any(|own| own.part.in_place().any(InPlaceChange::is_repair));
+        let mut changes = self.parts.iter().flat_map(|own| own.part.in_place());
+        self.has_repairs = changes.any(InPlaceChange::is_repair);
     }
 }
 

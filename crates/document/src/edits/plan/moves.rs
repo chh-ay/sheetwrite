@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::{fault, invalid, without_unused_lines, Planner};
+use super::{check_no_cell_twice, fault, invalid, without_unused_lines, Planner};
 use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
 use crate::edits::edit::{DeleteShift, DestinationMode, InsertShift};
@@ -19,14 +19,14 @@ use crate::sort_keys::{SortBy, SortKeys};
 
 /// Lines or single cells that come or go.
 #[derive(Clone, Copy)]
-pub(super) struct LinesEdit {
+pub(in crate::edits) struct LinesEdit {
     /// Along which single cells are pushed or pulled up.
     along: Option<Axis>,
     shift: fn(Lines) -> LineShift,
 }
 
 impl LinesEdit {
-    pub(super) fn insert(to: Option<InsertShift>) -> Self {
+    pub(in crate::edits) fn insert(to: Option<InsertShift>) -> Self {
         Self {
             along: to.map(|direction| match direction {
                 InsertShift::Down => Axis::Row,
@@ -36,7 +36,7 @@ impl LinesEdit {
         }
     }
 
-    pub(super) fn delete(to: Option<DeleteShift>) -> Self {
+    pub(in crate::edits) fn delete(to: Option<DeleteShift>) -> Self {
         Self {
             along: to.map(|direction| match direction {
                 DeleteShift::Up => Axis::Row,
@@ -62,21 +62,14 @@ impl AreaShift {
 }
 
 impl Planner<'_> {
-    pub(super) fn insert_or_delete(
+    pub(in crate::edits) fn insert_or_delete(
         &mut self,
         address: &A1Reference,
         edit: LinesEdit,
     ) -> Result<(), Refusal> {
+        check_no_cell_twice(address)?;
         let mut shifts = Vec::with_capacity(address.areas().len());
-        for (index, &area) in address.areas().iter().enumerate() {
-            let earlier = address.areas().iter().take(index);
-            if earlier.copied().any(|other| other.intersects(area)) {
-                return Err(invalid(
-                    format!("The areas of {address} overlap."),
-                    "Name each cell once.",
-                    address,
-                ));
-            }
+        for &area in address.areas() {
             shifts.push((area, shift_for(area, edit, address)?));
         }
 
@@ -225,7 +218,7 @@ impl Planner<'_> {
         Ok(())
     }
 
-    pub(super) fn move_cells(
+    pub(in crate::edits) fn move_cells(
         &mut self,
         source: &A1Reference,
         start: &A1Reference,
@@ -428,7 +421,7 @@ impl Planner<'_> {
         match judged {
             Ok(changes) => {
                 self.list.changes.extend(changes);
-                self.list.add_moves(moved);
+                self.list.moved_cells.extend(moved);
             }
             Err(problems) => self.refuse(problems),
         }
