@@ -58,6 +58,7 @@ it("edits, undoes and redoes without the code that loads later", async () => {
     steps: [
       "changed",
       "changed A5 =SUM(A1:A3) 7",
+      "changed A5 =SUM(A1:A3) 7",
       "changed A6 =SUM(A1:A4) 7",
       "changed A5 =SUM(A1:A3) 7",
       "changed",

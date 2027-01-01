@@ -39,7 +39,7 @@ use crate::style_runs::{StyleRuns, StylesByPlace};
 use crate::validation_rule::{AlertStyle, ValidationRule};
 
 /// As many as the largest sheet that the engine holds in memory.
-const CELLS_MAX: u64 = 20_000_000;
+pub(super) const CELLS_MAX: u32 = 20_000_000;
 
 /// The tests reach a small limit without filling memory.
 const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024 };
@@ -602,7 +602,7 @@ impl Planner<'_> {
         check_inside(target)?;
         let size = size_of(target.area);
         self.list.written_cell_count += u64::from(size.rows.get()) * u64::from(size.columns.get());
-        if self.list.written_cell_count > CELLS_MAX {
+        if self.list.written_cell_count > u64::from(CELLS_MAX) {
             let message = format!("The edits write more than {CELLS_MAX} cells.");
             return Err(too_much(message, target));
         }

@@ -53,7 +53,9 @@ const pasted = [0, 1, 2, 3, 4, 5].map((place) => {
 
 edit({ action: "enterText", target: "Data!A1", text: "7" });
 edit({ action: "enterText", target: "Data!A5", text: "=SUM(A1:A3)" });
-edit({ action: "insertCells", target: "Data!2:2" });
+const insert = { action: "insertCells", target: "Data!2:2" };
+tell(store.check(JSON.stringify([insert]), edit_options, []));
+edit(insert);
 tell(store.undo(undo_options));
 tell(store.undo(undo_options));
 tell(store.redo(undo_options));

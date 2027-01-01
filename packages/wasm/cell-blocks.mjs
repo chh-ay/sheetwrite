@@ -14,6 +14,7 @@ const NON_ASCII = /[^\0-\x7f]/;
 /** Cell kinds of crates/base/src/cell_kind.rs. */
 const KIND_NUMBER = 1;
 const KIND_STRING = 2;
+const KIND_BOOLEAN = 3;
 const KIND_FORMULA = 8;
 // The layout of crates/document/src/cell_block/bytes.rs.
 const BLOCK_TAG = 0x4243_5753;
@@ -88,21 +89,36 @@ function pack_cell_texts(kinds, texts) {
 /** @param {ArrayBufferView} view */
 const bytes_of = (view) => new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
 
+/** @param {string} reason */
+const misfit = (reason) => new RangeError(`Sheetwrite: packCellBlock: ${reason}`);
+
 /**
  * Pack a block of cells for an edit, which names it as `{ block: 0 }` in
- * `values`. Cell (row, col) is at `col * rows + row`. What the cells hold
- * is checked by the engine.
+ * `values`. Cell (row, col) is at `col * rows + row`. This checks what the
+ * bytes can't show: whether the lists fit together. The engine checks the rest.
  *
  * @param {import("./loader.js").PackedCells} cells
  * @returns {Uint8Array}
  */
 export function packCellBlock(cells) {
-  const { rows, cols, numbers, formulaOffsets = NO_ENTRIES, formulaSources = [] } = cells;
+  const { rows, cols, numbers, texts, formulaOffsets = NO_ENTRIES, formulaSources = [] } = cells;
   const kinds = cells.kinds.slice();
+  if (kinds.some((kind) => kind > KIND_BOOLEAN)) {
+    throw misfit("a kind is above 3; a formula is named in formulaOffsets only");
+  }
+  if ((numbers ?? kinds).length < kinds.length || (texts ?? kinds).length < kinds.length) {
+    throw misfit("numbers and texts need an entry for each cell");
+  }
+  if (formulaOffsets.length !== formulaSources.length) {
+    throw misfit("formulaOffsets and formulaSources differ in length");
+  }
   const payloads = new Float64Array(kinds.length);
   // A number is stored as its bits, and everything else as an integer of 8 bytes.
   const integers = new Uint32Array(payloads.buffer);
   formulaOffsets.forEach((offset, formula) => {
+    if (offset >= kinds.length || kinds[offset] === KIND_FORMULA) {
+      throw misfit(`formula ${formula} has no cell of its own`);
+    }
     kinds[offset] = KIND_FORMULA;
     integers[offset * 2] = formula;
   });
@@ -112,8 +128,12 @@ export function packCellBlock(cells) {
     const kind = kinds[index];
     if (kind === KIND_NUMBER) payloads[index] = numbers?.[index] ?? 0;
     else if (kind === KIND_STRING) {
-      integers[index * 2] = strings.push(cells.texts?.[index] ?? "") - 1;
-    } else if (kind !== KIND_FORMULA) integers[index * 2] = numbers?.[index] ?? 0;
+      integers[index * 2] = strings.push(texts?.[index] ?? "") - 1;
+    } else if (kind === KIND_BOOLEAN) {
+      const value = numbers?.[index] ?? 0;
+      if (value !== 0 && value !== 1) throw misfit(`the boolean at ${index} is neither 0 nor 1`);
+      integers[index * 2] = value;
+    }
   }
 
   const formulas = new Uint8Array(formulaSources.length * FORMULA_BYTES);
