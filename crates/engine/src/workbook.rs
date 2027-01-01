@@ -90,6 +90,7 @@ impl Workbook {
         );
         if let Some(MadeEdit { changes, undo_list }) = made {
             see(&changes.undo);
+            result.moves = changes.undo.moves_made();
             let step = UndoStep::new(changes.undo, result.local_revision).between(TablesAround {
                 before: tables_before,
                 after: self.store.saved_tables(),
@@ -193,6 +194,7 @@ impl Workbook {
             }
         }
         if let Some(MadeEdit { changes, .. }) = changed {
+            result.moves = changes.undo.moves_made();
             let (back, step_back) = match direction {
                 Direction::Undo => (Direction::Redo, step.redo(changes.undo)),
                 Direction::Redo => (
@@ -211,6 +213,15 @@ impl Workbook {
         result.problems.extend(lost.map(steps_lost));
 
         result
+    }
+
+    /// The result of an edit, an undo or a redo as JSON. With `places` of a grid, it says where
+    /// they are now, unless nothing has moved: see [`sheetwrite_document::places_after`]. Ask
+    /// before the next edit.
+    #[must_use]
+    pub fn result_to_json(&self, result: &EditResult, places: Option<&str>) -> String {
+        let now = places.and_then(|own| self.store.places_after(own, &result.moves));
+        result.to_json(now.as_deref())
     }
 
     /// Makes what the server has confirmed, all of it or nothing. No lock stops it, and it

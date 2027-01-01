@@ -28,12 +28,21 @@ impl CellStore {
     /// is an object, and the answer is an `EditResult`, both as JSON. An edit names cells of
     /// `blocks`, which `packCellBlock` makes, by their place there. A list that can't be
     /// read is refused, too, with its problems.
+    ///
+    /// `places` is a JSON list of a grid's places, each a list of addresses. If the edit has
+    /// moved anything, the answer has them as `places`, where they are now.
     #[wasm_bindgen(js_name = edit)]
-    pub fn edit(&mut self, edits: &str, options: &str, blocks: Vec<Uint8Array>) -> String {
+    pub fn edit(
+        &mut self,
+        edits: &str,
+        options: &str,
+        blocks: Vec<Uint8Array>,
+        places: Option<String>,
+    ) -> String {
         let workbook = self.0.for_change();
         let read = read_call(edits, options, &blocks);
         let made = read.map(|(list, chosen)| workbook.edit(list, &chosen));
-        answer(made, workbook)
+        answer(made, workbook, places.as_deref())
     }
 
     /// Says what `edit` would do, and changes nothing.
@@ -42,24 +51,24 @@ impl CellStore {
         let workbook = self.0.for_change();
         let read = read_call(edits, options, &blocks);
         let checked = read.map(|(list, chosen)| workbook.check(list, &chosen));
-        answer(checked, workbook)
+        answer(checked, workbook, None)
     }
 
     /// Takes back the person's last edit, as `Workbook::undo` does. `options` and the answer
-    /// are JSON.
+    /// are JSON, and `places` is as for `edit`.
     #[wasm_bindgen(js_name = undo)]
-    pub fn undo(&mut self, options: &str) -> String {
+    pub fn undo(&mut self, options: &str, places: Option<String>) -> String {
         let workbook = self.0.for_change();
         let undone = options_from_json(options).map(|chosen| workbook.undo(&chosen));
-        answer(undone, workbook)
+        answer(undone, workbook, places.as_deref())
     }
 
     /// Makes again what `undo` took back last.
     #[wasm_bindgen(js_name = redo)]
-    pub fn redo(&mut self, options: &str) -> String {
+    pub fn redo(&mut self, options: &str, places: Option<String>) -> String {
         let workbook = self.0.for_change();
         let made_again = options_from_json(options).map(|chosen| workbook.redo(&chosen));
-        answer(made_again, workbook)
+        answer(made_again, workbook, places.as_deref())
     }
 
     /// Import into a fresh instance; failure never mutates the source store.
@@ -126,7 +135,8 @@ fn read_call(
     ))
 }
 
-fn answer(done: Result<EditResult, Problems>, workbook: &Workbook) -> String {
-    done.unwrap_or_else(|problems| EditResult::refused(problems, workbook.local_revision()))
-        .to_json()
+fn answer(done: Result<EditResult, Problems>, workbook: &Workbook, places: Option<&str>) -> String {
+    let result =
+        done.unwrap_or_else(|problems| EditResult::refused(problems, workbook.local_revision()));
+    workbook.result_to_json(&result, places)
 }

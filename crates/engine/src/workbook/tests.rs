@@ -1,6 +1,7 @@
 mod beside_others;
 mod copies;
 mod locked_by_status;
+mod moved_places;
 mod opened_locks;
 mod undo;
 mod undone_objects;

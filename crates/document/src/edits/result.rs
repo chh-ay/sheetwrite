@@ -1,4 +1,5 @@
 use crate::address::A1Reference;
+use crate::change::MoveChange;
 use crate::edits::plan::PlannedList;
 use crate::edits::workbook::FinishedEdit;
 use crate::object::change::ObjectChanges;
@@ -33,6 +34,9 @@ pub struct EditResult {
     /// As they are now, also those that changed along without being asked for. Empty for a
     /// check.
     pub changed_objects: ObjectChanges,
+    /// In the order in which they were made, also where no cell was stored. They aren't in the
+    /// JSON: [`places_after`](crate::places_after) uses them.
+    pub moves: Vec<MoveChange>,
     /// In the order of the edits.
     pub problems: Vec<Problem>,
 }
@@ -60,12 +64,14 @@ impl EditResult {
             written_cells: Vec::new(),
             moved_cells: Vec::new(),
             changed_objects: ObjectChanges::default(),
+            moves: Vec::new(),
             problems,
         }
     }
 
+    /// `places` are what [`places_after`](crate::places_after) gives.
     #[must_use]
-    pub fn to_json(&self) -> String {
+    pub fn to_json(&self, places: Option<&str>) -> String {
         let mut out = String::new();
         let mut object = ObjectWriter::open(&mut out);
         object.field("status", &self.status);
@@ -73,6 +79,9 @@ impl EditResult {
         object.list("writtenCells", &self.written_cells);
         object.list("movedCells", &self.moved_cells);
         object.list("problems", &self.problems);
+        if let Some(now) = places {
+            object.json("places", now);
+        }
         object.close();
         out
     }
@@ -96,6 +105,7 @@ impl EditResult {
             written_cells,
             moved_cells,
             changed_objects: ObjectChanges::default(),
+            moves: Vec::new(),
             problems: list.problems,
         }
     }

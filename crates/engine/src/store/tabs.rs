@@ -1,10 +1,27 @@
 use super::transfer::sheet_handle;
+use super::CellStore;
 use crate::calc::{is_external_sheet, sheet_name_key, SheetNameKey};
 use crate::sheet_handle::SheetHandle;
 use crate::transfer::{Reader, TransferResult, Writer};
 use rustc_hash::FxHashMap;
-use sheetwrite_document::SheetId;
+use sheetwrite_document::{places_after, MoveChange, SheetId};
 use std::borrow::Cow;
+
+impl CellStore {
+    /// See [`sheetwrite_document::places_after`].
+    pub(crate) fn places_after(&self, places: &str, moves: &[MoveChange]) -> Option<String> {
+        let tabs = &self.tabs;
+        places_after(
+            places,
+            moves,
+            |name| tabs.id(tabs.called(name)?),
+            |sheet_id| {
+                let handle = tabs.with_id(sheet_id)?;
+                tabs.names.get(handle.index()).map(String::as_str)
+            },
+        )
+    }
+}
 
 /// A removed sheet keeps its slot, so that handles stay valid; the sheets of linked workbooks have
 /// a name but are not tabs.

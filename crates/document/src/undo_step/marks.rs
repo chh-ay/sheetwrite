@@ -3,8 +3,7 @@
 
 use std::rc::Rc;
 
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, Cut, LineShift, Lines, Shift};
+use sheetwrite_base::{Area, Cut, LineShift, Shift};
 
 use crate::area_index::AreaIndex;
 use crate::cell_block::builder::BlockParts;
@@ -297,30 +296,16 @@ fn follow_sort(
         }
 
         let moved = sorted.iter().filter_map(|part| part.intersection(area));
-        let new_places =
-            moved.flat_map(|own| places_in_order(own, sort, back.as_slice(), pieces_max));
+        let new_places = moved.flat_map(|own| {
+            let pieces = sort.pieces_after(own, &back);
+            if pieces.len() > pieces_max {
+                vec![own.with_lines(sort.rows())]
+            } else {
+                pieces
+            }
+        });
         for place in area.without_all(&sorted).into_iter().chain(new_places) {
             after.add(sheet_id.clone(), place);
         }
     }
-}
-
-/// Where the rows of `own` are after the sort, whose rows go to `new_places`.
-fn places_in_order(own: Area, sort: &RowSort, new_places: &[u32], pieces_max: usize) -> Vec<Area> {
-    let first_row = sort.rows().first();
-    let rows = own.lines(Axis::Row);
-    let start = usize_from_u32(rows.first() - first_row);
-    let mut places = new_places[start..start + usize_from_u32(rows.count())].to_vec();
-    places.sort_unstable();
-
-    let runs = places.chunk_by(|&row, &next| row + 1 == next);
-    if runs.clone().count() > pieces_max {
-        return vec![own.with_lines(sort.rows())];
-    }
-    let pieces = runs.filter_map(|run| {
-        let (first, last) = (run.first()?, run.last()?);
-        let lines = Lines::between(Axis::Row, first_row + first, first_row + last)?;
-        Some(own.with_lines(lines))
-    });
-    pieces.collect()
 }
