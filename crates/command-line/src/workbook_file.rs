@@ -14,7 +14,7 @@ use sheetwrite_document::{
 };
 use sheetwrite_engine::Workbook;
 use sheetwrite_xlsx::{
-    DefinedName, Error, ErrorKind, Excess, Limits, PivotAreas, PlacedBlock, RowSettings,
+    DefinedName, Error, ErrorKind, Excess, FileTable, Limits, PivotAreas, PlacedBlock, RowSettings,
     Visibility, WorkbookReader,
 };
 
@@ -254,14 +254,10 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
             read.problems.extend(hidden_rows(cells.rows()));
         }
 
-        let on_sheet = workbook
-            .tables()
-            .iter()
-            .filter(|table| table.sheet == index);
         read.problems.extend(not_calculated(
             ProblemCode::CalculationContentNotRead,
             "Tables can't be read here.",
-            on_sheet.count(),
+            tables_on(&workbook, index).count(),
         ));
         read.measure();
         read.used_area_in_file = read.used_area;
@@ -282,10 +278,17 @@ fn is_excels_own(defined: &DefinedName) -> bool {
     defined.name.to_ascii_lowercase().starts_with("_xlnm.")
 }
 
-fn table_headers_on<F: Read + Seek>(workbook: &WorkbookReader<F>, sheet_index: usize) -> Vec<Area> {
+fn tables_on<F: Read + Seek>(
+    workbook: &WorkbookReader<F>,
+    sheet_index: usize,
+) -> impl Iterator<Item = &FileTable> {
     let tables = workbook.tables().iter();
-    tables
-        .filter(|table| table.sheet == sheet_index && !table.table.hides_header)
+    tables.filter(move |table| table.sheet == sheet_index)
+}
+
+fn table_headers_on<F: Read + Seek>(workbook: &WorkbookReader<F>, sheet_index: usize) -> Vec<Area> {
+    tables_on(workbook, sheet_index)
+        .filter(|table| !table.table.hides_header)
         .map(|table| {
             let (first, last) = (table.area().first(), table.area().last());
             let end = CellPos {
