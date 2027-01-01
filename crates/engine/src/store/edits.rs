@@ -14,7 +14,7 @@ pub(super) mod room;
 pub(crate) mod rule_formulas;
 pub(super) mod sheet_changes;
 mod shown_values;
-
+mod signed_text;
 mod sort_order;
 mod spill_marks;
 mod structural_changes;

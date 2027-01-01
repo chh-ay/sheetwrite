@@ -4,9 +4,11 @@ import { areasName } from "#grid/address";
 import {
   type Area,
   areaBetween,
+  cellArea,
   contains,
   enter,
   type Selection,
+  type SheetWithMerges,
   tab,
   withoutOverlaps,
 } from "#grid/selection";
@@ -21,9 +23,24 @@ const selectionOf = (areas: readonly Area[]): Selection => ({
   areas,
   activeArea: areas.length - 1,
   activeCell: areas.at(-1)!.first,
+  activeBlock: areaBetween(areas.at(-1)!.first, areas.at(-1)!.first, null),
+  cameTo: areas.at(-1)!.first,
   corner: areas.at(-1)!.last,
   enterColumn: null,
   chosenAt: 0,
+});
+
+const sheetOf = (
+  rowCount: number,
+  columnCount: number,
+  merges: readonly Area[] = [],
+): SheetWithMerges => ({
+  id: "s",
+  name: "S",
+  rowCount,
+  columnCount,
+  merges,
+  currentRegion: cellArea,
 });
 
 const sets: readonly (readonly Area[])[] = [
@@ -34,7 +51,7 @@ const sets: readonly (readonly Area[])[] = [
 ];
 
 it("walks through each selected cell once in a round, line by line in each area", () => {
-  const sheet = { id: "s", name: "S", rowCount: 9, columnCount: 9 };
+  const sheet = sheetOf(9, 9);
   for (const areas of sets) {
     for (const along of ["rows", "columns"] as const) {
       const expected: string[] = [];
@@ -68,8 +85,38 @@ it("walks through each selected cell once in a round, line by line in each area"
   }
 });
 
+it("comes to each merged cell once in a round, in every direction", () => {
+  const merges = [area(1, 1, 2, 2), area(0, 4, 4, 4), area(4, 0, 4, 2), area(3, 5, 5, 6)];
+  const uncovered: string[] = [];
+  for (let row = 0; row < 6; row++) {
+    for (let column = 1; column < 6; column++) {
+      const merge = merges.find((one) => contains(one, { row, column }));
+      if (!merge || (merge.first.row === row && merge.first.column === column)) {
+        uncovered.push(`${row},${column}`);
+      }
+    }
+  }
+
+  for (const step of [enter(1), enter(-1), tab(1), tab(-1)]) {
+    const walked: string[] = [];
+    let selection = selectionOf([area(0, 1, 5, 5)]);
+    for (let count = 0; count < uncovered.length; count++) {
+      selection = step(selection, sheetOf(9, 9, merges), 0);
+      walked.push(`${selection.activeCell.row},${selection.activeCell.column}`);
+    }
+    expect(walked.toSorted()).toEqual(uncovered.toSorted());
+  }
+});
+
+it("passes a hundred thousand covered cells at once", () => {
+  const merges = Array.from({ length: 100_000 }, (_, row) => area(row, 0, row, 1));
+  const sheet = sheetOf(1_048_576, 16_384, merges);
+  const both = selectionOf([area(0, 0, 99_999, 1)]);
+  expect(enter(-1)(both, sheet, 0).activeCell).toEqual({ row: 99_999, column: 0 });
+});
+
 it("walks at once over millions of cells that an earlier area has had", () => {
-  const sheet = { id: "s", name: "S", rowCount: 1_048_576, columnCount: 16_384 };
+  const sheet = sheetOf(1_048_576, 16_384);
   const selection = { ...selectionOf([columns(1, 16_383), columns(0, 16_383)]), activeArea: 0 };
   const start = { ...selection, activeCell: { row: 0, column: 1 } };
   expect(enter(-1)(start, sheet, 0).activeCell).toEqual({ row: 1_048_575, column: 0 });

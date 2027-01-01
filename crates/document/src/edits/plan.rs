@@ -27,14 +27,16 @@ use crate::edits::merged_cells::Brought;
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
-    change_problem, fixed_problem, lost_digits_problem, no_answer_problem, no_typing_problem,
+    change_problem, entry_problem, fixed_problem, no_answer_problem, no_typing_problem,
     not_loaded_problem, not_possible_problem,
 };
 use crate::edits::result::NewPlace;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::workbook::{BroughtStyles, EditableWorkbook, EditedSheet, ReadTexts, TypedCells};
+use crate::edits::workbook::{
+    BroughtStyles, EditableWorkbook, EditedSheet, EntryNote, ReadTexts, TypedCells,
+};
 use crate::ids::SheetId;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -67,8 +69,8 @@ pub(super) struct PlannedList {
     edit_index: u32,
     /// How many of `written_cells` are of the edits before this one.
     written_before: usize,
-    /// Cells of this edit whose number can't hold all digits of its text, each in one column.
-    digits_lost: Vec<Area>,
+    /// Cells of this edit, each area in one column.
+    noted: Vec<(Area, EntryNote)>,
     written_cell_count: u64,
     formula_byte_count: usize,
 }
@@ -361,7 +363,7 @@ impl Planner<'_> {
             }
         }
 
-        self.report_lost_digits(&sheet);
+        self.report_entries(&sheet);
         self.report_unchanged(address, is_all_there);
         Ok(())
     }
@@ -415,7 +417,7 @@ impl Planner<'_> {
             }
         };
 
-        self.report_lost_digits(&sheet);
+        self.report_entries(&sheet);
         self.report_unchanged(address, is_all_there);
         Ok(())
     }
@@ -511,22 +513,25 @@ impl Planner<'_> {
     }
 
     /// Excel says nothing about them. Only cells that this edit writes are named.
-    fn report_lost_digits(&mut self, sheet: &EditedSheet) {
-        if self.list.digits_lost.is_empty() || self.list.is_refused {
+    fn report_entries(&mut self, sheet: &EditedSheet) {
+        if self.list.noted.is_empty() || self.list.is_refused {
             return;
         }
 
-        let mut lost = std::mem::take(&mut self.list.digits_lost);
-        lost.sort_unstable_by_key(|own| (own.first().col, own.first().row));
-        let written = self
-            .list
-            .written_cells
-            .iter()
-            .skip(self.list.written_before);
-        let areas = written.flat_map(|cells| cells.areas());
-        let named: Vec<Area> = areas.flat_map(|&area| parts_inside(&lost, area)).collect();
-        if let Some(problem) = lost_digits_problem(sheet, &named) {
-            self.report(problem);
+        let noted = std::mem::take(&mut self.list.noted);
+        for note in [EntryNote::LostDigits, EntryNote::LikeASum] {
+            let of_note = noted.iter().filter(|(_, own)| *own == note);
+            let same = joined_down_columns(of_note.map(|(area, _)| *area).collect());
+            let written = self
+                .list
+                .written_cells
+                .iter()
+                .skip(self.list.written_before);
+            let areas = written.flat_map(|cells| cells.areas());
+            let named = areas.flat_map(|&area| parts_inside(&same, area)).collect();
+            if let Some(problem) = entry_problem(note, sheet, &joined_down_columns(named)) {
+                self.report(problem);
+            }
         }
     }
 
@@ -556,7 +561,7 @@ impl Planner<'_> {
         if is_all_covered {
             self.report_all_covered(&sheet, address);
         }
-        self.report_lost_digits(&sheet);
+        self.report_entries(&sheet);
         self.report_unchanged(address, is_all_there);
         Ok(())
     }
@@ -575,8 +580,10 @@ impl Planner<'_> {
         for cells in &typed {
             self.check_formula(target, &cells.input, written_first)?;
         }
-        let losing = typed.iter().filter(|cells| cells.loses_digits);
-        self.list.digits_lost.extend(losing.map(|cells| cells.area));
+        let noted = typed
+            .iter()
+            .filter_map(|cells| Some((cells.area, cells.note?)));
+        self.list.noted.extend(noted);
         let value_at = |at: CellPos| {
             // They go down each column, one after the other.
             let is_before = |cells: &TypedCells| {
@@ -618,13 +625,13 @@ impl Planner<'_> {
         let ReadTexts {
             block,
             styles,
-            digits_lost,
+            noted,
         } = read.map_err(|reason| {
             let action = EditAction::WriteCells;
             let problem = no_typing_problem(action, reason, target.reference(target.area));
             Box::new(problem)
         })?;
-        self.list.digits_lost.extend(digits_lost);
+        self.list.noted.extend(noted);
         Ok((block, styles))
     }
 
@@ -1047,6 +1054,25 @@ impl Planner<'_> {
         self.list.changes.push(change);
         self.list.written_cells.push(reference);
     }
+}
+
+/// Takes areas of one column each, which can overlap where an address names a cell twice.
+/// Returns each cell once, down one column after the other.
+fn joined_down_columns(mut areas: Vec<Area>) -> Vec<Area> {
+    areas.sort_unstable_by_key(|own| (own.first().col, own.first().row));
+    let mut joined: Vec<Area> = Vec::with_capacity(areas.len());
+    for area in areas {
+        let above = joined.last_mut().filter(|last| {
+            let end = last.last();
+            end.col == area.first().col && area.first().row.index() <= end.row.index() + 1
+        });
+        match above {
+            Some(last) => *last = Area::new(last.first(), last.last().max(area.last())),
+            None => joined.push(area),
+        }
+    }
+
+    joined
 }
 
 /// The parts of `areas` in `whole`. Each of them is in one column, and they go down each column
