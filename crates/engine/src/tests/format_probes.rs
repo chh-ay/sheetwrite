@@ -207,6 +207,61 @@ fn f7_blank_cells_and_changes() {
     println!("a blank one beside the empty text {:?}", read(&store));
 }
 
+/// Rules that no test of the crate holds, with the answer written by hand.
+#[test]
+fn f9_rules_without_a_test() {
+    let new_store = || {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, 5);
+        store.set_sheet_name(sheet, "s1", "Data");
+        for (row, number) in [1.0, 2.0, 3.0, 4.0, 5.0].into_iter().enumerate() {
+            store.set_number(sheet, row, 0, number, 0);
+        }
+        (store, sheet)
+    };
+    let read = |store: &CellStore, sheet: u32| decode_window(store.get_window(sheet, 0, 5, &[0])).cond_matches;
+
+    // The mean is 3.
+    for (condition, expected) in [
+        (r#"{"average":{}}"#, [0, 0, 0, 1, 1]),
+        (r#"{"average":{"below":true}}"#, [1, 1, 0, 0, 0]),
+        (r#"{"average":{"orEqual":true}}"#, [0, 0, 1, 1, 1]),
+        (r#"{"average":{"below":true,"orEqual":true}}"#, [1, 1, 1, 0, 0]),
+        (r#"{"average":{"deviations":1}}"#, [0, 0, 0, 0, 1]),
+        (r#"{"average":{"below":true,"deviations":1}}"#, [1, 0, 0, 0, 0]),
+    ] {
+        let (mut store, sheet) = new_store();
+        let answer = store.change_objects(&format!(
+            r#"[{{"type":"conditionalFormat","sheetId":"s1","put":{{"id":"c1","areas":["A1:A5"],"priority":1,"style":{{}},"condition":{condition}}}}}]"#
+        ));
+        let marks = if answer.contains("\"code\"") { None } else { Some(read(&store, sheet)) };
+        println!("== {condition}: {marks:?}, by hand {expected:?} {}", if marks.is_none() { answer.as_str() } else { "" });
+    }
+
+    // The ids go the other way than the priorities, and the first one stops the rest.
+    let (mut store, sheet) = new_store();
+    let rule = |id: &str, priority: u32, stops: &str, above: u32| {
+        format!(r#"{{"type":"conditionalFormat","sheetId":"s1","put":{{"id":"{id}","areas":["A1:A5"],"priority":{priority}{stops},"style":{{}},"condition":{{"cellValue":{{"greater":{above}}}}}}}}}"#)
+    };
+    let answer = store.change_objects(&format!("[{},{}]", rule("a", 2, "", 0), rule("b", 1, r#","stop":true"#, 3)));
+    println!("== priority: {:?}, by hand [2, 2, 2, 1, 1] {}", read(&store, sheet), if answer.contains("\"code\"") { answer.as_str() } else { "" });
+
+    // The same place in memory may hold another rule after each change.
+    let (mut store, sheet) = new_store();
+    let mut wrong = 0;
+    for round in 0..200 {
+        let (condition, expected) = [
+            (r#"{"top":{"count":1}}"#, [0, 0, 0, 0, 1]),
+            (r#"{"top":{"count":2,"least":true}}"#, [1, 1, 0, 0, 0]),
+            (r#"{"average":{}}"#, [0, 0, 0, 1, 1]),
+        ][round % 3];
+        put_formats(&mut store, sheet, &[("A1:A5", &format!(r#""condition":{condition}"#))]);
+        let marks: Vec<_> = read(&store, sheet).iter().map(|mark| u64::from(*mark != 0)).collect();
+        wrong += usize::from(marks != expected);
+    }
+    println!("== 200 changed rules: {wrong} wrong");
+}
+
 /// A sheet of which only the first rows are loaded.
 #[test]
 fn f8_cells_that_are_not_loaded() {
