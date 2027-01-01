@@ -130,6 +130,7 @@ impl LocksOfUndo {
 
     /// Says when the moves before this part have opened a cell. Then the workbook has to be
     /// taken back.
+    #[inline(never)]
     pub(in crate::edits) fn make(
         &mut self,
         part: AllowedUndo,

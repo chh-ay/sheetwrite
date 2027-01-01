@@ -60,6 +60,60 @@ fn rename(id: &str, name: &str) -> String {
     )
 }
 
+/// Nobody names these formulas in the edit, and some change without a move beside them.
+#[test]
+fn what_others_write_over_a_formula_that_changed_along_stays() {
+    for (mine, place, cell) in [
+        (
+            r#"{"action":"tableToCells","name":"Sales"}"#.to_owned(),
+            "D1",
+            (0, 3),
+        ),
+        (rename("t1", "Orders"), "D2", (1, 3)),
+        (
+            r#"{"action":"writeCells","target":"Data!B1","values":[["Count"]]}"#.to_owned(),
+            "D1",
+            (0, 3),
+        ),
+        (
+            r#"{"action":"resizeTable","name":"Sales","target":"Data!A1:A3"}"#.to_owned(),
+            "D1",
+            (0, 3),
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A1:C3","startCell":"Data!A5"}"#.to_owned(),
+            "D5",
+            (4, 3),
+        ),
+        (delete("8:8"), "D1", (0, 3)),
+    ] {
+        for content in [r#""theirs""#, "7"] {
+            let theirs = format!(
+                r#"{{"action":"writeCells","target":"Data!{place}","values":[[{content}]]}}"#
+            );
+            let mut workbook = start();
+            make(&mut workbook, &mine);
+            let sent = sent_after(start(), &mine, &theirs);
+            workbook.make_confirmed(sent).unwrap();
+            let held = |workbook: &Workbook| {
+                let store = workbook.store();
+                let own = store.get_cell(0, cell.0, cell.1);
+                let text = formula_text(store, 0, cell.0, cell.1);
+                (text, own.string(), own.num())
+            };
+            let with_theirs = held(&workbook);
+
+            let undone = workbook.undo(&UndoOptions::default());
+
+            assert_eq!(
+                held(&workbook),
+                with_theirs,
+                "{mine} | {theirs}: {undone:?}"
+            );
+        }
+    }
+}
+
 /// The second undo is that of a redo, which has saved its formulas itself.
 #[test]
 fn an_undo_after_a_redo_has_the_names_of_now() {

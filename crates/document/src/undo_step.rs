@@ -832,6 +832,7 @@ pub(crate) fn places_after(
 
 /// The part without content in cells that somebody's merge hides, or that are the header of
 /// their table. `before` and `after` are those cells on each side of its move.
+#[inline(never)]
 pub(crate) fn without_covered(
     part: EditPart,
     before: Vec<SheetArea>,
@@ -1045,7 +1046,6 @@ fn held_by(theirs: &MarkedCells, moved: &MoveChange) -> Vec<SheetArea> {
 
 /// Their objects that a part of an undo would remove, tear apart or move, with their areas now.
 /// Whole lines may shorten one. A sort takes them along with their rows.
-// It can move every kind of object, which is too much code inside its one caller for wasm.
 #[inline(never)]
 #[must_use]
 pub fn objects_that_hold(
