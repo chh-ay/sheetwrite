@@ -274,8 +274,7 @@ export class SheetwriteStore implements Store {
     data?: ColumnarData,
     private readonly options: SheetwriteStoreOptions = {},
   ) {
-    workbook = slop_workbook_with_getters(workbook);
-    this.workbook = workbook;
+    this.workbook = workbook = slop_workbook_with_getters(workbook);
     // Frozen once here so exported snapshots share the payloads instead of copying them.
     if (workbook.xlsxSource) workbook.xlsxSource = freezeXlsxSource(workbook.xlsxSource);
     this.transaction_resource_limits = resolveTransactionResourceLimits(
