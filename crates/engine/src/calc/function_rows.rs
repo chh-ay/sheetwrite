@@ -71,6 +71,9 @@ pub(super) enum Argument {
     /// One value like the others, which cuts the source down to one row or column. 0 and an empty
     /// one leave all of them.
     Position,
+    /// A row or column that cuts the source down along its own direction. A list of one cell cuts
+    /// nothing: `XLOOKUP(6,A2,B2:C2)` gives two cells.
+    SearchedList,
     /// Calculated only if it is chosen, and passed on as it is. Left empty it gives an empty value.
     Branch,
     /// Calculated always, and passed on unless it is the error that the function catches.
@@ -159,17 +162,24 @@ pub(super) enum ChangesWith {
     Subtotal,
 }
 
-/// The most that an argument can turn out to be, as far as its text tells. Each can be the ones
-/// before it, too, so an argument that nobody knows is the last one.
-#[derive(Clone, Copy, PartialEq, PartialOrd)]
+/// The most that an argument can turn out to be, as far as its text tells. An argument that nobody
+/// knows can be `Places`. It has no order: a row isn't more than a column.
+#[derive(Clone, Copy)]
 pub(super) enum CanBe {
     /// A written number, or what MATCH gives.
     NeverZero,
     OneValue,
-    Range,
+    Range(Lines),
     Array,
     /// Several places at once, as from `OFFSET(A1,{0;1},0)`.
     Places,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Lines {
+    OneRow,
+    OneColumn,
+    Block,
 }
 
 /// How an Excel without dynamic arrays reads the arguments.
@@ -230,23 +240,17 @@ impl Function {
             return true;
         }
 
-        let source_gives_from = self.takes.source_gives_array_from(count);
-        (0..count).any(|index| {
-            let least = self
-                .takes
-                .at(index, count)
-                .and_then(|argument| argument.gives_array_from(source_gives_from));
-            least.is_some_and(|needed| can_be(index) >= needed)
-        })
+        (0..count).any(|index| self.takes.makes_array(index, count, &can_be))
     }
 }
 
 impl Argument {
-    /// The least that makes the call give an array; `None` when nothing in this argument does.
-    const fn gives_array_from(&self, source_gives_from: CanBe) -> Option<CanBe> {
+    /// Whether a call can give an array because this argument, which isn't a source, can be that.
+    const fn makes_array_of(&self, argument: CanBe) -> bool {
+        let is_one_value = matches!(argument, CanBe::NeverZero | CanBe::OneValue);
+
         match self {
-            Self::Source { .. } => Some(source_gives_from),
-            Self::Position => Some(CanBe::OneValue),
+            Self::Position => !matches!(argument, CanBe::NeverZero),
             Self::OneValue {
                 range: Range::Lifts,
                 ..
@@ -256,16 +260,20 @@ impl Argument {
                 ..
             }
             | Self::Branch
-            | Self::Tested => Some(CanBe::Range),
+            | Self::Tested => !is_one_value,
             Self::OneValue {
                 range: Range::Refused,
                 ..
-            } => Some(CanBe::Array),
+            } => matches!(argument, CanBe::Array | CanBe::Places),
             Self::Reference {
                 answers: Answers::Once,
                 ..
-            } => Some(CanBe::Places),
-            Self::List { .. } | Self::Array | Self::Function => None,
+            } => matches!(argument, CanBe::Places),
+            Self::List { .. }
+            | Self::Array
+            | Self::SearchedList
+            | Self::Source { .. }
+            | Self::Function => false,
         }
     }
 }
@@ -281,9 +289,44 @@ impl Arguments {
         }
     }
 
-    /// The least that a source has to be for a call to give an array, when no position is 0. With
-    /// one position, a range has to be a single line, but a calculated block gives its whole row.
-    fn source_gives_array_from(&self, count: usize) -> CanBe {
+    /// Whether the argument at `index` is a reason for the call to give an array.
+    fn makes_array(&self, index: usize, count: usize, can_be: &impl Fn(usize) -> CanBe) -> bool {
+        match self.at(index, count) {
+            Some(Argument::Source { .. }) => !self.cut_to_one_value(can_be(index), count, can_be),
+            Some(argument) => argument.makes_array_of(can_be(index)),
+            None => false,
+        }
+    }
+
+    /// Whether the other arguments leave one value of a source, when no position is 0. With one
+    /// position, a range has to be a single line, but a calculated block gives its whole row.
+    fn cut_to_one_value(
+        &self,
+        source: CanBe,
+        count: usize,
+        can_be: &impl Fn(usize) -> CanBe,
+    ) -> bool {
+        match source {
+            CanBe::NeverZero | CanBe::OneValue => return true,
+            CanBe::Places => return false,
+            CanBe::Range(_) | CanBe::Array => {}
+        }
+
+        let list = self
+            .first
+            .iter()
+            .position(|argument| matches!(argument, Argument::SearchedList));
+        if let Some(index) = list {
+            return matches!(
+                (can_be(index), source),
+                (CanBe::Range(Lines::OneRow), CanBe::Range(Lines::OneRow))
+                    | (
+                        CanBe::Range(Lines::OneColumn),
+                        CanBe::Range(Lines::OneColumn)
+                    )
+            );
+        }
+
         let positions = |arguments: &[Argument]| {
             let cutting = arguments
                 .iter()
@@ -291,14 +334,9 @@ impl Arguments {
             cutting.count()
         };
         let given = positions(&self.first[..count.min(self.first.len())]);
+        let is_range = matches!(source, CanBe::Range(_));
 
-        if given == 0 {
-            CanBe::Range
-        } else if given < positions(self.first) {
-            CanBe::Array
-        } else {
-            CanBe::Places
-        }
+        given > 0 && (is_range || given == positions(self.first))
     }
 
     /// The most a call can have, or `None` without a limit but Excel's own.
@@ -597,7 +635,7 @@ pub(super) const ROWS: &[Function] = &[
             3,
             &[
                 VALUE,
-                Argument::Array,
+                Argument::SearchedList,
                 Argument::Source { areas: Areas::One },
                 Argument::Branch,
                 VALUE,
@@ -615,6 +653,7 @@ mod tests {
     use super::*;
     use crate::calc::signatures::{signature_of, UNBOUNDED};
     use crate::calc::{is_left_out_when_empty, lookup_func, needs_list_values, value_args};
+    use crate::formula_xlsx::old_style_reading;
     use crate::formula_xlsx::prefixes::future_prefix;
 
     /// Each line names a place where a row and today's lists say different things.
@@ -704,6 +743,67 @@ mod tests {
         }
     }
 
+    /// How an old Excel reads an argument of a call that is the whole formula. A function has
+    /// nothing to cut.
+    fn old_reading(row: &Function, argument: &Argument) -> Option<&'static str> {
+        let gives_values = matches!(row.gives, Gives::ValuesOfBranch);
+        let is_choice = matches!(row.gives, Gives::Branch);
+
+        match argument {
+            Argument::OneValue { .. } | Argument::Position if is_choice => Some("inner value"),
+            Argument::OneValue { .. } | Argument::Position => Some("value"),
+            Argument::Branch | Argument::Tested if gives_values => Some("inner value"),
+            Argument::Array | Argument::SearchedList | Argument::Source { .. } => Some("array"),
+            Argument::Branch
+            | Argument::Tested
+            | Argument::List { .. }
+            | Argument::Reference { .. } => Some("reference"),
+            Argument::Function => None,
+        }
+    }
+
+    /// Each line names a place where a row and the lists for saving say different things.
+    #[test]
+    fn rows_say_how_an_old_excel_reads_a_call() {
+        // No recording decides these: it takes a range in SWITCH, a calculation in SORT.
+        const NOT_RECORDED: [&str; 4] = [
+            "SORT 1: reference, row array",
+            "SORT 2: reference, row array",
+            "SWITCH 1: reference, row inner value",
+            "SWITCH 3: reference, row inner value",
+        ];
+        let mut differences = Vec::new();
+        for row in ROWS {
+            let name = row.name;
+            let func = lookup_func(name).expect(name);
+
+            let reduces_result = matches!(row.old_excel, OldExcel::ToOneValue);
+            if reduces_result != old_style_reading::reduces_result(name) {
+                differences.push(format!("{name}: one value, row {reduces_result}"));
+            }
+
+            let least = usize::from(row.takes.required);
+            let count = row.takes.most().unwrap_or(least + 2);
+            for index in 0..count {
+                let argument = row.takes.at(index, count).expect(name);
+                let today = old_style_reading::reading_of_argument(name, func, index);
+                let other_reading = old_reading(row, argument).filter(|by_row| *by_row != today);
+                differences.extend(
+                    other_reading.map(|by_row| format!("{name} {index}: {today}, row {by_row}")),
+                );
+
+                let is_each = matches!(row.old_excel, OldExcel::EachRange) && index > 0;
+                let is_each_today = old_style_reading::reads_each_range(name, func, index);
+                differences.extend(
+                    (is_each != is_each_today)
+                        .then(|| format!("{name} {index}: each range, row {is_each}")),
+                );
+            }
+        }
+
+        assert_eq!(differences, NOT_RECORDED);
+    }
+
     #[test]
     fn the_default_of_switch_completes_no_group() {
         let switch = ROWS
@@ -723,40 +823,52 @@ mod tests {
 
     #[test]
     fn a_call_can_give_an_array_by_what_its_arguments_can_be() {
-        use CanBe::{Array, NeverZero, OneValue, Places, Range};
+        use CanBe::{Array, NeverZero, OneValue, Places};
+        const RANGE: CanBe = CanBe::Range(Lines::Block);
+        const ROW: CanBe = CanBe::Range(Lines::OneRow);
+        const COLUMN: CanBe = CanBe::Range(Lines::OneColumn);
 
         for (name, arguments, expected) in [
             // SORT of one cell is an array of one.
             ("SORT", &[OneValue][..], true),
-            ("COUNTA", &[Range, Array, Places], false),
+            ("COUNTA", &[RANGE, Array, Places], false),
             ("LEFT", &[OneValue, OneValue], false),
-            ("LEFT", &[Range, OneValue], true),
-            ("EDATE", &[Range, OneValue], false),
+            ("LEFT", &[ROW, OneValue], true),
+            ("EDATE", &[RANGE, OneValue], false),
             ("EDATE", &[Array, OneValue], true),
-            ("SUBTOTAL", &[OneValue, Range], false),
+            ("SUBTOTAL", &[OneValue, RANGE], false),
             ("SUBTOTAL", &[OneValue, Places], true),
-            ("SUBTOTAL", &[Array, Range], true),
+            ("SUBTOTAL", &[Array, RANGE], true),
             ("IF", &[OneValue, OneValue, OneValue], false),
-            ("IF", &[Range, OneValue, OneValue], true),
-            ("IF", &[OneValue, OneValue, Range], true),
-            ("IFERROR", &[Range, OneValue], true),
+            ("IF", &[COLUMN, OneValue, OneValue], true),
+            ("IF", &[OneValue, OneValue, RANGE], true),
+            ("IFERROR", &[RANGE, OneValue], true),
             ("IFERROR", &[OneValue, OneValue], false),
-            ("IFS", &[OneValue, OneValue, OneValue, Range], true),
+            ("IFS", &[OneValue, OneValue, OneValue, RANGE], true),
             ("CHOOSE", &[OneValue, OneValue, OneValue], false),
-            ("INDEX", &[Range, NeverZero], false),
-            ("INDEX", &[Range, OneValue], true),
-            ("INDEX", &[Range, NeverZero, NeverZero], false),
-            ("INDEX", &[Range, NeverZero, OneValue], true),
+            ("INDEX", &[COLUMN, NeverZero], false),
+            ("INDEX", &[COLUMN, OneValue], true),
+            ("INDEX", &[RANGE, NeverZero, NeverZero], false),
+            ("INDEX", &[RANGE, NeverZero, OneValue], true),
             // `INDEX({1,2;3,4},2)` is the whole row.
             ("INDEX", &[Array, NeverZero], true),
             ("INDEX", &[Array, NeverZero, NeverZero], false),
             ("INDEX", &[Places, NeverZero, NeverZero], true),
             ("ROW", &[], false),
             ("ROW", &[OneValue], false),
-            ("ROW", &[Range], true),
-            ("FORMULATEXT", &[Range], true),
-            ("XLOOKUP", &[OneValue, Range, OneValue], false),
-            ("XLOOKUP", &[OneValue, Range, OneValue, Array], true),
+            ("ROW", &[COLUMN], true),
+            ("FORMULATEXT", &[RANGE], true),
+            ("XLOOKUP", &[OneValue, COLUMN, COLUMN], false),
+            ("XLOOKUP", &[OneValue, ROW, ROW], false),
+            ("XLOOKUP", &[OneValue, COLUMN, RANGE], true),
+            ("XLOOKUP", &[OneValue, COLUMN, ROW], true),
+            // A list of one cell, also one that an edit has left: all of the third argument.
+            ("XLOOKUP", &[OneValue, OneValue, COLUMN], true),
+            ("XLOOKUP", &[OneValue, OneValue, ROW], true),
+            ("XLOOKUP", &[OneValue, Places, COLUMN], true),
+            ("XLOOKUP", &[OneValue, COLUMN, OneValue], false),
+            ("XLOOKUP", &[Array, COLUMN, COLUMN], true),
+            ("XLOOKUP", &[OneValue, COLUMN, COLUMN, Array], true),
         ] {
             let row = ROWS.iter().find(|row| row.name == name).expect(name);
             let can = row.can_give_array(arguments.len(), |index| arguments[index]);

@@ -286,6 +286,30 @@ fn gives_array(name: &str) -> bool {
     lookup_func(name).is_some() && !can_give_range
 }
 
+#[cfg(test)]
+pub(crate) fn reduces_result(name: &str) -> bool {
+    ONE_VALUE_FUNCTIONS.contains(&name)
+}
+
+/// What stands in the argument at `index` when the call is the whole formula.
+#[cfg(test)]
+pub(crate) fn reading_of_argument(name: &str, func: Func, index: usize) -> &'static str {
+    match argument_position(name, Some(func), index, Position::Value) {
+        Position::Value => "value",
+        Position::InnerValue => "inner value",
+        Position::Reference => "reference",
+        Position::Range => "range",
+        Position::Array => "array",
+        Position::EachRange => "each range",
+    }
+}
+
+/// Whether the argument at `index` is read range by range inside SUMPRODUCT.
+#[cfg(test)]
+pub(crate) fn reads_each_range(name: &str, func: Func, index: usize) -> bool {
+    argument_position(name, Some(func), index, Position::Array) == Position::EachRange
+}
+
 /// An `@` that a formula writes.
 struct ExplicitIntersection {
     /// The byte where the `@` is.

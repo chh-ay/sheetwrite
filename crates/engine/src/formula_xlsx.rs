@@ -27,7 +27,7 @@ const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
 mod linked_workbooks;
 mod name_uses;
-mod old_style_reading;
+pub(crate) mod old_style_reading;
 pub(crate) mod prefixes;
 mod table_references;
 mod trim_refs;
