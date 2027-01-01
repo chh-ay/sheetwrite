@@ -137,6 +137,42 @@ fn p30_one_column_named_twice() {
     }
 }
 
+/// Alone: add a column, undo it, add one again. The others count on from the first.
+#[test]
+fn p31_numbers_after_a_persons_own_undo() {
+    for (kind, add) in [
+        ("resize", r#"{"action":"resizeTable","name":"Signups","target":"Data!B2:E4"}"#),
+        ("columns", r#"{"action":"insertCells","target":"Data!C:C"}"#),
+        ("cells", r#"{"action":"insertCells","target":"Data!C2:C4","shift":"right"}"#),
+    ] {
+        let mut workbook = with_result();
+        make(&mut workbook, add);
+        println!("== {kind}: {}", table_json(&workbook));
+        workbook.undo(&UndoOptions::default());
+        println!("   undone {}", table_json(&workbook));
+        make(&mut workbook, add);
+        println!("   again  {}", table_json(&workbook));
+    }
+}
+
+/// A person fills a column of the query with a formula; then more rows come.
+#[test]
+fn p32_a_formula_in_a_column_of_the_query() {
+    let mut workbook = with_result();
+    make(&mut workbook, r#"{"action":"setTableRows","name":"Signups","totals":true}"#);
+    write(&mut workbook, "Data!C3:C4", r#"[[{"formula":"=LEN([@Name])"}],[{"formula":"=LEN([@Name])"}]]"#);
+    println!("   {}", table_json(&workbook));
+    write(&mut workbook, "Data!A8", r#"[[{"formula":"=COUNTA(B3:B4)"}]]"#);
+    write(&mut workbook, "Data!A9", r#"[[{"formula":"=B3"}]]"#);
+    write(&mut workbook, "Data!A10", r#"[[{"formula":"=B4"}]]"#);
+    let rows = r#"[["Ana","2b","Soup"],["Cem","3a","Rice"],["Dea","3b","Soup"],["Ben","2a","Rice"]]"#;
+    tell("four rows", &try_edit(&mut workbook, &refresh(&THREE, rows)));
+    say("all of Class must be values", &workbook);
+    for row in 7..14 {
+        println!("   A{} {}", row + 1, formula_text(workbook.store(), 0, row, 0));
+    }
+}
+
 /// The undo of the first refresh, beside that of a plain new table.
 #[test]
 fn p27_undo_of_the_first_refresh() {

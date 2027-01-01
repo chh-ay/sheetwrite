@@ -59,7 +59,8 @@ print(subprocess.run(["git", "status", "--short"], capture_output=True, text=Tru
 whole = tests(["edits", "workbook", "table", "objects", "--skip", "probes"])
 print("== without a fault:", re.findall(r"^test result:.*", whole, re.M), re.findall(r"^error.*", whole, re.M)[:3], flush=True)
 
-for name, file, old, new, which in FAULTS:
+# The quick runner stops after 20 minutes; the ones before ran already.
+for name, file, old, new, which in FAULTS[-11:]:
     with open(file) as source:
         text = source.read()
     parts = text.split(old)
