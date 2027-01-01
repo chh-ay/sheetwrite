@@ -155,6 +155,36 @@ fn a_merge_does_not_come_back_over_somebody_elses_value() {
     }
 }
 
+/// A cell has one validation rule at most. Theirs is newer.
+#[test]
+fn my_rule_comes_back_without_the_cells_of_somebody_elses_rule() {
+    let rule = |id: &str, area: &str| {
+        format!(
+            r#"{{"id":"{id}","areas":["{area}"],"condition":{{"formula":"=TRUE"}},"alert":{{"style":"stop"}}}}"#
+        )
+    };
+    let edit = |action: &str, rest: &str| {
+        format!(
+            r#"{{"action":"{action}","sheetName":"Data","type":"validationRule","id":"mine"{rest}}}"#
+        )
+    };
+    for my_edit in [
+        edit("removeObject", ""),
+        edit("setObject", r#","object":{"areas":["A1:A2"]}"#),
+    ] {
+        let mut workbook = empty();
+        put_as_other(&mut workbook, "validationRule", &rule("mine", "B2:B6"));
+        make(&mut workbook, &my_edit);
+        put_as_other(&mut workbook, "validationRule", &rule("theirs", "B4:B8"));
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        let rules = workbook.store().sheet_objects(0, "validationRule").unwrap();
+        assert!(rules.contains(r#""areas":["B2:B3"]"#), "{rules} {undone:?}");
+        assert!(rules.contains(r#""areas":["B4:B8"]"#), "{rules}");
+    }
+}
+
 #[test]
 fn a_formula_comes_back_under_somebody_elses_format() {
     let mut workbook = empty();

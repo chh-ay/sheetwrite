@@ -278,8 +278,11 @@ fn make_parts(
         }
         let covered = |made| workbook.covered_cells(&covering, made);
         let [before, after] = [None, moved.as_ref()].map(covered);
-        let part = without_covered(own.part, before, after, &mut all.covered)
+        let mut part = without_covered(own.part, before, after, &mut all.covered)
             .map_err(ChangeRefusal::from)?;
+        let ruled = cells_ruled_by(theirs, workbook);
+        all.covered
+            .extend(leave_out_ruled_cells(&mut part, ruled, workbook)?);
         let moves_before = moves.len();
         moves.extend(moved);
         if part.is_empty() {
@@ -326,6 +329,47 @@ fn make_parts(
         all.covered.extend(lost.into_iter().flatten());
     }
     Ok(all)
+}
+
+fn cells_ruled_by(theirs: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec<SheetArea> {
+    let rules = theirs
+        .iter()
+        .filter(|key| key.object_type == ObjectType::ValidationRule);
+    rules
+        .flat_map(|key| workbook.cells_of_object(key))
+        .collect()
+}
+
+/// A validation rule of the part comes back without the cells that somebody else's rule has
+/// now. Returns them.
+fn leave_out_ruled_cells(
+    part: &mut EditPart,
+    ruled: Vec<SheetArea>,
+    workbook: &impl UndoableWorkbook,
+) -> Result<Vec<SheetArea>, ChangeRefusal> {
+    if ruled.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let after_move = part
+        .moved()
+        .map(|moved| places_after(&[moved], ruled.clone()));
+    let mut left_out = Vec::new();
+    for (changes, ruled) in part
+        .in_place_lists()
+        .zip([ruled, after_move.unwrap_or_default()])
+    {
+        for change in changes.iter_mut() {
+            if let InPlaceChange::Objects(own) = change {
+                let cells = own
+                    .leave_out_ruled_cells(&ruled, workbook.formula_references())
+                    .map_err(|refusal| ChangeRefusal::Document(refusal.into()))?;
+                left_out.extend(cells);
+            }
+        }
+        changes.retain(|change| !matches!(change, InPlaceChange::Objects(own) if own.is_empty()));
+    }
+    Ok(left_out)
 }
 
 /// The cells of each merge, and how many moves of the step were made before it was put there.
