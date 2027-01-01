@@ -558,8 +558,19 @@ impl StepBeingMade {
     }
 }
 
+/// Of a name, the cells that it stands for: without them it reads `#REF!`.
 fn cells_of_each(keys: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec<Vec<SheetArea>> {
-    let places = keys.iter().map(|key| workbook.cells_of_object(key));
+    let places = keys.iter().map(|key| {
+        if key.object_type != ObjectType::DefinedName {
+            return workbook.cells_of_object(key);
+        }
+        let held = workbook.object(key);
+        if let Some(DocumentObject::DefinedName(name)) = &held {
+            name.target.cells().cloned().into_iter().collect()
+        } else {
+            Vec::new()
+        }
+    });
     places.collect()
 }
 

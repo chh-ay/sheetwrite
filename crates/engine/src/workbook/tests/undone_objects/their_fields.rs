@@ -39,6 +39,10 @@ fn key_of_last(result: &EditResult) -> ObjectKey {
 /// I insert rows, put an object there, and they change something in it. It stays when I undo
 /// both, and I hear about it.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table of edits for every kind of object"
+)]
 fn what_others_changed_in_my_new_object_is_never_lost() {
     let insert = r#"{"action":"insertCells","target":"Data!2:6"}"#;
     let add = |object_type: &str, object: &str| {
@@ -133,6 +137,11 @@ fn what_others_changed_in_my_new_object_is_never_lost() {
             told.contains(&ProblemCode::ChangedByOther),
             "{object_type}: {undone:?}"
         );
+        // A query isn't on any cells, so the rows may go.
+        if object_type != "savedQuery" {
+            assert_eq!(undone[1].status, EditStatus::Refused, "{object_type}");
+            assert!(!left.contains("#REF!"), "{object_type}: {left}");
+        }
     }
 }
 
