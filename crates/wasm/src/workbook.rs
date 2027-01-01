@@ -3,7 +3,7 @@
 use js_sys::Uint8Array;
 use sheetwrite_document::{
     blocks_from_bytes, edits_with_blocks, options_from_json, Edit, EditOptions, EditResult,
-    Problems,
+    KeptText, Permissions, Problems,
 };
 use sheetwrite_engine::Workbook;
 use wasm_bindgen::prelude::*;
@@ -57,6 +57,20 @@ impl CellStore {
         let workbook = self.0.for_change();
         let made_again = options_from_json(options).map(|chosen| workbook.redo(&chosen));
         answer(made_again, workbook)
+    }
+
+    /// What the person may do from now on, in place of what was set before. `edit`, `check`,
+    /// `undo` and `redo` ask it. Don't give these to an edit as its options: those are the
+    /// app's, and the person can't undo such an edit.
+    #[wasm_bindgen(js_name = setPermissions)]
+    pub fn set_permissions(&mut self, permissions: Vec<String>) -> Result<(), JsError> {
+        let texts = permissions.iter().map(|text| KeptText::new(text));
+        let list = texts.collect::<Option<_>>().and_then(Permissions::new);
+        let chosen = list.ok_or_else(|| {
+            JsError::new("Sheetwrite: setPermissions takes up to 1,000 texts, none of them empty")
+        })?;
+        self.0.for_change().set_permissions(chosen);
+        Ok(())
     }
 
     /// Import into a fresh instance; failure never mutates the source store.

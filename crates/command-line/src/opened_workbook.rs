@@ -1,7 +1,7 @@
 //! The file as a workbook of the engine that can be edited, with the locks of its cells: a cell is
 //! locked by its format, and the lock counts while its sheet is protected.
 
-use std::hash::{BuildHasher, RandomState};
+use std::hash::BuildHasher;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{
@@ -53,10 +53,13 @@ pub(crate) fn open(
         .map_err(|refusal| vec![change_problem(ChangeRefusal::Document(refusal))])
 }
 
-/// Each hasher of the standard library starts at random. The seed of the calculation is no
-/// help here: the same one gives the same numbers again.
+/// The seed of the calculation is no help here: the same one gives the same numbers again.
+#[expect(
+    clippy::disallowed_types,
+    reason = "its random start is what is wanted here, not a fast hash"
+)]
 fn new_opening() -> Opening {
-    Opening::new(RandomState::new().hash_one(()))
+    Opening::new(std::hash::RandomState::new().hash_one(()))
 }
 
 fn settings_of(workbook: &WorkbookFile, sheet: &FileSheet) -> Option<Vec<SettingsChange>> {

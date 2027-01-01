@@ -457,6 +457,35 @@ fn a_cut_stays_when_somebody_else_wrote_into_its_cells() {
     assert_eq!(shown(&workbook), ["", "9", "", ""]);
 }
 
+#[test]
+fn what_a_person_may_change_can_be_undone_until_the_permission_goes() {
+    let of_person = |given: &str| from_json(given).unwrap();
+    let mut workbook = empty();
+    protect(
+        &mut workbook,
+        r#"{"id":"r1","areas":["A1"],"permission":"office"}"#,
+    );
+    let refused = workbook.edit(
+        edits_from_json(r#"[{"action":"writeCells","target":"Data!A1","values":1}]"#).unwrap(),
+        &EditOptions::default(),
+    );
+    assert_eq!(refused.status, EditStatus::Refused);
+
+    let before = workbook.version();
+    workbook.set_permissions(of_person(r#"["office"]"#));
+    assert_eq!(workbook.version(), before);
+    write(&mut workbook, "Data!A1:B1", "[[1,2]]");
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    workbook.redo(&UndoOptions::default());
+
+    workbook.set_permissions(of_person("[]"));
+    let undone = workbook.undo(&skipping());
+
+    assert_eq!(codes(&undone), [ProblemCode::Protected]);
+    assert_eq!(shown(&workbook), ["1", "", "", ""]);
+}
+
 /// The whole sheet by rows. Each cell starts with a number of its own.
 fn numbers(workbook: &Workbook) -> Vec<f64> {
     let places = (0..8).flat_map(|row| (0..4).map(move |column| (row, column)));
