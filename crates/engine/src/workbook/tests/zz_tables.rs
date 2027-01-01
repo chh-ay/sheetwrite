@@ -517,6 +517,107 @@ fn zz_whole_table_of_others() {
     }
 }
 
+/// They move what my deletion had cut, I undo, and I redo.
+#[test]
+fn zz_moved_then_redone() {
+    let told = |workbook: &Workbook| {
+        let store = workbook.store();
+        let mut all = Vec::new();
+        for row in 0..ROWS {
+            for column in 0..COLUMNS {
+                let formula = formula_text(store, 0, row, column);
+                if !formula.is_empty() { all.push(format!("{formula} -> {}", value(store, 0, row, column))); }
+            }
+        }
+        all.join("  ;  ")
+    };
+    let delete = |target: &str| format!(r#"{{"action":"deleteCells","target":"Data!{target}"}}"#);
+    for (mine, source) in [("7:7", "A3:C6"), ("5:5", "A3:C6"), ("B:B", "A3:B7"), ("C:C", "A3:B7"), ("D:D", "A3:C7"), ("1:1", "A2:C6"), ("4:4", "A3:C6"), ("7:7", "B4:B6"), ("7:7", "A1:C6")] {
+        for plain in [false, true] {
+            let begin = || {
+                let mut own = start(&[]);
+                if plain { edit(&mut own, r#"{"action":"tableToCells","name":"Sales"}"#, false); }
+                own
+            };
+            let theirs = format!(r#"{{"action":"moveCells","source":"Data!{source}","startCell":"Data!A20"}}"#);
+            let mut own = begin();
+            edit(&mut own, &delete(mine), false);
+            let mut copy = begin();
+            edit(&mut copy, &delete(mine), false);
+            let (_, Some(reply)) = sent(copy, &theirs, false) else { println!("MOVED {mine} {source} plain {plain}: refused"); continue };
+            own.make_confirmed(reply).unwrap();
+            let before = told(&own);
+            let undone = own.undo(&UndoOptions::default());
+            let middle = told(&own);
+            let redone = own.redo(&UndoOptions::default());
+            let after = told(&own);
+            println!("MOVED {} {mine} {source} plain {plain}\n    theirs {before}\n    undo {:?} {:?} {middle}\n    redo {:?} {:?} {after}", if before == after { "same" } else { "DIFFERS" }, undone.status, codes(&undone), redone.status, codes(&redone));
+        }
+    }
+}
+
+/// After my undo, everything is as if only they had made their edit.
+#[test]
+fn zz_as_if_alone() {
+    let rename = r#"{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{"name":"Orders"}}"#;
+    let head = |cell: &str| format!(r#"{{"action":"writeCells","target":"Data!{cell}","values":"Count"}}"#);
+    let shift = |from: &str, to: &str| format!(r#"{{"action":"moveCells","source":"Data!{from}","startCell":"Data!{to}"}}"#);
+    let delete = |target: &str| format!(r#"{{"action":"deleteCells","target":"Data!{target}"}}"#);
+    let objects = [
+        r#"{"type":"validationRule","sheetId":"s1","put":{"id":"v9","areas":["E9:E10"],"alert":{"style":"stop"},"condition":{"custom":{"formula":"=COUNTA(Sales)>1"}}}}"#,
+        r#"{"type":"validationRule","sheetId":"s1","put":{"id":"v8","areas":["B4:C8"],"alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=SUM(Sales[Price])"}}}}}"#,
+        r#"{"type":"conditionalFormat","sheetId":"s1","put":{"id":"c9","areas":["E9:E10"],"rule":{"formula":{"formula":"=COUNTA(Sales)>1","style":{"font":{"bold":true}}}},"priority":1}}"#,
+        r#"{"type":"name","put":{"id":"d1","name":"Total","target":{"formula":"=SUM(Sales[Units])"}}}"#,
+    ];
+    let begin = || {
+        let mut own = start(&[]);
+        for object in objects {
+            let answer = own.store.change_objects(&format!("[{object}]"));
+            if answer.contains("\"code\"") { println!("NOT PUT {object} {answer}"); }
+        }
+        write(&mut own, "Data!C4:C7", r#"[[{"formula":"=[@Units]*2"}],[{"formula":"=[@Units]*2"}],[{"formula":"=Sales[@Units]*2"}],[{"formula":"=[@Units]*2"}]]"#);
+        write(&mut own, "Data!E9:E10", r#"[[1],[{"formula":"=SUM(Sales[Units])"}]]"#);
+        own
+    };
+    let mut cases = Vec::new();
+    for mine in ["A:A", "B:B", "C:C", "5:5", "7:7", "9:10", "1:1", "E:E"] {
+        let row = if mine == "1:1" { "2" } else { "3" };
+        let column = if mine == "A:A" { "A" } else { "B" };
+        let end = match mine { "A:A" | "B:B" | "C:C" => "B", _ => "C" };
+        let last = match mine { "5:5" | "7:7" | "1:1" => 6, _ => 7 };
+        let whole = format!("A{row}:{end}{last}");
+        cases.push((mine, rename.to_owned(), rename.to_owned()));
+        if mine != "B:B" { cases.push((mine, head(&format!("{column}{row}")), head("B3"))); }
+        if mine != "B:B" { cases.push((mine, format!("{},{},{}", rename, head(&format!("{column}{row}")), shift(&whole, "A20")), format!("{},{},{}", rename, head("B3"), shift("A3:C7", "A20")))); }
+        cases.push((mine, format!("{rename},{}", shift(&whole, "A20")), format!("{rename},{}", shift("A3:C7", "A20"))));
+    }
+    let (mut same, mut all) = (0, 0);
+    for (mine, beside, alone_edit) in &cases {
+        for turns in 0..3 {
+            let mut alone = begin();
+            edit(&mut alone, alone_edit, false);
+            let mut own = begin();
+            edit(&mut own, &delete(mine), false);
+            let mut copy = begin();
+            edit(&mut copy, &delete(mine), false);
+            // They rename only after my undo and redo.
+            for _ in 0..turns {
+                own.undo(&UndoOptions::default());
+                own.redo(&UndoOptions::default());
+            }
+            let (_, Some(reply)) = sent(copy, beside, false) else { println!("REFUSED {mine} {beside}"); break };
+            if let Err(why) = own.make_confirmed(reply) { println!("NOT CONFIRMED {mine} {why:?}"); break; }
+            let with_both = state(&own);
+            let undone = own.undo(&UndoOptions::default());
+            all += 1;
+            if state(&own) == state(&alone) { same += 1; } else { println!("ALONE {mine} | {beside} | turns {turns} {:?} {:?}\n{}", undone.status, codes(&undone), difference(&state(&alone), &state(&own))); }
+            let redone = own.redo(&UndoOptions::default());
+            if undone.status == EditStatus::Changed && state(&own) != with_both { println!("REDO {mine} | {beside} | turns {turns} {:?} {:?}\n{}", redone.status, codes(&redone), difference(&with_both, &state(&own))); }
+        }
+    }
+    println!("AS IF ALONE {same} of {all}");
+}
+
 /// Harder renames. `mine` are my edits, one step each; `theirs` come after them, and `late`
 /// between my undo and my redo.
 #[test]

@@ -4,6 +4,7 @@ mod undo;
 mod undone_objects;
 mod whole_edits;
 mod zz_tables;
+mod zz_moved;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
