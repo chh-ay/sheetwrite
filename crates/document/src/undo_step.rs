@@ -2,6 +2,7 @@
 
 pub(crate) mod already_closed;
 mod marks;
+pub(crate) mod table_names;
 pub(crate) mod undo;
 pub(crate) mod when_made;
 
@@ -12,6 +13,7 @@ use std::rc::Rc;
 use sheetwrite_base::{Area, LineShift, Shift};
 
 use self::marks::{cells_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
+use self::table_names::{SavedTables, TablesAround, WriteNewNames};
 use self::undo::{Undo, UndoPart};
 use crate::area_index::AreaIndex;
 use crate::block_area::cells_of_lines;
@@ -49,6 +51,8 @@ pub struct UndoStep {
 struct UndoOfEdit {
     undo: Undo,
     is_redo: bool,
+    /// Its formulas have the names of the tables before the edit.
+    tables: TablesAround,
     others: Marks,
     /// Such as a note that somebody else has put into a row of the edit.
     others_objects: Vec<ObjectKey>,
@@ -220,6 +224,15 @@ impl UndoStep {
         step
     }
 
+    /// For a step of one edit.
+    #[must_use]
+    pub fn between(mut self, tables: TablesAround) -> Self {
+        for edit in &mut self.edits {
+            edit.tables = tables.clone();
+        }
+        self
+    }
+
     #[must_use]
     pub const fn revision(&self) -> u32 {
         self.revision
@@ -281,7 +294,13 @@ impl UndoStep {
         OthersChange::cells(left_behind)
     }
 
-    pub(crate) fn left(&self) -> Result<LeftOfStep, BlockError> {
+    /// Its formulas are written with the names that the tables have now.
+    pub(crate) fn left(
+        &self,
+        tables_now: &SavedTables,
+        write: &WriteNewNames<'_>,
+    ) -> Result<LeftOfStep, BlockError> {
+        let mut names = tables_now.names();
         let mut all = PartsLeft {
             has_met_others: self.has_met_others,
             is_redo: self.edits.iter().any(|own| own.is_redo),
@@ -289,7 +308,9 @@ impl UndoStep {
         };
         for edit in &self.edits {
             match edit.left()? {
-                LeftOfStep::Parts(own) => {
+                LeftOfStep::Parts(mut own) => {
+                    edit.tables.write_new_names(&mut own.parts, &names, write)?;
+                    names = edit.tables.names_once_undone(&names);
                     all.parts.extend(own.parts);
                     all.held_by.extend(own.held_by);
                     all.others_objects.extend(own.others_objects);

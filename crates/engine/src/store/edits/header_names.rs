@@ -11,14 +11,14 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{same_name, Area, CellPos, Shift};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockCells, BlockError, BlockParts, BlockSize, CellBlockBuilder,
-    CellChange, CellOffset, CellSource, Change, DocumentObject, HeaderText, MoveChange,
-    ObjectChange, ObjectKey, ObjectScope, ObjectType, ScatteredCells, SheetArea, SheetId,
+    CellChange, CellOffset, CellSource, Change, DocumentObject, HeaderText, MoveChange, NewName,
+    NewNames, ObjectChange, ObjectKey, ObjectScope, ObjectType, ScatteredCells, SheetArea, SheetId,
     TypedHeaders,
 };
 
 use crate::calc::NameAfter;
 use crate::convert::u32_from_usize;
-use crate::formula_rewrite::rename_columns;
+use crate::formula_rewrite::rename_tables;
 use crate::store::tables::header_text;
 use crate::store::CellStore;
 
@@ -42,15 +42,6 @@ struct TypedHeader<'c> {
 struct HeadersOfSheet<'c> {
     sheet_id: &'c SheetId,
     typed: Vec<TypedHeader<'c>>,
-}
-
-/// A table whose columns get other names.
-struct RenamedTable {
-    sheet_id: SheetId,
-    area: Area,
-    name: String,
-    /// From the old name to the new one.
-    columns: Vec<(HeaderText, HeaderText)>,
 }
 
 impl NamedHeaders {
@@ -209,14 +200,14 @@ impl CellStore {
         let list = allowed.into_iter();
         list.map(|change| {
             change.with_formulas(&|sheet_id, at, formula| {
-                let after = with_new_names(formula, sheet_id, at, &renamed);
+                let after = with_new_names(formula, Some((sheet_id, at)), &renamed);
                 (after != formula).then_some(after)
             })
         })
         .collect()
     }
 
-    fn renamed_table(&self, change: &ObjectChange) -> Option<RenamedTable> {
+    fn renamed_table(&self, change: &ObjectChange) -> Option<NewNames> {
         let ObjectChange::Put {
             scope: scope @ ObjectScope::Sheet(sheet_id),
             object: DocumentObject::Table(after),
@@ -239,11 +230,15 @@ impl CellStore {
         let names = columns
             .zip(after.columns.as_slice())
             .filter(|(old, new)| old.name != new.name)
-            .map(|(old, new)| (old.name.clone(), new.name.clone()));
-        Some(RenamedTable {
+            .map(|(old, new)| {
+                let called = NewName::Called(new.name.as_str().to_owned());
+                (old.name.as_str().to_owned(), called)
+            });
+        Some(NewNames {
             sheet_id: sheet_id.clone(),
             area: after.area,
             name: after.name.as_str().to_owned(),
+            new_name: None,
             columns: names.collect(),
         })
     }
@@ -343,14 +338,6 @@ impl CellStore {
     }
 }
 
-impl RenamedTable {
-    fn name_after(&self, column: &str) -> Option<&str> {
-        let mut names = self.columns.iter();
-        let (_, after) = names.find(|(before, _)| same_name(before.as_str(), column))?;
-        Some(after.as_str())
-    }
-}
-
 impl<'c> TypedHeader<'c> {
     /// `None` for a cell that isn't loaded: nobody typed that.
     fn new(at: CellPos, cell: BlockCell<'c>) -> Option<Self> {
@@ -374,24 +361,38 @@ impl<'c> TypedHeader<'c> {
 }
 
 /// A formula in a table can name its columns without the table.
-fn with_new_names(
+pub(super) fn with_new_names(
     formula: &str,
-    sheet_id: &SheetId,
-    at: CellPos,
-    renamed: &[RenamedTable],
+    cell: Option<(&SheetId, CellPos)>,
+    renamed: &[NewNames],
 ) -> String {
-    let around = renamed
-        .iter()
-        .find(|table| table.sheet_id == *sheet_id && table.area.contains(at));
+    let around = cell.and_then(|(sheet_id, at)| {
+        let mut tables = renamed.iter();
+        tables.find(|table| table.sheet_id == *sheet_id && table.area.contains(at))
+    });
+    let called = |name: &str| renamed.iter().find(|table| same_name(&table.name, name));
 
-    rename_columns(formula, &|owner, column| {
-        let table = if owner.is_empty() {
-            around
-        } else {
-            renamed.iter().find(|table| same_name(&table.name, owner))
-        };
-        table?.name_after(column).map(NameAfter::Called)
-    })
+    rename_tables(
+        formula,
+        &|name| called(name)?.new_name.as_ref().map(name_after),
+        &|owner, column| {
+            let table = if owner.is_empty() {
+                around
+            } else {
+                called(owner)
+            };
+            let mut columns = table?.columns.iter();
+            let (_, now) = columns.find(|(before, _)| same_name(before, column))?;
+            Some(name_after(now))
+        },
+    )
+}
+
+fn name_after(now: &NewName) -> NameAfter<'_> {
+    match now {
+        NewName::Called(name) => NameAfter::Called(name),
+        NewName::Gone => NameAfter::Gone,
+    }
 }
 
 fn texts_in_cells(

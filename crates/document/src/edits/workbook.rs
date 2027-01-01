@@ -25,6 +25,7 @@ use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
+use crate::undo_step::table_names::{NewNames, SavedTables};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoCells {
@@ -479,6 +480,17 @@ pub trait UndoableWorkbook: EditableWorkbook {
 
     /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
     fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
+
+    fn saved_tables(&self) -> SavedTables;
+
+    /// The formula with the new names, all at once. Without a cell, it's the formula of an
+    /// object.
+    fn with_new_names(
+        &self,
+        formula: &str,
+        cell: Option<(&SheetId, CellPos)>,
+        renamed: &[NewNames],
+    ) -> String;
 
     /// As [`crate::undo_step::merges_beside`] says.
     fn merges_beside(&self, moved: &MoveChange) -> Vec<ObjectKey>;
