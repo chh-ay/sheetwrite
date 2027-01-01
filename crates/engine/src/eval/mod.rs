@@ -116,7 +116,7 @@ pub(crate) use array::{
     Shapes,
 };
 use clipped_range::ClippedRange;
-pub(crate) use criteria::{sum_range_extent, Criterion};
+pub(crate) use criteria::{sum_range_extent, CountedValues, Criterion, FoundValues};
 pub(crate) use date::excel_date_parts;
 pub(crate) use dependency::{all_readers, always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{collect_affected_formulas, what_leads_to_a_spill};
@@ -136,6 +136,8 @@ pub(crate) use matrix::{
     intersection_range, matrix_resource_stats, range_from_ast as static_range,
     reset_matrix_resource_stats,
 };
+use operators::comparison;
+pub(crate) use operators::ordering_passes;
 pub(crate) use random::RandomSource;
 use range_fold::MixedFold;
 pub(crate) use range_operator::read_envelopes;
@@ -148,10 +150,12 @@ use reference::{RewriteAt, RewriteScope};
 use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use subtotal::ast_calls_subtotal;
+pub(crate) use text::SearchedText;
 pub(crate) use unfinished::UnfinishedFormulas;
-use value::{bool_from_value, cached_formula_value, compare_operands};
+use value::{bool_from_value, cached_formula_value};
 pub(crate) use value::{
-    boolean_text, calculated_slot, fold_case_into, number_from_text, text_entry, text_from_value,
+    boolean_text, calculated_slot, compare_operands, fold_case_into, format_basic_text,
+    number_from_text, text_entry, text_from_value,
 };
 pub(crate) use wildcard::Wildcard;
 
@@ -649,7 +653,7 @@ impl CellStore {
             Ast::Cmp(op, left, right, _) => {
                 let left_value = self.eval_ast(left, sheet, pass, depth + 1);
                 let right_value = self.eval_ast(right, sheet, pass, depth + 1);
-                operators::comparison(*op, &left_value, &right_value)
+                comparison(*op, &left_value, &right_value)
             }
             Ast::Chain(chain, _) => self.eval_chain_family(chain, sheet, pass, depth),
             Ast::Func(

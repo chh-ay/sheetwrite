@@ -35,7 +35,7 @@ impl Document {
         self.change_from_json_with(changes, OnDemandCode::Loaded, MadeBy::ThisPerson)
     }
 
-    /// [`Self::change_from_json`] in a browser, see [`from_json_with`].
+    /// [`Self::change_from_json`] where code can be missing, see [`from_json_with`].
     pub fn change_from_json_with(
         &mut self,
         changes: &str,
@@ -69,6 +69,10 @@ pub fn move_answer(moved: &MovedObjects) -> String {
     write_changed_places(&mut out, &moved.previous, shifted);
     write_changes(&mut out, "undo", &moved.not_restored_by_moving_back);
     write_changes(&mut out, "afterMovingBack", &moved.after_moving_back);
+    if !moved.problems.is_empty() {
+        out.push_str(",\"problems\":");
+        write_list(&mut out, &moved.problems);
+    }
     out.push('}');
     out
 }
@@ -222,7 +226,7 @@ pub fn refusal_answer(error: &ChangeError) -> String {
             refused.field("sheetId", sheet_id);
         }
         ChangeError::Refused(DocumentRefusal::Object(refusal)) => {
-            refused.string("code", refusal.code());
+            refused.field("code", &refusal.code());
             if let Some(key) = refusal.object() {
                 refused.field("type", &key.object_type);
                 if let ObjectScope::Sheet(sheet_id) = &key.scope {

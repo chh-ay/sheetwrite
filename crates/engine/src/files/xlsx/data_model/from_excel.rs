@@ -15,9 +15,9 @@ use sheetwrite_xlsx::{
 
 use super::objects::{calculated_column, ExcelObject, ModelObject};
 use super::{checked_dax, ModelTable, UNREADABLE_DAX};
-use crate::calc::same_name;
 use crate::dax::names::DaxName;
 use crate::dax::with_dax_names;
+use sheetwrite_base::same_name;
 
 /// The model of a file. An object that can't be used costs only itself.
 #[derive(Debug, Default)]

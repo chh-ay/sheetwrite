@@ -9,11 +9,11 @@ use sheetwrite_xlsx::{
     TableDefinition,
 };
 
-use crate::calc::same_name;
 use crate::dax::names::DaxName;
 use crate::dax::with_dax_names;
 use crate::files::xlsx::data_model::objects::{calculated_column, ModelObject};
 use crate::files::xlsx::data_model::{checked_dax, ModelTable};
+use sheetwrite_base::same_name;
 
 /// Characters that Excel's model can't have in the names of tables and hierarchies.
 const NOT_IN_FILE_NAMES: [char; 10] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|', '.'];

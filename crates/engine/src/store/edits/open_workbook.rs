@@ -6,23 +6,24 @@ use std::cell::RefCell;
 use sheetwrite_base::{Area, Axis, CellPos, Lines, Row};
 use sheetwrite_document::{
     cells_of_object, covered_cells, merges_beside, objects_that_hold, AllowedChange, AllowedUndo,
-    AlreadyClosed, AreaIndex, BlockSize, BroughtStyles, CalculatedCells, CellBlock, ChangeRefusal,
-    Compared, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, MadeBy,
-    MoveChange, NoCells, NoOrder, NoTyping, ObjectChanges, ObjectKey, ObjectScope, ObjectType,
-    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, ReadTexts, RowOrder,
-    RowsToRemove, RuleAnswer, RuleValue, SeriesCells, SheetArea, SheetId, SheetProtection,
-    SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook,
-    UnreadTexts, ValidationRule, WhenMade,
+    AlreadyClosed, AreaIndex, BlockError, BlockSize, BroughtStyles, CalculatedCells, CellBlock,
+    ChangeRefusal, Compared, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
+    EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaReference,
+    FormulaReferences, LockState, MadeBy, MoveChange, NewIds, NewNames, NoCells, NoOrder, NoTyping,
+    ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
+    ProtectedWorkbook, ReadTexts, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SavedTables,
+    SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
+    TypedCells, UndoList, UndoPart, UndoableWorkbook, UnreadTexts, WhenMade,
 };
 
+use super::header_names::with_new_names;
 use crate::calc::parse;
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::graph::DirtyRect;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::{parts_of, ChangesInSteps, WholeEdit};
+use crate::store::edits::changes_in_steps::{parts_of, ChangesInSteps};
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
@@ -35,6 +36,7 @@ pub(crate) struct OpenWorkbook<'s> {
     /// rule looks at it.
     steps: RefCell<ChangesInSteps<'s>>,
     permissions: &'s Permissions,
+    new_ids: &'s NewIds,
     read_typing: &'s ReadTyping<'s>,
     made: &'s mut Option<MadeEdit>,
 }
@@ -51,15 +53,16 @@ impl<'s> OpenWorkbook<'s> {
     /// `made` is written when the edit is finished, and stays as it is when nothing
     /// was changed.
     pub(crate) fn new(
-        store: &'s mut CellStore,
-        whole: WholeEdit,
+        steps: ChangesInSteps<'s>,
         permissions: &'s Permissions,
+        new_ids: &'s NewIds,
         read_typing: &'s ReadTyping<'s>,
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps(whole)),
+            steps: RefCell::new(steps),
             permissions,
+            new_ids,
             read_typing,
             made,
         }
@@ -241,12 +244,43 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
+        self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?).ok())
+    }
+
+    fn table_with_id(&self, table_id: &ObjectId) -> Option<(EditedSheet, Table)> {
         self.read(|store| {
-            let found = store
-                .objects_on(sheet_id, ObjectType::ValidationRule, areas)
-                .into_iter();
-            found.filter_map(validation_rule).cloned().collect()
+            let sheets = SheetHandle::all(&store.sheets).filter(|&sheet| store.is_live(sheet));
+            let mut found = sheets.filter_map(|sheet| {
+                let key = ObjectKey {
+                    scope: ObjectScope::Sheet(store.tabs.id(sheet)?.clone()),
+                    object_type: ObjectType::Table,
+                    id: table_id.clone(),
+                };
+                let own = table(store.document().objects().object(&key)?)?;
+                Some((store.edited_sheet(sheet).ok()?, own.clone()))
+            });
+            found.next()
+        })
+    }
+
+    fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
+        self.read(|store| store.document().objects().object(key).cloned())
+    }
+
+    fn new_object_id(&self) -> ObjectId {
+        self.new_ids.next()
+    }
+
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject> {
+        self.read(|store| {
+            let found = store.objects_on(sheet_id, object_type, areas);
+            found.into_iter().cloned().collect()
         })
     }
 
@@ -257,6 +291,26 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 .into_iter();
             found.filter_map(table).cloned().collect()
         })
+    }
+
+    fn is_table_name_taken(&self, name: &str) -> bool {
+        self.read(|store| store.document().is_table_name_taken(name))
+    }
+
+    fn table_named(&self, name: &str) -> Option<(EditedSheet, Table)> {
+        self.read(|store| {
+            let (sheet_id, table) = store.document().table_named(name)?;
+            let sheet = store.edited_sheet(store.tabs.with_id(&sheet_id)?).ok()?;
+            Some((sheet, table.clone()))
+        })
+    }
+
+    fn shows_only_numbers(&self, cells: &SheetArea) -> Result<bool, BlockError> {
+        self.read_results(|store| store.shows_only_numbers(cells))
+    }
+
+    fn header_texts(&self, cells: &SheetArea) -> Result<Vec<String>, BlockError> {
+        self.read_results(|store| store.header_texts(cells))
     }
 
     fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
@@ -360,8 +414,8 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.holds_block(area, block))
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.read(|store| store.is_area_blank(area))
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        self.read(|store| store.first_content(area))
     }
 
     fn has_nothing(&self, area: &SheetArea) -> bool {
@@ -484,9 +538,10 @@ impl EditableWorkbook for OpenWorkbook<'_> {
     }
 
     fn make(&mut self, compared: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal> {
-        let changes = compared.into_inner();
-        let part_count = self.steps.get_mut().part_count();
-        for (part, made_by) in parts_of(changes) {
+        let steps = self.steps.get_mut();
+        let part_count = steps.part_count();
+        let renamed = steps.store().with_names_after(compared.into_inner())?;
+        for (part, made_by) in parts_of(renamed) {
             let steps = self.steps.get_mut();
             if let Err(refusal) = steps.make_part(&part, made_by) {
                 steps.take_back_to(part_count);
@@ -497,11 +552,15 @@ impl EditableWorkbook for OpenWorkbook<'_> {
         Ok(())
     }
 
-    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
+    fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
         let revision_before = self.local_revision();
-        let changes = self.steps.into_inner().finish()?;
+        let mut changes = self.steps.into_inner().finish()?;
+        let changed_objects = std::mem::take(&mut changes.changed_objects);
         *self.made = Some(MadeEdit { changes, undo_list });
-        Ok(revision_before.wrapping_add(1))
+        Ok(FinishedEdit {
+            local_revision: revision_before.wrapping_add(1),
+            changed_objects,
+        })
     }
 
     fn take_back(self) {
@@ -510,14 +569,9 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 }
 
 impl UndoableWorkbook for OpenWorkbook<'_> {
-    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
-        self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?).ok())
-    }
-
     fn less_protected_by(&self, sheet_id: &SheetId, styles: &StyleRuns) -> Vec<Area> {
         self.read_results(|store| store.less_protected_by(sheet_id, styles))
     }
-
     fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea> {
         self.read(|store| {
             let object = store.objects.document().objects().object(key);
@@ -550,11 +604,28 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         self.read(|store| merges_beside(store.objects.document().objects(), moved))
     }
 
+    fn saved_tables(&self) -> SavedTables {
+        self.read(CellStore::saved_tables)
+    }
+
+    fn with_new_names(
+        &self,
+        formula: &str,
+        cell: Option<(&SheetId, CellPos)>,
+        renamed: &[NewNames],
+    ) -> String {
+        with_new_names(formula, cell, renamed)
+    }
+
     fn make_undo(&mut self, compared: Compared<AllowedUndo>) -> Result<(), ChangeRefusal> {
         let steps = self.steps.get_mut();
         steps.make_part(&compared.into_inner().into_part(), MadeBy::Undo)?;
         self.note_when_made();
         Ok(())
+    }
+
+    fn name_columns_by_headers(&mut self) -> Result<(), ChangeRefusal> {
+        self.steps.get_mut().name_columns_by_headers()
     }
 }
 
@@ -574,15 +645,11 @@ const fn table(object: &DocumentObject) -> Option<&Table> {
     }
 }
 
-fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
-    if let OnDemandObject::ValidationRule(rule) = object.on_demand()? {
-        Some(rule)
-    } else {
-        None
-    }
-}
-
 impl CellStore {
+    pub(crate) fn saved_tables(&self) -> SavedTables {
+        SavedTables::of(self.objects.document().objects())
+    }
+
     /// How many edits were made since the workbook was opened.
     pub(crate) const fn local_revision(&self) -> u32 {
         self.edit.commit_count

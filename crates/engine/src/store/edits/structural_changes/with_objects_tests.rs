@@ -2,8 +2,8 @@
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    from_json, Change, MadeBy, MoveChange, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, SheetId,
+    from_json, Change, EditPart, MadeBy, MoveChange, ObjectChange, ObjectChanges, ObjectId,
+    ObjectKey, ObjectScope, ObjectType, SheetId,
 };
 
 use super::tests::{everything, shift_on};
@@ -34,6 +34,9 @@ fn two_tables() -> CellStore {
             store.set_string(0, row, column, &format!("{row} {column}"), 0);
         }
     }
+    for (column, name) in [(0, "Item"), (1, "Amount"), (3, "Kind"), (4, "Sum")] {
+        store.set_string(0, 1, column, name, 0);
+    }
     store.set_formula(0, 12, 6, "=A3&D4", 0);
     store.commit_sources();
 
@@ -62,10 +65,10 @@ fn without_table(id: &str) -> Change {
     Change::Document(removed.into())
 }
 
-/// Four rows of two columns onto the second table. The first one begins in column 0.
-fn cut_onto_the_other(first_column: usize) -> Change {
-    let source = Area::new(at(1, first_column), at(4, first_column + 1));
-    let cut = Cut::new(source, at(1, 3)).unwrap();
+/// Two columns, down to the last row of the first table, onto the second one.
+fn cut_onto_the_other(first_row: usize, first_column: usize) -> Change {
+    let source = Area::new(at(first_row, first_column), at(4, first_column + 1));
+    let cut = Cut::new(source, at(first_row, 3)).unwrap();
     Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Cut(cut),
@@ -78,9 +81,10 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
     let across_frozen_lines = LineMove::new(merged_rows, 11).unwrap();
     for edit in [
         vec![move_row(11, 3)],
-        vec![cut_onto_the_other(0), without_table("t2")],
-        // Half of the first table. The cut back needs the objects behind it.
-        vec![cut_onto_the_other(1), without_table("t2")],
+        // The second table goes with it.
+        vec![cut_onto_the_other(1, 0)],
+        // Half of the first table's data. The cut back needs the objects behind it.
+        vec![cut_onto_the_other(2, 1), without_table("t2")],
         vec![shift_on("s1", LineShift::Move(across_frozen_lines))],
     ] {
         let mut store = two_tables();
@@ -99,6 +103,38 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
         assert_eq!(seen(&store), before);
         store.make_undo(&redo).unwrap();
         assert_eq!(seen(&store), after);
+    }
+}
+
+/// A cut splits the rule into two equal ones, because its formula names the row. The way back
+/// removes the second one, so taking the cut back may not join them first.
+#[test]
+fn a_cut_that_splits_a_rule_is_taken_back_whole() {
+    const RULE: &str = r#"[{"type":"conditionalFormat","sheetId":"s1","put":{"id":"o9",
+        "areas":["B2:D5"],"priority":1,"condition":{"formula":"=$A1>3"}}}]"#;
+    let cut = Cut::new(Area::new(at(0, 0), at(2, 1)), at(1, 1)).unwrap();
+    let edit = Change::Move(MoveChange::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Cut(cut),
+    });
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 14);
+    store.set_sheet_name(sheet, "s1", "Data");
+    let rule = from_json::<ObjectChanges>(RULE).unwrap();
+    store
+        .make_confirmed(&[Change::Document(rule.into())])
+        .unwrap();
+    let whole = whole_store(&store);
+
+    for made_by in [MadeBy::ThisPerson, MadeBy::Undo, MadeBy::Peer] {
+        let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+        let parts = EditPart::of_edit([edit.clone()]).into_iter();
+        steps
+            .make_all(parts.map(|part| (part, made_by)).collect())
+            .unwrap();
+        steps.take_back();
+
+        assert_eq!(whole_store(&store), whole, "{made_by:?}");
     }
 }
 

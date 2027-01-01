@@ -15,6 +15,7 @@ mod error;
 mod escaped_text;
 mod fields;
 mod file_words;
+mod filters;
 mod formats;
 mod input;
 mod limits;
@@ -75,7 +76,7 @@ pub use sheet::{
     CellChange, ErrorReason, FileFormula, FormulaKind, FormulaText, NewContent, PlacedBlock,
     SheetReader, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
 };
-pub use tables::{ColumnFormula, ColumnTotal, Table, TableColumn, TotalFunction};
+pub use tables::{ColumnFormulas, FileTable, ObjectFormula};
 pub use workbook::{PartSheetReader, Sheet, SheetChanges, Visibility, WorkbookReader};
 pub use workbook_writer::{
     ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces, SheetWriter, WorkbookPieces,

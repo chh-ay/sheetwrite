@@ -12,7 +12,7 @@ use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
 use sheetwrite_xlsx::{CellChange, Limits, NewContent, SheetChanges, WorkbookReader, WrittenValue};
 
 use crate::arguments::{FileArguments, SaveArguments};
-use crate::calculation::{cells_of_area, CalculatedFormula, Calculation, ResultKind, Spill};
+use crate::calculation::{CalculatedFormula, Calculation, ResultKind, Spill};
 use crate::cell_content::CellContent;
 use crate::formula_text::{formula_in_file, moved_formula, FormulaInFile};
 use crate::report::{ExitStatus, Failure};
@@ -288,7 +288,7 @@ fn changes_of<'a>(
         let alone = Area::new(first, first);
         let area = spills.get(&first).map_or(alone, |spill| spill.area);
         for left in filled.area.without(area) {
-            for at in cells_of_area(left) {
+            for at in left.cells() {
                 contents
                     .entry(at)
                     .or_insert(NewContent::Value(WrittenValue::Blank));

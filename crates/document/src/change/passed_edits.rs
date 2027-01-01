@@ -10,7 +10,6 @@ use super::line_order::{InsertedBy, LineOrder};
 use super::{CellChange, Change, MoveChange, ScatteredCells};
 use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellOffset};
-use crate::document::DocumentChanges;
 use crate::formula::FormulaReferences;
 use crate::ids::SheetId;
 
@@ -241,12 +240,7 @@ fn beside_no_lines(
             pair.is_shortened = left.is_shortened;
         }
         Change::Document(changes) => {
-            let (objects, is_shortened) = objects_after(&changes.objects, moved_cells, formulas);
-            let after = DocumentChanges {
-                tabs: changes.tabs.clone(),
-                settings: changes.settings.clone(),
-                objects,
-            };
+            let (after, is_shortened) = objects_after(changes, moved_cells, formulas);
             pair.mine = if after.is_empty() {
                 Vec::new()
             } else {
