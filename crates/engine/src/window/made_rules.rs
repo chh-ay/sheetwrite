@@ -94,7 +94,10 @@ impl ReadFormulas<'_> {
             FormatCondition::Is(CellState::Duplicate) => Test::Duplicate,
             FormatCondition::Is(CellState::Unique) => Test::Unique,
             FormatCondition::Is(CellState::Blank) => self.own_cell("=LEN(TRIM({0}))=0"),
-            FormatCondition::Is(CellState::NotBlank) => self.own_cell("=LEN(TRIM({0}))>0"),
+            // Excel writes LEN(TRIM(A1))>0 for it into a file, but it colors errors, too.
+            FormatCondition::Is(CellState::NotBlank) => {
+                self.own_cell("=IFERROR(LEN(TRIM({0}))>0,TRUE)")
+            }
             FormatCondition::Is(CellState::Error) => self.own_cell("=ISERROR({0})"),
             FormatCondition::Is(CellState::NotError) => self.own_cell("=NOT(ISERROR({0}))"),
             FormatCondition::Date(period) => self.own_cell(period_formula(*period)),

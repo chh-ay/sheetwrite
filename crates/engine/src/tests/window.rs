@@ -415,6 +415,71 @@ fn marks(store: &mut CellStore, sheet: u32, condition: &str) -> String {
     window.cond_matches.iter().map(u64::to_string).collect()
 }
 
+/// `session-conditional-text-rules`: the rows that Excel colors. The ones in neither list are
+/// blank.
+#[test]
+fn duplicate_and_unique_values_are_those_that_excel_colors() {
+    const MIXED: [&str; 37] = [
+        "5", "'5", "a", "A", "abc", "ABC", "a*c", "a?c", "*", "?", "~", "=\"\"", "", "", " ",
+        "\u{a0}", "=TRUE", "'TRUE", "=NA()", "=1/0", "ß", "ss", "é", "e\u{301}", ">5", "<>",
+        "46065", "'2026", "0", "0.5", "'0.5", "'5%", "0.05", "2", "2", "=NA()", "axc",
+    ];
+    let cases: [(&[&str], &[usize], &[usize]); 6] = [
+        (
+            &MIXED,
+            &[
+                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 19, 21, 22, 23, 24, 30, 31, 32, 33, 34, 35, 36,
+            ],
+            &[11, 15, 16, 17, 18, 20, 25, 26, 27, 28, 29, 37],
+        ),
+        (&["=\"\"", "", "", "x", "1"], &[1], &[4, 5]),
+        (&["=\"\"", "x", "x", "1"], &[2, 3], &[1, 4]),
+        (&["=\"\"", "=\"\"", "x", "1"], &[1, 2], &[3, 4]),
+        (&["", "", "1"], &[], &[3]),
+        (
+            &[
+                "a*", "ab", "abc", "*", "**", "?", "x", ">1", "2", "3", "'=2", "~*", "<>",
+            ],
+            &[1, 4, 5, 6],
+            &[2, 3, 7, 8, 9, 10, 11, 12, 13],
+        ),
+    ];
+
+    for (cells, duplicates, unique) in cases {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, cells.len());
+        for (row, &cell) in cells.iter().enumerate() {
+            if let Some(text) = cell.strip_prefix('\'') {
+                store.set_string(sheet, row, 0, text, 0);
+            } else if cell.starts_with('=') {
+                store.set_formula(sheet, row, 0, cell, 0);
+            } else if let Ok(number) = cell.parse() {
+                store.set_number(sheet, row, 0, number, 0);
+            } else if !cell.is_empty() {
+                store.set_string(sheet, row, 0, cell, 0);
+            }
+        }
+        store.recompute(sheet);
+
+        for (state, expected) in [("duplicate", duplicates), ("unique", unique)] {
+            put_formats(
+                &mut store,
+                sheet,
+                &[(
+                    &format!("A1:A{}", cells.len()),
+                    &format!(r#""condition":{{"is":"{state}"}}"#),
+                )],
+            );
+            let window = decode_window(store.get_window(sheet, 0, cells.len(), &[0]));
+            let matches = window.cond_matches.iter().zip(1..);
+            let colored: Vec<usize> = matches
+                .filter_map(|(holds, row)| (*holds != 0).then_some(row))
+                .collect();
+            assert_eq!(colored, expected, "{state} in {cells:?}");
+        }
+    }
+}
+
 /// Each condition that is tested as the formula that Excel defines it by, on a number, a text,
 /// a blank cell, spaces, an error and a date.
 #[test]
@@ -433,7 +498,7 @@ fn conditions_hold_where_their_formula_does_in_excel() {
             [0, 1, 0, 0, 0, 0],
         ),
         (r#"{"is":"blank"}"#, [0, 0, 1, 1, 0, 0]),
-        (r#"{"is":"notBlank"}"#, [1, 1, 0, 0, 0, 1]),
+        (r#"{"is":"notBlank"}"#, [1, 1, 0, 0, 1, 1]),
         (r#"{"is":"error"}"#, [0, 0, 0, 0, 1, 0]),
         (r#"{"is":"notError"}"#, [1, 1, 1, 1, 0, 1]),
         (r#"{"date":"today"}"#, [0, 0, 0, 0, 0, 1]),

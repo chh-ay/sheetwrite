@@ -114,7 +114,7 @@ pub(crate) use array::{
     Shapes,
 };
 use clipped_range::ClippedRange;
-pub(crate) use criteria::{sum_range_extent, CountedValues, Criterion, TextCounts};
+pub(crate) use criteria::{sum_range_extent, CountedValues, Criterion, FoundValues};
 pub(crate) use date::excel_date_parts;
 pub(crate) use dependency::{all_readers, always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
