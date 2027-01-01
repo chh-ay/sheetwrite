@@ -31,8 +31,10 @@ pub(crate) struct WatchedStore {
 }
 
 impl WatchedStore {
-    /// `reader` hears of every change until it is dropped.
+    /// `reader` hears of every change until it is dropped. It hears of one before the change
+    /// reads the formulas that wait, so they are read here.
     pub(crate) fn add_reader(&mut self, reader: &Rc<RefCell<impl Reader + 'static>>) {
+        self.workbook.store_for_old_calls();
         let weak = Rc::downgrade(reader);
         self.readers.push(weak);
     }

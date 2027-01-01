@@ -8,6 +8,7 @@ use sheetwrite_document::{
 
 use super::{edits_from_json, make, write, Workbook};
 use crate::cells::StyledCell;
+use crate::files::xlsx::export_tests::saved_sheet;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{Calculation, RowBlock, SheetLoad, UnreadFormulas};
 use crate::store::view::{ViewMemory, ViewedPart, ViewedValue};
@@ -123,7 +124,7 @@ fn showing_cells_reads_no_formula() {
         assert_eq!(cells[3], (ViewedValue::Text, "12".to_owned()));
         assert_eq!(cells[5].0, ViewedValue::Waiting);
     }
-    assert!(workbook.store().has_unread_formulas());
+    assert!(workbook.store.shown().has_unread_formulas());
 }
 
 #[test]
@@ -132,7 +133,7 @@ fn an_edit_reads_the_formulas_first() {
     let result = write(&mut workbook, "Data!A1", "[[3]]");
 
     assert_eq!(codes(&result.problems), []);
-    assert!(!workbook.store().has_unread_formulas());
+    assert!(!workbook.store.shown().has_unread_formulas());
     let readable = [
         (ViewedValue::Number(3.0), "3"),
         (ViewedValue::Number(6.0), "6"),
@@ -156,10 +157,35 @@ fn a_check_sees_the_formulas_as_an_edit_does() {
     let edits = r#"[{"action":"copyCells","source":"Data!B1","target":"Data!G1"}]"#;
     let mut workbook = opened();
     workbook.check(edits_from_json(edits).unwrap(), &EditOptions::default());
-    assert!(!workbook.store().has_unread_formulas());
+    assert!(!workbook.store.shown().has_unread_formulas());
 
     make(&mut workbook, &edits[1..edits.len() - 1]);
     assert!(typed(&mut workbook, 6).contains("F1*2"));
+}
+
+#[test]
+#[should_panic(expected = "read them first")]
+fn an_old_question_stops_while_formulas_wait() {
+    let workbook = opened();
+    shown(&workbook);
+    assert_eq!(workbook.store().formula_source(0, 0, 1), None);
+}
+
+#[test]
+fn an_old_question_is_answered_once_the_formulas_are_read() {
+    let mut workbook = opened();
+    workbook.formula_problems();
+    let formula = workbook.store().formula_source(0, 0, 1);
+    assert_eq!(formula.as_deref(), Some("=A1*2"));
+}
+
+#[test]
+fn a_file_saved_right_after_opening_has_its_formulas() {
+    let mut workbook = opened();
+    let saved = saved_sheet(workbook.store_for_old_calls(), 0);
+    for formula in ["<f>A1*2</f>", "<f>A1+1</f>"] {
+        assert!(saved.contains(formula), "{formula} isn't in {saved}");
+    }
 }
 
 /// Without this, a file that is saved right after it was opened would lose all its formulas.
@@ -238,6 +264,26 @@ fn blocks_of_a_document_bring_their_formulas_and_formats() {
         [0, 1].map(|column| store.get_cell(0, 0, column).style()),
         [0, 3]
     );
+}
+
+#[test]
+fn the_whole_state_is_not_written_while_formulas_wait() {
+    let mut store = store_with(&[
+        (Saved::Number(2.0), None),
+        (Saved::Number(99.0), Some(("A1*2", Calculation::OldStyle))),
+        (Saved::Number(98.0), Some(("B1*2", Calculation::OldStyle))),
+    ]);
+    let is_refused = |store: &CellStore| {
+        let whole = store.memory_state().is_err();
+        assert_eq!(whole, store.memory_state_piece(0).is_err());
+        whole
+    };
+
+    assert!(is_refused(&store));
+    assert!(store.bind_some(1));
+    assert!(is_refused(&store));
+    store.bind_formulas();
+    assert!(!is_refused(&store));
 }
 
 #[test]

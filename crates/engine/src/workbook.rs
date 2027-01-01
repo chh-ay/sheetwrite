@@ -276,10 +276,19 @@ impl Workbook {
         self.store.shown().local_revision()
     }
 
-    /// For questions about cells. The cells of formulas that wait hold their saved results.
+    /// For questions of today's calls. [`Self::view`] shows cells before that.
+    ///
+    /// # Panics
+    ///
+    /// While formulas of a file wait: their cells would look like plain values.
     #[must_use]
-    pub const fn store(&self) -> &CellStore {
-        self.store.shown()
+    pub fn store(&self) -> &CellStore {
+        let store = self.store.shown();
+        assert!(
+            !store.has_unread_formulas(),
+            "an old call can't tell a formula that waits from a plain value, so read them first"
+        );
+        store
     }
 
     /// For the calls that change cells past [`Self::edit`]. Each of them goes when an
