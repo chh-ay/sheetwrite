@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use sheetwrite_base::{Axis, LineShift, Lines, Shift};
+use sheetwrite_base::{Axis, LineShift, Lines, Row, Shift};
 
 use crate::document::recorded_edits::{edit, objects};
 use crate::document::DocumentChanges;
@@ -26,6 +26,10 @@ impl FormulaReferences for CountedReads {
     ) -> String {
         self.count.set(self.count.get() + 1);
         A1Text.with_references(formula, replace)
+    }
+
+    fn sorted_formula(&self, formula: &str, from: Row, to: Row) -> String {
+        A1Text.sorted_formula(formula, from, to)
     }
 }
 
@@ -149,6 +153,10 @@ impl FormulaReferences for ExistingSheets {
                 replace(reference)
             }
         })
+    }
+
+    fn sorted_formula(&self, formula: &str, from: Row, to: Row) -> String {
+        A1Text.sorted_formula(formula, from, to)
     }
 }
 

@@ -266,12 +266,21 @@ pub(super) fn changed_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Pr
 }
 
 /// Somebody else has removed or changed everything that a step was about.
-pub(super) fn nothing_left_to_undo() -> Problem {
+#[must_use]
+pub fn nothing_left_to_undo() -> Problem {
     Problem::new(
         ProblemCode::ChangedByOther,
         "Nothing of this edit is left to undo: somebody else has deleted its cells or changed \
          what it changed."
             .to_owned(),
+    )
+}
+
+/// The rest of the step is still made. What is gone has no address any more.
+pub(super) fn partly_gone() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "A part of this edit doesn't come back: somebody else has deleted it since.".to_owned(),
     )
 }
 
@@ -307,6 +316,26 @@ pub fn steps_lost(reason: ChangeRefusal) -> Problem {
     let message = "Some earlier edits can't be undone or redone any more, because they can't \
                    follow this change.";
     Problem::new(change_problem(reason).code, message).as_warning()
+}
+
+/// See [`crate::undo_step::UndoStep::is_outdated_redo`].
+pub(super) fn redo_is_outdated() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "This can't be done again, because somebody else has changed the workbook since you \
+         made this edit."
+            .to_owned(),
+    )
+}
+
+/// Each step to redo builds on the one before it.
+#[must_use]
+pub fn later_redos_gone() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "The later steps to redo are gone, too, because they build on this one.".to_owned(),
+    )
+    .as_warning()
 }
 
 /// Why the workbook can't make changes that a plan gave.

@@ -80,6 +80,13 @@ impl Steps {
         }
     }
 
+    /// Returns whether there were any.
+    pub(super) fn forget_redos(&mut self) -> bool {
+        let had_any = !self.redo.is_empty();
+        self.redo.clear();
+        had_any
+    }
+
     pub(super) const fn has(&self, direction: Direction) -> bool {
         match direction {
             Direction::Undo => !self.undo.is_empty(),

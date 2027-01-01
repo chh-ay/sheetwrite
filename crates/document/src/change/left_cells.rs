@@ -84,7 +84,7 @@ pub(super) trait LeftCells {
             let places: Vec<_> = offsets_in(whole, before).collect();
             let part = cells
                 .block()
-                .selected(size_of(before), &places, &mut |text| {
+                .selected(size_of(before), &places, &mut |_, text| {
                     self.formula(sheet, text)
                 })?;
             changes.push(CellChange::Block {
@@ -125,7 +125,7 @@ pub(super) trait LeftCells {
         let size = BlockSize::new(u32_from_usize(places.len()), 1).ok_or(BlockError::TooLarge)?;
         let block = cells
             .block()
-            .selected(size, &rows, &mut |text| self.formula(sheet, text))?;
+            .selected(size, &rows, &mut |_, text| self.formula(sheet, text))?;
         let left = ScatteredCells::new(places, block).ok_or(BlockError::OutsideBlock)?;
         Ok(CellsLeft {
             changes: vec![change(sheet.clone(), left)],
@@ -153,7 +153,8 @@ pub(super) trait LeftCells {
         let whole = styles.area();
         let parts = self.parts(sheet, whole);
         let left = styles.of_parts(&parts).ok_or(BlockError::TooLarge)?;
-        let changes = left.into_iter().map(|styles| CellChange::Styles {
+        let writes = left.into_iter().filter(|styles| !styles.changes_nothing());
+        let changes = writes.map(|styles| CellChange::Styles {
             sheet: sheet.clone(),
             styles,
         });

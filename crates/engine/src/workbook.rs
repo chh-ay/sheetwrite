@@ -3,9 +3,10 @@
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, CellBlock, Change,
-    ChangeRefusal, ChangedCells, Direction, Edit, EditOptions, EditResult, OthersChange,
-    Permissions, Problem, SheetArea, StepAfter, Undo, UndoList, UndoOptions, UndoStep,
+    apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, steps_lost,
+    AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions,
+    EditResult, EditStatus, OthersChange, Permissions, Problem, SheetArea, StepAfter, Undo,
+    UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -155,16 +156,40 @@ impl Workbook {
                 self.steps.put(direction, step);
                 return result;
             }
+            StepAfter::Dropped
+                if direction == Direction::Redo && result.status == EditStatus::Refused =>
+            {
+                if self.steps.forget_redos() {
+                    result.problems.push(later_redos_gone());
+                }
+                return result;
+            }
             StepAfter::Dropped => step.what_stays(),
-            StepAfter::Made { left_out } if left_out.is_empty() => Vec::new(),
-            StepAfter::Made { left_out } => vec![OthersChange::cells(left_out)],
+            StepAfter::Made { left_out } => {
+                let stays = [OthersChange::cells(left_out), step.moved_by_others()];
+                stays.into_iter().filter(|own| !own.is_empty()).collect()
+            }
         };
-        if let Some(MadeEdit { changes, .. }) = made {
-            let back = match direction {
-                Direction::Undo => Direction::Redo,
-                Direction::Redo => Direction::Undo,
+        // What wrote only what was there already is nothing to do again.
+        let changed = made.filter(|own| {
+            result.status != EditStatus::Unchanged
+                && !(step.has_met_others() && self.store.is_already(&own.changes.undo))
+        });
+        if changed.is_none() && result.status == EditStatus::Changed {
+            result.status = EditStatus::Unchanged;
+            result.written_cells.clear();
+            if result.problems.is_empty() {
+                result.problems.push(nothing_left_to_undo().as_warning());
+            }
+        }
+        if let Some(MadeEdit { changes, .. }) = changed {
+            let (back, step_back) = match direction {
+                Direction::Undo => (Direction::Redo, step.redo(changes.undo)),
+                Direction::Redo => (
+                    Direction::Undo,
+                    UndoStep::new(changes.undo, step.revision()),
+                ),
             };
-            let step_back = UndoStep::new(changes.undo, step.revision());
             self.steps.put(back, step_back);
         }
         let formulas = self.store.object_formulas();
