@@ -234,34 +234,17 @@ fn a_table_that_cannot_be_used_does_not_stop_the_file() {
     let unusable = "The table T can't be used here. Its cells were kept.";
     let empty = "The table T had no row for data, so its cells are an ordinary range now.";
 
+    let usual = "displayName=\"T\" ref=\"A1:B3\"";
+    let long = column(&"x".repeat(256));
+
     for (attributes, columns, message) in [
-        ("displayName=\"T\" ref=\"A1:B3\"", column("a"), unusable),
-        ("displayName=\"T\" ref=\"A1:B3\"", String::new(), unusable),
-        (
-            "displayName=\"T\" ref=\"A1:B3\"",
-            column("a") + &column("A"),
-            unusable,
-        ),
-        (
-            "displayName=\"T\" ref=\"A1:B3\"",
-            column("Æ") + &column("ae"),
-            unusable,
-        ),
-        (
-            "displayName=\"T\" ref=\"A1:B3\"",
-            column("a") + &column(""),
-            unusable,
-        ),
-        (
-            "displayName=\"T\" ref=\"A1:B3\"",
-            column("a") + "<tableColumn/>",
-            unusable,
-        ),
-        (
-            "displayName=\"T\" ref=\"A1:B3\"",
-            column("a") + &column(&"x".repeat(256)),
-            unusable,
-        ),
+        (usual, column("a"), unusable),
+        (usual, String::new(), unusable),
+        (usual, column("a") + &column("A"), unusable),
+        (usual, column("Æ") + &column("ae"), unusable),
+        (usual, column("a") + &column(""), unusable),
+        (usual, column("a") + "<tableColumn/>", unusable),
+        (usual, column("a") + &long, unusable),
         (
             "displayName=\"T\" ref=\"A1:B3\" headerRowCount=\"2\"",
             two.clone(),

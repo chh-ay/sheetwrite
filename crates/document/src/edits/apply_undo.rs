@@ -333,9 +333,8 @@ fn make_parts(
         }
         let mut part = without_covered(own.part, before, after, &mut all.covered)
             .map_err(ChangeRefusal::from)?;
-        let ruled = cells_ruled_by(theirs, workbook);
         all.covered
-            .extend(leave_out_ruled_cells(&mut part, ruled, workbook)?);
+            .extend(leave_out_ruled_cells(&mut part, theirs, workbook)?);
         let moves_before = moves.len();
         moves.extend(moved);
         if part.is_empty() {
@@ -397,9 +396,10 @@ fn cells_ruled_by(theirs: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec
 /// now. Returns them.
 fn leave_out_ruled_cells(
     part: &mut EditPart,
-    ruled: Vec<SheetArea>,
+    theirs: &[ObjectKey],
     workbook: &impl UndoableWorkbook,
 ) -> Result<Vec<SheetArea>, ChangeRefusal> {
+    let ruled = cells_ruled_by(theirs, workbook);
     if ruled.is_empty() {
         return Ok(Vec::new());
     }

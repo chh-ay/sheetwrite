@@ -12,7 +12,7 @@ pub use tables::TypedHeaders;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use moved_formulas::{formulas_of, with_new_formulas};
+use moved_formulas::with_older_formulas_changed;
 use on_demand_move::follow_family;
 
 use crate::formula::{Formula, FormulaReferences};
@@ -890,24 +890,13 @@ impl Document {
             }
 
             let key = ObjectKey::of(object, scope);
-            let older = match before.get(&key) {
+            let was = match before.get(&key) {
                 Some(None) => continue,
-                Some(Some(old)) => Some(formulas_of(old)),
+                Some(Some(was)) => Some(&**was),
                 None => None,
             };
-            let mut places = 0..;
-            let after = with_new_formulas(object, None, &mut |formula| {
-                let place = places.next();
-                let stood_here = older.as_ref().is_none_or(|older| {
-                    place.and_then(|place: usize| older.get(place)) == Some(formula)
-                });
-                if stood_here {
-                    change(formula.as_str())
-                } else {
-                    formula.as_str().to_owned()
-                }
-            })
-            .ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
+            let after = with_older_formulas_changed(object, was, change)
+                .ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
             if after != **object {
                 changes.push(key, Some(after.into()));
             }

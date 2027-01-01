@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use sheetwrite_base::CellPos;
 
+use super::FormulaRewrite;
 use crate::areas::Areas;
 use crate::formula::{Formula, FormulaReferences, ReferenceFromCell};
 use crate::ids::{ObjectScope, SheetId};
@@ -296,8 +297,28 @@ pub(super) fn with_new_formulas(
     changed.filter(|_| !is_too_long)
 }
 
+/// Changes the texts that the object had already as `was`, each in its place. `None` for an
+/// object without formulas, or when one gets too long.
+pub(super) fn with_older_formulas_changed(
+    object: &DocumentObject,
+    was: Option<&DocumentObject>,
+    change: &FormulaRewrite<'_>,
+) -> Option<DocumentObject> {
+    let mut older = was.map(|object| formulas_of(object).into_iter());
+    with_new_formulas(object, None, &mut |formula| {
+        let stood_here = older
+            .as_mut()
+            .is_none_or(|left| left.next().as_ref() == Some(formula));
+        if stood_here {
+            change(formula.as_str())
+        } else {
+            formula.as_str().to_owned()
+        }
+    })
+}
+
 /// In the order in which [`with_new_formulas`] visits them.
-pub(super) fn formulas_of(object: &DocumentObject) -> Vec<Formula> {
+fn formulas_of(object: &DocumentObject) -> Vec<Formula> {
     let mut all = Vec::new();
     object.with_formulas(None, &mut |formula| {
         all.push(formula.clone());

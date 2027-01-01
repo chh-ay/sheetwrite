@@ -55,69 +55,77 @@ impl FileTable {
             return Err(xml.locate(PackageFault::Root));
         }
 
-        let name = text(root, b"displayName").and_then(|name| ShortText::new(&name));
-        let name = name.as_ref().map_or("without a name", ShortText::as_str);
-        let Some(mut table) = Parsed::of(root, taken_numbers) else {
-            report_unusable(name, problems);
-            return Ok(None);
+        let shown_name = text(root, b"displayName").and_then(|name| ShortText::new(&name));
+        let name = shown_name
+            .as_ref()
+            .map_or("without a name", ShortText::as_str);
+        let begun = Parsed::of(root, taken_numbers);
+        let read = match begun {
+            Some(table) => table.with_contents(&mut xml, changes, problems)?,
+            None => None,
         };
-        let mut taken_columns = TakenNumbers::default();
+        if read.as_ref().is_some_and(|table| !table.has_data_row()) {
+            let message = format!(
+                "The table {name} had no row for data, so its cells are an ordinary range now."
+            );
+            problems.report((ProblemCode::TableNotLoaded, &message), None);
+            return Ok(None);
+        }
 
+        let finished = read.and_then(|table| table.finish(sheet));
+        if finished.is_none() {
+            report_unusable(name, problems);
+        }
+        Ok(finished)
+    }
+}
+
+impl Parsed {
+    /// With everything inside the table's element. `None` when it has a column that no table can
+    /// have.
+    fn with_contents(
+        mut self,
+        xml: &mut XmlReader<impl Input>,
+        changes: &[Style],
+        problems: &mut FileProblems,
+    ) -> Result<Option<Self>> {
+        let mut taken_columns = TakenNumbers::default();
         loop {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"tableColumn" => {
                     let number = taken_columns.take(&tag);
-                    let id = format!("{}-column-{number}", table.id.as_str());
-                    let Some(column) = column(tag, &id, problems) else {
-                        report_unusable(name, problems);
-                        return Ok(None);
-                    };
-                    table.columns.push(column);
-                    table
-                        .formulas
-                        .push(ColumnFormulas::read(&mut xml, problems)?);
+                    let id = format!("{}-column-{number}", self.id.as_str());
+                    match column(tag, &id, problems) {
+                        Some(column) => self.columns.push(column),
+                        None => return Ok(None),
+                    }
+                    self.formulas.push(ColumnFormulas::read(xml, problems)?);
                 }
                 Token::Start(tag) if tag.local_name() == b"tableColumns" => {}
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {
-                    table.filter = Some(read_filter(&mut xml, changes, problems)?);
+                    self.filter = Some(read_filter(xml, changes, problems)?);
                 }
                 Token::Start(tag) if tag.local_name() == b"sortState" => {
                     let is_case_sensitive = flag(tag, b"caseSensitive");
-                    match read_sort(&mut xml, is_case_sensitive, changes)? {
-                        Some(keys) => table.sorted = keys,
+                    match read_sort(xml, is_case_sensitive, changes)? {
+                        Some(keys) => self.sorted = keys,
                         None => problems.report(SORT_SETTING, None),
                     }
                 }
                 Token::Start(tag) if tag.local_name() == b"tableStyleInfo" => {
-                    table.style = Some(style(tag));
+                    self.style = Some(style(tag));
                     xml.skip_element()?;
                 }
                 Token::Start(_) => {
                     problems.report(TABLE_SETTING, None);
                     xml.skip_element()?;
                 }
-                Token::Finish if !table.has_data_row() => {
-                    let message = format!(
-                        "The table {name} had no row for data, so its cells are an ordinary range now."
-                    );
-                    problems.report((ProblemCode::TableNotLoaded, &message), None);
-                    return Ok(None);
-                }
-                Token::Finish => {
-                    let finished = table.finish(sheet);
-                    if finished.is_none() {
-                        report_unusable(name, problems);
-                    }
-
-                    return Ok(finished);
-                }
+                Token::Finish => return Ok(Some(self)),
                 Token::End | Token::Text(_) => {}
             }
         }
     }
-}
 
-impl Parsed {
     fn of(tag: StartTag<'_>, taken_numbers: &mut TakenNumbers) -> Option<Self> {
         let has_row = |name: &[u8], default: bool| match tag.attribute(name) {
             Some(count) => match parse_index(count.bytes())? {

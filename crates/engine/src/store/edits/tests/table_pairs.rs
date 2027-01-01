@@ -89,7 +89,7 @@ fn try_to_make(store: &mut CellStore, edits: &str) -> Option<Undo> {
     if made.is_none() {
         assert_eq!(shown(store), before, "refused: {edits}");
     }
-    made.map(|made| made.changes.undo)
+    made.map(|edit| edit.changes.undo)
 }
 
 /// Every cell with its formula and value, and the objects.
@@ -110,64 +110,55 @@ fn shown(store: &CellStore) -> Vec<String> {
     lines
 }
 
-fn difference(one: &[String], other: &[String]) -> String {
-    let pairs = one.iter().zip(other).filter(|(one, other)| one != other);
-    let lines: Vec<_> = pairs
-        .map(|(one, other)| format!("    {one}\n    {other}"))
-        .collect();
-    lines.join("\n")
+/// What is wrong in a state, one line for each cell or list of objects.
+fn differences(what: &str, store: &CellStore, expected: &[String]) -> Vec<String> {
+    let now = shown(store);
+    let pairs = now.iter().zip(expected).filter(|(is, should)| is != should);
+    pairs
+        .map(|(is, should)| format!("  {what}: {is}\n    instead of {should}"))
+        .collect()
+}
+
+/// `None` when one of the two is refused after the other.
+fn differences_of_pair(start: &[String], first: &str, second: &str) -> Option<Vec<String>> {
+    let mut apart = workbook();
+    let undo_first = make(&mut apart, &format!("[{first}]"));
+    let between = shown(&apart);
+    let undo_second = try_to_make(&mut apart, &format!("[{second}]"))?;
+    let end = shown(&apart);
+
+    let mut together = workbook();
+    let undo_both = try_to_make(&mut together, &format!("[{first},{second}]"))?;
+    let mut wrong = differences("one edit", &together, &end);
+
+    let redo_second = apart.make_undo(&undo_second).unwrap().undo;
+    wrong.extend(differences("undo of the second", &apart, &between));
+    let redo_first = apart.make_undo(&undo_first).unwrap().undo;
+    wrong.extend(differences("undo of both", &apart, start));
+    apart.make_undo(&redo_first).unwrap();
+    wrong.extend(differences("redo of the first", &apart, &between));
+    apart.make_undo(&redo_second).unwrap();
+    wrong.extend(differences("redo of both", &apart, &end));
+
+    let redo_both = together.make_undo(&undo_both).unwrap().undo;
+    wrong.extend(differences("undo of one edit", &together, start));
+    together.make_undo(&redo_both).unwrap();
+    wrong.extend(differences("redo of one edit", &together, &end));
+    Some(wrong)
 }
 
 #[test]
 fn two_changes_do_the_same_in_one_edit_and_in_two() {
     let start = shown(&workbook());
-    let mut wrong = Vec::new();
     let mut compared = 0;
-
-    for first in ACTIONS {
-        for second in ACTIONS {
-            if (first, second) == NAME_OF_A_REMOVED_COLUMN {
-                continue;
-            }
-            let mut note = |what: &str, one: &[String], other: &[String]| {
-                if one != other {
-                    let lines = difference(one, other);
-                    wrong.push(format!("{what}\n  {first}\n  {second}\n{lines}"));
-                }
-            };
-
-            let mut apart = workbook();
-            let undo_first = make(&mut apart, &format!("[{first}]"));
-            let between = shown(&apart);
-            let undo_second = try_to_make(&mut apart, &format!("[{second}]"));
-
-            let mut together = workbook();
-            let undo = try_to_make(&mut together, &format!("[{first},{second}]"));
-            let (Some(undo_second), Some(undo)) = (undo_second, undo) else {
-                continue;
-            };
+    let all = ACTIONS
+        .iter()
+        .flat_map(|first| ACTIONS.map(|second| (*first, second)));
+    for (first, second) in all.filter(|pair| *pair != NAME_OF_A_REMOVED_COLUMN) {
+        if let Some(wrong) = differences_of_pair(&start, first, second) {
+            assert!(wrong.is_empty(), "{first}\n{second}\n{}", wrong.join("\n"));
             compared += 1;
-
-            let end = shown(&apart);
-            note("one edit", &shown(&together), &end);
-
-            let redo_second = apart.make_undo(&undo_second).unwrap().undo;
-            note("undo of the second", &shown(&apart), &between);
-            let redo_first = apart.make_undo(&undo_first).unwrap().undo;
-            note("undo of both", &shown(&apart), &start);
-            apart.make_undo(&redo_first).unwrap();
-            note("redo of the first", &shown(&apart), &between);
-            apart.make_undo(&redo_second).unwrap();
-            note("redo of both", &shown(&apart), &end);
-
-            let end = shown(&together);
-            let redo = together.make_undo(&undo).unwrap().undo;
-            note("undo of one edit", &shown(&together), &start);
-            together.make_undo(&redo).unwrap();
-            note("redo of one edit", &shown(&together), &end);
         }
     }
-
     assert!(compared > 300, "{compared}");
-    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
