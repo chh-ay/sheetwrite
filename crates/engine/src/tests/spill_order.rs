@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::convert::u32_from_usize;
+use crate::tests::live_bytes::most_bytes;
 
 const ROWS: usize = 9;
 const COLUMNS: usize = 6;
@@ -146,6 +147,66 @@ fn after_each_edit_every_formula_shows_what_it_gives_alone() {
     );
 }
 
+#[test]
+fn a_typed_number_beside_a_spill_runs_only_what_reads_it() {
+    for (spill, beside) in [
+        ("=A1:A200*2", ""),
+        ("=B1:B200*2", ""),
+        ("=A1:A200*2", "=INDIRECT(\"A1\")"),
+        ("=B1:B200*2", "=INDIRECT(\"A1\")"),
+    ] {
+        let mut store = CellStore::new();
+        store.add_sheet(8, 200);
+        for row in 1..=200 {
+            store.set_number(0, row - 1, 0, 1.0, 0);
+            store.set_formula(0, row - 1, 1, &format!("=A{row}+0"), 0);
+            store.set_formula(0, row - 1, 4, &format!("=D{row}*A{row}"), 0);
+        }
+        store.set_formula(0, 0, 3, spill, 0);
+        store.set_formula(0, 0, 5, "=SUM(E1:E200)", 0);
+        store.set_formula(0, 0, 7, beside, 0);
+        store.commit_sources();
+
+        store.set_number(0, 99, 0, 3.0, 0);
+        let runs = evaluations(|| {
+            store.commit_sources();
+        });
+        assert_close(number(&store, 0, 0, 5), 416.0);
+        assert!(runs <= 10, "{spill} beside {beside}: {runs} runs");
+    }
+}
+
+/// Running sums have as many connections as the square of their number. Kept in a list,
+/// they would fill the memory of a tab at some 30,000 rows.
+#[test]
+fn a_spill_beside_running_sums_takes_no_memory_for_their_connections() {
+    const SUMS: usize = 1500;
+    for (above, below) in [
+        ("=A1", "=SEQUENCE(3,1,A1)"),
+        ("=SEQUENCE(1500,1,A1)", "=SEQUENCE(MIN(3,D2))"),
+    ] {
+        let mut store = CellStore::new();
+        store.add_sheet(6, SUMS);
+        store.set_number(0, 0, 0, 1.0, 0);
+        store.set_formula(0, 0, 1, above, 0);
+        store.set_formula(0, 0, 5, below, 0);
+        for row in 1..=SUMS {
+            store.set_formula(0, row - 1, 2, &format!("=$A$1+B{row}"), 0);
+            store.set_formula(0, row - 1, 3, &format!("=SUM(C$1:C{row})"), 0);
+        }
+        store.commit_sources();
+        store.set_number(0, 0, 0, 2.0, 0);
+        let needed = most_bytes(|| {
+            store.commit_sources();
+        });
+        let for_each = needed / (2 * SUMS);
+        assert!(
+            for_each < 250,
+            "{above} {below}: {for_each} bytes for each formula"
+        );
+    }
+}
+
 /// Each case: how row `row` of `rows` is filled, and what the first or last row
 /// shows in column B after F1 went from 1 to 2.
 #[test]
@@ -246,6 +307,25 @@ fn a_reader_of_a_whole_column_sees_a_spill_become_blocked() {
             store.commit_own_edit();
         }
         assert_eq!(all_shown(&store), all_shown(&sheet_of(&typed)), "{reader}");
+    }
+}
+
+/// B2 wants C2, which the spill in C1 holds, and B3, which isn't loaded.
+#[test]
+fn a_spill_kept_out_twice_shows_the_same_whichever_was_typed_first() {
+    let typed = [((1, 1), "=SEQUENCE(2,2)"), ((0, 2), "=SEQUENCE(2)")];
+    for order in [[0, 1], [1, 0]] {
+        let mut store = CellStore::new();
+        let sheet = store.add_paged_sheet(5, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+        for (row, column) in [(1, 2), (2, 2)] {
+            store.clear_cell(sheet, row, column, 0);
+        }
+        for ((row, column), formula) in order.map(|at| typed[at]) {
+            store.set_formula(sheet, row, column, formula, 0);
+            store.commit_sources();
+        }
+        assert_eq!(shown(&store, sheet, 1, 1), "#GETTING_DATA", "{order:?}");
+        assert_eq!(shown(&store, sheet, 1, 2), "2", "{order:?}");
     }
 }
 
