@@ -65,13 +65,13 @@ const lookAt = (page: Page, cell: string) =>
     [Number(cell.slice(1)) - 1, cell.charCodeAt(0) - 65],
   );
 
-const mergeCells = (page: Page): Promise<void> =>
-  page.evaluate(async () => {
+const mergeCells = (page: Page, area = "C3:D5"): Promise<void> =>
+  page.evaluate(async (area) => {
     const { workbook, nextFrame } = firstLook!;
-    workbook.merge("C3:D5");
+    workbook.merge(area);
     await workbook.edit([{ action: "writeCells", target: "Data!CV2000", values: 1 }]);
     await nextFrame();
-  });
+  }, area);
 
 /** From now on nothing is drawn, until `release` is called. */
 const holdFrames = (page: Page): Promise<void> =>
@@ -194,6 +194,57 @@ for (const [start, steps] of [
   });
 }
 
+/** Recorded as well: wherever one presses, it goes on from the first row and column. */
+for (const pressed of ["D4", "C5"]) {
+  test(`pressed on ${pressed} of merged cells, keys go on from the first one`, async ({ page }) => {
+    await openStory(page);
+    await mergeCells(page);
+    const went: string[] = [];
+    for (const key of [
+      "Enter",
+      "Tab",
+      "ArrowDown",
+      "ArrowRight",
+      "Shift+Enter",
+      "Shift+Tab",
+      "Shift+ArrowDown",
+      "ArrowUp",
+      "ArrowLeft",
+    ]) {
+      await pressCell(page, pressed);
+      expect(await selected(page)).toEqual(["C3:D5", "C3"]);
+      await page.keyboard.press(key);
+      went.push((await selected(page))[0]);
+    }
+    expect(went.join()).toBe("C6,E3,C6,E3,C2,B3,C3:D6,C2,B3");
+  });
+}
+
+test("a press on merged cells scrolls nothing, and typing shows their first row", async ({
+  page,
+}) => {
+  await openStory(page);
+  await mergeCells(page, "B2:D30");
+  await page.locator(first).hover({ position: placeOf("F5") });
+  await page.mouse.wheel(0, 9 * ROW_HEIGHT);
+  await nextFrame(page);
+  await pressCell(page, "C6");
+  expect(await selected(page)).toEqual(["B2:D30", "B2"]);
+  await nextFrame(page);
+  await pressCell(page, "F5");
+  expect(await selected(page)).toEqual(["F14", "F14"]);
+
+  await pressCell(page, "C6");
+  await page.keyboard.type("x");
+  await nextFrame(page);
+  const field = (await page.locator(`${first} textarea`).boundingBox())!;
+  const grid = (await page.locator(first).boundingBox())!;
+  expect(field.y - grid.y).toBe(TITLE_HEIGHT);
+  await page.keyboard.press("Enter");
+  expect(await selected(page)).toEqual(["B31", "B31"]);
+  await expect.poll(() => cellText(page, "B2")).toBe("x");
+});
+
 test("with merged cells, drags take them whole and Enter meets them once", async ({ page }) => {
   await openStory(page);
   await mergeCells(page);
@@ -225,7 +276,7 @@ test("typing into a merged cell goes into its first cell, and the field covers i
   expect([field.width, field.height]).toEqual([2 * COLUMN_WIDTH, 3 * ROW_HEIGHT]);
   await page.keyboard.press("Enter");
   await expect.poll(() => cellText(page, "C3")).toBe("all");
-  expect(await selected(page)).toEqual(["D6", "D6"]);
+  expect(await selected(page)).toEqual(["C6", "C6"]);
 });
 
 test("in a pressed row, typing goes into the first cell in sight", async ({ page }) => {
@@ -529,9 +580,14 @@ for (const [corner, region] of [
     await page.keyboard.press("ControlOrMeta+a");
     expect(await selected(page)).toEqual(["1:2000", "K12"]);
 
-    await pressCell(page, "J20");
+    for (const lonelyOrBeside of ["J20", "M12"]) {
+      await pressCell(page, lonelyOrBeside);
+      await page.keyboard.press("ControlOrMeta+a");
+      expect(await selected(page)).toEqual(["1:2000", lonelyOrBeside]);
+    }
+    await page.locator(first).click({ position: number(11) });
     await page.keyboard.press("ControlOrMeta+a");
-    expect(await selected(page)).toEqual(["1:2000", "J20"]);
+    expect(await selected(page)).toEqual(["1:2000", "A12"]);
   });
 }
 

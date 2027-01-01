@@ -19,9 +19,12 @@ export interface Selection {
   readonly activeCell: Cell;
   /** The active cell with all that is merged with it. */
   readonly activeBlock: Area;
-  /** Where one came into a merged cell. Arrows, Enter and Tab go on in its row or column. */
+  /**
+   * Where a key came into a merged cell. Arrows, Enter and Tab go on in its row or column. After a
+   * press it's the first cell, wherever one has pressed (recorded).
+   */
   readonly cameTo: Cell;
-  /** Where the area was extended last, so that it can be brought into sight. */
+  /** Where one went or extended last, so that it can be brought into sight. */
   readonly corner: Cell;
   /** Where Tab began in this row; Enter goes back to this column. */
   readonly enterColumn: number | null;
@@ -34,7 +37,7 @@ export interface Selection {
 
 export interface SheetWithMerges extends Sheet {
   readonly merges: readonly Area[];
-  /** The block of filled cells around a cell, up to an empty row and column on each side. */
+  /** The block of filled cells around a cell. An empty cell has none and is alone. */
   currentRegion(cell: Cell): Area;
 }
 
@@ -45,15 +48,20 @@ export const stay: Step = (selection) => selection;
 
 export function press(cell: Cell, whole: Whole): Step {
   return (_selection, { merges }, shownAt) => {
-    const pressed = oneCell(cell, merges, shownAt);
+    const pressed = pressedCell(cell, merges, shownAt);
     return whole ? { ...pressed, areas: [areaBetween(cell, cell, whole)] } : pressed;
   };
+}
+
+function pressedCell(cell: Cell, merges: readonly Area[], chosenAt: number): Selection {
+  const pressed = oneCell(cell, merges, chosenAt);
+  return { ...pressed, cameTo: pressed.activeCell };
 }
 
 /** With Ctrl, the other areas stay selected. */
 export function pressMore(cell: Cell, whole: Whole): Step {
   return ({ areas, chosenAt }, { merges }) => {
-    const pressed = oneCell(cell, merges, chosenAt);
+    const pressed = pressedCell(cell, merges, chosenAt);
     const area = whole ? areaBetween(cell, cell, whole) : pressed.activeBlock;
     return { ...pressed, areas: [...areas, area], activeArea: areas.length };
   };
@@ -180,11 +188,15 @@ export function wholeLines(whole: "rows" | "columns"): Step {
   };
 }
 
-/** The block of data around the active cell, and then the whole sheet, as in Excel (recorded). */
+/**
+ * The block of data around the active cell, and then the whole sheet; from an empty cell or from
+ * whole lines the sheet at once, as in Excel (recorded).
+ */
 export const regionOrEverything: Step = (selection, sheet, chosenAt) => {
   const region = withWholeMerges(sheet.currentRegion(selection.activeCell), sheet.merges);
   const isAlone = isSameArea(region, selection.activeBlock);
-  if (isAlone || isSameArea(region, activeAreaOf(selection))) {
+  const area = activeAreaOf(selection);
+  if (isAlone || area.whole || isSameArea(region, area)) {
     return everything(selection, sheet, chosenAt);
   }
   const corner = selection.activeCell;
@@ -350,7 +362,7 @@ function walk(
   // Nothing but the covered part of merged cells is selected.
   if (!next) return selection;
 
-  return { ...selection, ...activeAt(next, sheet.merges), activeArea };
+  return { ...selection, ...activeAt(next, sheet.merges), activeArea, corner: next };
 }
 
 export const cellArea = (cell: Cell): Area => areaBetween(cell, cell, null);

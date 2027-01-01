@@ -159,7 +159,7 @@ export class Workbook {
     return areas;
   }
 
-  /** The first row, first column, last row and last column of the filled block around a cell. */
+  /** The edges of the filled block around a cell: first row and column, last row and column. */
   currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
     try {
       return this.#engine.currentRegion(sheetId, row, column);

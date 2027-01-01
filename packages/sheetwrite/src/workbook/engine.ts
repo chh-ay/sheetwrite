@@ -84,10 +84,18 @@ export class Engine {
     return merges.map(({ area }) => area);
   }
 
-  /** The first row, first column, last row and last column of the filled block around a cell. */
+  /**
+   * The first row, first column, last row and last column of the filled block around a cell, or
+   * nothing if the cell is empty.
+   */
   currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
     const sheet = this.#sheets.get(sheetId);
-    return sheet === undefined ? [] : this.store.currentRegion(sheet, row, column);
+    if (sheet === undefined) return [];
+
+    const cell = this.store.getCell(sheet, row, column);
+    const isEmpty = cell.kind === KIND_EMPTY;
+    cell.free();
+    return isEmpty ? [] : this.store.currentRegion(sheet, row, column);
   }
 
   openReader(): GridReader {
@@ -120,6 +128,9 @@ export class Engine {
     this.#instance.retire();
   }
 }
+
+/** The engine's number for a cell without a value. */
+const KIND_EMPTY = 0;
 
 /** Colors by a place in the theme aren't drawn yet. */
 const NO_THEME = new Uint32Array(0);

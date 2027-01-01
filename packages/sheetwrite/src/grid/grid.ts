@@ -149,8 +149,7 @@ export class Grid implements FramePart {
     // Newly selected whole lines are in sight already, but Enter and Tab walk through them.
     if (activeAreaOf(selection).whole && selection.areas !== last?.areas) return;
 
-    const isExtended = last !== null && last.activeCell === selection.activeCell;
-    this.#viewport.reveal(isExtended ? selection.corner : selection.activeCell);
+    this.#viewport.reveal(selection.corner);
   }
 
   #scroll(event: WheelEvent): void {
