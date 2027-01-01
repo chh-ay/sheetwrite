@@ -916,6 +916,14 @@ fn a_table_beside_the_result_moves_whole_or_nothing_does() {
             r#"{{"id":"t2","name":"Second","area":"{area}","columns":[{{"id":"a","name":"P"}},{{"id":"b","name":"Q"}}]}}"#
         );
         put(&mut store, &[("table", &second)]);
+        if is_torn {
+            // Excel refuses this as well, but leaves the new column at the end.
+            let between = refresh(&["Name", "Age", "Class", "Meal"], r#"[["a",1,"b","c"]]"#);
+            let before = whole_store(&store);
+            let (result, _) = apply(&mut store, &between);
+            assert_eq!(result.status, EditStatus::Refused, "{area}");
+            assert_eq!(whole_store(&store), before, "{area}");
+        }
         made(
             &mut store,
             &refresh(&with_age, r#"[["a","b","c",1],["d","e","f",2]]"#),
