@@ -11,9 +11,11 @@ export interface Area {
 }
 
 export interface Selection {
-  /** They may overlap. The last one is extended. */
-  readonly areas: readonly [...Area[], Area];
-  /** It lies in one of the areas, and typing goes there. An area is extended from it. */
+  /** At least one. They may overlap. */
+  readonly areas: readonly Area[];
+  /** The place in `areas` of the one that holds the active cell and is extended. */
+  readonly activeArea: number;
+  /** Typing goes there, and the active area is extended from it. */
   readonly activeCell: Cell;
   /** The corner that the pointer and Shift move. */
   readonly corner: Cell;
@@ -35,27 +37,30 @@ export function pressMore(cell: Cell, whole: Whole): Step {
   return ({ areas }) => ({
     ...oneCell(cell),
     areas: [...areas, areaBetween(cell, cell, whole)],
+    activeArea: areas.length,
   });
 }
 
-export function extendTo(cell: Cell): Step {
-  return (selection) => ({
-    ...withLastArea(selection, areaBetween(selection.activeCell, cell, lastArea(selection).whole)),
-    corner: cell,
-  });
+/** Without `whole`, whole lines stay whole lines. */
+export function extendTo(cell: Cell, whole?: Whole): Step {
+  return (selection) => {
+    const lines = whole === undefined ? activeAreaOf(selection).whole : whole;
+    const area = areaBetween(selection.activeCell, cell, lines);
+    return { ...withActiveArea(selection, area), corner: cell };
+  };
 }
 
 export function extendBy(down: number, right: number): Step {
   return (selection, sheet) => {
     const { row, column } = selection.corner;
-    const corner = onSheet({ row: row + down, column: column + right }, sheet);
+    const corner = nearestOnSheet({ row: row + down, column: column + right }, sheet);
     return extendTo(corner)(selection, sheet);
   };
 }
 
 export function arrow(down: number, right: number): Step {
   return ({ activeCell: { row, column } }, sheet) =>
-    oneCell(onSheet({ row: row + down, column: column + right }, sheet));
+    oneCell(nearestOnSheet({ row: row + down, column: column + right }, sheet));
 }
 
 /** To the next row, or to the next cell of what is selected. */
@@ -65,7 +70,7 @@ export function enter(direction: 1 | -1): Step {
     if (!isOneCell(selection)) return walk(selection, sheet, "columns", direction);
 
     const column = enterColumn ?? activeCell.column;
-    return oneCell(onSheet({ row: activeCell.row + direction, column }, sheet));
+    return oneCell(nearestOnSheet({ row: activeCell.row + direction, column }, sheet));
   };
 }
 
@@ -76,7 +81,7 @@ export function tab(direction: 1 | -1): Step {
 
     const column = activeCell.column + direction;
     return {
-      ...oneCell(onSheet({ row: activeCell.row, column }, sheet)),
+      ...oneCell(nearestOnSheet({ row: activeCell.row, column }, sheet)),
       enterColumn: enterColumn ?? activeCell.column,
     };
   };
@@ -85,21 +90,22 @@ export function tab(direction: 1 | -1): Step {
 /** The whole lines of what is selected. Whole rows with their columns are the whole sheet. */
 export function wholeLines(whole: "rows" | "columns"): Step {
   return (selection, sheet) => {
-    const area = lastArea(selection);
+    const area = activeAreaOf(selection);
     if (area.whole && area.whole !== whole) return everything(selection, sheet);
-    return withLastArea(selection, { ...area, whole });
+    return withActiveArea(selection, { ...area, whole });
   };
 }
 
 export const everything: Step = ({ activeCell }, { rowCount, columnCount }) => {
   const corner = { row: rowCount - 1, column: columnCount - 1 };
   const all = areaBetween({ row: 0, column: 0 }, corner, "rows");
-  return { areas: [all], activeCell, corner, enterColumn: null };
+  return { areas: [all], activeArea: 0, activeCell, corner, enterColumn: null };
 };
 
 export function oneCell(cell: Cell): Selection {
   return {
     areas: [areaBetween(cell, cell, null)],
+    activeArea: 0,
     activeCell: cell,
     corner: cell,
     enterColumn: null,
@@ -112,7 +118,7 @@ export function isOneCell({ areas: [area, ...others] }: Selection): boolean {
 }
 
 /** With its whole lines up to the end of the sheet. */
-export function withinSheet(area: Area, { rowCount, columnCount }: Sheet): Area {
+export function withWholeLines(area: Area, { rowCount, columnCount }: Sheet): Area {
   const { first, last, whole } = area;
   if (whole === "rows") {
     return {
@@ -146,19 +152,21 @@ function walk(
   along: "rows" | "columns",
   direction: 1 | -1,
 ): Selection {
-  const { activeCell } = selection;
-  const areas = selection.areas.map((area) => withinSheet(area, sheet));
-  const current = areas.findLastIndex((area) => contains(area, activeCell));
-  const area = areas[current];
-  if (!area) return selection;
-
-  const next = placeIn(area, activeCell, along) + direction;
+  const area = withWholeLines(activeAreaOf(selection), sheet);
+  const next = placeIn(area, selection.activeCell, along) + direction;
   if (next >= 0 && next < cellCount(area)) {
     return { ...selection, activeCell: cellAt(area, next, along) };
   }
-  const other = areas.at((current + direction) % areas.length) ?? area;
-  const place = direction === 1 ? 0 : cellCount(other) - 1;
-  return { ...selection, activeCell: cellAt(other, place, along) };
+
+  const count = selection.areas.length;
+  const activeArea = (selection.activeArea + direction + count) % count;
+  const other = withWholeLines(activeAreaOf({ ...selection, activeArea }), sheet);
+  return {
+    ...selection,
+    activeArea,
+    activeCell: cellAt(other, direction === 1 ? 0 : cellCount(other) - 1, along),
+    corner: activeArea === selection.activeArea ? selection.corner : other.last,
+  };
 }
 
 function placeIn({ first, last }: Area, cell: Cell, along: "rows" | "columns"): number {
@@ -186,16 +194,16 @@ export function contains({ first, last }: Area, { row, column }: Cell): boolean 
   return row >= first.row && row <= last.row && column >= first.column && column <= last.column;
 }
 
-export function lastArea({ areas }: Selection): Area {
-  // Never empty, by its type.
-  return areas.at(-1) as Area;
+export function activeAreaOf({ areas, activeArea }: Selection): Area {
+  return areas[activeArea]!;
 }
 
-function withLastArea(selection: Selection, area: Area): Selection {
-  return { ...selection, areas: [...selection.areas.slice(0, -1), area], enterColumn: null };
+function withActiveArea(selection: Selection, area: Area): Selection {
+  const areas = selection.areas.with(selection.activeArea, area);
+  return { ...selection, areas, enterColumn: null };
 }
 
-function onSheet({ row, column }: Cell, { rowCount, columnCount }: Sheet): Cell {
+function nearestOnSheet({ row, column }: Cell, { rowCount, columnCount }: Sheet): Cell {
   return {
     row: Math.min(Math.max(row, 0), rowCount - 1),
     column: Math.min(Math.max(column, 0), columnCount - 1),

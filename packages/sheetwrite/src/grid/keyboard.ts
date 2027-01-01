@@ -33,12 +33,14 @@ const EXTENSIONS: Readonly<Record<string, Step>> = {
 export class Keyboard {
   readonly #editor: Editor;
   readonly #run: (commandId: string) => void;
+  readonly #endPress: () => void;
   /** An Escape that had nothing to end lets the next Tab leave the grid. */
   #mayLeave = false;
 
-  constructor(editor: Editor, run: (commandId: string) => void) {
+  constructor(editor: Editor, run: (commandId: string) => void, endPress: () => void) {
     this.#editor = editor;
     this.#run = run;
+    this.#endPress = endPress;
   }
 
   press(event: KeyboardEvent): void {
@@ -68,6 +70,7 @@ export class Keyboard {
     }
     if (name === "Escape") {
       this.#mayLeave = !isTyping;
+      this.#endPress();
       editor.cancel();
       return false;
     }

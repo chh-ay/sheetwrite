@@ -4,6 +4,9 @@ import type { EditResult } from "#workbook/types";
 
 export type CommandResult = Pick<EditResult, "status" | "problems">;
 
+export const CHANGED: CommandResult = { status: "changed", problems: [] };
+export const UNCHANGED: CommandResult = { status: "unchanged", problems: [] };
+
 /** Every change that a grid asks for, until it's answered. */
 export class Edits {
   readonly #notices: Notices;

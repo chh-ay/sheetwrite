@@ -1,10 +1,9 @@
 import type { Pen } from "#grid/paint/pen";
-import type { Theme } from "#grid/paint/theme";
+import type { Looks } from "#grid/paint/theme";
 import { type Area, areaBetween, contains, isOneCell } from "#grid/selection";
 import { type Cell, type Draft, type GridState, typingIn } from "#grid/state";
 import type { Box, Region, Viewport } from "#grid/viewport";
 
-const TEXT_INSET = 5;
 const OUTLINE_WIDTH = 2;
 /** Beyond a pane, so that an outline that goes on there isn't seen to end. */
 const MARGIN = 100;
@@ -13,12 +12,12 @@ const MARGIN = 100;
 export class OverPainter {
   readonly #pen: Pen;
   readonly #viewport: Viewport;
-  readonly #theme: Theme;
+  readonly #looks: Looks;
 
-  constructor(pen: Pen, viewport: Viewport, theme: Theme) {
+  constructor(pen: Pen, viewport: Viewport, looks: Looks) {
     this.#pen = pen;
     this.#viewport = viewport;
-    this.#theme = theme;
+    this.#looks = looks;
   }
 
   draw(state: GridState): void {
@@ -36,15 +35,11 @@ export class OverPainter {
     const pane = this.#viewport.paneOf(cell);
     if (!pane) return;
 
-    const { background, fontSize, fontFamily, text: color } = this.#theme;
-    const { paint } = this.#pen;
+    const { background } = this.#looks.theme;
     const box = this.#viewport.boxOf(cell);
     this.#pen.clipped(pane, () => {
       this.#pen.fill({ ...box, width: box.width - 1, height: box.height - 1 }, background);
-      paint.font = `${fontSize}px ${fontFamily}`;
-      paint.fillStyle = color;
-      const left = this.#viewport.pixels(box.x + TEXT_INSET);
-      paint.fillText(text, left, this.#pen.baselineIn(box, { fontSize, vertical: "bottom" }));
+      this.#pen.text(text, box, this.#looks.of("{}"), "left");
     });
   }
 
@@ -54,7 +49,7 @@ export class OverPainter {
     // The field has a border of its own.
     if (isOne && draft && !state.next) return;
 
-    const areas = selection.areas.map((area) => this.#viewport.onSheet(area));
+    const areas = selection.areas.map((area) => this.#viewport.withWholeLines(area));
     for (const region of this.#viewport.regions()) {
       if (region.holds === "corner") continue;
       this.#pen.clipped(region.box, () => {
@@ -71,7 +66,7 @@ export class OverPainter {
   #drawArea(region: Region, area: Area, activeCell: Cell): void {
     const { paint } = this.#pen;
     const { x, y, width, height } = this.#inSight(region, area);
-    paint.fillStyle = this.#theme.selectionFill;
+    paint.fillStyle = this.#looks.theme.selectionFill;
     paint.beginPath();
     paint.rect(x, y, width, height);
     if (contains(area, activeCell)) {
@@ -85,7 +80,7 @@ export class OverPainter {
   #drawOutline(region: Region, area: Area): void {
     const { paint } = this.#pen;
     const { x, y, width, height } = this.#inSight(region, area);
-    paint.strokeStyle = this.#theme.selectionBorder;
+    paint.strokeStyle = this.#looks.theme.selectionBorder;
     paint.lineWidth = this.#viewport.pixels(OUTLINE_WIDTH);
     paint.strokeRect(x, y, width, height);
   }
@@ -97,7 +92,7 @@ export class OverPainter {
       holds === "rowNumbers"
         ? { ...marked, x: box.x, width: box.width }
         : { ...marked, y: box.y, height: box.height };
-    this.#pen.fill(line, this.#theme.selectionFill);
+    this.#pen.fill(line, this.#looks.theme.selectionFill);
   }
 
   /** In device pixels. A canvas draws no outline of a million rows, so it ends nearby. */

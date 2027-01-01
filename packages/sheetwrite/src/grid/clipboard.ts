@@ -5,7 +5,7 @@ import type { Editor } from "#grid/editor";
 import { type Edits, problemsOf } from "#grid/edits";
 import type { Notices } from "#grid/notices";
 import { KIND_BLANK, KIND_TEXT } from "#grid/paint/shown-cells";
-import { lastArea, withinSheet } from "#grid/selection";
+import { activeAreaOf, withWholeLines } from "#grid/selection";
 import { type GridState, type Notice, typingIn, type WatchedState } from "#grid/state";
 import { TEXTS } from "#grid/texts";
 import type { EditOptions } from "#workbook/types";
@@ -48,8 +48,8 @@ export class Clipboard {
     if (block.texts.length === 0) return;
 
     const { sheetId } = this.#state.current;
-    const area = lastArea(typingIn(this.#state.current).selection);
-    const { first } = withinSheet(area, this.#workbook.sheetWithId(sheetId));
+    const area = activeAreaOf(typingIn(this.#state.current).selection);
+    const { first } = withWholeLines(area, this.#workbook.sheetWithId(sheetId));
     const paste = { sheetId, cell: first, revision: this.#workbook.revision, block };
     this.#editor.inOrder(
       () => void this.#write(paste, {}),

@@ -2,7 +2,7 @@ import { onSheet, selectionName } from "#grid/address";
 import { Clipboard } from "#grid/clipboard";
 import { type Command, commandWithId } from "#grid/commands";
 import { Editor } from "#grid/editor";
-import { type CommandResult, Edits } from "#grid/edits";
+import { CHANGED, type CommandResult, Edits, UNCHANGED } from "#grid/edits";
 import { Keyboard } from "#grid/keyboard";
 import { Notices } from "#grid/notices";
 import { ShownCells } from "#grid/paint/shown-cells";
@@ -64,7 +64,11 @@ export class ShownWorkbook {
     this.editor = new Editor(field, this.state, workbook, this.#edits, this.notices);
     const clipboard = new Clipboard(this.state, workbook, this.#edits, this.notices, this.editor);
     this.pointer = new Pointer(element, viewport, this.editor);
-    const keyboard = new Keyboard(this.editor, (commandId) => void this.run(commandId));
+    const keyboard = new Keyboard(
+      this.editor,
+      (commandId) => void this.run(commandId),
+      () => this.pointer.release(),
+    );
     this.#stopListening = workbook.subscribe(cellsChanged);
 
     const { signal } = this.#end;
@@ -77,14 +81,20 @@ export class ShownWorkbook {
     notices.addEventListener("click", () => field.focus({ preventScroll: true }), { signal });
     element.addEventListener("pointerdown", (event) => this.pointer.press(event), { signal });
     element.addEventListener("pointermove", (event) => this.pointer.move(event), { signal });
-    element.addEventListener("pointerup", () => this.pointer.release(), { signal });
-    element.addEventListener("pointercancel", () => this.pointer.release(), { signal });
+    // Comes after every end of a press, also when another element takes the pointer.
+    element.addEventListener("lostpointercapture", (event) => this.pointer.lose(event), { signal });
   }
 
   /** Keys, menus and the app all come through here. What is being typed is entered first. */
   run(commandId: string, value?: unknown): Promise<CommandResult> {
     const command = commandWithId(commandId);
+    if (this.hasEnded) return Promise.resolve(UNCHANGED);
+
     void this.editor.enter();
+    if ("select" in command) {
+      this.editor.extend(command.select);
+      return Promise.resolve(CHANGED);
+    }
     const { promise, resolve } = Promise.withResolvers<CommandResult>();
     const perform = this.#prepared(command, value);
     this.editor.inOrder(
@@ -95,25 +105,28 @@ export class ShownWorkbook {
   }
 
   /** The cells are those that are selected now, but how they look is asked when its turn comes. */
-  #prepared(command: Command, value: unknown): () => Promise<CommandResult> {
-    const { workbook, editor } = this;
-    if ("run" in command) {
-      return async () => command.run({ workbook, select: (step) => editor.extend(step) });
-    }
+  #prepared(
+    command: Exclude<Command, { select: unknown }>,
+    value: unknown,
+  ): () => Promise<CommandResult> {
+    const { workbook } = this;
+    if ("run" in command) return () => command.run(workbook);
 
     const { sheetId } = this.state.current;
     const { selection } = typingIn(this.state.current);
     const target = onSheet(workbook.sheetWithId(sheetId), selectionName(selection));
     const { revision } = workbook;
+    const lookOfActiveCell = (): PaintedStyle => lookOf(workbook, sheetId, selection.activeCell);
     return () =>
       workbook.editPlaces(revision, () =>
-        command.edits({ target, look: this.#lookOf(selection.activeCell), value }),
+        command.edits({
+          target,
+          value,
+          get look() {
+            return lookOfActiveCell();
+          },
+        }),
       );
-  }
-
-  #lookOf({ row, column }: Cell): PaintedStyle {
-    const [cell] = ShownCells.read(this.view(Uint32Array.of(1, 1, row, column)));
-    return JSON.parse(cell?.lookAt(0) ?? "{}");
   }
 
   view(parts: Uint32Array): Uint8Array {
@@ -130,5 +143,16 @@ export class ShownWorkbook {
     this.#end.abort();
     this.#stopListening();
     this.workbook.closeReader(this.#reader);
+  }
+}
+
+/** With a reader of its own, because a command may still wait when its grid is closed. */
+function lookOf(workbook: Workbook, sheetId: string, { row, column }: Cell): PaintedStyle {
+  const reader = workbook.openReader();
+  try {
+    const packed = workbook.view(reader, sheetId, Uint32Array.of(1, 1, row, column));
+    return JSON.parse(ShownCells.read(packed)[0]?.lookAt(0) ?? "{}");
+  } finally {
+    workbook.closeReader(reader);
   }
 }

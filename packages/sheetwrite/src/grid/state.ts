@@ -21,8 +21,6 @@ export interface Draft extends Place {
   readonly text: string;
   /** It was opened with its text, so that arrows move the caret and don't enter it. */
   readonly isReopened?: boolean;
-  /** Ctrl+Enter writes it into all of these. */
-  readonly fills?: Selection;
 }
 
 export interface Notice {
