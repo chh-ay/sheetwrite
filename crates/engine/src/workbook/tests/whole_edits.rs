@@ -8,6 +8,16 @@ const OPEN_CELLS: &str =
 const MERGE: &str = r#"{"action":"mergeCells","target":"Data!A1:B2"}"#;
 const TABLE: &str = r#"{"id":"t1","name":"Sales","area":"A1:B3","columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Count"}]}"#;
 
+/// Loads to that table, as in an opened file: no refresh has said yet which columns are its own.
+const QUERY: &str = r#"[{"type":"savedQuery","put":{"id":"q1","name":"Sales","source":{"host":{"sourceId":"s","columns":[{"id":"a","name":"A","type":"text"}]}},"steps":[],"output":{"tableId":"t1","tableName":"Sales","startCell":{"sheetId":"s1","cell":"A1"}}}}]"#;
+
+fn refresh(names: &str, rows: &str) -> String {
+    let source = r#"{"host":{"sourceId":"s","columns":[{"id":"a","name":"A","type":"text"}]}}"#;
+    format!(
+        r#"{{"action":"setQueryResult","id":"q1","definitions":[{{"id":"q1","object":{{"name":"Sales","source":{source},"steps":[]}}}}],"columnNames":{names},"rows":{rows}}}"#
+    )
+}
+
 fn put(workbook: &mut Workbook, object_type: &str, json: &str) {
     let change = format!(r#"[{{"type":"{object_type}","sheetId":"s1","put":{json}}}]"#);
     let answer = workbook.store.change_objects(&change);
@@ -32,6 +42,12 @@ fn seen(workbook: &Workbook) -> (Vec<String>, [String; 3]) {
 /// With skipped cells, a merge once emptied its cells and then wasn't made.
 #[test]
 fn skipping_makes_no_difference_to_an_edit_that_is_one_whole() {
+    let refreshes = [
+        refresh(r#"["Item","Count"]"#, "[[7,8],[9,10]]"),
+        refresh(r#"["Item","New","Count"]"#, "[[7,0,8],[9,0,10]]"),
+        refresh(r#"["Item","Count"]"#, "[[7,8],[9,10],[11,12]]"),
+        refresh(r#"["Count"]"#, "[[8],[10]]"),
+    ];
     let cases = [
         (false, MERGE),
         (
@@ -56,8 +72,9 @@ fn skipping_makes_no_difference_to_an_edit_that_is_one_whole() {
         ),
         (true, r#"{"action":"tableToCells","name":"Sales"}"#),
     ];
+    let of_queries = refreshes.iter().map(|edit| (true, edit.as_str()));
     let mut refused_count = 0;
-    for (has_table, edit) in cases {
+    for (has_table, edit) in cases.into_iter().chain(of_queries) {
         for closed in ["sheet", "B1", "B2", "B3"] {
             let [(whole, after), (skipping, after_skipping)] =
                 [OnRefusedCell::RejectBatch, OnRefusedCell::Skip].map(|on_refused_cell| {
@@ -71,6 +88,8 @@ fn skipping_makes_no_difference_to_an_edit_that_is_one_whole() {
                     if has_table {
                         put(&mut workbook, "table", TABLE);
                         write(&mut workbook, "Data!A1:B1", r#"[["Item","Count"]]"#);
+                        let answer = workbook.store.change_objects(QUERY);
+                        assert!(!answer.contains("\"code\""), "{answer}");
                     }
                     make(&mut workbook, OPEN_CELLS);
                     if closed == "sheet" {
@@ -99,7 +118,7 @@ fn skipping_makes_no_difference_to_an_edit_that_is_one_whole() {
             refused_count += usize::from(whole == EditStatus::Refused);
         }
     }
-    assert!(refused_count >= 14, "only {refused_count} were refused");
+    assert!(refused_count >= 30, "only {refused_count} were refused");
 }
 
 /// The sheet stores eight rows. A clear that left the rest said "nothing to do" the next time.

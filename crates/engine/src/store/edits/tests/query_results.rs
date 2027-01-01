@@ -558,15 +558,72 @@ fn a_locked_cell_keeps_the_whole_result_out() {
         on_refused_cell: OnRefusedCell::Skip,
         ..EditOptions::default()
     };
-    for rows in [TWO_ROWS, FOUR_ROWS] {
-        let changed = refresh(&NAMES, &rows.replace("Ana", "Eva"));
+    for changed in [
+        refresh(&NAMES, &TWO_ROWS.replace("Ana", "Eva")),
+        refresh(&NAMES, &FOUR_ROWS.replace("Ana", "Eva")),
+        refresh(&["No", "Name", "Class", "Meal"], r#"[["1","a","b","c"]]"#),
+        refresh(&["Name", "Meal"], r#"[["a","c"],["d","e"]]"#),
+        refresh(&["X"], r#"[["a"],["d"]]"#),
+    ] {
         for options in [&EditOptions::default(), &skipping] {
             let list = edits_from_json(&changed).unwrap();
             let refused = open(&mut store, &NewIds::new(1), |workbook| {
                 apply_edits(list, workbook, options)
             });
-            assert_eq!(refused.0.status, EditStatus::Refused, "{rows}");
-            assert_eq!(whole_store(&store), before, "{rows}");
+            assert_eq!(refused.0.status, EditStatus::Refused, "{changed}");
+            assert_eq!(whole_store(&store), before, "{changed}");
         }
     }
+}
+
+/// One whose rows are all beside the query's moves along both ways, as recorded. One that is only
+/// half beside would be torn when a column goes.
+#[test]
+fn a_table_beside_the_result_moves_whole_or_nothing_does() {
+    let with_age = [NAMES.as_slice(), &["Age"]].concat();
+    for (area, is_torn) in [("F3:G4", false), ("F3:G6", true), ("F8:G9", false)] {
+        let mut store = store_with_result();
+        let second = format!(
+            r#"{{"id":"t2","name":"Second","area":"{area}","columns":[{{"id":"a","name":"P"}},{{"id":"b","name":"Q"}}]}}"#
+        );
+        put(&mut store, &[("table", &second)]);
+        made(
+            &mut store,
+            &refresh(&with_age, r#"[["a","b","c",1],["d","e","f",2]]"#),
+        );
+        let moved = store.sheet_objects(0, "table").unwrap();
+        assert!(
+            moved.contains(&area.replace('G', "H").replace('F', "G")),
+            "{moved}"
+        );
+
+        let before = whole_store(&store);
+        let (result, _) = apply(&mut store, &refresh(&NAMES, TWO_ROWS));
+        if is_torn {
+            assert_eq!(result.status, EditStatus::Refused, "{area}");
+            assert_eq!(whole_store(&store), before, "{area}");
+            continue;
+        }
+        assert_eq!(codes(&result), [], "{area}");
+        let back = store.sheet_objects(0, "table").unwrap();
+        let expected = if area == "F8:G9" { "G8:H9" } else { area };
+        assert!(back.contains(expected), "{back}");
+    }
+}
+
+/// Only the number is left of it, so the next column gets a new one.
+#[test]
+fn a_column_that_comes_and_goes_in_one_list_leaves_its_number() {
+    let mut store = store_with_result();
+    let both = r#"[{"action":"insertCells","target":"Data!C:C"},{"action":"deleteCells","target":"Data!C:C"}]"#;
+    let (result, made_edit) = apply(&mut store, both);
+    assert_eq!(
+        (result.status, codes(&result)),
+        (EditStatus::Changed, Vec::new())
+    );
+    assert!(made_edit.is_some());
+    assert_eq!(column_numbers(&store), [2, 3, 4]);
+
+    made(&mut store, &resize("B2:E4"));
+    assert_eq!(column_numbers(&store), [2, 3, 4, 6]);
 }
