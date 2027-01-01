@@ -5,7 +5,7 @@ import type { Editor } from "#grid/editor";
 import { type Edits, problemsOfSelection } from "#grid/edits";
 import type { Notices } from "#grid/notices";
 import { KIND_BLANK, KIND_TEXT } from "#grid/paint/shown-cells";
-import { activeAreaOf, withWholeLines } from "#grid/selection";
+import { activeAreaOf, cellArea, withWholeLines } from "#grid/selection";
 import { type GridState, type Notice, typingIn, type WatchedState } from "#grid/state";
 import { TEXTS } from "#grid/texts";
 import type { EditOptions } from "#workbook/types";
@@ -75,8 +75,9 @@ export class Clipboard {
       ...block,
       kinds: Uint8Array.from(block.texts, (text) => (text === "" ? KIND_BLANK : KIND_TEXT)),
     });
-    const asked = this.#workbook.editPlaces(
-      revision,
+    const chosen = this.#editor.chosen(sheetId, [cellArea(cell)], revision);
+    const asked = this.#workbook.editChosen(
+      chosen,
       () => [
         {
           action: "writeCells",
@@ -89,7 +90,7 @@ export class Clipboard {
       [packed],
     );
     await this.#edits.make(asked, (result) => {
-      const told = problemsOfSelection(result, !this.#workbook.keepsPlacesSince(revision));
+      const told = problemsOfSelection(result, !chosen.areSame());
       const isLocked =
         result.status === "refused" && result.problems.every(({ code }) => code === "protected");
       return told && isLocked ? { ...told, paste } : told;

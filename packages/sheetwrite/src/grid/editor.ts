@@ -3,6 +3,9 @@ import { type CommandResult, type Edits, problemsOf } from "#grid/edits";
 import type { NoticeContent, Notices } from "#grid/notices";
 import {
   type Area,
+  areaBetween,
+  cellArea,
+  cutsMerges,
   enter,
   isOneCell,
   oneCell,
@@ -15,7 +18,7 @@ import {
 import { type Draft, type GridState, type Place, typingIn, type WatchedState } from "#grid/state";
 import { fillText, TEXTS } from "#grid/texts";
 import type { Problem } from "#workbook/types";
-import type { Workbook } from "#workbook/workbook";
+import type { ChosenCells, Workbook } from "#workbook/workbook";
 
 interface Entry {
   readonly draft: Draft;
@@ -225,9 +228,19 @@ export class Editor {
     return !this.#state.current.notices.some(({ draft }) => draft);
   }
 
+  /**
+   * Cells that were chosen in a picture stay the same until one may have moved, or until merged
+   * cells lie across them: nobody may write where one sees nothing of it.
+   */
+  chosen(sheetId: string, areas: readonly Area[], revision: number): ChosenCells {
+    const areSame = (): boolean =>
+      this.#workbook.keepsPlacesSince(revision) && !cutsMerges(areas, this.#mergesOf(sheetId));
+    return { revision, areSame };
+  }
+
   /** Whether a cell that was chosen earlier surely is the same cell now. */
-  isSameCell({ revision }: Place): boolean {
-    return this.#workbook.keepsPlacesSince(revision);
+  isSameCell({ sheetId, cell, revision }: Place): boolean {
+    return this.chosen(sheetId, [cellArea(cell)], revision).areSame();
   }
 
   /** Opens a refused text again: in its own cell, or in the selected one if the cells have moved. */
@@ -272,9 +285,21 @@ export class Editor {
 
   get #sheet(): SheetWithMerges {
     const { sheetId } = this.#state.current;
+    return {
+      ...this.#workbook.sheetWithId(sheetId),
+      merges: this.#mergesOf(sheetId),
+      currentRegion: ({ row, column }) => {
+        const region = this.#workbook.currentRegion(sheetId, row, column);
+        const [top = row, left = column, bottom = row, right = column] = Array.from(region);
+        return areaBetween({ row: top, column: left }, { row: bottom, column: right }, null);
+      },
+    };
+  }
+
+  #mergesOf(sheetId: string): readonly Area[] {
     const names = this.#workbook.mergesOf(sheetId);
     if (names !== this.#merges.names) this.#merges = { names, areas: names.map(areaWithName) };
-    return { ...this.#workbook.sheetWithId(sheetId), merges: this.#merges.areas };
+    return this.#merges.areas;
   }
 
   #enterLater(entry: Entry | null, after: Selection): void {
@@ -362,9 +387,8 @@ export class Editor {
     // A formula is written for the first cell that is named, so that one is the active one.
     const areas = withoutOverlaps(fills ? selection.areas : [], cell);
     const target = onSheet(this.#workbook.sheetWithId(sheetId), areasName(areas));
-    const asked = this.#workbook.editPlaces(revision, () => [
-      { action: "enterText", target, text },
-    ]);
+    const chosen = this.chosen(sheetId, fills ? selection.areas : [cellArea(cell)], revision);
+    const asked = this.#workbook.editChosen(chosen, () => [{ action: "enterText", target, text }]);
     return this.#edits.make(asked, noticeOf);
   }
 

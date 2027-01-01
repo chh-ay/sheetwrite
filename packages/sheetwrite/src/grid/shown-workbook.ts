@@ -132,15 +132,13 @@ export class ShownWorkbook {
 
     const { sheetId } = this.state.current;
     const { selection } = typingIn(this.state.current);
-    const { chosenAt } = selection;
+    const chosen = this.editor.chosen(sheetId, selection.areas, selection.chosenAt);
     const cells = areasName(withoutOverlaps(selection.areas));
     const target = onSheet(workbook.sheetWithId(sheetId), cells);
     const look = (): PaintedStyle => lookOf(workbook, sheetId, selection.activeCell);
     return () => {
-      const asked = workbook.editPlaces(chosenAt, () => command.edits({ target, value, look }));
-      return this.#edits.make(asked, (result) =>
-        problemsOfSelection(result, !workbook.keepsPlacesSince(chosenAt)),
-      );
+      const asked = workbook.editChosen(chosen, () => command.edits({ target, value, look }));
+      return this.#edits.make(asked, (result) => problemsOfSelection(result, !chosen.areSame()));
     };
   }
 

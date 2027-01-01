@@ -1,132 +1,138 @@
 ### one cell F9
 nothing | F9 @F9 |
 Enter | F10 @F10 |
-Shift+Enter | F8 @F8 |
+Shift+Enter | F8 @F8 | ?
 Tab | G9 @G9 |
 ArrowDown | F10 @F10 |
 ArrowRight | G9 @G9 |
 Shift+ArrowDown | F9:F10 @F9 |
 Shift+ArrowRight | F9:G9 @F9 |
-Shift+ArrowUp | F8:F9 @F9 |
-Shift+press H13 | F9:H13 @F9 |
+Shift+ArrowUp | F8:F9 @F9 | ?
+Shift+press H13 | F9:H13 @F9 | ?
 Ctrl+press H13 | F9,H13 @H13 |
 Shift+row 13 | 9:13 @F9 |
-Ctrl+Space | F:F @F9 |
-Shift+Space | 9:9 @F9 |
-Ctrl+A | 1:2000 @F9 |
-Delete | F9 @F9 | F9=∅
-Backspace | F9 @F9 |  draft""
+Ctrl+Space | F:F @F9 | ?
+Shift+Space | 9:9 @F9 | ?
+Ctrl+A | A1:T2000 @F9 |
+Ctrl+A, Ctrl+A | 1:2000 @F9 |
+Delete | F9 @F9 | F9=∅ ?
+Backspace | F9 @F9 |  draft"" ?
 type x, Enter | F10 @F10 | F9=x
-type x, Ctrl+Enter | F9 @F9 | F9=x
-Ctrl+B | F9 @F9 | F9=905*
-paste p | F9 @F9 | F9=p
+type x, Ctrl+Enter | F9 @F9 | F9=x ?
+Ctrl+B | F9 @F9 | F9=905* ?
+paste p | F9 @F9 | F9=p ?
 ### area F9:G11
 nothing | F9:G11 @F9 |
 Enter | F9:G11 @F10 |
-Shift+Enter | F9:G11 @G11 |
+Shift+Enter | F9:G11 @G11 | ?
 Tab | F9:G11 @G9 |
-ArrowDown | F10 @F10 |
-ArrowRight | G9 @G9 |
+ArrowDown | F10 @F10 | ?
+ArrowRight | G9 @G9 | ?
 Shift+ArrowDown | F9:G12 @F9 |
 Shift+ArrowRight | F9:H11 @F9 |
 Shift+ArrowUp | F9:G10 @F9 |
 Shift+press H13 | F9:H13 @F9 |
-Ctrl+press H13 | F9:G11,H13 @H13 |
-Shift+row 13 | 9:13 @F9 |
+Ctrl+press H13 | F9:G11,H13 @H13 | ?
+Shift+row 13 | 9:13 @F9 | ?
 Ctrl+Space | F:G @F9 |
 Shift+Space | 9:11 @F9 |
-Ctrl+A | 1:2000 @F9 |
-Delete | F9:G11 @F9 | F9=∅ G9=∅ F10=∅ G10=∅ F11=∅ G11=∅
-Backspace | F9:G11 @F9 |  draft""
+Ctrl+A | A1:T2000 @F9 | ?
+Ctrl+A, Ctrl+A | 1:2000 @F9 | ?
+Delete | F9:G11 @F9 | F9=∅ G9=∅ F10=∅ G10=∅ F11=∅ G11=∅ ?
+Backspace | F9:G11 @F9 |  draft"" ?
 type x, Enter | F9:G11 @F10 | F9=x
 type x, Ctrl+Enter | F9:G11 @F9 | F9=x G9=x F10=x G10=x F11=x G11=x
-Ctrl+B | F9:G11 @F9 | F9=905* G9=Order 9* F10=1005* G10=Order 10* F11=1105* G11=Order 11*
-paste p | F9:G11 @F9 | F9=p
+Ctrl+B | F9:G11 @F9 | F9=905* G9=Order 9* F10=1005* G10=Order 10* F11=1105* G11=Order 11* ?
+paste p | F9:G11 @F9 | F9=p ≠ Excel asks first, then selects only F9
 ### areas F9:G10,I12
 nothing | F9:G10,I12 @I12 |
-Enter | F9:G10,I12 @F9 |
-Shift+Enter | F9:G10,I12 @G10 |
-Tab | F9:G10,I12 @F9 |
-ArrowDown | I13 @I13 |
-ArrowRight | J12 @J12 |
-Shift+ArrowDown | F9:G10,I12:I13 @I12 |
-Shift+ArrowRight | F9:G10,I12:J12 @I12 |
-Shift+ArrowUp | F9:G10,I11:I12 @I12 |
-Shift+press H13 | F9:G10,H12:I13 @I12 |
-Ctrl+press H13 | F9:G10,I12,H13 @H13 |
-Shift+row 13 | F9:G10,12:13 @I12 |
+Enter | F9:G10,I12 @F9 | ?
+Shift+Enter | F9:G10,I12 @G10 | ?
+Tab | F9:G10,I12 @F9 | ?
+ArrowDown | I13 @I13 | ?
+ArrowRight | J12 @J12 | ?
+Shift+ArrowDown | F9:G10,I12:I13 @I12 | ?
+Shift+ArrowRight | F9:G10,I12:J12 @I12 | ?
+Shift+ArrowUp | F9:G10,I11:I12 @I12 | ?
+Shift+press H13 | F9:G10,H12:I13 @I12 | ?
+Ctrl+press H13 | F9:G10,I12,H13 @H13 | ?
+Shift+row 13 | F9:G10,12:13 @I12 | ?
 Ctrl+Space | F9:G10,I:I @I12 |
 Shift+Space | F9:G10,12:12 @I12 |
-Ctrl+A | 1:2000 @I12 |
-Delete | F9:G10,I12 @I12 | F9=∅ G9=∅ F10=∅ G10=∅ I12=∅
-Backspace | F9:G10,I12 @I12 |  draft""
-type x, Enter | F9:G10,I12 @F9 | I12=x
-type x, Ctrl+Enter | F9:G10,I12 @I12 | F9=x G9=x F10=x G10=x I12=x
-Ctrl+B | F9:G10,I12 @I12 | F9=905* G9=Order 9* F10=1005* G10=Order 10* I12=1208*
-paste p | F9:G10,I12 @I12 | I12=p
+Ctrl+A | A1:T2000 @I12 | ?
+Ctrl+A, Ctrl+A | 1:2000 @I12 | ?
+Delete | F9:G10,I12 @I12 | F9=∅ G9=∅ F10=∅ G10=∅ I12=∅ ?
+Backspace | F9:G10,I12 @I12 |  draft"" ?
+type x, Enter | F9:G10,I12 @F9 | I12=x ?
+type x, Ctrl+Enter | F9:G10,I12 @I12 | F9=x G9=x F10=x G10=x I12=x ?
+Ctrl+B | F9:G10,I12 @I12 | F9=905* G9=Order 9* F10=1005* G10=Order 10* I12=1208* ?
+paste p | F9:G10,I12 @I12 | I12=p ?
 ### rows 9:10
 nothing | 9:10 @A9 |
-Enter | 9:10 @A10 |
-Shift+Enter | 9:10 @CV10 |
-Tab | 9:10 @B9 |
-ArrowDown | A10 @A10 |
-ArrowRight | B9 @B9 |
-Shift+ArrowDown | 9:11 @A9 |
-Shift+ArrowRight | 9:10 @A9 |
-Shift+ArrowUp | 9:9 @A9 |
+Enter | 9:10 @A10 | ?
+Shift+Enter | 9:10 @CV10 | ?
+Tab | 9:10 @B9 | ?
+ArrowDown | A10 @A10 | ?
+ArrowRight | B9 @B9 | ?
+Shift+ArrowDown | 9:11 @A9 | ?
+Shift+ArrowRight | 9:10 @A9 | ?
+Shift+ArrowUp | 9:9 @A9 | ?
 Shift+press H13 | A9:H13 @A9 |
-Ctrl+press H13 | 9:10,H13 @H13 |
-Shift+row 13 | 9:13 @A9 |
-Ctrl+Space | 1:2000 @A9 |
-Shift+Space | 9:10 @A9 |
-Ctrl+A | 1:2000 @A9 |
-Delete | 9:10 @A9 | A9=∅ B9=∅ C9=∅ D9=∅ E9=∅ F9=∅ G9=∅ H9=∅ +20
-Backspace | 9:10 @A9 |  draft""
-type x, Enter | 9:10 @A10 | A9=x
-type x, Ctrl+Enter | 9:10 @A9 | A9=x B9=x C9=x D9=x E9=x F9=x G9=x H9=x +20
-Ctrl+B | 9:10 @A9 | A9=900* B9=901* C9=Order 9* D9=903* E9=904* F9=905* G9=Order 9* H9=907* +20
-paste p | 9:10 @A9 | A9=p
+Ctrl+press H13 | 9:10,H13 @H13 | ?
+Shift+row 13 | 9:13 @A9 | ?
+Ctrl+Space | 1:2000 @A9 | ?
+Shift+Space | 9:10 @A9 | ?
+Ctrl+A | A1:T2000 @A9 | ?
+Ctrl+A, Ctrl+A | 1:2000 @A9 | ?
+Delete | 9:10 @A9 | A9=∅ B9=∅ C9=∅ D9=∅ E9=∅ F9=∅ G9=∅ H9=∅ +20 ?
+Backspace | 9:10 @A9 |  draft"" ?
+type x, Enter | 9:10 @A10 | A9=x ?
+type x, Ctrl+Enter | 9:10 @A9 | A9=x B9=x C9=x D9=x E9=x F9=x G9=x H9=x +20 ?
+Ctrl+B | 9:10 @A9 | A9=900* B9=901* C9=Order 9* D9=903* E9=904* F9=905* G9=Order 9* H9=907* +20 ?
+paste p | 9:10 @A9 | A9=p ?
 ### column F
 nothing | F:F @F1 |
-Enter | F:F @F2 |
-Shift+Enter | F:F @F2000 |
-Tab | F:F @F2 |
-ArrowDown | F2 @F2 |
-ArrowRight | G1 @G1 |
-Shift+ArrowDown | F:F @F1 |
-Shift+ArrowRight | F:G @F1 |
-Shift+ArrowUp | F:F @F1 |
-Shift+press H13 | F1:H13 @F1 |
-Ctrl+press H13 | F:F,H13 @H13 |
-Shift+row 13 | 1:13 @F1 |
-Ctrl+Space | F:F @F1 |
-Shift+Space | 1:2000 @F1 |
-Ctrl+A | 1:2000 @F1 |
-Delete | F:F @F1 | F1=∅ F2=∅ F3=∅ F4=∅ F5=∅ F6=∅ F7=∅ F8=∅ +12
-Backspace | F:F @F1 |  draft""
-type x, Enter | F:F @F2 | F1=x
-type x, Ctrl+Enter | F:F @F1 | F1=x F2=x F3=x F4=x F5=x F6=x F7=x F8=x +12
-Ctrl+B | F:F @F1 | F1=105* F2=205* F3=305* F4=405* F5=505* F6=605* F7=705* F8=805* +12
-paste p | F:F @F1 | F1=p
+Enter | F:F @F2 | ?
+Shift+Enter | F:F @F2000 | ?
+Tab | F:F @F2 | ?
+ArrowDown | F2 @F2 | ?
+ArrowRight | G1 @G1 | ?
+Shift+ArrowDown | F:F @F1 | ?
+Shift+ArrowRight | F:G @F1 | ?
+Shift+ArrowUp | F:F @F1 | ?
+Shift+press H13 | F1:H13 @F1 | ?
+Ctrl+press H13 | F:F,H13 @H13 | ?
+Shift+row 13 | 1:13 @F1 | ?
+Ctrl+Space | F:F @F1 | ?
+Shift+Space | 1:2000 @F1 | ?
+Ctrl+A | A1:T2000 @F1 | ?
+Ctrl+A, Ctrl+A | 1:2000 @F1 | ?
+Delete | F:F @F1 | F1=∅ F2=∅ F3=∅ F4=∅ F5=∅ F6=∅ F7=∅ F8=∅ +12 ?
+Backspace | F:F @F1 |  draft"" ?
+type x, Enter | F:F @F2 | F1=x ?
+type x, Ctrl+Enter | F:F @F1 | F1=x F2=x F3=x F4=x F5=x F6=x F7=x F8=x +12 ?
+Ctrl+B | F:F @F1 | F1=105* F2=205* F3=305* F4=405* F5=505* F6=605* F7=705* F8=805* +12 ?
+paste p | F:F @F1 | F1=p ?
 ### merge C5:D7
 nothing | C5:D7 @C5 |
-Enter | D8 @D8 |
-Shift+Enter | D4 @D4 |
-Tab | E6 @E6 |
-ArrowDown | D8 @D8 |
-ArrowRight | E6 @E6 |
-Shift+ArrowDown | C5:D8 @C5 |
-Shift+ArrowRight | C5:E7 @C5 |
-Shift+ArrowUp | C4:D7 @C5 |
-Shift+press H13 | C5:H13 @C5 |
-Ctrl+press H13 | C5:D7,H13 @H13 |
-Shift+row 13 | 5:13 @C5 |
+Enter | D8 @D8 | ?
+Shift+Enter | D4 @D4 | ?
+Tab | E6 @E6 | ?
+ArrowDown | D8 @D8 | ?
+ArrowRight | E6 @E6 | ?
+Shift+ArrowDown | C5:D8 @C5 | ?
+Shift+ArrowRight | C5:E7 @C5 | ?
+Shift+ArrowUp | C4:D7 @C5 | ?
+Shift+press H13 | C5:H13 @C5 | ?
+Ctrl+press H13 | C5:D7,H13 @H13 | ?
+Shift+row 13 | 5:13 @C5 | ?
 Ctrl+Space | C:D @C5 |
 Shift+Space | 5:7 @C5 |
-Ctrl+A | 1:2000 @C5 |
-Delete | C5:D7 @C5 | C5=∅ D5=∅ C6=∅ D6=∅ C7=∅ D7=∅
-Backspace | C5:D7 @C5 |  draft""
-type x, Enter | D8 @D8 | C5=x
-type x, Ctrl+Enter | C5:D7 @C5 | C5=x
-Ctrl+B | C5:D7 @C5 | C5=Order 5* D5=503* C6=Order 6* D6=603* C7=Order 7* D7=703*
-paste p | C5:D7 @C5 | C5=p
+Ctrl+A | A1:T2000 @C5 | ?
+Ctrl+A, Ctrl+A | 1:2000 @C5 | ?
+Delete | C5:D7 @C5 | C5=∅ D5=∅ C6=∅ D6=∅ C7=∅ D7=∅ ?
+Backspace | C5:D7 @C5 |  draft"" ?
+type x, Enter | D8 @D8 | C5=x ?
+type x, Ctrl+Enter | C5:D7 @C5 | C5=x ?
+Ctrl+B | C5:D7 @C5 | C5=Order 5* D5=503* C6=Order 6* D6=603* C7=Order 7* D7=703* ?
+paste p | C5:D7 @C5 | C5=p ≠ Excel asks, then refuses

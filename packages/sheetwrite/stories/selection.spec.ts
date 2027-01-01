@@ -259,6 +259,7 @@ test("whole rows and columns are selected by their headers and by keys", async (
   await page.keyboard.press("Shift+Space");
   expect(await selected(page)).toEqual(["2:4", "B2"]);
   await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+a");
   expect(await selected(page)).toEqual(["1:2000", "B2"]);
 });
 
@@ -398,7 +399,7 @@ test("selecting by a command says so when a refused formula takes the selection 
   expect([status, ...(await selected(page))]).toEqual(["unchanged", "B5", "B5"]);
   await page.keyboard.press("Escape");
   const again = await page.evaluate(async () => (await firstLook!.first.run("selectAll")).status);
-  expect([again, ...(await selected(page))]).toEqual(["changed", "1:2000", "B5"]);
+  expect([again, ...(await selected(page))]).toEqual(["changed", "A1:T2000", "B5"]);
 });
 
 test("after cells have moved, a selection has to be made anew before something is done to it", async ({
@@ -430,6 +431,109 @@ test("after cells have moved, a selection has to be made anew before something i
   await page.keyboard.press("Delete");
   await expect.poll(() => cellText(page, "D6")).toBe("");
 });
+
+const mergedTexts = async (page: Page): Promise<string[]> => [
+  await cellText(page, "C3"),
+  await cellText(page, "D4"),
+];
+
+for (const act of ["x and Enter", "x and Ctrl+Enter", "Delete", "a paste"]) {
+  test(`after a merge came under the selected cell, ${act} writes nothing unseen`, async ({
+    page,
+  }) => {
+    await openStory(page);
+    await copyText(page, "pasted");
+    await pressCell(page, "D4");
+    await mergeCells(page);
+
+    if (act.startsWith("x")) await page.keyboard.type("x");
+    if (act === "x and Enter") await page.keyboard.press("Enter");
+    if (act === "x and Ctrl+Enter") await page.keyboard.press("ControlOrMeta+Enter");
+    if (act === "Delete") await page.keyboard.press("Delete");
+    if (act === "a paste") await page.keyboard.press("ControlOrMeta+v");
+    const notices = page.locator(first).getByRole("status");
+    await expect(notices).toContainText("because the cells have moved or been merged since");
+    expect(await mergedTexts(page)).toEqual(["Order 3", "403"]);
+
+    if (act.startsWith("x")) {
+      await pressCell(page, "D4");
+      await notices.getByRole("button", { name: "Enter in the selected cell" }).click();
+      await page.keyboard.press("Enter");
+      await expect.poll(() => mergedTexts(page)).toEqual(["x", "403"]);
+    }
+  });
+}
+
+test("a text stays open when its cell gets merged, and is offered again after Enter", async ({
+  page,
+}) => {
+  await openStory(page);
+  await pressCell(page, "D4");
+  await page.keyboard.type("half");
+  await mergeCells(page);
+  expect(await page.evaluate(() => firstLook!.state.draft?.text)).toBe("half");
+
+  await page.keyboard.press("Enter");
+  const notices = page.locator(first).getByRole("status");
+  await expect(notices).toContainText("“half” was not entered, because the cells have moved or");
+  expect(await mergedTexts(page)).toEqual(["Order 3", "403"]);
+});
+
+test("a text that waits behind a formula isn't written under a merge that came meanwhile", async ({
+  page,
+}) => {
+  await openStory(page);
+  await pressCell(page, "D3");
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("later");
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => {
+    firstLook!.workbook.merge("C4:D5");
+    void firstLook!.workbook.edit([{ action: "writeCells", target: "Data!CV2000", values: 1 }]);
+    firstLook!.workbook.releaseAnswers();
+  });
+  const notices = page.locator(first).getByRole("status");
+  await expect(notices).toContainText("“later” was not entered, because the cells have moved or");
+  expect(await cellText(page, "D4")).toBe("403");
+});
+
+test("a merge somewhere else asks nobody to choose anew", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "G9");
+  await mergeCells(page);
+  await page.keyboard.press("Delete");
+  await expect.poll(() => cellText(page, "G9")).toBe("");
+});
+
+/** As in Excel's recording: a block, a cell that touches it at a corner, and one that's alone. */
+for (const [corner, region] of [
+  ["", "J10:L14"],
+  ["M15", "J10:N16"],
+] as const) {
+  test(`Ctrl+A selects the block, and then the sheet${corner && `, with ${corner} filled`}`, async ({
+    page,
+  }) => {
+    await openStory(page);
+    await page.evaluate(async (corner) => {
+      const { workbook } = firstLook!;
+      await workbook.edit([{ action: "clearCells", target: "Data!F1:T2000", parts: ["content"] }]);
+      const filled = `Data!J10:L14,N16${corner && `,${corner}`}`;
+      await workbook.edit([{ action: "enterText", target: filled, text: "1" }]);
+    }, corner);
+
+    await pressCell(page, "K12");
+    await page.keyboard.press("ControlOrMeta+a");
+    expect(await selected(page)).toEqual([region, "K12"]);
+    await page.keyboard.press("ControlOrMeta+a");
+    expect(await selected(page)).toEqual(["1:2000", "K12"]);
+
+    await pressCell(page, "J20");
+    await page.keyboard.press("ControlOrMeta+a");
+    expect(await selected(page)).toEqual(["1:2000", "J20"]);
+  });
+}
 
 const insertAbove = (page: Page): Promise<unknown> =>
   page.evaluate(() => firstLook!.workbook.edit([{ action: "insertCells", target: "Data!4:4" }]));

@@ -4,9 +4,11 @@ import { areasName } from "#grid/address";
 import {
   type Area,
   areaBetween,
+  cellArea,
   contains,
   enter,
   type Selection,
+  type SheetWithMerges,
   tab,
   withoutOverlaps,
 } from "#grid/selection";
@@ -28,6 +30,15 @@ const selectionOf = (areas: readonly Area[]): Selection => ({
   chosenAt: 0,
 });
 
+const sheetOf = (rowCount: number, columnCount: number): SheetWithMerges => ({
+  id: "s",
+  name: "S",
+  rowCount,
+  columnCount,
+  merges: [],
+  currentRegion: cellArea,
+});
+
 const sets: readonly (readonly Area[])[] = [
   [area(1, 1, 3, 3), area(2, 2, 2, 2)],
   [area(1, 1, 3, 3), area(0, 0, 4, 4), area(2, 2, 6, 3)],
@@ -36,7 +47,7 @@ const sets: readonly (readonly Area[])[] = [
 ];
 
 it("walks through each selected cell once in a round, line by line in each area", () => {
-  const sheet = { id: "s", name: "S", rowCount: 9, columnCount: 9, merges: [] };
+  const sheet = sheetOf(9, 9);
   for (const areas of sets) {
     for (const along of ["rows", "columns"] as const) {
       const expected: string[] = [];
@@ -71,7 +82,7 @@ it("walks through each selected cell once in a round, line by line in each area"
 });
 
 it("walks at once over millions of cells that an earlier area has had", () => {
-  const sheet = { id: "s", name: "S", rowCount: 1_048_576, columnCount: 16_384, merges: [] };
+  const sheet = sheetOf(1_048_576, 16_384);
   const selection = { ...selectionOf([columns(1, 16_383), columns(0, 16_383)]), activeArea: 0 };
   const start = { ...selection, activeCell: { row: 0, column: 1 } };
   expect(enter(-1)(start, sheet, 0).activeCell).toEqual({ row: 1_048_575, column: 0 });

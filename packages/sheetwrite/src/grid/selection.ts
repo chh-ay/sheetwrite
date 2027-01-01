@@ -34,6 +34,8 @@ export interface Selection {
 
 export interface SheetWithMerges extends Sheet {
   readonly merges: readonly Area[];
+  /** The block of filled cells around a cell, up to an empty row and column on each side. */
+  currentRegion(cell: Cell): Area;
 }
 
 /** Every change of a selection. `shownAt` is the revision of the picture that one sees. */
@@ -97,7 +99,7 @@ export function extendBy(down: number, right: number): Step {
       }
 
       // On to the far side of the merged cells that the edge would cut through.
-      const held = merges.filter((merge) => meets(merge, moved) && !isInside(merge, moved));
+      const held = merges.filter((merge) => isCutBy(moved, merge));
       const depths = held.map((merge) => {
         const { first, last } = spanOf(merge);
         return Math.min(last, span.last) - Math.max(first, span.first) + 1;
@@ -178,6 +180,17 @@ export function wholeLines(whole: "rows" | "columns"): Step {
   };
 }
 
+/** The block of data around the active cell, and then the whole sheet, as in Excel (recorded). */
+export const regionOrEverything: Step = (selection, sheet, chosenAt) => {
+  const region = withWholeMerges(sheet.currentRegion(selection.activeCell), sheet.merges);
+  const isAlone = isSameArea(region, selection.activeBlock);
+  if (isAlone || isSameArea(region, activeAreaOf(selection))) {
+    return everything(selection, sheet, chosenAt);
+  }
+  const corner = selection.activeCell;
+  return { ...selection, areas: [region], activeArea: 0, corner, enterColumn: null, chosenAt };
+};
+
 export const everything: Step = (selection, { rowCount, columnCount }, chosenAt) => {
   const corner = { row: rowCount - 1, column: columnCount - 1 };
   const all = areaBetween({ row: 0, column: 0 }, corner, "rows");
@@ -213,18 +226,47 @@ export function isOneCell({ areas: [area, ...others], activeBlock }: Selection):
 function withWholeMerges(area: Area, merges: readonly Area[]): Area {
   if (area.whole) return area;
 
-  const cut = merges.find((merge) => meets(merge, area) && !isInside(merge, area));
-  if (!cut) return area;
+  let whole = merges.reduce(withWholeMerge, area);
+  if (whole === area) return area;
+
+  // Thousands can hold on to each other like bricks. In their order they are found in one pass.
+  const byRow = merges.toSorted((one, other) => one.first.row - other.first.row);
+  const byColumn = merges.toSorted((one, other) => one.first.column - other.first.column);
+  for (;;) {
+    const before = whole;
+    for (const inOrder of [byRow, byColumn]) {
+      whole = inOrder.reduce(withWholeMerge, whole);
+      whole = inOrder.reduceRight(withWholeMerge, whole);
+    }
+    if (whole === before) return whole;
+  }
+}
+
+function withWholeMerge(area: Area, merge: Area): Area {
+  if (!isCutBy(area, merge)) return area;
   const { first, last } = area;
-  const larger = {
+  return {
     first: {
-      row: Math.min(first.row, cut.first.row),
-      column: Math.min(first.column, cut.first.column),
+      row: Math.min(first.row, merge.first.row),
+      column: Math.min(first.column, merge.first.column),
     },
-    last: { row: Math.max(last.row, cut.last.row), column: Math.max(last.column, cut.last.column) },
+    last: {
+      row: Math.max(last.row, merge.last.row),
+      column: Math.max(last.column, merge.last.column),
+    },
     whole: null,
   };
-  return withWholeMerges(larger, merges);
+}
+
+const isCutBy = (area: Area, merge: Area): boolean => meets(merge, area) && !isInside(merge, area);
+
+/** Whether an area ends within merged cells. The first cell of one stands for all of it. */
+export function cutsMerges(areas: readonly Area[], merges: readonly Area[]): boolean {
+  return areas.some(
+    (area) =>
+      !area.whole &&
+      merges.some((merge) => isCutBy(area, merge) && !isSameArea(area, cellArea(merge.first))),
+  );
 }
 
 function meets(one: Area, other: Area): boolean {
@@ -312,7 +354,7 @@ function walk(
   return { ...selection, ...activeAt(next, sheet.merges), activeArea };
 }
 
-const cellArea = (cell: Cell): Area => areaBetween(cell, cell, null);
+export const cellArea = (cell: Cell): Area => areaBetween(cell, cell, null);
 
 /** The cell after `cell`, or the first one of all; `null` when there is none left. */
 function nextIn(

@@ -84,6 +84,12 @@ export class Engine {
     return merges.map(({ area }) => area);
   }
 
+  /** The first row, first column, last row and last column of the filled block around a cell. */
+  currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
+    const sheet = this.#sheets.get(sheetId);
+    return sheet === undefined ? [] : this.store.currentRegion(sheet, row, column);
+  }
+
   openReader(): GridReader {
     return new this.#instance.GridReader();
   }

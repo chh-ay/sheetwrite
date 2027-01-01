@@ -22,6 +22,13 @@ export interface PlannedEdit {
   readonly blocks: Uint8Array[];
 }
 
+/** Cells that somebody chose in a picture, for an edit that comes later. */
+export interface ChosenCells {
+  /** The workbook's revision in that picture. */
+  readonly revision: number;
+  areSame(): boolean;
+}
+
 export async function openWorkbook(content: {
   readonly sheets: readonly Omit<Sheet, "id">[];
 }): Promise<Workbook> {
@@ -78,20 +85,18 @@ export class Workbook {
   }
 
   /**
-   * Edits of cells that were chosen at `revision`. The engine refuses them if the cells have moved
-   * since. `edits` is called when their turn has come.
+   * Edits of cells that somebody chose earlier. The engine refuses them if they aren't the same any
+   * more. `edits` is called when their turn has come.
    */
-  editPlaces(
-    revision: number,
+  editChosen(
+    chosen: ChosenCells,
     edits: () => readonly Edit[],
     options: EditOptions = {},
     blocks: Uint8Array[] = [],
   ): Promise<EditResult> {
     return this.editInTurn(() => ({
       edits: edits(),
-      options: this.keepsPlacesSince(revision)
-        ? options
-        : { ...options, expectedLocalRevision: revision },
+      options: chosen.areSame() ? options : { ...options, expectedLocalRevision: chosen.revision },
       blocks,
     }));
   }
@@ -152,6 +157,17 @@ export class Workbook {
     }
     this.#merges.set(sheetId, { revision: this.#revision, areas });
     return areas;
+  }
+
+  /** The first row, first column, last row and last column of the filled block around a cell. */
+  currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
+    try {
+      return this.#engine.currentRegion(sheetId, row, column);
+    } catch (error) {
+      // Without the engine, one still selects, as with the merged cells above.
+      if (!this.#isClosed) reportError(error);
+      return [];
+    }
   }
 
   openReader(): GridReader {

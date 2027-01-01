@@ -6,9 +6,11 @@ import { COLUMN_WIDTH, first, middleOf, nextFrame, openStory, ROW_HEIGHT } from 
 
 /**
  * What each key and press makes of each kind of selection: the selected cells, the active one,
- * and the changed cells of A1:N20. `∅` is empty and `*` is bold.
+ * and the changed cells of A1:N20. `∅` is empty and `*` is bold. A line with `?` at its end is
+ * as we think that Excel does it; no recording was found for it. One with `≠` differs from Excel.
  */
 const table = readFileSync(new URL("selection-cases.txt", import.meta.url), "utf8");
+const MARK = / *([?]|≠ .*)$/gm;
 
 const at = (cell: string) => middleOf(Number(cell.slice(1)) - 1, cell.charCodeAt(0) - 65);
 const title = (column: number) => ({ x: 48 + (column + 0.5) * COLUMN_WIDTH, y: 12 });
@@ -54,6 +56,10 @@ const acts: Record<string, (page: Page) => Promise<void>> = {
   "Ctrl+Space": (page) => page.keyboard.press("ControlOrMeta+Space"),
   "Shift+Space": (page) => page.keyboard.press("Shift+Space"),
   "Ctrl+A": (page) => page.keyboard.press("ControlOrMeta+a"),
+  "Ctrl+A, Ctrl+A": async (page) => {
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ControlOrMeta+a");
+  },
   Delete: (page) => page.keyboard.press("Delete"),
   Backspace: (page) => page.keyboard.press("Backspace"),
   "type x, Enter": async (page) => {
@@ -118,7 +124,7 @@ for (const [start, select] of Object.entries(starts)) {
       if (told) shown.push(told);
       lines.push(`${name} | ${cells} @${active} | ${shown.join(" ")}`.trimEnd());
     }
-    const [, expected = ""] = table.split(`### ${start}\n`);
+    const [, expected = ""] = table.replaceAll(MARK, "").split(`### ${start}\n`);
     expect(lines.join("\n")).toBe(expected.split("\n###")[0]!.trimEnd());
   });
 }
