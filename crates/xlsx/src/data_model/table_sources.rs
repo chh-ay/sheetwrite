@@ -2,6 +2,8 @@
 
 use rustc_hash::FxHashMap;
 
+use super::definitions::table_objects::query_statement;
+use super::definitions::{leave_out, LeftOut, LeftOuts};
 use super::new_model::TableQuery;
 use super::source_cipher::sealed_query;
 use super::{file_names, ModelReader};
@@ -29,7 +31,11 @@ impl TableSource {
 
 impl<B: AsRef<[u8]>> ModelReader<B> {
     /// Takes [`ReadDefinitions::table_ids`](super::definitions::ReadDefinitions::table_ids).
-    pub fn table_sources(&self, table_ids: &[String]) -> Result<Vec<TableSource>> {
+    pub fn table_sources(
+        &self,
+        table_ids: &[String],
+        left_out: &mut LeftOuts,
+    ) -> Result<Vec<TableSource>> {
         let mut key_file = Vec::new();
         let mut sources = Vec::new();
         let mut source_of_table = FxHashMap::default();
@@ -40,14 +46,15 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
                 let words = ["ID", "Name", "ConnectionString"];
                 sources.push(first_texts(&self.file(index)?, words)?);
             } else if path.ends_with(file_names::PARTITION) {
-                let words = ["MeasureGroupID", "DataSourceID"];
-                let [table, source] = first_texts(&self.file(index)?, words)?;
-                source_of_table.insert(table, source);
+                let words = ["MeasureGroupID", "DataSourceID", "QueryDefinition"];
+                let [table, source, statement] = first_texts(&self.file(index)?, words)?;
+                source_of_table.insert(table, (source, statement));
             }
         }
 
         let source_of = |table: &String| {
-            let Some(id) = source_of_table.get(table).filter(|id| !id.is_empty()) else {
+            let found = source_of_table.get(table);
+            let Some((id, statement)) = found.filter(|(id, _)| !id.is_empty()) else {
                 return TableSource::Sheet;
             };
             let source = sources.iter().find(|[source, ..]| source == id);
@@ -58,6 +65,12 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
                     data_source: id.clone(),
                 })
             });
+            if query
+                .as_ref()
+                .is_some_and(|read| query_statement(read) != *statement)
+            {
+                leave_out(left_out, LeftOut::QuerySelection);
+            }
             query.map_or(TableSource::Other, TableSource::Query)
         };
         Ok(table_ids.iter().map(source_of).collect())

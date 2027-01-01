@@ -635,7 +635,7 @@ pub(in crate::data_model) fn partition(
     })
 }
 
-fn query_statement(query: &TableQuery) -> String {
+pub(in crate::data_model) fn query_statement(query: &TableQuery) -> String {
     format!("SELECT * FROM [{}]", query.name.replace(']', "]]"))
 }
 

@@ -83,6 +83,36 @@ fn what_is_not_read_is_counted() {
     assert_eq!(left_out, LeftOuts::from(expected));
 }
 
+/// Each of these settings is lost when the model is written anew, so a person has to hear of it.
+#[test]
+fn every_setting_that_a_new_model_loses_is_counted() {
+    let table = TABLES.replace(
+        "<OrderByAttributeID>Customer_1</OrderByAttributeID>",
+        "<OrderByAttributeID>Double</OrderByAttributeID><Type>ImageUrl</Type><Description>who buys</Description><DefaultAggregateFunction>Count</DefaultAggregateFunction><FormatString>0.00</FormatString>",
+    );
+    let cube = "<Load><ObjectDefinition><Cube><Dimensions><Dimension><Visible>false</Visible><Hierarchies><Hierarchy><Visible>false</Visible></Hierarchy></Hierarchies></Dimension></Dimensions></Cube></ObjectDefinition></Load>";
+    let read = read_definitions(&DefinitionFiles {
+        tables: vec![table.into_bytes()],
+        cubes: vec![cube.into()],
+        ..DefinitionFiles::default()
+    })
+    .unwrap();
+
+    let expected = [
+        LeftOut::ColumnFormat,
+        LeftOut::HiddenColumn,
+        LeftOut::HiddenTable,
+        LeftOut::HiddenHierarchy,
+        LeftOut::SortColumn,
+        LeftOut::DefaultSummary,
+        LeftOut::DataCategory,
+        LeftOut::Description,
+        LeftOut::BrokenRelationship,
+        LeftOut::Element("Novelty".to_owned()),
+    ];
+    assert_eq!(read.left_outs, expected.map(|what| (what, 1)).into());
+}
+
 #[test]
 fn a_hidden_measure_and_a_level_with_its_own_name_are_counted() {
     let property = |measure: &str, more: &str| {

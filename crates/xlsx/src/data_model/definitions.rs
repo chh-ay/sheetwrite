@@ -83,12 +83,17 @@ pub enum LeftOut {
     HiddenColumn,
     HiddenTable,
     HiddenMeasure,
+    HiddenHierarchy,
     /// A level of a hierarchy that isn't called like its column.
     LevelName,
     /// A column that another one gives the order.
     SortColumn,
     /// How a pivot summarizes a column if nobody says it.
     DefaultSummary,
+    /// What a column holds for a person, such as the address of an image.
+    DataCategory,
+    /// A table takes only some of the rows or columns that its query gives.
+    QuerySelection,
     Description,
     DisplayFolder,
     Perspective,
@@ -104,7 +109,7 @@ pub enum LeftOut {
 /// What isn't read, and how often. A part that is kept still has it; one written anew doesn't.
 pub type LeftOuts = BTreeMap<LeftOut, u32>;
 
-fn leave_out(left_out: &mut LeftOuts, what: LeftOut) {
+pub(super) fn leave_out(left_out: &mut LeftOuts, what: LeftOut) {
     *left_out.entry(what).or_default() += 1;
 }
 
@@ -274,8 +279,13 @@ fn note_what_people_set(path: &[&str], text: &str, left_out: &mut LeftOuts) {
 }
 
 fn read_cube(path: &[&str], text: &str, left_out: &mut LeftOuts) {
-    if let ([.., "Dimensions", "Dimension", "Visible"], "false") = (path, text) {
-        leave_out(left_out, LeftOut::HiddenTable);
+    let hidden = match path {
+        [.., "Dimensions", "Dimension", "Visible"] => LeftOut::HiddenTable,
+        [.., "Hierarchies", "Hierarchy", "Visible"] => LeftOut::HiddenHierarchy,
+        _ => return,
+    };
+    if text == "false" {
+        leave_out(left_out, hidden);
     }
 }
 
@@ -408,6 +418,9 @@ impl OpenTable {
         }
         if !column.sort_column.is_empty() && column.sort_column != column.id {
             leave_out(left_out, LeftOut::SortColumn);
+        }
+        if !matches!(&*column.kind, "" | "Regular" | "Date" | "RowNumber") {
+            leave_out(left_out, LeftOut::DataCategory);
         }
         self.columns.push(column);
     }

@@ -254,7 +254,11 @@ fn a_written_model_reads_back_as_it_was() {
     assert!(read.left_outs.is_empty(), "{:?}", read.left_outs);
     assert!(reader.is_from_sheetwrite());
 
-    let sources = reader.table_sources(&read.table_ids).unwrap();
+    let mut left_out = crate::LeftOuts::new();
+    let sources = reader
+        .table_sources(&read.table_ids, &mut left_out)
+        .unwrap();
+    assert!(left_out.is_empty(), "{left_out:?}");
     let by_query = TableSource::Query(query.clone());
     assert_eq!(sources, [TableSource::Sheet, by_query]);
 

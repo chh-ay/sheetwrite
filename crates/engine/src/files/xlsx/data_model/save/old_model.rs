@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use sheetwrite_document::{PackedColumn, PackedValues};
 use sheetwrite_xlsx::{
     Definitions, Error, LeftOut, ModelReader, ReadDefinitions, TableLayout, TableSource,
 };
@@ -28,9 +29,9 @@ impl OldModel {
         let ReadDefinitions {
             definitions,
             table_ids,
-            left_outs,
+            mut left_outs,
         } = reader.definitions()?;
-        let sources = reader.table_sources(&table_ids)?;
+        let sources = reader.table_sources(&table_ids, &mut left_outs)?;
         let known = definitions.tables.iter().zip(&table_ids).zip(sources);
         let read = known.map(|((table, id), source)| {
             Ok(OldTable {
@@ -71,6 +72,27 @@ impl OldModel {
         }
     }
 
+    /// Whether the column has whole numbers that lose digits as decimal numbers.
+    pub(super) fn has_long_numbers(&mut self, table: usize, column: usize) -> bool {
+        const EXACT_MAX: u64 = 1 << f64::MANTISSA_DIGITS;
+        self.reader.forget_used_bytes();
+        let read = self.reader.column(&self.tables[table].layout, column);
+        read.is_ok_and(|rows| match rows.values() {
+            PackedValues::Longs { numbers, .. } => numbers
+                .iter()
+                .any(|number| number.unsigned_abs() > EXACT_MAX),
+            PackedValues::Scaled { base, .. } => {
+                let used = rows
+                    .ids()
+                    .iter()
+                    .filter(|id| **id >= PackedColumn::FIRST_ID);
+                used.into_iter()
+                    .any(|id| (i64::from(*id) + base).unsigned_abs() > EXACT_MAX)
+            }
+            PackedValues::Texts(_) | PackedValues::Numbers(_) => false,
+        })
+    }
+
     /// With its place.
     pub(super) fn table(&self, name: &str) -> Option<(usize, &OldTable)> {
         let mut tables = self.tables.iter().enumerate();
@@ -85,6 +107,11 @@ fn kind_name(what: &LeftOut) -> Cow<'static, str> {
         LeftOut::HiddenColumn => "the mark of hidden columns, which will be visible",
         LeftOut::HiddenTable => "the mark of hidden tables, which will be visible",
         LeftOut::HiddenMeasure => "the mark of hidden measures, which will be visible",
+        LeftOut::HiddenHierarchy => "the mark of hidden hierarchies, which will be visible",
+        LeftOut::DataCategory => "data categories of columns",
+        LeftOut::QuerySelection => {
+            "the choice of rows and columns of a query, which will load all of them"
+        }
         LeftOut::LevelName => {
             "names of levels in hierarchies, which get the names of their columns"
         }

@@ -205,7 +205,7 @@ fn plan(
             "The data model has no table that Excel can load.".to_owned(),
         ));
     }
-    check_keys(&mut tables, &definitions)?;
+    check_keys(&mut tables, &mut definitions, old.as_mut(), &mut losses)?;
     for table in &mut tables {
         for column in &mut table.columns {
             column.pack()?;
@@ -410,7 +410,13 @@ const fn is_number(column_type: StoredColumnType) -> bool {
 
 /// Excel takes a relationship only between columns of one type, and a primary key only if each row
 /// has a value of its own. So all keys that relationships join, also through others, get one type.
-fn check_keys(tables: &mut [PlannedTable], definitions: &Definitions) -> Result<(), Refused> {
+/// A relationship that would cost a key digits is left out.
+fn check_keys(
+    tables: &mut [PlannedTable],
+    definitions: &mut Definitions,
+    mut old: Option<&mut OldModel>,
+    losses: &mut FileProblems,
+) -> Result<(), Refused> {
     let place_of = |tables: &[PlannedTable], name: &ColumnName| {
         let table = tables.iter().position(|table| table.name == name.table)?;
         let mut columns = tables[table].columns.iter();
@@ -420,22 +426,21 @@ fn check_keys(tables: &mut [PlannedTable], definitions: &Definitions) -> Result<
         ))
     };
     let mut groups: Vec<(Vec<(usize, usize)>, StoredColumnType)> = Vec::new();
-    for relationship in &definitions.relationships {
+    for relationship in std::mem::take(&mut definitions.relationships) {
         let names = (&relationship.foreign_key, &relationship.primary_key);
         let places = place_of(tables, names.0).zip(place_of(tables, names.1));
         let Some((foreign, primary)) = places else {
+            definitions.relationships.push(relationship);
             continue;
         };
 
         tables[primary.0].columns[primary.1].check_key(names.1)?;
+        let is_joined =
+            |group: &[(usize, usize)]| group.contains(&primary) || group.contains(&foreign);
+        let of_groups = groups.iter().filter(|(group, _)| is_joined(group));
+        let others = of_groups.flat_map(|(group, _)| group);
         let mut keys = vec![primary, foreign];
-        groups.retain(|(group, _)| {
-            let is_joined = group.contains(&primary) || group.contains(&foreign);
-            if is_joined {
-                keys.extend(group);
-            }
-            !is_joined
-        });
+        keys.extend(others.filter(|key| ![primary, foreign].contains(*key)));
         let columns: Vec<_> = keys
             .iter()
             .map(|(table, column)| &tables[*table].columns[*column])
@@ -446,7 +451,32 @@ fn check_keys(tables: &mut [PlannedTable], definitions: &Definitions) -> Result<
                 "The relationship from {from} to {to} joins values of different types, so Excel's data model can't hold it."
             ))
         })?;
+        let mut columns_in_old = keys.iter().filter_map(|(table, column)| {
+            let key = &tables[*table].columns[*column];
+            match key.rows {
+                Rows::Old(..) if key.column_type == common => None,
+                Rows::Old(old_table, index) => Some((*table, *column, old_table, index)),
+                Rows::Raw(_) | Rows::Packed(_) => None,
+            }
+        });
+        let too_long = columns_in_old.find(|(.., old_table, index)| {
+            let mut file = old.as_deref_mut();
+            file.as_mut()
+                .is_some_and(|file| file.has_long_numbers(*old_table, *index))
+        });
+        if let Some((table, column, ..)) = too_long {
+            let key = ColumnName {
+                table: tables[table].name.clone(),
+                column: tables[table].columns[column].name.clone(),
+            };
+            let (from, to) = names;
+            lose(losses, &format!("the relationship from {from} to {to}, because the numbers in {key} are too long for decimal numbers"));
+            continue;
+        }
+
+        groups.retain(|(group, _)| !is_joined(group));
         groups.push((keys, common));
+        definitions.relationships.push(relationship);
     }
     for (keys, common) in groups {
         for (table, column) in keys {
