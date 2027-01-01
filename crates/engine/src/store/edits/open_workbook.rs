@@ -561,7 +561,6 @@ impl EditableWorkbook for OpenWorkbook<'_> {
         let mut changes = self.steps.into_inner().finish()?;
         let changed_objects = std::mem::take(&mut changes.changed_objects);
         let version = self.version.next();
-        let moves_cells = changes.undo.moves_cells();
         *self.made = Some(MadeEdit {
             changes,
             undo_list,
@@ -569,7 +568,6 @@ impl EditableWorkbook for OpenWorkbook<'_> {
         });
         Ok(FinishedEdit {
             version,
-            moves_cells,
             changed_objects,
         })
     }

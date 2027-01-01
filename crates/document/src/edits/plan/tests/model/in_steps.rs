@@ -321,7 +321,6 @@ impl EditableWorkbook for ModelInSteps<'_> {
         self.model.version = self.model.version.next();
         Ok(FinishedEdit {
             version: self.model.version,
-            moves_cells: false,
             changed_objects: ObjectChanges::default(),
         })
     }

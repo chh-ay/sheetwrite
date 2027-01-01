@@ -53,18 +53,16 @@ fn declare_result(types: &mut TypeScript) {
             source: cells.clone(),
             target: cells,
         }],
-        moves_cells: true,
         changed_objects: ObjectChanges::default(),
         problems: vec![Problem::new(ProblemCode::NoChange, "Nothing changed.")],
     };
 
     types.interface("EditResult", |own| {
-        let mut fields = vec![
+        let fields = vec![
             Field::of::<EditStatus>("status", own),
             Field::of::<Version>("version", own),
             list_field("writtenCells", &answer.written_cells, own),
             list_field("movedCells", &answer.moved_cells, own),
-            Field::of::<bool>("movesCells", own),
             list_field("problems", &answer.problems, own),
         ];
 
@@ -73,7 +71,6 @@ fn declare_result(types: &mut TypeScript) {
             r#""0000000000000007-0""#.to_owned(),
             json_of_list(&answer.written_cells),
             json_of_list(&answer.moved_cells),
-            "true".to_owned(),
             json_of_list(&answer.problems),
         ];
         let mut json = String::new();
@@ -83,8 +80,6 @@ fn declare_result(types: &mut TypeScript) {
         }
         object.close();
         assert_eq!(json, answer.to_json());
-        // Apps aren't promised it.
-        fields.retain(|field| field.name != "movesCells");
         fields
     });
 }

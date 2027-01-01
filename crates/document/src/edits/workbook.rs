@@ -202,7 +202,6 @@ pub enum RuleAnswer {
 pub struct FinishedEdit {
     /// Of the workbook with the edit.
     pub version: Version,
-    pub moves_cells: bool,
     /// Those that changed, as they are now.
     pub changed_objects: ObjectChanges,
 }

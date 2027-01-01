@@ -1,4 +1,4 @@
-//! What an answer says about the workbook as a whole: its version, and whether cells moved.
+//! What gives a workbook another version, and what doesn't.
 
 use sheetwrite_document::Version;
 
@@ -31,44 +31,6 @@ fn expecting(version: Version) -> EditOptions {
     EditOptions {
         expected_version: Some(version),
         ..EditOptions::default()
-    }
-}
-
-/// Two of them move no stored cell, and a selection there is wrong all the same.
-#[test]
-fn an_edit_and_its_undo_say_whether_cells_moved() {
-    for (made, moves) in [
-        (r#"{"action":"deleteCells","target":"Data!8:8"}"#, true),
-        (r#"{"action":"insertCells","target":"Data!5:5"}"#, true),
-        (SORT_DOWN, true),
-        (
-            r#"{"action":"moveCells","source":"Data!A1","startCell":"Data!C3"}"#,
-            true,
-        ),
-        (
-            r#"{"action":"enterText","target":"Data!A1","text":"5"}"#,
-            false,
-        ),
-    ] {
-        let mut workbook = empty();
-        write(&mut workbook, "Data!A1:B2", "[[1,2],[3,4]]");
-
-        let checked = workbook.check(
-            edits_from_json(&format!("[{made}]")).unwrap(),
-            &EditOptions::default(),
-        );
-        assert!(!checked.moves_cells, "{made}");
-
-        let answers = [
-            make(&mut workbook, made),
-            workbook.undo(&UndoOptions::default()),
-            workbook.redo(&UndoOptions::default()),
-        ];
-        assert_eq!(
-            answers.map(|answer| answer.moves_cells),
-            [moves; 3],
-            "{made}"
-        );
     }
 }
 
