@@ -92,27 +92,27 @@ impl DocumentChanges {
         tabs.is_empty() && settings.is_empty() && objects.is_empty() && patches.is_empty()
     }
 
-    /// Whatever it makes of this object.
-    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
-        self.objects.remove(key);
-        self.patches.retain(|patch| patch.key() != *key);
-    }
-
-    /// Somebody else has changed these fields of the object. One that this would remove stays,
-    /// with what they changed.
-    pub(crate) fn leave_out_fields(&mut self, key: &ObjectKey, fields: &ChangedFields) {
-        if matches!(self.objects.get(key), Some(None)) {
+    /// Whatever it makes of this object, or only of the `fields` that somebody else has changed.
+    /// An object that this would remove stays then, with what they changed. Returns whether
+    /// there was something to leave out.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey, fields: Option<&ChangedFields>) -> bool {
+        let own = self.objects.get(key);
+        let mut is_in_it = own.is_some_and(|after| fields.is_none() || after.is_none());
+        if is_in_it {
             self.objects.remove(key);
         }
+
         let patches = std::mem::take(&mut self.patches).into_iter();
         let left = patches.filter_map(|patch| {
-            if patch.key() == *key {
-                patch.without_fields(fields)
-            } else {
-                Some(patch)
+            if patch.key() != *key {
+                return Some(patch);
             }
+            let rest = fields.and_then(|some| patch.clone().without_fields(some));
+            is_in_it |= rest.as_ref() != Some(&patch);
+            rest
         });
         self.patches = left.collect();
+        is_in_it
     }
 
     /// Of an undo: takes back first what was changed after it. An object that it gives

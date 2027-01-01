@@ -1,4 +1,4 @@
-use super::{OthersChange, PassingChanges, UndoStep};
+use super::{LeftOfStep, OthersChange, PassingChanges, UndoStep};
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::Change;
 use crate::document::DocumentChanges;
@@ -30,19 +30,24 @@ fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
     let changed = |id: &str| OthersChange::Object {
         key: note(id),
         fields: None,
-        cells: Vec::new(),
     };
 
-    let mut theirs = PassingChanges::from(vec![changed("n1")]);
-    step.go_past(&mut theirs, &A1Text).unwrap();
-    assert!(
-        matches!(theirs.changes.as_slice(), [OthersChange::Object { key, .. }] if *key == note("n1"))
-    );
-    assert!(!step.is_empty());
+    let mut left_after = |id: &str| {
+        let mut theirs = PassingChanges::from(vec![changed(id)]);
+        step.go_past(&mut theirs, &A1Text).unwrap();
+        let [OthersChange::Object { key: passed_on, .. }] = theirs.changes.as_slice() else {
+            panic!("the older steps have to know of it, too")
+        };
+        assert_eq!(*passed_on, note(id));
 
-    let mut theirs = PassingChanges::from(vec![changed("n2")]);
-    step.go_past(&mut theirs, &A1Text).unwrap();
-    assert!(step.is_empty());
+        let LeftOfStep::Parts(left) = step.left().unwrap() else {
+            panic!("nothing was moved")
+        };
+        (left.parts.len(), left.objects)
+    };
+
+    assert_eq!(left_after("n1"), (1, vec![note("n1")]));
+    assert_eq!(left_after("n2"), (0, vec![note("n1"), note("n2")]));
 }
 
 /// I undo the text of a note that somebody else has moved since.
@@ -78,5 +83,6 @@ fn an_undo_gives_up_only_the_fields_that_somebody_else_changed() {
     };
     assert_eq!(fields(&moved), *mine.whole());
     assert_eq!(fields(&written), *patch(r#"{"shown":true}"#).whole());
-    assert!(left_of(r#"{"text":"Theirs","shown":false}"#).is_empty());
+    let nothing = left_of(r#"{"text":"Theirs","shown":false}"#);
+    assert!(nothing.edits[0].undo.parts().is_empty());
 }

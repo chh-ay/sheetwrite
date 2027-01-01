@@ -153,7 +153,8 @@ pub(super) trait LeftCells {
         let whole = styles.area();
         let parts = self.parts(sheet, whole);
         let left = styles.of_parts(&parts).ok_or(BlockError::TooLarge)?;
-        let changes = left.into_iter().map(|styles| CellChange::Styles {
+        let writes = left.into_iter().filter(|styles| !styles.changes_nothing());
+        let changes = writes.map(|styles| CellChange::Styles {
             sheet: sheet.clone(),
             styles,
         });

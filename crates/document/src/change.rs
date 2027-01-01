@@ -1,4 +1,5 @@
 pub(crate) mod after_earlier_lines;
+pub(crate) mod earlier_move;
 pub(crate) mod edit_part;
 mod left_cells;
 mod line_order;
@@ -10,7 +11,7 @@ use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
 use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
-use crate::cell_block::builder::BlockError;
+use crate::cell_block::builder::{BlockError, BlockParts};
 use crate::cell_block::{CellBlock, RespellAt};
 use crate::document::{DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
@@ -19,7 +20,7 @@ use crate::style_runs::StyleRuns;
 
 /// Cells anywhere on a sheet: row `i` of a block with one column goes to place
 /// `i`. An undo puts back formulas all over a sheet with it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ScatteredCells {
     places: Vec<CellPos>,
     block: Box<CellBlock>,
@@ -55,7 +56,7 @@ impl ScatteredCells {
 }
 
 /// A block and the cells that it fills.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BlockCells {
     area: Area,
     block: Box<CellBlock>,
@@ -110,7 +111,7 @@ pub enum Change {
 }
 
 /// It writes into cells and leaves all of them in their places.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum CellChange {
     Block {
         sheet: SheetId,
@@ -170,6 +171,50 @@ impl CellChange {
             | Self::FollowedFormulas { sheet, .. }
             | Self::Styles { sheet, .. } => sheet,
             Self::ClearCells(cells) => &cells.sheet_id,
+        }
+    }
+
+    pub(crate) const fn parts(&self) -> BlockParts {
+        match self {
+            Self::Block { cells, .. } => cells.block().parts(),
+            Self::ScatteredCells { cells, .. } | Self::FollowedFormulas { cells, .. } => {
+                cells.block().parts()
+            }
+            Self::ClearCells(_) => BlockParts::Content,
+            Self::Styles { .. } => BlockParts::Styles,
+        }
+    }
+
+    /// What it writes as content and what it writes as styles. One change if it writes only one.
+    pub(crate) fn split(&self) -> Vec<Self> {
+        match self {
+            Self::Block { sheet, cells } => {
+                let blocks = cells.block().split().into_iter();
+                blocks
+                    .map(|part| Self::Block {
+                        sheet: sheet.clone(),
+                        cells: BlockCells {
+                            area: cells.area,
+                            block: Box::new(part),
+                        },
+                    })
+                    .collect()
+            }
+            Self::ScatteredCells { sheet, cells } => {
+                let blocks = cells.block().split().into_iter();
+                blocks
+                    .map(|part| Self::ScatteredCells {
+                        sheet: sheet.clone(),
+                        cells: ScatteredCells {
+                            places: cells.places.clone(),
+                            block: Box::new(part),
+                        },
+                    })
+                    .collect()
+            }
+            Self::FollowedFormulas { .. } | Self::ClearCells(_) | Self::Styles { .. } => {
+                vec![self.clone()]
+            }
         }
     }
 
@@ -236,6 +281,25 @@ impl MoveChange {
                 target: target.clone(),
                 cut,
             }
+        }
+    }
+
+    pub(crate) fn reversed(&self) -> Self {
+        match self {
+            Self::Shift { sheet, shift } => Self::Shift {
+                sheet: sheet.clone(),
+                shift: shift.reversed(),
+            },
+            Self::CutToSheet {
+                source,
+                target,
+                cut,
+            } => Self::CutToSheet {
+                source: target.clone(),
+                target: source.clone(),
+                cut: cut.reversed(),
+            },
+            Self::Permute(sort) => Self::Permute(sort.reversed()),
         }
     }
 
