@@ -56,6 +56,11 @@ impl Record for u32 {
     fn write(&self, out: &mut String) {
         write_whole_number(out, i64::from(*self));
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "number".to_owned()
+    }
 }
 
 /// A whole number with limits.

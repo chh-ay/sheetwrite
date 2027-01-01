@@ -85,7 +85,6 @@
     ],
     "requires": ["lambda"],
     "copies": [
-      "^eval::literal_cell_value$",
       "^eval::value::compare_sorted$",
       "^<eval::analysis::groupby::grouping::KeyPart as core::hash::Hash>::hash::<"
     ]

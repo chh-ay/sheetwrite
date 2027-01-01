@@ -12,8 +12,11 @@ pub(crate) mod locks;
 mod open_cells;
 mod plan;
 pub(crate) mod problems;
+pub(crate) mod received_block;
 pub(crate) mod result;
 mod target;
+#[cfg(test)]
+mod typescript_tests;
 mod validation;
 mod value_problems;
 pub(crate) mod workbook;
