@@ -194,7 +194,8 @@ impl TableRows {
 }
 
 /// The rows a bound reference covers, from the first on. None when the table
-/// has no such rows: no totals row, or a formula beside no data row.
+/// has no such rows: no totals row, or a formula beside no data row. `first` is
+/// then where Excel would keep a blank row for data, or 0 if that row is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RowSpan {
     pub(crate) first: u32,
@@ -203,6 +204,13 @@ pub(crate) struct RowSpan {
 
 impl RowSpan {
     pub(crate) const NONE: Self = Self { first: 0, count: 0 };
+
+    pub(crate) const fn blank_at(row: u32) -> Self {
+        Self {
+            first: row,
+            count: 0,
+        }
+    }
 
     pub(crate) const fn through(first: u32, last: u32) -> Self {
         Self {
@@ -263,6 +271,32 @@ pub(crate) struct StructuredRef {
     pub(crate) form: TableRefForm,
 }
 
+impl CellRange {
+    /// The blank row that an emptied table reads as, see [`StructuredRef::cells`].
+    pub(crate) const fn is_row_of_emptied_table(self) -> bool {
+        self.row_start >= Axis::Row.length()
+    }
+
+    /// Where the cells are, for whoever tells or moves their place. `#REF!` when an emptied
+    /// table has no place for a row, because its totals stand right below its header.
+    #[inline]
+    pub(crate) const fn in_place(self) -> Result<Self, FormulaError> {
+        if !self.is_row_of_emptied_table() {
+            return Ok(self);
+        }
+
+        let row = self.row_start - Axis::Row.length();
+        if row == 0 {
+            return Err(FormulaError::Ref);
+        }
+        Ok(Self {
+            row_start: row,
+            row_end: row,
+            ..self
+        })
+    }
+}
+
 impl StructuredRef {
     /// The cells the reference covers, or the error it reads as when the
     /// table has none of its rows.
@@ -278,7 +312,9 @@ impl StructuredRef {
     }
 
     /// A table whose last row somebody else deleted reads like Excel's, which keeps one
-    /// blank row: a sum is 0. No cell can be in the row after a sheet's last one.
+    /// blank row: a sum is 0. Ours has no cells for it, and a stranger's can stand there. So
+    /// the row lies behind a sheet's last one, where all cells are blank, as far as it would
+    /// be from the sheet's start. [`CellRange::in_place`] turns it back.
     const fn covered_rows(&self) -> Result<RowSpan, FormulaError> {
         match self.section {
             _ if self.rows.count > 0 => Ok(self.rows),
@@ -289,7 +325,7 @@ impl StructuredRef {
             | TableRows::All
             | TableRows::HeadersAndData
             | TableRows::DataAndTotals => Ok(RowSpan {
-                first: Axis::Row.length(),
+                first: Axis::Row.length() + self.rows.first,
                 count: 1,
             }),
         }

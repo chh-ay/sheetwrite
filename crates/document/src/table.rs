@@ -231,6 +231,13 @@ impl Table {
             && !(self.has_totals && columns.any(|column| column.hidden_total.is_some()))
     }
 
+    /// As [`Self::fits_its_area`], and with a row for data, as every table in a file and every
+    /// one that a person makes has.
+    #[must_use]
+    pub fn fits_with_data(&self) -> bool {
+        self.fits_its_area() && self.cells().data_rows().is_some()
+    }
+
     pub(crate) fn has_formulas(&self) -> bool {
         let mut columns = self.columns.as_slice().iter();
         columns.any(|column| column.formulas().next().is_some())
@@ -461,8 +468,7 @@ impl Table {
         }
         .with_columns(TableColumns::new(columns)?, &gone)
         .with_headers(&typed);
-        let has_rows = resized.cells().data_rows().is_some();
-        (has_rows && resized.fits_its_area()).then_some(resized)
+        resized.fits_with_data().then_some(resized)
     }
 
     fn with_columns(self, columns: TableColumns, without_rules: &[ColumnId]) -> Self {

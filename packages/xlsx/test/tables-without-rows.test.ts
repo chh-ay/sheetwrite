@@ -228,7 +228,8 @@ describe.each(Object.keys(ways))("saving %s", (way) => {
 
           const is_free = below[row_below]!.free === true;
           const told = warnings.filter(({ message }) => message.includes("The table Sales"));
-          expect(told).toHaveLength(is_free ? 0 : 1);
+          // The grid asks before it saves a file that loses something.
+          expect(told.map(({ lost }) => lost)).toEqual(is_free ? [] : ["Table: Sales"]);
           expect(objects_of(await fromXlsxWorkbook(bytes))).toEqual(objects_of(before));
           for (const file of [bytes, withoutSidecar(bytes)]) {
             const after = await fromXlsxWorkbook(file);

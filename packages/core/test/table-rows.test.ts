@@ -248,6 +248,65 @@ describe.each([
 
     expect(answers_after("somebody else")).toEqual(answers_after("this person"));
   });
+
+  test("names the row below its header as its place, and never a row that doesn't exist", () => {
+    const sources = [
+      "=ROW(Sales[Qty])",
+      "=ROW(Sales)",
+      "=ROW(INDEX(Sales[Qty],1))",
+      "=ROWS(Sales[Qty])",
+      "=COLUMN(Sales[Qty])",
+      "=MAX(ROW(Sales[Qty]))-ROW(Sales[[#Headers],[Qty]])",
+      "=ADDRESS(ROW(Sales[Qty]),3)",
+      '=CELL("address",Sales[Qty])',
+      '=CELL("row",Sales[Qty])',
+      '=CELL("col",Sales[Qty])',
+      '=CELL("contents",Sales[Qty])',
+      "=ROW(OFFSET(Sales[Qty],0,0))",
+      "=SUM(OFFSET(Sales[Qty],0,1))",
+      "=SUM(OFFSET(Sales[Qty],1,0))",
+      '=SUM(INDIRECT("Sales[Qty]"))',
+      '=ROW(INDIRECT("Sales[Qty]"))',
+      `=ROWS(Sales[Qty]:One!C${TOP + 1})`,
+      `=ROWS(INDEX(Sales[Qty],1):One!C${TOP + 1})`,
+    ];
+    const place = (index: number) => at("c", index % ROWS, Math.floor(index / ROWS) * 3);
+    const { store, controller, edit } = table_document(totals);
+    const written = sources.map((source, index) => formula(place(index), source));
+    expect(edit(...written)).toBe("applied");
+    expect(controller.applyRemoteOperations([remove(TOP + 1, 3)]).status).toBe("applied");
+    const shown = () => sources.map((_source, index) => store.getCell(place(index)).resolved);
+
+    // Counted from 1, the header stands in row TOP + 1.
+    const places_from = (row: number) => {
+      const cell = `$C$${row}`;
+      return [row, row, row, 1, 3, 1, cell, `One!${cell}`, row, 3, 0, row, 0, 0, 0, row, 2, 2];
+    };
+    // The totals stand right below the header, so there is no place for a row of data.
+    const no_place = ["#REF!", "#REF!", "#REF!", 1, 3, "#REF!", "#REF!", "#REF!", "#REF!", 3, 0];
+    const not_from_it = ["#REF!", "#REF!", "#REF!", 0, "#REF!", "#REF!", "#REF!"];
+    const expected = (row: number) => (totals ? [...no_place, ...not_from_it] : places_from(row));
+    const as_text = (values: readonly unknown[]) =>
+      values.map((value) =>
+        typeof value === "object" && value !== null ? Object.values(value).join() : value,
+      );
+    expect(as_text(shown())).toEqual(expected(TOP + 2));
+
+    // A stranger's cell right below the header belongs to nobody's table.
+    const below = at("a", TOP + 1 + Number(totals), 2);
+    const value = { kind: "literal", value: 700 } as const;
+    expect(edit({ op: "set", addr: below, value })).toBe("applied");
+    expect(read(store)).toEqual(AS_ONE_BLANK_ROW);
+    expect(store.getCell(place(14)).resolved).toBe(0);
+    expect(store.getCell(place(10)).resolved).toBe(0);
+    controller.undo();
+
+    expect(edit({ op: "addRows", sheet: "a", at: 0, count: 1 })).toBe("applied");
+    expect(as_text(shown()).slice(0, 16)).toEqual(expected(TOP + 3).slice(0, 16));
+    controller.destroy();
+    store.dispose();
+  });
+
   test("gets its row back when a person undoes his own delete", () => {
     const { store, controller, edit } = table_document(totals);
     expect(edit(remove(TOP + 3, 1))).toBe("applied");

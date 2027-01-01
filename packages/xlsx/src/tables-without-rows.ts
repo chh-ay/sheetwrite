@@ -2,7 +2,12 @@ import type { SheetSnapshot, WorkbookSnapshot, WorkbookTable } from "@sheetwrite
 import { snapshotWithoutTables } from "@sheetwrite/core/codec";
 
 import { MAX_ROWS } from "./drawing-anchor.js";
-import { emitWarning, engineSnapshotLimits, type XlsxCodecContext } from "./resources.js";
+import {
+  boundedErrorText,
+  emitWarning,
+  engineSnapshotLimits,
+  type XlsxCodecContext,
+} from "./resources.js";
 
 interface Area {
   readonly row: number;
@@ -93,6 +98,7 @@ export async function withRowsInTables(
       code: "unsupported-feature",
       message: `The table ${table.name} has no row for data, and there is no empty row below its header. Its cells were saved without the table`,
       sheet: sheet.name,
+      lost: boundedErrorText(`Table: ${table.name}`),
     });
   }
   const removed = left_out.map(({ sheet, table }) => ({ sheet: sheet.id, tableId: table.id }));

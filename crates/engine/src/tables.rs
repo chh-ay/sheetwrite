@@ -3,7 +3,7 @@
 //! once, here, and an edit of a table finds the formulas that use it through
 //! the store's users index instead of walking every formula.
 
-use sheetwrite_base::same_name;
+use sheetwrite_base::{same_name, Axis};
 use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
@@ -70,7 +70,13 @@ impl Table {
                 .filter(|&(first, last)| (first..=last).contains(&row))
                 .map(|_| (row, row)),
         };
-        rows.map_or(RowSpan::NONE, |(first, last)| RowSpan::through(first, last))
+        let blank = self.row_start + 1;
+        let none = if section.has_data() && !self.totals_row && blank < Axis::Row.length() {
+            RowSpan::blank_at(blank)
+        } else {
+            RowSpan::NONE
+        };
+        rows.map_or(none, |(first, last)| RowSpan::through(first, last))
     }
 
     /// Whether cell `at` is in the table, header and totals included.

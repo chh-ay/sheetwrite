@@ -484,7 +484,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
 fn written_range_operator(operands: &[Ast], names: NameScope<'_>) -> Option<CellRange> {
     let mut covered: Option<CellRange> = None;
     for operand in operands {
-        let range = range_from_ast(operand, names)?;
+        let range = range_from_ast(operand, names)?.in_place().ok()?;
         covered = Some(match covered {
             Some(so_far) if so_far.sheet != range.sheet => return None,
             Some(so_far) => super::range_union(so_far, range),
