@@ -81,15 +81,13 @@ impl CellStore {
         found.and_then(|at| area_between(at, at)).map(Area::first)
     }
 
-    /// Blank, and without a sparkline, a note, a link, or a merge or protected range that has
+    /// Blank, and without a sparkline, a merge, or a note, a link or a protected range that has
     /// all its cells there.
     pub(super) fn has_nothing(&self, area: &SheetArea) -> bool {
         let is_there = |own: Area| area.area.covers(own);
         let on_cells = |kind| self.objects_on(&area.sheet_id, kind, &[area.area]);
-        let mut placed = [ObjectType::Note, ObjectType::Merge]
-            .into_iter()
-            .flat_map(on_cells)
-            .filter_map(DocumentObject::only_place);
+        let notes = on_cells(ObjectType::Note).into_iter();
+        let mut noted = notes.filter_map(DocumentObject::only_place);
         let mut linked = on_cells(ObjectType::Link).into_iter().filter_map(link);
         let mut protected = on_cells(ObjectType::ProtectedRange)
             .into_iter()
@@ -98,7 +96,8 @@ impl CellStore {
         self.first_cell_not_loaded(area).is_none()
             && self.first_content(area).is_none()
             && on_cells(ObjectType::SparklineGroup).is_empty()
-            && !placed.any(is_there)
+            && on_cells(ObjectType::Merge).is_empty()
+            && !noted.any(is_there)
             && !linked.any(|own| own.areas.as_slice().iter().copied().any(is_there))
             && !protected.any(|own| own.areas.as_slice().iter().copied().all(is_there))
     }

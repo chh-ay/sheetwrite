@@ -392,7 +392,7 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// in the cell. Cells that aren't loaded count as blank.
     fn first_content(&self, area: &SheetArea) -> Option<CellPos>;
 
-    /// Neither content of a cell, nor a sparkline, a note, a link, nor a merge or protected
+    /// Neither content of a cell, nor a sparkline or a merge, nor a note, a link or a protected
     /// range that has all its cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
