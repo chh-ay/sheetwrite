@@ -265,13 +265,10 @@ What the lint set asks for, and how to satisfy it here.
 Every change to code on an evaluation, load or edit path follows these. No WASM
 function may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
 100,000). Each engine module and the first load have a Brotli budget in
-`scripts/size-budgets.json`: the size CI measured on develop when the budgets
-were last set, plus a fixed headroom of 8,192 bytes. Pull requests share the
-headroom, and each states its Brotli change per module in its description. A pull
-request that breaks a budget raises that one by its own need, and says in the
-description and in the file's `reason` what the bytes buy. The simpler shape is
-worth a few kilobytes. A budget with more than the headroom of room goes down
-whenever the file is touched, so that a saving stays saved.
+`scripts/size-budgets.json`. All of them stand at 2 MiB until 0.9.0, while the
+old and the new way of editing ship side by side. A pull request doesn't change
+them, but it still states its Brotli change per module in its description. Before
+the release, the budgets go back to measured sizes.
 
 - **Inline check, cold body.** Keep the common case a short test and move the
   rest to a separate function marked `#[cold]` and `#[inline(never)]`.

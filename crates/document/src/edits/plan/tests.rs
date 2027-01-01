@@ -57,6 +57,7 @@ fn written(result: &EditResult) -> Vec<String> {
 #[test]
 fn writes_rows_one_value_and_a_formula_that_follows_its_cells() {
     let mut model = Model::default();
+    let version_before = model.version;
     let result = model.apply_json(
         r#"[
             {"action":"writeCells","target":"data!A1","values":[[2,{"formula":"=A1*2"}],["a",true]]},
@@ -67,7 +68,7 @@ fn writes_rows_one_value_and_a_formula_that_follows_its_cells() {
     );
 
     assert_eq!(result.status, EditStatus::Changed);
-    assert_eq!(result.local_revision, 8);
+    assert_eq!(result.version, version_before.next());
     assert_eq!(
         written(&result),
         ["Data!A1:B2", "Other!B1:C2", "Other!A1:A2", "Other!A4"]

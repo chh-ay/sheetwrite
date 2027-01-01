@@ -1,6 +1,6 @@
 //! A workbook on its way in from a file, before anybody can edit it.
 
-use sheetwrite_document::{DocumentChanges, DocumentRefusal, MadeBy, NewIds};
+use sheetwrite_document::{DocumentChanges, DocumentRefusal, MadeBy, Opening};
 
 use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
@@ -32,7 +32,7 @@ impl OpeningWorkbook {
     }
 
     #[must_use]
-    pub fn finish(self, new_ids: NewIds) -> Workbook {
-        Workbook::new(self.store, new_ids)
+    pub fn finish(self, opening: Opening) -> Workbook {
+        Workbook::new(self.store, opening)
     }
 }

@@ -18,10 +18,7 @@ impl CellStore {
     pub fn new() -> Result<Self, JsError> {
         let clock = chosen_clock()?;
 
-        Ok(Self::of(sheetwrite_engine::CellStore::for_host(
-            clock,
-            random_seed(),
-        )))
+        Self::of(sheetwrite_engine::CellStore::for_host(clock, random_seed()))
     }
 
     /// Makes all the edits of a JSON list, or none of them when one is refused. `options`
@@ -77,9 +74,9 @@ impl CellStore {
     pub fn import_memory_state(bytes: Uint8Array) -> Result<Self, JsError> {
         let source = JavaScriptBytes(bytes);
 
-        sheetwrite_engine::CellStore::read_memory_state(chosen_clock()?, &source)
-            .map(Self::of)
-            .map_err(javascript_error)
+        let store = sheetwrite_engine::CellStore::read_memory_state(chosen_clock()?, &source)
+            .map_err(javascript_error)?;
+        Self::of(store)
     }
 
     /// Benchmark diagnostic: `[current matrix bytes, peak matrix bytes, allocations]`.
@@ -137,7 +134,6 @@ fn read_call(
 }
 
 fn answer(done: Result<EditResult, Problems>, workbook: &Workbook, places: Option<&str>) -> String {
-    let result =
-        done.unwrap_or_else(|problems| EditResult::refused(problems, workbook.local_revision()));
+    let result = done.unwrap_or_else(|problems| EditResult::refused(problems, workbook.version()));
     workbook.result_to_json(&result, places)
 }

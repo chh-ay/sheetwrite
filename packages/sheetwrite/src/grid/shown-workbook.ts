@@ -48,12 +48,12 @@ export class ShownWorkbook {
     this.#reader = workbook.openReader();
 
     this.#picture = {
-      revision: workbook.revision,
+      moment: workbook.moment,
       merges: workbook.mergesOf(sheet.id).map(areaWithName),
     };
     this.state = new WatchedState<GridState>({
       sheetId: sheet.id,
-      selection: oneCell({ row: 0, column: 0 }, this.#picture.merges, this.#picture.revision),
+      selection: oneCell({ row: 0, column: 0 }, this.#picture.merges, this.#picture.moment),
       draft: null,
       draftProblems: [],
       next: null,
@@ -100,8 +100,8 @@ export class ShownWorkbook {
 
   /** The workbook has been read for a new picture. What is pressed from now on is chosen in it. */
   notePicture(): void {
-    const { revision } = this.workbook;
-    this.#picture = { revision, merges: this.editor.mergesOf(this.state.current.sheetId) };
+    const { moment } = this.workbook;
+    this.#picture = { moment, merges: this.editor.mergesOf(this.state.current.sheetId) };
   }
 
   /** Keys, menus and the app all come through here. What is being typed is entered first. */

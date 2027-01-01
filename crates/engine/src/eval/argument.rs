@@ -10,12 +10,14 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURS
 use super::areas::intersected_cell;
 use super::array::ast_produces_array;
 use super::functions::{counts_empty_value, treats_cell_as_reference};
+use super::let_slots::LetUse;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
 use super::reference::{is_runtime_reference, range_ast, reference_ast};
 use super::shape::Extent;
 use super::{EvalAt, EvalPass};
 
+#[derive(Clone)]
 pub(super) enum Reference {
     Range(CellRange),
     Union(Vec<CellRange>),
@@ -185,7 +187,7 @@ const fn can_return_reference(func: Func) -> bool {
     clippy::wildcard_enum_match_arm,
     reason = "every other node and function gives an array or a value; listing the other Ast and Func variants adds nothing"
 )]
-fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
+pub(super) fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
     match ast {
         Ast::Cell(..)
         | Ast::AbsCell(..)
@@ -379,7 +381,18 @@ impl CellStore {
             // Its table has no such rows; `range_from_ast` found the others.
             Ast::Structured(reference) => Argument::range(reference.cells()),
 
-            Ast::LetSlot { expression, .. } => self.eval_argument(expression, at.deeper(), pass),
+            Ast::LetSlot {
+                slot,
+                lambdas,
+                expression,
+            } => {
+                let name = LetUse {
+                    slot: *slot,
+                    lambdas: *lambdas,
+                    expression,
+                };
+                self.eval_let_argument(name, at, pass)
+            }
             Ast::DefinedName(used, _) => {
                 let formula = self.name_scope(at.sheet).read(*used).placed_formula();
                 match formula {

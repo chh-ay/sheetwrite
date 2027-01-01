@@ -7,7 +7,7 @@ use crate::address::A1Reference;
 use crate::change::row_sort::RowSort;
 use crate::change::{on_sheet, MoveChange};
 use crate::ids::SheetId;
-use crate::record::{read_with, write_list_with, OnDemandCode, Record, RecordError};
+use crate::record::{read_with, write_list_with, Input, OnDemandCode, Record, RecordError};
 use crate::sheet_area::SheetArea;
 use crate::sorted_rows::RowOrder;
 
@@ -67,17 +67,20 @@ fn read_places(places: &str) -> Result<Vec<Vec<A1Reference>>, RecordError> {
         let mut all = Vec::new();
         input.each_entry(usize::MAX, |place| {
             let mut addresses = Vec::new();
-            place.each_entry(usize::MAX, |entry| {
-                let address = <A1Reference as Record>::read(entry);
-                if address.sheet_name().is_none() {
-                    entry.refuse();
-                }
-                addresses.push(address);
-            });
+            place.each_entry(usize::MAX, |entry| addresses.push(read_address(entry)));
             all.push(addresses);
         });
         all
     })
+}
+
+/// Refuses an address without its sheet.
+fn read_address(input: &mut Input<'_, '_>) -> A1Reference {
+    let address = <A1Reference as Record>::read(input);
+    if address.sheet_name().is_none() {
+        input.refuse();
+    }
+    address
 }
 
 /// `None` when the place was scattered.

@@ -874,10 +874,12 @@ fn an_undo_that_writes_only_what_is_there_already_says_so() {
     write(&mut workbook, "Data!A1:B1", "[[1,2]]");
     write(&mut workbook, "Data!A1:B1", "[[1,3]]");
     write_as_other(&mut workbook, (0, 1), Content::Number(4.0));
+    let before = workbook.version();
 
     let undone = workbook.undo(&UndoOptions::default());
 
     assert_eq!(undone.status, EditStatus::Unchanged, "{undone:?}");
+    assert_eq!([undone.version, workbook.version()], [before; 2]);
     assert_eq!(places_named(&undone), [("Data!B1".to_owned(), 1)]);
     assert!(!workbook.can_redo());
 }
