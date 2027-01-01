@@ -372,6 +372,11 @@ impl Waits {
         *all != before
     }
 
+    /// Takes back what [`Self::want`] recorded, for a size that isn't final.
+    pub(super) fn set_wanted(&mut self, id: FormulaId, before: Option<CellRange>) {
+        *self.wanted.get_or_insert(id, None) = before;
+    }
+
     pub(super) fn wanted(&self, id: FormulaId) -> Option<CellRange> {
         self.wanted.get(id).copied().flatten()
     }

@@ -29,8 +29,6 @@ const PLACEHOLDER: EvalResult = Value::Number(0.0);
 pub(super) enum LoopStart {
     /// Formulas read as 0, and the cells of spills as empty.
     Empty,
-    /// As [`Self::Empty`], but reading a cell that a spill can fill isn't a read of it.
-    OwnCells,
     /// What they showed before the pass. Excel iterates on from there.
     Shown,
 }
@@ -377,9 +375,6 @@ impl CellStore {
         let Some(local) = cell_key(row, column) else {
             return false;
         };
-        if matches!(pass.results.unfinished.search, Some(LoopStart::OwnCells)) {
-            return false;
-        }
         let cell = AbsCellKey::from_local(sheet, local);
         let filler = Self::open_filler(&self.sheets[sheet], row, column, pass);
         let results = &mut *pass.results;
@@ -521,7 +516,7 @@ impl CellStore {
         if let Some(start) = results.unfinished.search {
             results.unfinished.missing.insert(id);
             return match start {
-                LoopStart::Empty | LoopStart::OwnCells => PLACEHOLDER,
+                LoopStart::Empty => PLACEHOLDER,
                 LoopStart::Shown => self.shown_before(id, results),
             };
         }
