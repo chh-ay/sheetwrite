@@ -45,6 +45,11 @@ impl Record for u8 {
     fn write(&self, out: &mut String) {
         write_whole_number(out, i64::from(*self));
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "number".to_owned()
+    }
 }
 
 impl Record for u32 {
@@ -55,6 +60,11 @@ impl Record for u32 {
 
     fn write(&self, out: &mut String) {
         write_whole_number(out, i64::from(*self));
+    }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "number".to_owned()
     }
 }
 
@@ -85,6 +95,11 @@ macro_rules! whole_number {
 
             fn write(&self, out: &mut String) {
                 $crate::record::write_whole_number(out, i64::from(self.0));
+            }
+
+            #[cfg(test)]
+            fn typescript(_types: &mut $crate::record::TypeScript) -> String {
+                "number".to_owned()
             }
         }
     };
@@ -127,6 +142,11 @@ macro_rules! decimal_number {
 
             fn write(&self, out: &mut String) {
                 $crate::record::write_number(out, self.0);
+            }
+
+            #[cfg(test)]
+            fn typescript(_types: &mut $crate::record::TypeScript) -> String {
+                "number".to_owned()
             }
         }
     };

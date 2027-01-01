@@ -310,7 +310,8 @@ impl CellStore {
                 self.eval_operator_array_family(ast, sheet, pass, depth + 1)
             }
             Ast::Func(Func::AnchorArray, arguments, _) => {
-                let range = self.spill_reference(arguments, sheet);
+                let at = EvalAt::new(sheet, depth);
+                let range = self.read_spill_reference(arguments, at, pass);
                 return self.eval_array(&range, sheet, pass, depth);
             }
             Ast::Func(func, arguments, _)

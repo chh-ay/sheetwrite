@@ -115,7 +115,7 @@ pub const fn f64_from_i64(value: i64) -> f64 {
     #[expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        reason = "day counts stay far below 2^53, where every i64 is exact"
+        reason = "past 2^53 it gives the nearest number"
     )]
     let number = value as f64;
     number

@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockCells, BlockError, BlockParts, CellBlock, CellChange, CellOffset, Change,
-    ChangeRefusal, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    ChangeRefusal, NoRoom, ObjectChanges, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
@@ -32,6 +32,8 @@ pub(crate) struct MadeChanges {
     /// Marks of spills that a new edit needed, made already and in the undo. They are
     /// sent behind its changes.
     pub added: Option<Change>,
+    /// Those that changed, as they are now.
+    pub changed_objects: ObjectChanges,
     /// A data source that has saved the cells says so with this number.
     pub revision: u64,
 }
@@ -347,6 +349,16 @@ impl CellStore {
 
         self.check_sizes(&room)?;
         Ok(room)
+    }
+
+    /// Whether this would leave everything as it is.
+    pub(crate) fn is_already(&self, undo: &Undo) -> bool {
+        undo.changes_nothing(|cells| {
+            let Ok(write) = self.cell_write(cells) else {
+                return false;
+            };
+            matches!(self.change_back(&write), Ok(Some(now)) if now == *cells)
+        })
     }
 
     /// `None` for a clear of cells that are blank already.

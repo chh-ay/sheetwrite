@@ -9,7 +9,6 @@ mod encoding;
 mod problem;
 mod reader;
 mod scanner;
-mod windows_1252;
 mod writer;
 
 pub use dialect::{is_delimiter, DelimiterSource};

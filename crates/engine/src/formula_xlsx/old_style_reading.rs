@@ -186,7 +186,7 @@ const ARGUMENTS: [ListedArguments; 68] = [
     ("RSQ", 0, u8::MAX, Takes::Array),
     ("SCAN", 1, 1, Takes::Array),
     ("SLOPE", 0, u8::MAX, Takes::Array),
-    ("SORT", 0, 0, Takes::Array),
+    ("SORT", 0, 2, Takes::Array),
     ("SORT", 3, 3, Takes::OneValue),
     ("STEYX", 0, u8::MAX, Takes::Array),
     ("SUMPRODUCT", 0, u8::MAX, Takes::Array),
@@ -215,7 +215,13 @@ fn listed(name: &str, index: usize) -> Option<Takes> {
     found.map(|&(.., takes)| takes)
 }
 
-fn argument_position(name: &str, func: Option<Func>, index: usize, call: Position) -> Position {
+fn argument_position(
+    name: &str,
+    func: Option<Func>,
+    index: usize,
+    count: usize,
+    call: Position,
+) -> Position {
     let holds_subtotal = !matches!(call, Position::Value | Position::Range);
     let is_range_of_subtotal = name == "SUBTOTAL" && index > 0 && holds_subtotal;
     if call == Position::EachRange || is_range_of_subtotal {
@@ -226,7 +232,7 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
     if matches!(name, "LAMBDA" | "LET") {
         return Position::Reference;
     }
-    if CHOICE_FUNCTIONS.contains(&name) && !is_choice(name, index) {
+    if CHOICE_FUNCTIONS.contains(&name) && !is_choice(name, index, count) {
         return Position::InnerValue;
     }
     let takes = listed(name, index);
@@ -268,12 +274,14 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
     }
 }
 
-/// Whether the argument at `index` of a choice function is what it gives, not what it decides by.
-fn is_choice(name: &str, index: usize) -> bool {
-    if name == "IFS" {
-        index % 2 == 1
-    } else {
-        index > 0
+/// Whether the argument at `index` of `count` is what a choice function gives, not what it decides
+/// by.
+fn is_choice(name: &str, index: usize, count: usize) -> bool {
+    match name {
+        "IFS" => index % 2 == 1,
+        // Behind the compared values and their results there can be a default.
+        "SWITCH" => index > 0 && (index % 2 == 0 || index + 1 == count),
+        _ => index > 0,
     }
 }
 
@@ -562,7 +570,7 @@ impl LegacyWalk<'_, '_> {
             } else if index == 0 && self.chooses_range(name, &arguments, position) {
                 Position::Value
             } else {
-                argument_position(name, func, index, position)
+                argument_position(name, func, index, arguments.len(), position)
             };
             self.expression(first, last, place)?;
         }

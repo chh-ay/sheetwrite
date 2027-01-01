@@ -286,11 +286,6 @@ pub(crate) fn is_function_name(name: &str) -> bool {
     every_function_name().any(|known| known.eq_ignore_ascii_case(name))
 }
 
-#[cfg(test)]
-pub(crate) fn function_names() -> std::collections::BTreeSet<&'static str> {
-    every_function_name().collect()
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Expr {
     Number(f64),
@@ -408,7 +403,7 @@ impl Program {
     pub(crate) fn measure_named(&self, name: &str) -> Option<u32> {
         self.sources
             .iter()
-            .position(|source| crate::calc::same_name(&source.name, name))
+            .position(|source| sheetwrite_base::same_name(&source.name, name))
             .map(u32_from_usize)
     }
 

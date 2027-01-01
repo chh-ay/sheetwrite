@@ -17,6 +17,8 @@ pub(crate) struct Written<'a> {
     pub(crate) table: Option<&'a str>,
     /// The `<location>` of a pivot on the first sheet, as its attributes.
     pub(crate) pivot: Option<&'a str>,
+    /// The `<xf>` of each cell format.
+    pub(crate) formats: Option<&'a str>,
 }
 
 /// Writes a workbook of its own for each test, because they run at once.
@@ -36,6 +38,12 @@ pub(crate) fn write_workbook(workbook: &Written<'_>) -> PathBuf {
         listed.push_str(&format!(
             "<sheet name=\"{name}\" sheetId=\"{number}\" r:id=\"rId{number}\"/>"
         ));
+    }
+
+    if workbook.formats.is_some() {
+        let styles_part = Target::Part("xl/styles.xml".to_owned());
+        part.relate(&format!("{OFFICE}/styles"), styles_part)
+            .unwrap();
     }
 
     let after_sheets = workbook.after_sheets;
@@ -66,6 +74,13 @@ pub(crate) fn write_workbook(workbook: &Written<'_>) -> PathBuf {
                 .unwrap();
         }
         package = sheet.finish().unwrap();
+    }
+
+    if let Some(formats) = workbook.formats {
+        let mut styles = package.start_part("xl/styles.xml", "").unwrap();
+        let xml = format!("<styleSheet xmlns=\"{MAIN}\"><cellXfs>{formats}</cellXfs></styleSheet>");
+        styles.write(xml.as_bytes()).unwrap();
+        package = styles.finish().unwrap();
     }
 
     if let Some(location) = workbook.pivot {
@@ -101,6 +116,7 @@ pub(crate) fn one_sheet(file_name: &str, rows: &str) -> String {
         sheets: &[("Data", &content)],
         table: None,
         pivot: None,
+        formats: None,
     });
     path.to_str().unwrap().to_owned()
 }

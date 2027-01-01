@@ -21,7 +21,7 @@ use self::font::read_font;
 use super::{Use, GRAY_FILL_PLACE, NO_FILL_PLACE};
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
-use crate::number::{parse_flag, parse_index};
+use crate::number::{is_flag_off, parse_flag, parse_index};
 use crate::problem::{known, APOSTROPHE, NAMED_STYLE};
 use crate::spreadsheet::check_root;
 use crate::xml::reader::{Token, XmlReader};
@@ -279,6 +279,7 @@ impl CellFormat {
         xml: &mut XmlReader<impl Input>,
         problems: &mut FileProblems,
     ) -> Result<()> {
+        let mut protection: Option<CellProtection> = None;
         loop {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"alignment" => {
@@ -286,11 +287,18 @@ impl CellFormat {
                     xml.skip_element()?;
                 }
                 Token::Start(tag) if tag.local_name() == b"protection" => {
-                    self.protection = parse_protection(tag);
+                    let read = parse_protection(tag);
+                    protection = Some(match protection.take() {
+                        Some(first) => stricter(&first, &read),
+                        None => read,
+                    });
                     xml.skip_element()?;
                 }
                 Token::Start(_) => xml.skip_element()?,
-                Token::End | Token::Finish => return Ok(()),
+                Token::End | Token::Finish => {
+                    self.protection = protection.unwrap_or_default();
+                    return Ok(());
+                }
                 Token::Text(_) => {}
             }
         }
@@ -308,9 +316,19 @@ fn parse_format_code(tag: StartTag<'_>) -> Option<NumberFormat> {
 }
 
 fn parse_protection(tag: StartTag<'_>) -> CellProtection {
+    let is_on = |name: &[u8]| Some(!is_flag_off(tag.attribute(name)?.bytes()));
     CellProtection {
-        locked: flag(tag, b"locked"),
-        formula_hidden: flag(tag, b"hidden"),
+        locked: is_on(b"locked"),
+        formula_hidden: is_on(b"hidden"),
+    }
+}
+
+/// Of a damaged format that has two. Without a word about it, a cell is locked.
+fn stricter(one: &CellProtection, other: &CellProtection) -> CellProtection {
+    let both = [one, other];
+    CellProtection {
+        locked: Some(both.iter().any(|own| own.locked != Some(false))),
+        formula_hidden: Some(both.iter().any(|own| own.formula_hidden == Some(true))),
     }
 }
 

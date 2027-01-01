@@ -478,7 +478,7 @@ impl CellStore {
             }
             Func::AnchorArray => Argument::range(
                 range_from_ast(
-                    &self.spill_reference(arguments, at.sheet),
+                    &self.read_spill_reference(arguments, at, pass),
                     self.name_scope(at.sheet),
                 )
                 .ok_or(FormulaError::Ref),

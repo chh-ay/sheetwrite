@@ -368,6 +368,22 @@ export function rangeInSheet(
   );
 }
 
+/**
+ * The cells of `range` that `sheet` has, from the first corner to the last; `null` when it has
+ * none. The grid shows rows and columns past the sheet, so a selection can hold some.
+ */
+export function partInSheet(
+  range: Range,
+  sheet: { rowCount: number; columns: readonly unknown[] },
+): Range | null {
+  const { start, end } = normalizedRange(range);
+  const row = Math.min(end.row, sheet.rowCount - 1);
+  const col = Math.min(end.col, sheet.columns.length - 1);
+  return row < start.row || col < start.col
+    ? null
+    : { sheet: range.sheet, start, end: { row, col } };
+}
+
 export function cellRange(addr: CellAddress): Range {
   return {
     sheet: addr.sheet,

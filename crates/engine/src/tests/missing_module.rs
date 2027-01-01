@@ -432,20 +432,16 @@ fn a_formula_asks_again_after_its_module_failed_to_load() {
 #[test]
 fn a_conditional_rule_does_not_match_until_its_module_has_loaded() {
     let (mut store, sheet) = store_with_numbers();
-    let mut loader = Loader::with_nothing_loaded();
-
     // True for 1 and 2 only; without the module it would be true everywhere.
-    store.set_conditional_rules(
+    put_formats(
+        &mut store,
         sheet,
-        &[6],
-        &[0, 0, 3, 0],
-        &[0.0],
-        vec!["=IFERROR(BITAND(A1,3)>0,TRUE)".to_owned()],
-        &[0],
-        &[],
-        Vec::new(),
-        &[],
+        &[(
+            "A1:A4",
+            r#""condition":{"formula":"=IFERROR(BITAND(A1,3)>0,TRUE)"}"#,
+        )],
     );
+    let mut loader = Loader::with_nothing_loaded();
 
     let matches = |shown_store: &CellStore| {
         decode_window(shown_store.get_window(sheet, 0, 4, &[0])).cond_matches

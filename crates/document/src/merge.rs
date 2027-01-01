@@ -39,13 +39,15 @@ impl Record for MergeArea {
 }
 
 record! {
-    Merge {
+    Merge changed by field {
         id: ObjectId = "id",
         area: MergeArea = "area",
     }
 }
 
 impl FollowsCells for Merge {
+    const PLACE_FIELDS: &'static [&'static str] = &["area"];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

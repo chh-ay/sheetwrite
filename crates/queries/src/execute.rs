@@ -31,8 +31,8 @@ pub fn execute(
     // Join, group and unpivot check the shape limit inside the step, so a failure carries its
     // index; the other steps keep or shrink the shape.
     let mut batch = SelectedBatch::from(source);
-    for (step_index, step) in steps.as_slice().iter().enumerate() {
-        batch = apply_step(batch, step, inputs, limits).map_err(|mut issue| {
+    for (step_index, entry) in steps.as_slice().iter().enumerate() {
+        batch = apply_step(batch, &entry.step, inputs, limits).map_err(|mut issue| {
             issue.step = Some(step_index);
             issue
         })?;
@@ -49,7 +49,7 @@ fn apply_step(
     limits: &Limits,
 ) -> Result<SelectedBatch, Diagnostic> {
     match step {
-        QueryStep::Filter(condition) => filter(batch, condition),
+        QueryStep::Filter(kept) => filter(batch, kept.condition()),
         QueryStep::Select(ids) => select(batch, ids),
         QueryStep::Rename(renames) => rename(batch, renames),
         QueryStep::ChangeType(change) => change_type(batch, change, limits),

@@ -64,6 +64,37 @@ choice! {
         Validation = "validation",
         /// The rule warns about the value and doesn't refuse it.
         ValidationAlert = "validation-alert",
+        /// Something in a saved workbook contradicted itself and is corrected.
+        Repaired = "repaired",
+        ObjectNotFound = "not-found",
+        CellHasNote = "cell-has-note",
+        CellHasSparkline = "cell-has-sparkline",
+        OverlapsMerge = "overlaps-merge",
+        /// A merge covers the cell, so its new content was left out.
+        UnderMerge = "under-merge",
+        OverlapsTable = "overlaps-table",
+        RemovesTableHeader = "removes-table-header",
+        RemovesTableRows = "removes-table-rows",
+        TableDoesntFitItsArea = "table-doesnt-fit-its-area",
+        FormulaTooLong = "formula-too-long",
+        PartsCellsFromLock = "parts-cells-from-lock",
+        TooManyAreas = "too-many-areas",
+        TooManyObjects = "too-many-objects",
+        TooManyEntries = "too-many-entries",
+        NameTaken = "name-taken",
+        RelatesTableToItself = "relates-table-to-itself",
+        ColumnsAlreadyRelated = "columns-already-related",
+        TablesAlreadyRelated = "tables-already-related",
+        ClosesRelationshipCycle = "closes-relationship-cycle",
+        OutputTableTaken = "output-table-taken",
+        JoinsMissingQuery = "joins-missing-query",
+        JoinsItself = "joins-itself",
+        PivotHasProblem = "pivot-has-problem",
+        PivotsReadDifferentSources = "pivots-read-different-sources",
+        OverlapsDashboardItem = "overlaps-dashboard-item",
+        ImageNotFound = "image-not-found",
+        /// A text became a number that can't hold all of its digits, such as a card number.
+        LostDigits = "lost-digits",
         /// Text with formatting of its own inside the cell; only the text is kept.
         RichText = "rich-text",
         /// A reading aid over the text, as Japanese workbooks have.
@@ -97,6 +128,12 @@ choice! {
         UnknownTotal = "unknown-total",
         NameNotLoaded = "name-not-loaded",
         TableNotLoaded = "table-not-loaded",
+        /// A relationship, a measure or another object of Excel's data model.
+        ModelObjectNotLoaded = "model-object-not-loaded",
+        /// Excel can't hold the data model as it is, so a file has only this program's own copy.
+        ModelNotWritten = "model-not-written",
+        /// The data model in a file is written anew and doesn't have something that the old one had.
+        ModelPartLost = "model-part-lost",
         /// Another workbook with the same file name as one before it.
         LinkedWorkbookNotLoaded = "linked-workbook-not-loaded",
         /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
@@ -122,11 +159,19 @@ choice! {
         PivotTableNotRead = "pivot-table-not-read",
         /// The names under which Excel keeps print areas, print titles and filters.
         ExcelNameNotRead = "excel-name-not-read",
-        SheetProtectionNotRead = "sheet-protection-not-read",
+        /// The sheet stays locked, and no password opens it.
+        DamagedPassword = "damaged-password",
+        /// Without it, the sheet can't be unlocked.
+        PasswordNeeded = "password-needed",
+        WrongPassword = "wrong-password",
+        /// The file guards its password in a way that isn't known here.
+        UnsupportedPassword = "unsupported-password",
         /// Rules and merged cells, against which Excel would check an edit.
         EditRulesNotRead = "edit-rules-not-read",
     }
 }
+
+const LOST_DIGITS_HINT: &str = "To keep a card or account number whole, give the cells the format Text first, and enter it again.";
 
 /// In the order in which they were found.
 pub type Problems = Vec<Problem>;
@@ -141,6 +186,10 @@ pub enum AffectedFormulas {
 }
 
 impl ProblemCode {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table with a severity for each code"
+    )]
     #[must_use]
     pub const fn severity(self) -> ProblemSeverity {
         match self {
@@ -166,6 +215,9 @@ impl ProblemCode {
             | Self::Protected
             | Self::Locked
             | Self::ProtectedSheet
+            | Self::PasswordNeeded
+            | Self::WrongPassword
+            | Self::UnsupportedPassword
             | Self::PivotOutput
             | Self::SplitsSpill
             | Self::ChangedByOther
@@ -177,11 +229,39 @@ impl ProblemCode {
             | Self::FileExists
             | Self::FileChanged
             | Self::WorkbookChanged
-            | Self::Validation => ProblemSeverity::Error,
+            | Self::Validation
+            | Self::ObjectNotFound
+            | Self::CellHasNote
+            | Self::CellHasSparkline
+            | Self::OverlapsMerge
+            | Self::OverlapsTable
+            | Self::RemovesTableHeader
+            | Self::RemovesTableRows
+            | Self::TableDoesntFitItsArea
+            | Self::FormulaTooLong
+            | Self::PartsCellsFromLock
+            | Self::TooManyAreas
+            | Self::TooManyObjects
+            | Self::TooManyEntries
+            | Self::NameTaken
+            | Self::RelatesTableToItself
+            | Self::ColumnsAlreadyRelated
+            | Self::TablesAlreadyRelated
+            | Self::ClosesRelationshipCycle
+            | Self::OutputTableTaken
+            | Self::JoinsMissingQuery
+            | Self::JoinsItself
+            | Self::PivotHasProblem
+            | Self::PivotsReadDifferentSources
+            | Self::OverlapsDashboardItem
+            | Self::ImageNotFound => ProblemSeverity::Error,
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
             | Self::ValidationAlert
+            | Self::UnderMerge
+            | Self::Repaired
+            | Self::LostDigits
             | Self::RichText
             | Self::PhoneticText
             | Self::DateText
@@ -197,6 +277,9 @@ impl ProblemCode {
             | Self::UnknownTotal
             | Self::NameNotLoaded
             | Self::TableNotLoaded
+            | Self::ModelObjectNotLoaded
+            | Self::ModelNotWritten
+            | Self::ModelPartLost
             | Self::LinkedWorkbookNotLoaded
             | Self::LinkedValuesNotLoaded
             | Self::SpillNeedsRoom
@@ -210,7 +293,7 @@ impl ProblemCode {
             | Self::HiddenRowsNotRead
             | Self::PivotTableNotRead
             | Self::ExcelNameNotRead
-            | Self::SheetProtectionNotRead
+            | Self::DamagedPassword
             | Self::EditRulesNotRead => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
@@ -229,7 +312,7 @@ impl ProblemCode {
                 | Self::Apostrophe
                 | Self::UnknownTotal
                 | Self::ContentNotRead
-                | Self::SheetProtectionNotRead
+                | Self::DamagedPassword
                 | Self::EditRulesNotRead
         ) {
             return AffectedFormulas::None;
@@ -248,6 +331,7 @@ impl ProblemCode {
         })
     }
 
+    #[expect(clippy::too_many_lines, reason = "one table with a hint for each code")]
     #[must_use]
     pub const fn hint(self) -> &'static str {
         match self {
@@ -294,15 +378,40 @@ impl ProblemCode {
             Self::NoRoom => "Save the changes, or edit fewer cells.",
             Self::InternalFault => "Report this message, with the edit that led to it.",
             Self::NoChange | Self::Apostrophe => "Nothing needs to be done.",
-            Self::NotChecked => "Look at the cells in Excel.",
+            Self::NotChecked | Self::UnknownErrorValue => "Look at the cells in Excel.",
             Self::FileExists => "Choose another name for the new file.",
             Self::FileChanged => "Run the command again, with the file as it is now.",
             Self::WorkbookChanged => "Check the edits again. Their cells may have moved.",
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
+            Self::Repaired => "Check the correction, then save the workbook.",
+            Self::ObjectNotFound => "Read the objects again. Somebody may have removed it.",
+            Self::CellHasNote => "Change the note that is there, or remove it first.",
+            Self::CellHasSparkline => "Choose a cell without a sparkline.",
+            Self::OverlapsMerge => "Unmerge those cells first.",
+            Self::UnderMerge => "Write to the first cell of the merge, or unmerge it first.",
+            Self::OverlapsTable => "Choose cells outside the table.",
+            Self::RemovesTableHeader => "Remove the whole table, or keep its header.",
+            Self::RemovesTableRows => "Keep one row, or remove the whole table.",
+            Self::TableDoesntFitItsArea => "Give the table one column for each column of its area, and a row for data.",
+            Self::FormulaTooLong => "Shorten the formula first.",
+            Self::PartsCellsFromLock => "Move whole rows.",
+            Self::TooManyAreas => "Use fewer areas.",
+            Self::TooManyObjects | Self::TooManyEntries => "Remove some first.",
+            Self::NameTaken => "Choose another name.",
+            Self::RelatesTableToItself => "Choose two tables.",
+            Self::ColumnsAlreadyRelated => "Change the relationship that is there.",
+            Self::TablesAlreadyRelated | Self::ClosesRelationshipCycle => "Make one of the relationships inactive.",
+            Self::OutputTableTaken => "Load the query to another table.",
+            Self::JoinsMissingQuery => "Add that query first.",
+            Self::JoinsItself => "Join another query.",
+            Self::PivotHasProblem => "Correct the pivot table.",
+            Self::PivotsReadDifferentSources => "Choose pivot tables with one source.",
+            Self::OverlapsDashboardItem => "Choose a free place.",
+            Self::ImageNotFound => "Add the image first.",
+            Self::LostDigits => LOST_DIGITS_HINT,
             Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
             Self::DateText => "Type the date again.",
-            Self::UnknownErrorValue => "Check the cell in Excel.",
             Self::DataTable => "Keep the original file if you need it to recalculate.",
             Self::UnknownFormat => "Check how the cells look, and format them again.",
             Self::SimplifiedFormat => "Use fewer different formats, and save again.",
@@ -313,6 +422,9 @@ impl ProblemCode {
             Self::UnknownTotal => "Choose the total again.",
             Self::NameNotLoaded => "Check what the name refers to in Excel.",
             Self::TableNotLoaded => "Make the table again from its cells.",
+            Self::ModelObjectNotLoaded => "Make it again in the data model.",
+            Self::ModelNotWritten => "Change it in the data model, and save again.",
+            Self::ModelPartLost => "Keep a copy of the old file, or make it again in Excel.",
             Self::LinkedWorkbookNotLoaded => "Rename one of the files, and link it again in Excel.",
             Self::LinkedValuesNotLoaded => "Copy the values you need into this workbook.",
             Self::SpillNeedsRoom => "Make the formula return fewer rows or columns.",
@@ -321,7 +433,9 @@ impl ProblemCode {
             Self::RefusedFormula => "Correct the formula and save again.",
             Self::LiveDataFormula => "Enter the formula again in Excel.",
             Self::GettingData => "Wait until the data is there, and save again.",
-            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::SheetProtectionNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
+            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
+            Self::PasswordNeeded | Self::WrongPassword => "Ask whoever protected the sheet for it.",
+            Self::UnsupportedPassword | Self::DamagedPassword => "Use Excel, or an earlier copy.",
         }
     }
 }

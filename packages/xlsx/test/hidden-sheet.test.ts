@@ -27,7 +27,7 @@ const file_of_0_8 = () =>
 /** `bytes` as another program saves them, which writes the hidden sheet in its own way. */
 function saved_by_another(
   bytes: Uint8Array,
-  edits: Readonly<Record<string, (xml: string) => string>> = {},
+  edits: Parameters<typeof editParts>[1] = {},
 ): Uint8Array {
   // The hidden sheet is the last one.
   const hidden = partNames(bytes).filter((name) => /worksheets\/sheet\d+\.xml$/u.test(name)).length;
@@ -354,7 +354,13 @@ describe("the hidden sheet of an XLSX file", () => {
     /** The IDs of the table's columns by name, when its file has `columns` as number and name. */
     async function ids_with(columns: readonly (readonly [number, string])[], amount_id?: string) {
       const last = String.fromCharCode(64 + columns.length);
+      const headers = columns.map(
+        ([, name], index) =>
+          `<c r="${String.fromCharCode(65 + index)}1" t="inlineStr"><is><t>${name}</t></is></c>`,
+      );
       const edited = saved_by_another(await table_file(undefined, amount_id), {
+        "xl/worksheets/sheet1.xml": (xml) =>
+          xml.replace(/<row r="1".*?<\/row>/su, `<row r="1">${headers.join("")}</row>`),
         "xl/tables/table1.xml": (xml) =>
           xml
             .replaceAll("A1:C2", `A1:${last}2`)
@@ -398,60 +404,67 @@ describe("the hidden sheet of an XLSX file", () => {
     });
 
     it("names a relationship whose column it can't find any more", async () => {
-      const table = (id: string, name: string, columns: readonly string[]) => ({
+      const table = (id: string, name: string, columns: Record<string, string>) => ({
         id,
         name,
-        range: range(id, 0, 0, 1, columns.length - 1),
+        range: range(id, 0, 0, 1, 1),
         headerRow: true,
         totalsRow: false,
-        columns: columns.map((column) => ({ id: `${id}-${column}`, name: column })),
+        columns: Object.entries(columns).map(([key, column]) => ({
+          id: `${id}-${key}`,
+          name: column,
+        })),
       });
-      const written = await backend.toXlsxWorkbook(
-        book(
-          [
-            sheet(
-              "orders",
-              "Orders",
-              [
-                ["Amount", "Customer"],
-                [5, 1],
-              ],
-              {
-                tables: [table("orders", "Orders", ["Amount", "Customer"])],
-              },
-            ),
-            sheet(
-              "people",
-              "People",
-              [
-                ["Id", "Name"],
-                [1, "Ann"],
-              ],
-              {
-                tables: [table("people", "People", ["Id", "Name"])],
-              },
-            ),
-          ],
-          {
-            dataModel: {
-              relationships: [
+      const written_with = (customer: string) =>
+        backend.toXlsxWorkbook(
+          book(
+            [
+              sheet(
+                "orders",
+                "Orders",
+                [
+                  ["Amount", customer],
+                  [5, 1],
+                ],
                 {
-                  id: "who",
-                  from: { table: "orders", column: "orders-Customer" },
-                  to: { table: "people", column: "people-Id" },
+                  tables: [table("orders", "Orders", { Amount: "Amount", Customer: customer })],
                 },
-              ],
+              ),
+              sheet(
+                "people",
+                "People",
+                [
+                  ["Id", "Name"],
+                  [1, "Ann"],
+                ],
+                {
+                  tables: [table("people", "People", { Id: "Id", Name: "Name" })],
+                },
+              ),
+            ],
+            {
+              dataModel: {
+                relationships: [
+                  {
+                    id: "who",
+                    from: { table: "orders", column: "orders-Customer" },
+                    to: { table: "people", column: "people-Id" },
+                  },
+                ],
+              },
             },
-          },
-        ),
-      );
+          ),
+        );
+      const written = await written_with("Customer");
+      const by_excel_part = unzipSync(await written_with("Buyer"))["xl/model/item.data"];
       const renamed = (xml: string): string => xml.replace('name="Customer"', 'name="Buyer"');
-      const read = async (workbook: (xml: string) => string) => {
+      const read = async (workbook: (xml: string) => string, model = {}) => {
         const { warnings, onWarning: on_warning } = collectWarnings();
         const imported = await backend.fromXlsxWorkbook(
           saved_by_another(written, {
             "xl/tables/table1.xml": renamed,
             "xl/workbook.xml": workbook,
+            ...model,
           }),
           { onWarning: on_warning },
         );
@@ -460,8 +473,9 @@ describe("the hidden sheet of an XLSX file", () => {
       };
 
       // Excel writes the new name into its own model, too.
-      const by_excel = await read((xml) =>
-        xml.replace('fromColumn="Customer"', 'fromColumn="Buyer"'),
+      const by_excel = await read(
+        (xml) => xml.replace('fromColumn="Customer"', 'fromColumn="Buyer"'),
+        { "xl/model/item.data": by_excel_part ?? new Uint8Array() },
       );
       expect(by_excel.relationships).toMatchObject([
         { from: { table: "orders" }, to: { column: "people-Id" } },

@@ -197,7 +197,8 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        if let Some(sum) = pass.results.last_range_sum(range) {
+        let kept = pass.results.kept(range);
+        if let Some(sum) = kept.and_then(|stores| stores.last_sum(range)) {
             return sum_value(sum);
         }
 
@@ -217,9 +218,11 @@ impl CellStore {
             .graph
             .index()
             .and_then(|index| index.shared_range_group(range));
-        if let Some(sum) = shared_group.and_then(|(group, _)| pass.results.range_sum(range, group))
-        {
-            return sum_value(sum);
+        if let Some((group, _)) = shared_group {
+            let kept = pass.results.kept(range);
+            if let Some(sum) = kept.and_then(|stores| stores.sum(range, group)) {
+                return sum_value(sum);
+            }
         }
 
         let Some(mut fold) = ReductionFold::new(Func::Sum) else {
@@ -236,8 +239,10 @@ impl CellStore {
             Ok((sum, literal_only)) => (Ok(sum), literal_only),
             Err(error) => (Err(error), false),
         };
-        if let (Some((group, groups)), true) = (shared_group, literal_only) {
-            pass.results.share_range_sum(range, group, groups, sum);
+        if let (Some(group), true, Some(kept)) =
+            (shared_group, literal_only, pass.results.kept(range))
+        {
+            kept.share_sum(range, group, sum);
         }
         sum_value(sum)
     }

@@ -271,7 +271,7 @@ test("a note, merge, link and protected range set right after a row insert are t
   expect(sheet!.protectedRanges!.map(({ ranges }) => ranges[0]!.start.row)).toEqual([4, 9]);
 });
 
-test("a cut that moves a protected cell along can be undone without permission for that cell", () => {
+test("cells deleted above a blank protected cell leave it in place, and undo needs no permission", () => {
   const store = new SheetwriteStore({
     activeSheet: "a",
     sheets: [
@@ -294,22 +294,78 @@ test("a cut that moves a protected cell along can be undone without permission f
   });
   const protected_range = { id: "p", ranges: [area("a", 15, 2, 15, 3)] };
   controller.commit(
-    [{ op: "setProtectedRange", sheet: "a", protectedRange: protected_range }],
+    [
+      { op: "setProtectedRange", sheet: "a", protectedRange: protected_range },
+      formula(at("a", 10, 3), "=7"),
+    ],
     "api",
   );
   const before = documentState(store);
 
-  // Everything below in columns D to F moves up, so the protected D16 becomes D11.
+  // D11 moves up to D6. Only a part of C16:D16 would move, so it stays.
   const range = area("a", 9, 3, 10, 5);
   controller.commit([{ op: "moveCells", range, to: at("a", 4, 3), shift: true }], "api");
   const after = documentState(store);
   expect(after).not.toEqual(before);
+  expect(store.getWorkbook().sheets[0]!.protectedRanges).toEqual([protected_range]);
 
   controller.undo();
   expect(documentState(store)).toEqual(before);
   controller.redo();
   expect(documentState(store)).toEqual(after);
   expect(refusals).toEqual([]);
+});
+
+test("redone edits find the columns that a redone insert gave a table", () => {
+  const column = (key: string): DocumentOp => ({
+    op: "addColumns",
+    sheet: "c",
+    at: 1,
+    columns: [{ key, header: key, width: 80 }],
+  });
+  const { store, controller, edit, text } = openDocument();
+  expect(edit(...AROUND_THE_CELLS)).toBe("applied");
+  const sales = () =>
+    store
+      .getWorkbook()
+      .sheets.find(({ id }) => id === "c")!
+      .tables!.find(({ id }) => id === "sales")!;
+  const edits: (() => DocumentOp)[] = [
+    () => column("n1"),
+    () => column("n2"),
+    () => formula(at("a", 0, 5), "=SUM(Sales[Column1])"),
+    () => formula(at("a", 0, 4), "=SUM(Sales[Column2])"),
+    () => ({
+      op: "updateTable",
+      sheet: "c",
+      tableId: "sales",
+      patch: {
+        columns: sales().columns.map((own) =>
+          own.name === "Column1" ? { ...own, name: "Price" } : own,
+        ),
+      },
+    }),
+  ];
+  const states = [documentState(store)];
+  for (const make of edits) {
+    expect(edit(make())).toBe("applied");
+    states.push(documentState(store));
+  }
+  expect(text(at("a", 0, 5))).toBe("=SUM(Sales[Price])");
+
+  for (let round = 0; round < 2; round++) {
+    for (const state of states.slice(0, -1).reverse()) {
+      controller.undo();
+      expect(documentState(store)).toEqual(state);
+    }
+    for (const state of states.slice(1)) {
+      controller.redo();
+      expect(documentState(store)).toEqual(state);
+    }
+  }
+
+  controller.destroy();
+  store.dispose();
 });
 
 test("random edits: undo gives the document before, redo the one after", () => {

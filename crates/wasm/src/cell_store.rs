@@ -3,6 +3,8 @@ use std::mem::ManuallyDrop;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 
+use crate::javascript::random_seed;
+use sheetwrite_document::NewIds;
 use sheetwrite_engine::{FindSession, Workbook};
 use wasm_bindgen::prelude::*;
 
@@ -39,11 +41,15 @@ impl WatchedStore {
 
     /// The only way to change the workbook, so its readers always hear of it.
     #[inline]
-    fn for_change(&mut self) -> &mut Workbook {
+    pub(crate) fn for_change(&mut self) -> &mut Workbook {
         if !self.readers.is_empty() {
             self.tell_readers();
         }
         &mut self.workbook
+    }
+
+    pub(crate) fn workbook(&self) -> &Workbook {
+        &self.workbook
     }
 
     /// As [`Workbook::store_for_old_calls`].
@@ -79,7 +85,7 @@ impl Deref for WatchedStore {
 impl CellStore {
     pub(crate) fn of(store: sheetwrite_engine::CellStore) -> Self {
         let watched = WatchedStore {
-            workbook: ManuallyDrop::new(Workbook::new(store)),
+            workbook: ManuallyDrop::new(Workbook::new(store, NewIds::new(random_seed()))),
             readers: Vec::new(),
         };
         Self(watched, FindSession::default())

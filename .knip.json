@@ -33,6 +33,16 @@
       ],
       "project": ["scripts/**/*.{ts,mjs}"]
     },
+    "packages/sheetwrite": {
+      "entry": [
+        "src/workbook/{workbook,edit,types}.ts",
+        "src/grid/grid.ts",
+        "stories/{first-look,serve}.ts",
+        "stories/{playwright.config,first-look.spec,selection.spec}.ts",
+        "test/**/*.ts"
+      ],
+      "project": ["src/**/*.ts", "stories/**/*.ts", "test/**/*.ts"]
+    },
     "packages/core": {
       "entry": [
         "src/index.ts",

@@ -1,42 +1,33 @@
 pub(crate) mod change;
+pub(crate) mod patch;
 pub(crate) mod refusal;
 pub(crate) mod shared;
 pub(crate) mod shifted;
 
 use crate::anchor::Anchor;
 use crate::areas::Areas;
-use crate::defined_name::{DefinedName, NameTarget};
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
-use crate::link::Link;
-use crate::merge::Merge;
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
-use crate::note::Note;
-use crate::object_type::ObjectType;
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
+use crate::object_type::{object_kinds, ObjectType};
 use crate::on_demand_object::{read_family, BoxedOnDemandObject, OnDemandObject};
-use crate::protected_range::ProtectedRange;
-use crate::record::{Fields, ObjectWriter, Record};
-use crate::spill_holder::SpillHolder;
-use crate::table::Table;
+use crate::record::{
+    read_onto, read_with, to_json, ChangedByField, ChangedFields, Fields, ObjectWriter,
+    OnDemandCode, ReadFields, Record, RecordError,
+};
+use crate::saved_query::SavedQuery;
 use crate::tabs::Tabs;
 
-/// The types whose code is always there. Each is a `record!` with a field
-/// `id: ObjectId` and implements `FollowsCells`. The others are in
-/// `on_demand_object.rs`. A large type is in a `Box`, because a note takes the
-/// space of the largest variant.
 macro_rules! resident_objects {
-    ($($variant:ident($object:ty)),* $(,)?) => {
+    (
+        resident { $($variant:ident($object:ty) = $name:literal on $($scope:ident)|+, moved by $edits:ident),* $(,)? }
+        on_demand { $($later:ident($later_object:ty) = $later_name:literal on $($later_scope:ident)|+, moved by $later_edits:ident),* $(,)? }
+    ) => {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum DocumentObject {
             $($variant($object),)*
             OnDemand(BoxedOnDemandObject),
-        }
-
-        impl ObjectType {
-            pub(crate) const fn is_on_demand(self) -> bool {
-                !matches!(self, $(Self::$variant)|*)
-            }
         }
 
         impl DocumentObject {
@@ -60,6 +51,63 @@ macro_rules! resident_objects {
                 match self {
                     $(Self::$variant(object) => object.id = id,)*
                     Self::OnDemand(object) => object.set_id(id),
+                }
+            }
+
+            /// Reads the fields that a text names, and says which they are.
+            pub(crate) fn read_onto(&self, text: &str) -> Result<ReadFields<Self>, RecordError> {
+                match self {
+                    $(Self::$variant(object) => read_onto(object, text)
+                        .map(|read| read.map(Self::$variant)),)*
+                    Self::OnDemand(object) => object
+                        .read_onto(text)
+                        .map(|read| read.map(Self::OnDemand)),
+                }
+            }
+
+            /// `None` when a list would have too many entries, and for objects of two types.
+            pub(crate) fn with_fields_of(
+                &self,
+                other: &Self,
+                fields: &ChangedFields,
+            ) -> Option<Self> {
+                match (self, other) {
+                    $((Self::$variant(object), Self::$variant(source)) => {
+                        object.with_fields_of(source, fields).map(Self::$variant)
+                    })*
+                    (Self::OnDemand(object), Self::OnDemand(source)) => {
+                        object.with_fields_of(source, fields).map(Self::OnDemand)
+                    }
+                    _ => None,
+                }
+            }
+
+            /// `None` for objects of two types.
+            pub(crate) fn fields_unlike(&self, other: &Self) -> Option<ChangedFields> {
+                match (self, other) {
+                    $((Self::$variant(object), Self::$variant(source)) => {
+                        Some(object.fields_unlike(source))
+                    })*
+                    (Self::OnDemand(object), Self::OnDemand(source)) => {
+                        object.fields_unlike(source)
+                    }
+                    _ => None,
+                }
+            }
+
+            /// With the fields that only change together with one of these.
+            pub(crate) fn with_dependent_fields(&self, fields: ChangedFields) -> ChangedFields {
+                match self {
+                    $(Self::$variant(object) => object.with_dependent_fields(fields),)*
+                    Self::OnDemand(object) => object.with_dependent_fields(fields),
+                }
+            }
+
+            /// Whether one of these fields says on which cells the object is.
+            pub(crate) fn have_its_place(&self, fields: &ChangedFields) -> bool {
+                match self {
+                    $(Self::$variant(object) => object.have_its_place(fields),)*
+                    Self::OnDemand(object) => object.have_its_place(fields),
                 }
             }
 
@@ -89,7 +137,9 @@ macro_rules! resident_objects {
 
             pub(crate) fn rule_areas(&self) -> Option<&Areas> {
                 match self {
-                    $(Self::$variant(object) => object.rule_areas(),)*
+                    $(Self::$variant(object) => {
+                        object.rule_areas()
+                    })*
                     Self::OnDemand(object) => object.rule_areas(),
                 }
             }
@@ -100,9 +150,7 @@ macro_rules! resident_objects {
                 change: &mut FormulaChange<'_>,
             ) -> Option<Self> {
                 match self {
-                    $(Self::$variant(object) => {
-                        object.with_formulas(areas, change).map(Self::$variant)
-                    })*
+                    $(Self::$variant(object) => object.with_formulas(areas, change).map(Self::$variant),)*
                     Self::OnDemand(object) => {
                         object.with_formulas(areas, change).map(Self::OnDemand)
                     }
@@ -163,15 +211,7 @@ macro_rules! resident_objects {
     };
 }
 
-resident_objects! {
-    Note(Note),
-    Link(Link),
-    Merge(Merge),
-    ProtectedRange(ProtectedRange),
-    SpillHolder(SpillHolder),
-    DefinedName(DefinedName),
-    Table(Box<Table>),
-}
+object_kinds!(resident_objects);
 
 impl From<OnDemandObject> for DocumentObject {
     fn from(object: OnDemandObject) -> Self {
@@ -180,10 +220,35 @@ impl From<OnDemandObject> for DocumentObject {
 }
 
 impl DocumentObject {
+    /// Reads an object whose text doesn't have an id yet. `members` is a JSON object.
+    pub(crate) fn read_new(
+        object_type: ObjectType,
+        id: &ObjectId,
+        members: &str,
+    ) -> Result<Self, RecordError> {
+        let whole = members.trim_start();
+        let own = whole.strip_prefix('{').unwrap_or(whole).trim_start();
+        let separator = if own.starts_with('}') { "" } else { "," };
+        let text = format!("{{\"object\":{{\"id\":{}{separator}{own}}}", to_json(id));
+
+        read_with(&text, OnDemandCode::Loaded, |input| {
+            let fields = Fields::open(input, &["object"]);
+            Self::read_field(&fields, object_type, "object")
+        })
+    }
+
     #[must_use]
     pub fn on_demand(&self) -> Option<&OnDemandObject> {
         if let Self::OnDemand(object) = self {
             Some(object.object())
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn saved_query(&self) -> Option<&SavedQuery> {
+        if let Some(OnDemandObject::SavedQuery(query)) = self.on_demand() {
+            Some(query)
         } else {
             None
         }
@@ -209,16 +274,13 @@ impl DocumentObject {
 
     /// Whether only code that is loaded on demand can say where it goes when cells
     /// move: it may have formulas, and one object can become several.
-    pub(crate) const fn follows_on_demand(&self) -> bool {
+    pub(crate) fn follows_on_demand(&self) -> bool {
         match self {
             Self::OnDemand(_) => true,
             Self::ProtectedRange(range) => range.locked_when.is_some(),
-            Self::DefinedName(name) => matches!(name.target, NameTarget::Formula(_)),
-            Self::Note(_)
-            | Self::Link(_)
-            | Self::Merge(_)
-            | Self::SpillHolder(_)
-            | Self::Table(_) => false,
+            Self::DefinedName(name) => name.target.formula_that_moves().is_some(),
+            Self::Table(table) => table.has_formulas(),
+            Self::Note(_) | Self::Link(_) | Self::Merge(_) | Self::SpillHolder(_) => false,
         }
     }
 }

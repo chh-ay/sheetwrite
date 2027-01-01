@@ -39,10 +39,52 @@ pub(crate) struct ReadByLock {
     pub(crate) on_target_sheet: Vec<ReferenceFromCell>,
 }
 
+/// What a lock reads that doesn't go along when rows are sorted, so that a cell would be
+/// locked by other values than before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LeftBehind {
+    /// Columns that the sort leaves out.
+    Columns(Lines),
+    /// Read for all rows, and among the sorted ones.
+    SortedCells(Area),
+    /// The same row of another sheet.
+    OtherSheet,
+    /// From a fixed row to that of the cell.
+    GrowingRange,
+}
+
+impl LeftBehind {
+    /// `reference` is one of a lock on the sheet, written for `first_cell`.
+    pub(crate) fn by_sort(
+        sheet_id: &SheetId,
+        sorted: Area,
+        first_cell: CellPos,
+        reference: &ReferenceFromCell,
+    ) -> Option<Self> {
+        let read = reference.seen_from(first_cell).area()?;
+        let is_elsewhere = reference.sheet_id.as_ref().is_some_and(|id| id != sheet_id);
+
+        match reference.rows.map(|end| end.distance().is_some()) {
+            [true, true] if is_elsewhere => Some(Self::OtherSheet),
+            [true, true] => {
+                let columns = read.lines(Axis::Column);
+                (!sorted.lines(Axis::Column).covers(columns)).then_some(Self::Columns(columns))
+            }
+            [false, false] => {
+                (!is_elsewhere && read.intersects(sorted)).then_some(Self::SortedCells(read))
+            }
+            [true, false] | [false, true] => Some(Self::GrowingRange),
+        }
+    }
+}
+
 impl MovedCells<'_> {
     /// A lock reads the row or the column of each cell. The edit is refused if a
     /// cell would then read another one, because that could open it. An undo isn't
     /// refused: it puts back the range as it was afterwards.
+    ///
+    /// When single cells move and the range stays, its lock keeps reading the same places.
+    /// It only follows a cell that it reads for all of them.
     pub(crate) fn read_by_lock_after_edit(
         &self,
         sheet_id: &SheetId,
@@ -52,12 +94,18 @@ impl MovedCells<'_> {
         let follower = Follower {
             moved: self,
             own_sheet_id: Some(sheet_id),
-            // Unlike a rule, a range loses the cells that something is pasted on.
             effect_on_cells: self
                 .effect_on(sheet_id)
-                .filter(|effect| !matches!(effect, EffectOnSheet::Sorted(_))),
+                .filter(|_| self.adjusts_range(sheet_id, areas)),
             references,
         };
+        if follower.effect_on_cells.is_none() && !self.moves_lines() {
+            let before = references.iter().flatten();
+            return Ok(ReadByLock {
+                on_own_sheet: before.map(|read| follower.read_in_place(read)).collect(),
+                on_target_sheet: Vec::new(),
+            });
+        }
 
         let followed = if follower.is_touched() {
             follower.read_by_lock(areas)?
@@ -72,7 +120,7 @@ impl MovedCells<'_> {
             MadeBy::ThisPerson | MadeBy::Peer if follower.is_touched() => {
                 Err(MoveRefusal::PartsCellsFromLock)
             }
-            MadeBy::ThisPerson | MadeBy::Undo | MadeBy::Peer => {
+            MadeBy::ThisPerson | MadeBy::Undo | MadeBy::TakingBack | MadeBy::Peer => {
                 let unchanged: Vec<_> = references.iter().flatten().cloned().collect();
                 Ok(ReadByLock {
                     on_own_sheet: unchanged.clone(),
@@ -112,6 +160,45 @@ impl MovedCells<'_> {
         }
     }
 
+    /// The first of these cells that is among those of `after` then, and its place there.
+    pub(crate) fn first_cell_staying(
+        &self,
+        sheet_id: &SheetId,
+        before: Area,
+        after: Area,
+        is_on_target_sheet: bool,
+    ) -> Option<(CellPos, CellPos)> {
+        let mut starts = self
+            .effect_on(sheet_id)
+            .map_or_else(Vec::new, |effect| effect.starts_of_change(Axis::Row));
+        starts.sort_unstable();
+        let first_cells = cut_at(before.lines(Axis::Row), &starts)
+            .into_iter()
+            .map(|rows| before.with_lines(rows).first());
+
+        let mut staying = first_cells.filter_map(|cell| {
+            let followed = self.follow_reference(&SheetArea {
+                sheet_id: sheet_id.clone(),
+                area: Area::new(cell, cell),
+            })?;
+            let place = followed.area.first();
+            let is_there = (followed.sheet_id != *sheet_id) == is_on_target_sheet;
+
+            (is_there && after.contains(place)).then_some((cell, place))
+        });
+        staying.next()
+    }
+
+    /// For the formulas of single cells of a sheet, see [`Follower::formula_from_new_place`].
+    pub(crate) fn follower_on<'m>(&'m self, sheet_id: &'m SheetId) -> Follower<'m> {
+        Follower {
+            moved: self,
+            own_sheet_id: Some(sheet_id),
+            effect_on_cells: self.effect_on(sheet_id),
+            references: &[],
+        }
+    }
+
     /// In Excel, a rule stays under what is pasted on it. If a rule comes along
     /// from another sheet, it takes its cells afterwards.
     fn effect_on_rule(&self, sheet_id: &SheetId, areas: &Areas) -> Option<EffectOnSheet<'_>> {
@@ -126,7 +213,7 @@ impl MovedCells<'_> {
     }
 }
 
-struct Follower<'m> {
+pub(crate) struct Follower<'m> {
     moved: &'m MovedCells<'m>,
     /// `None` for a name.
     own_sheet_id: Option<&'m SheetId>,
@@ -135,6 +222,20 @@ struct Follower<'m> {
 }
 
 impl Follower<'_> {
+    /// What a formula of the cell `from` reads from `to`, its place after the edit.
+    pub(crate) fn formula_from_new_place(
+        &self,
+        from: CellPos,
+        to: CellPos,
+        is_on_target_sheet: bool,
+        references: &[ReferenceFromCell],
+    ) -> Vec<Option<ReferenceFromCell>> {
+        references
+            .iter()
+            .map(|read| self.reference_from_new_place(read, from, to, is_on_target_sheet))
+            .collect()
+    }
+
     fn is_touched(&self) -> bool {
         let mut references = self.references.iter().flatten();
 
@@ -251,7 +352,12 @@ impl Follower<'_> {
             Some(EffectOnSheet::Shift(shift)) => {
                 let after = shift.pieces(piece).first().copied()?;
 
-                let area = with_inserted_after(*shift, piece).unwrap_or(after);
+                let grown = match self.moved.made_by {
+                    MadeBy::ThisPerson | MadeBy::Peer => with_inserted_after(*shift, piece),
+                    // The cells only come back, with the rules that they had.
+                    MadeBy::Undo | MadeBy::TakingBack => None,
+                };
+                let area = grown.unwrap_or(after);
                 Some((false, self.moved.on_the_sheet(area)?))
             }
             Some(EffectOnSheet::CutAway(cut)) => Some(
@@ -304,12 +410,7 @@ impl Follower<'_> {
         let mut target: Option<Vec<ReferenceFromCell>> = None;
 
         for piece in self.pieces_moved_alike(areas)? {
-            let is_replaced = matches!(
-                &self.effect_on_cells,
-                Some(EffectOnSheet::PastedOver(cut)) if cut.target().intersects(piece)
-            );
-            let place = self.place_after(piece).filter(|_| !is_replaced);
-            let Some((is_on_target_sheet, after)) = place else {
+            let Some((is_on_target_sheet, after)) = self.place_after(piece) else {
                 continue;
             };
 
@@ -347,7 +448,7 @@ impl Follower<'_> {
         to: CellPos,
         is_on_target_sheet: bool,
     ) -> Option<ReferenceFromCell> {
-        let after = self.reference_after(reference, from, to)?;
+        let after = self.reference_from_new_place(reference, from, to, is_on_target_sheet)?;
         let distances = |ends: [EndFromCell; 2]| ends.map(EndFromCell::distance);
         if distances(after.rows) != distances(reference.rows)
             || distances(after.columns) != distances(reference.columns)
@@ -355,26 +456,53 @@ impl Follower<'_> {
             return None;
         }
 
-        let own_sheet_id = if is_on_target_sheet {
+        let own_sheet_id = self.own_sheet_after(is_on_target_sheet);
+        let is_on_own_sheet = after.sheet_id.is_none() || after.sheet_id.as_ref() == own_sheet_id;
+
+        (is_on_own_sheet || is_fixed(&after)).then_some(after)
+    }
+
+    const fn own_sheet_after(&self, is_on_target_sheet: bool) -> Option<&SheetId> {
+        if is_on_target_sheet {
             self.moved.target_sheet_id()
         } else {
             self.own_sheet_id
-        };
-        let read_sheet_id = after.sheet_id.as_ref().or(self.own_sheet_id);
-        let is_on_own_sheet = read_sheet_id == own_sheet_id;
-        let is_fixed = [after.rows, after.columns]
-            .into_iter()
-            .flatten()
-            .all(|end| end.distance().is_none());
-        if !is_on_own_sheet && !is_fixed {
-            return None;
         }
+    }
 
-        let named = reference.sheet_id.is_some() || !is_on_own_sheet;
+    /// Like [`Self::reference_after`], when the cell of the formula may go to the target
+    /// sheet: the reference names the sheet that it reads if that is another one.
+    fn reference_from_new_place(
+        &self,
+        reference: &ReferenceFromCell,
+        from: CellPos,
+        to: CellPos,
+        is_on_target_sheet: bool,
+    ) -> Option<ReferenceFromCell> {
+        let after = self.reference_after(reference, from, to)?;
+        let read_sheet_id = after.sheet_id.as_ref().or(self.own_sheet_id);
+        let is_named = reference.sheet_id.is_some()
+            || read_sheet_id != self.own_sheet_after(is_on_target_sheet);
+
         Some(ReferenceFromCell {
-            sheet_id: read_sheet_id.filter(|_| named).cloned(),
+            sheet_id: read_sheet_id.filter(|_| is_named).cloned(),
             ..after
         })
+    }
+
+    /// What the lock of a range reads that stays where it is.
+    fn read_in_place(&self, reference: &ReferenceFromCell) -> ReferenceFromCell {
+        let is_taken = |read: Area| {
+            let effect = self.effect_on(reference);
+            effect.is_some_and(|here| self.moved.takes_whole(&here, read))
+        };
+        let read = reference.seen_from(CellPos::A1).area();
+        let followed = if is_fixed(reference) && read.is_some_and(is_taken) {
+            self.reference_after(reference, CellPos::A1, CellPos::A1)
+        } else {
+            None
+        };
+        followed.unwrap_or_else(|| reference.clone())
     }
 
     /// `None` when the cells it names are gone.
@@ -402,6 +530,12 @@ impl Follower<'_> {
         };
         Some(seen.moved_to(named, after.area).from_cell(to))
     }
+}
+
+/// Whether it names the same cells from everywhere.
+fn is_fixed(reference: &ReferenceFromCell) -> bool {
+    let mut ends = reference.rows.into_iter().chain(reference.columns);
+    ends.all(|end| end.distance().is_none())
 }
 
 /// `starts` are in order.

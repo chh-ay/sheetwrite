@@ -74,6 +74,7 @@ import type { MoveCellsOperation } from "./store/move-cells.js";
 import { shownObject } from "./store/object-lists.js";
 import { normalizedRange, rangesIntersect } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
+import type { UnreadCells } from "./store/unread-cells.js";
 import { awaitingFormulaRestores, spanFormulaRestores } from "./tab-edit-formulas.js";
 import {
   type GridTransactionAdmissionDecision,
@@ -192,6 +193,8 @@ export class DocumentController {
 
     const capture_replay = takeTransactionReplayRollbackRequest(operations);
     const inverses = capture_replay ? this.inverses("rollback") : undefined;
+    const unsaved = capture_replay ? storeEngine(this.options.store)?.unsaved : undefined;
+    unsaved?.beginReplay();
     let outcome: ApplyTransactionResult;
     try {
       const transaction = withAdmittedTransactionResources({ patches }, admitted);
@@ -206,10 +209,12 @@ export class DocumentController {
       );
     } catch (error) {
       inverses?.dispose();
+      unsaved?.endReplay(false);
       throw error;
     }
 
     if (outcome.status === "applied" && inverses) {
+      let is_taken_back = false;
       const inverse = inverses.take(outcome.transaction.patches);
       const moves = this.history_moves(
         outcome.transaction.patches,
@@ -223,11 +228,16 @@ export class DocumentController {
         rollback: () => {
           if (!inverse) throw new Error("A replayed transaction has no inverse");
           this.rollback_replay(inverse);
+          is_taken_back = true;
         },
-        dispose: () => disposeParts(inverse?.action ?? []),
+        dispose: () => {
+          disposeParts(inverse?.action ?? []);
+          unsaved?.endReplay(is_taken_back);
+        },
       });
     } else {
       inverses?.dispose();
+      unsaved?.endReplay(false);
       // A replay rebases history in its `commit` callback, once every stored
       // record has applied. Any other applied transaction rebases it now.
       if (outcome.status === "applied") {
@@ -302,7 +312,9 @@ export class DocumentController {
 
     if (this.applying_history) {
       // After others wrote, only what this step replaces now leads back to the same document.
-      const replaced = this.applying_history.step.othersWrote ? this.inverses("undo") : undefined;
+      const replaces_more =
+        this.applying_history.step.othersWrote || slop_takes_table_columns(patches);
+      const replaced = replaces_more ? this.inverses("undo") : undefined;
       let outcome: ApplyTransactionResult;
 
       try {
@@ -318,7 +330,7 @@ export class DocumentController {
 
       const opposite = outcome.status === "applied" && replaced?.take(outcome.transaction.patches);
       if (!opposite) replaced?.dispose();
-      else if (opposite.unread.length > 0) disposeParts(opposite.action);
+      else if (!opposite.unread.isEmpty) disposeParts(opposite.action);
       else this.applying_history.way_back = opposite.action;
 
       return outcome;
@@ -360,7 +372,7 @@ export class DocumentController {
 
     // Earlier steps need this one undone first, which a missing inverse or a deleted sheet with
     // unread cells prevents.
-    if (!taken || !grown.inverse || taken.unread.length > 0) {
+    if (!taken || !grown.inverse || !taken.unread.isEmpty) {
       disposeParts(taken?.action ?? []);
       disposeParts(grown.inverse ?? []);
       this.history.clear();
@@ -515,7 +527,7 @@ export class DocumentController {
   rollBack(
     inverses: TransactionInverses,
     applied: readonly DocumentOp[],
-    apply: (patches: DocumentOp[], unread: readonly Range[]) => void,
+    apply: (patches: DocumentOp[], unread: UnreadCells) => void,
   ): void {
     const inverse = inverses.take(applied);
     if (!inverse) throw new Error("A refused transaction has no inverse");
@@ -597,12 +609,13 @@ export class DocumentController {
       const fitted = this.fit_history_patches(patches, preparation);
       // Rollback is not a new local edit. It must bypass sync admission and
       // dirty-capacity checks, including while the pending queue is hydrating.
+      const options: InverseApplicationOptions = { source: "remote", unread };
       const outcome = this.options.store.applyTransaction(
         withAdmittedTransactionResources({ patches: fitted.patches }, fitted.admitted),
-        { source: "remote" },
+        options,
       );
       if (outcome.status !== "applied") throw new Error("Durable replay rollback failed");
-      storeEngine(this.options.store)?.forgetCells(unread);
+      if (storeEngine(this.options.store)) unread.requireNamed();
     } finally {
       preparation.dispose();
     }
@@ -1640,6 +1653,12 @@ function under_table({ autoFilter: auto_filter, tables }: Sheet): boolean {
     auto_filter !== undefined &&
     (tables ?? []).some(({ range }) => rangesIntersect(range, auto_filter.range))
   );
+}
+
+// Really wanted: the redo of `Workbook`, which puts a table back instead of making its columns
+// again. Made again, they get new ids, and the edits redone after that don't find them.
+function slop_takes_table_columns(undone: readonly DocumentOp[]): boolean {
+  return undone.some(({ op }) => op === "removeColumns");
 }
 
 function previous_column_patch(column: Column, changed: Partial<Column>): Partial<Column> {

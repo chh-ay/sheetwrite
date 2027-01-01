@@ -3,10 +3,12 @@
 use sheetwrite_base::{Area, CellPos};
 
 use super::moved_formulas::rule_written_for;
+use super::without_cells::{without_cells, WithoutCells};
 use super::Document;
 use crate::areas::Areas;
 use crate::formula::FormulaReferences;
 use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
@@ -54,11 +56,13 @@ impl Document {
         formulas: &dyn FormulaReferences,
     ) -> Result<(), ObjectRefusal> {
         let rule = self.object_after(changes, &key);
-        let after = rule.map_or(Ok(None), |before| {
-            without_cells(before, taken, &key, formulas)
+        let after = rule.map_or(Ok(WithoutCells::Same), |before| {
+            without_cells(before, taken.as_slice(), &key, formulas)
         })?;
-        if let Some(rest) = after {
-            changes.insert(key, rest.on_own_cells.map(SharedObject::from));
+        match after {
+            WithoutCells::Same => {}
+            WithoutCells::Smaller(rest) => changes.insert(key, Some(SharedObject::from(rest))),
+            WithoutCells::Gone => changes.insert(key, None),
         }
 
         Ok(())
@@ -70,13 +74,19 @@ impl Document {
     pub(super) fn join_equal_rules(
         &self,
         changes: &mut ObjectChanges,
+        made_by: MadeBy,
         formulas: &dyn FormulaReferences,
     ) {
-        for object_type in [ObjectType::ValidationRule, ObjectType::ConditionalFormat] {
-            let scopes: Vec<_> = changes.scopes(object_type).into_iter().cloned().collect();
-            for scope in scopes {
-                self.join_equal_rules_on(changes, &scope, object_type, formulas);
-            }
+        let changed_rules = changes
+            .iter()
+            .filter(|(_, object)| object.is_some_and(|rule| rule.rule_areas().is_some()));
+        let mut lists: Vec<_> = changed_rules
+            .map(|(key, _)| (key.scope.clone(), key.object_type))
+            .collect();
+        lists.dedup();
+
+        for (scope, object_type) in lists {
+            self.join_equal_rules_on(changes, &scope, object_type, made_by, formulas);
         }
     }
 
@@ -85,6 +95,7 @@ impl Document {
         changes: &mut ObjectChanges,
         scope: &ObjectScope,
         object_type: ObjectType,
+        made_by: MadeBy,
         formulas: &dyn FormulaReferences,
     ) {
         let rules: Vec<_> = self
@@ -109,13 +120,25 @@ impl Document {
             .filter_map(|position| rules.get(position))
         {
             match first.filter(|equal| equal.text == rule.text) {
-                Some(equal) => self.join(changes, &equal.key, &rule.key, formulas),
+                Some(equal) if self.may_join(changes, [&equal.key, &rule.key], made_by) => {
+                    self.join(changes, &equal.key, &rule.key, formulas);
+                }
+                Some(_) => {}
                 None => first = Some(rule),
             }
         }
     }
 
-    /// Does nothing when neither rule changed, or when both are on one cell.
+    /// Whoever goes back writes the rules as they were, so none of those may have the cells of
+    /// another one. A piece that splits off on the way was joined by the edit, too.
+    fn may_join(&self, changes: &ObjectChanges, keys: [&ObjectKey; 2], made_by: MadeBy) -> bool {
+        keys.into_iter().any(|key| match made_by {
+            MadeBy::ThisPerson | MadeBy::Peer => changes.get(key).is_some(),
+            MadeBy::Undo | MadeBy::TakingBack => self.objects.object(key).is_none(),
+        })
+    }
+
+    /// Does nothing when both are on one cell.
     fn join(
         &self,
         changes: &mut ObjectChanges,
@@ -123,10 +146,6 @@ impl Document {
         other_key: &ObjectKey,
         formulas: &dyn FormulaReferences,
     ) {
-        if changes.get(key).is_none() && changes.get(other_key).is_none() {
-            return;
-        }
-
         let rules = self
             .object_after(changes, key)
             .zip(self.object_after(changes, other_key));
@@ -164,41 +183,6 @@ impl Document {
 
         keys
     }
-}
-
-struct WithoutCells {
-    /// `None` when all its cells were taken.
-    on_own_cells: Option<DocumentObject>,
-}
-
-/// `None` when the rule has none of the cells.
-fn without_cells(
-    rule: &DocumentObject,
-    taken: &Areas,
-    key: &ObjectKey,
-    formulas: &dyn FormulaReferences,
-) -> Result<Option<WithoutCells>, ObjectRefusal> {
-    let Some(areas) = rule.rule_areas().filter(|own| own.meet(taken)) else {
-        return Ok(None);
-    };
-
-    let mut cells = taken.as_slice().iter();
-    let left = cells.try_fold(areas.clone(), |rest, taken_area| {
-        rest.replaced(|area| area.without(*taken_area))
-    });
-
-    let on_own_cells = match left {
-        None => None,
-        Some(rest) if rest.are_too_many() => {
-            return Err(ObjectRefusal::TooManyAreas(key.clone()));
-        }
-        Some(rest) => {
-            let written = rule_written_for(rule, rest, formulas);
-            Some(written.ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?)
-        }
-    };
-
-    Ok(Some(WithoutCells { on_own_cells }))
 }
 
 /// The same text for two rules that differ only in id and cells: both are

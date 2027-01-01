@@ -758,10 +758,14 @@ pub(super) fn repeated_sum(sum: f64, number: f64, times: usize) -> f64 {
     (0..times).fold(sum, |added, _| added + number)
 }
 
+/// How many cells of a column are folded before the kinds are checked.
+const FOLD_BLOCK: usize = 1_024;
+
 /// A running fold for [`ReductionKind`], fed one value at a time. It mirrors
 /// the accumulator path's error order and empty-input results, so a streamed
 /// range and a materialized one answer the same. It keeps no values, so it
 /// has no cell limit: like Excel, `SUM(A:Z)` reads a full-height sheet.
+#[derive(Clone, Copy)]
 pub(super) struct ReductionFold {
     kind: ReductionKind,
     count: u64,
@@ -882,23 +886,35 @@ impl ReductionFold {
         kinds: &[u8],
         payloads: &[u64],
     ) -> Option<Result<(), FormulaError>> {
-        let folded = self.fold_number_column(kinds, payloads)?;
+        // In blocks, so that a formula at the top of a long column costs each of its
+        // readers one block, and not the whole column.
+        let before = *self;
+        for (kinds, payloads) in kinds.chunks(FOLD_BLOCK).zip(payloads.chunks(FOLD_BLOCK)) {
+            match self.fold_number_column(kinds, payloads) {
+                Some(Ok(())) => {}
+                Some(Err(error)) => return Some(Err(error)),
+                None => {
+                    *self = before;
+                    return None;
+                }
+            }
+        }
         let last_number = kinds.iter().rposition(|&kind| kind == KIND_NUMBER);
         if let Some(&payload) = last_number.and_then(|last| payloads.get(last)) {
             self.last = payload_num(payload);
         }
-        Some(folded)
+        Some(Ok(()))
     }
 
-    /// The loops of [`Self::push_number_column`], an empty cell adding
+    /// The loops of [`Self::push_number_column`] for one block, an empty cell adding
     /// nothing. The running sum stays one accumulator, so it adds in the same
     /// order and rounds the same. Out of line, so that nothing its caller
     /// still needs takes a register from the loops.
     ///
-    /// The column is read once, with one loop per reduction that keeps only
+    /// The block is read once, with one loop per reduction that keeps only
     /// what its result needs. A cell of another kind or a non-finite number is
     /// noted in a flag, not by leaving the loop, and nothing is kept until the
-    /// whole column has been read. JavaScriptCore on Apple Silicon runs a
+    /// whole block has been read. JavaScriptCore on Apple Silicon runs a
     /// separate pass over the kinds, a branch out of the loop, or a `min` and
     /// `max` per cell markedly slower than this shape.
     #[expect(

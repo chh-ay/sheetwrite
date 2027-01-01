@@ -14,8 +14,7 @@ import {
   fontFor,
 } from "./canvas-paint.js";
 import type { CellCommand } from "./cell-commands.js";
-import { entryStyle, entryText, type OpenedCell, typedEntry } from "./cell-entry.js";
-import { cellEditText } from "./cell-input.js";
+import { entryStyle, entryText, type OpenedCell, openedCell, typedEntry } from "./cell-entry.js";
 import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
 import type { CustomList } from "./custom-lists.js";
@@ -49,6 +48,7 @@ import { numberFormatForm } from "./number-texts.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
+import type { RefusedEdit } from "./refused-edit.js";
 import { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, resizeTargetAt } from "./resize.js";
 import type { RowSelection } from "./row-selection.js";
 import type { AnchorCell, CellRef, SelectionModel, SelRect } from "./selection.js";
@@ -282,6 +282,7 @@ export interface InteractionDependencies {
   pasteSpecial: () => void;
   commit: (patches: DocumentOp[], reason: CommitReason) => ApplyTransactionResult;
   refuseUnloaded: (cells: UnloadedCells) => void;
+  refusedEdit: RefusedEdit;
   onEditStart: () => void;
   /** Ends the cut that waits for a paste; returns whether there was one. */
   cancelCut: () => boolean;
@@ -313,6 +314,8 @@ export class InteractionSessions {
   private point_anchor: CellRef | null = null;
   private point_end: CellRef | null = null;
   private editing_address: Readonly<CellAddress> | null = null;
+  /** F2 on the active cell was refused, as it was loading; `told`: he knows that it's here now. */
+  private refusal: "loading" | "told" | null = null;
   private active_editor:
     | EditController
     | ValidationEditor
@@ -581,21 +584,13 @@ export class InteractionSessions {
     }
     const custom = this.custom_editor;
     if (custom !== null && this.active_editor === custom) {
-      const cell = this.deps.store.getCell(address);
-      const formula =
-        this.deps.loadable?.getFormula(address) ?? this.deps.store.getFormula(address);
+      const held = openedCell(this.deps.store, address, column.numberLocale);
+      if (held === null) return;
       custom.update({
         viewAddress: { sheet: address.sheet, row: view_row, col: address.col },
         column,
-        value: cell.resolved,
-        text:
-          formula ??
-          cell.error ??
-          cellEditText(
-            cell.resolved,
-            shownLook(this.deps.store, address).numberFormat,
-            column.numberLocale,
-          ),
+        value: this.deps.store.getCell(address).resolved,
+        text: held.text,
         label: this.editor_label(view_row, address.col),
       });
     }
@@ -997,6 +992,11 @@ export class InteractionSessions {
     else this.detach_drag();
   }
 
+  /** The cell whose text is being edited. */
+  get editedCell(): Readonly<CellAddress> | null {
+    return this.editing_address;
+  }
+
   /**
    * Open the cell editor on `row`, `col`. With `focus` false it opens as the
    * cell's view of a draft another edit surface types (see `setEditText`).
@@ -1014,10 +1014,13 @@ export class InteractionSessions {
     this.start_edit(row, col, { list: filter });
   }
 
+  /** Another cell is active, or Escape was pressed: the next key is a new entry again. */
+  forgetRefusal(): void {
+    this.refusal = null;
+  }
+
   private start_edit(row: number, col: number, request: EditRequest): void {
     const { initial, selectAll: select_all = false, focus = true, list } = request;
-    if (this.deps.readOnly()) return;
-
     const edit_cell = this.deps.anchorCell(row, col);
     const sheet = this.deps.sheet();
     const column = sheet.columns[edit_cell.col];
@@ -1029,17 +1032,29 @@ export class InteractionSessions {
       col: edit_cell.col,
     };
 
+    const held = openedCell(this.deps.store, data_addr, column.numberLocale);
+    // A new entry may replace a cell that is still loading; F2 would begin without its content.
+    // The keys after a refused F2 were meant for that content, so they are refused as well,
+    // also when it has arrived.
+    const is_entry = initial !== undefined || list !== undefined;
+    const is_read_only = this.deps.readOnly();
+    if (is_entry ? focus && this.refusal !== null : held === null) {
+      const is_told = is_read_only || this.refusal === "told";
+      if (!is_told) this.deps.refusedEdit.refuseLoading(data_addr, held !== null);
+      this.refusal = held === null ? "loading" : "told";
+      return;
+    }
+    if (is_read_only) return;
+    this.refusal = null;
+
     const formula = this.deps.store.getFormula(data_addr);
-    const cell = this.deps.store.getCell(data_addr);
-    const current = cell.resolved;
+    const current = held === null ? null : this.deps.store.getCell(data_addr).resolved;
     const look = shownLook(this.deps.store, data_addr);
     const { numberFormat: number_format } = look;
-    const text =
-      initial ?? formula ?? cell.error ?? cellEditText(current, number_format, column.numberLocale);
+    const text = initial ?? held?.text ?? "";
 
     // A typed character opens the editor with a new entry.
-    const opened: OpenedCell | undefined =
-      initial === undefined ? { text, content: formula ?? cell.error ?? current } : undefined;
+    const opened = initial === undefined ? (held ?? undefined) : undefined;
 
     const validation_rule = sheet.validationRules?.find(
       (rule) =>
@@ -2417,6 +2432,7 @@ export class InteractionSessions {
         break;
 
       case "Escape":
+        this.forgetRefusal();
         // Esc ends a fill-handle drag without filling, and a cut's moving
         // border, as in Excel.
         if (this.fill_target !== null) {

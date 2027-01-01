@@ -19,33 +19,6 @@ impl CellStore {
             .change_objects_made_by(changes, edit_made_by(made_by_peer))
     }
 
-    /// Adds the notes of a sheet that is opened, with ids that count up from
-    /// `start`. `cells` holds the row and column of each, `texts` is a JSON list,
-    /// and `shown` holds the positions of those that are always shown, in order.
-    /// Returns `false`, adding none, when one can't be there.
-    #[wasm_bindgen(js_name = openNotes)]
-    pub fn open_notes(
-        &mut self,
-        sheet: u32,
-        start: u32,
-        cells: &[u32],
-        texts: &str,
-        shown: &[u32],
-    ) -> bool {
-        self.0
-            .store_for_old_calls()
-            .open_notes(sheet, start, cells, texts, shown)
-    }
-
-    /// `openNotes` for merges. `areas` holds the first row and column and the last
-    /// row and column of each.
-    #[wasm_bindgen(js_name = openMerges)]
-    pub fn open_merges(&mut self, sheet: u32, start: u32, areas: &[u32]) -> bool {
-        self.0
-            .store_for_old_calls()
-            .open_merges(sheet, start, areas)
-    }
-
     /// The objects of one type on a sheet as a JSON list; `undefined` for a type
     /// or a sheet that doesn't exist.
     #[wasm_bindgen(js_name = sheetObjects)]
@@ -72,11 +45,12 @@ impl CellStore {
             .set_frozen_lines(sheet, rows, columns);
     }
 
-    /// What the last edit that moved cells did, as `changeObjects` answers, with
-    /// `afterMovingBack`; `undefined` when it touched no object.
-    #[wasm_bindgen(js_name = takeMovedObjects)]
-    pub fn take_moved_objects(&mut self) -> Option<String> {
-        self.0.store_for_old_calls().take_moved_objects()
+    /// What the last edit or load did to objects without being asked, as
+    /// `changeObjects` answers, with `afterMovingBack` and `problems`; `undefined`
+    /// when it touched no object.
+    #[wasm_bindgen(js_name = takeSideEffects)]
+    pub fn take_side_effects(&mut self) -> Option<String> {
+        self.0.store_for_old_calls().take_side_effects()
     }
 }
 
@@ -87,13 +61,4 @@ impl CellStore {
 #[must_use]
 pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
     sheetwrite_engine::object_changes_after_edit(changes, sheet_id, edit)
-}
-
-/// Which merges of a sheet go because they are on a table, by their positions, for a
-/// file that is checked before it is opened. An area is its first row and column and its
-/// last row and column. `undefined` when one can't be there.
-#[wasm_bindgen(js_name = mergesOnTables)]
-#[must_use]
-pub fn merges_on_tables(tables: &[u32], merges: &[u32]) -> Option<Vec<u32>> {
-    sheetwrite_document::positions_of_merges_on_tables(tables, merges)
 }

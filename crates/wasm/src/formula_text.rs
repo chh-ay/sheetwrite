@@ -17,7 +17,7 @@ pub fn check_dax_syntax(
     #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")]
     text: &str,
 ) -> Option<bool> {
-    sheetwrite_engine::check_dax_syntax(text)
+    sheetwrite_engine::check_dax_syntax(text).map(|checked| checked.is_ok())
 }
 
 /// Renames a table, a column or a measure in a DAX formula, as Excel
@@ -177,11 +177,13 @@ pub fn rename_structured_reference(
         param_description = "Table whose references change; empty, with a `column`, means references without a table name."
     )]
     table: &str,
-    #[wasm_bindgen(param_description = "Column to rename; empty renames the table itself.")]
-    column: &str,
-    #[wasm_bindgen(param_description = "The new table or column name.")] to: &str,
+    #[wasm_bindgen(
+        param_description = "Columns to rename, all at once; an empty one is the table itself."
+    )]
+    before: Vec<String>,
+    #[wasm_bindgen(param_description = "The new name of each.")] after: Vec<String>,
 ) -> String {
-    sheetwrite_engine::rename_structured_reference(source, table, column, to)
+    sheetwrite_engine::rename_structured_reference(source, table, &before, &after)
 }
 
 /// Write the new name of a renamed sheet in each reference and qualified name

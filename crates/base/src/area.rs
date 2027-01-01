@@ -65,6 +65,17 @@ pub struct Area {
 }
 
 impl Area {
+    /// Row by row, from left to right.
+    pub fn cells(self) -> impl Iterator<Item = CellPos> {
+        let columns = self.first.col.index()..=self.last.col.index();
+        let rows = self.first.row.index()..=self.last.row.index();
+
+        rows.filter_map(Row::new).flat_map(move |row| {
+            let in_row = columns.clone().filter_map(Col::new);
+            in_row.map(move |column| CellPos { row, col: column })
+        })
+    }
+
     /// The rectangle between two opposite corners, in any order.
     #[must_use]
     pub const fn new(corner: CellPos, opposite: CellPos) -> Self {
@@ -148,6 +159,21 @@ impl Area {
             .lines(Axis::Column)
             .intersection(other.lines(Axis::Column))?;
         Some(self.with_lines(rows).with_lines(columns))
+    }
+
+    /// The smallest area with all cells of both.
+    #[must_use]
+    pub fn around(self, other: Self) -> Self {
+        Self {
+            first: CellPos {
+                row: self.first.row.min(other.first.row),
+                col: self.first.col.min(other.first.col),
+            },
+            last: CellPos {
+                row: self.last.row.max(other.last.row),
+                col: self.last.col.max(other.last.col),
+            },
+        }
     }
 
     /// Up to four areas that together hold the cells outside `hole`.

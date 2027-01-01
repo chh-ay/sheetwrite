@@ -1,0 +1,192 @@
+import type { Edit } from "#workbook/edit";
+import { Engine, type GridReader, type NumbersToShorten } from "#workbook/engine";
+import type { Sheet } from "#workbook/sheet";
+import type { EditOptions, EditResult } from "#workbook/types";
+
+/** What stood in a cell may stand in another one afterwards. */
+const MOVES_CELLS: Readonly<Record<Edit["action"], boolean>> = {
+  enterText: false,
+  writeCells: false,
+  clearCells: false,
+  setCellStyle: false,
+  insertCells: true,
+  sortRows: true,
+};
+
+/** As many as Rust keeps. */
+const UNDO_STEPS_MAX = 200;
+
+export interface PlannedEdit {
+  readonly edits: readonly Edit[];
+  readonly options: EditOptions;
+  readonly blocks: Uint8Array[];
+}
+
+export async function openWorkbook(content: {
+  readonly sheets: readonly Omit<Sheet, "id">[];
+}): Promise<Workbook> {
+  const engine = await Engine.start();
+  const sheets = content.sheets.map((sheet, index) => ({ ...sheet, id: `sheet-${index + 1}` }));
+  for (const sheet of sheets) engine.addSheet(sheet);
+  return new Workbook(engine, sheets);
+}
+
+export class Workbook {
+  readonly #engine: Engine;
+  readonly #listeners = new Set<() => void>();
+  #lastTurn: Promise<unknown> = Promise.resolve();
+  #isClosed = false;
+  #revision: number;
+  #lastMoveRevision: number;
+  /** For each edit that can be undone or redone, whether it moves cells. Rust will tell it. */
+  #undoable: boolean[] = [];
+  #redoable: boolean[] = [];
+
+  constructor(
+    engine: Engine,
+    readonly sheets: readonly Sheet[],
+  ) {
+    this.#engine = engine;
+    this.#revision = engine.revision;
+    this.#lastMoveRevision = this.#revision;
+  }
+
+  sheetWithId(sheetId: string): Sheet {
+    const sheet = this.sheets.find(({ id }) => id === sheetId);
+    if (!sheet) throw new Error(`There is no sheet ${sheetId}.`);
+    return sheet;
+  }
+
+  /** Counts the changes. Whoever keeps a cell for later keeps this number with it. */
+  get revision(): number {
+    return this.#revision;
+  }
+
+  /** Until Rust gives back moved places, this tells whether cells can have moved at all. */
+  keepsPlacesSince(revision: number): boolean {
+    return revision >= this.#lastMoveRevision;
+  }
+
+  /** `blocks` are what `packCellBlock` made, for edits that name one. */
+  edit(
+    edits: readonly Edit[],
+    options: EditOptions = {},
+    blocks: Uint8Array[] = [],
+  ): Promise<EditResult> {
+    return this.editInTurn(() => ({ edits, options, blocks }));
+  }
+
+  /**
+   * Edits of cells that were chosen at `revision`. The engine refuses them if the cells have moved
+   * since. `edits` is called when their turn has come.
+   */
+  editPlaces(
+    revision: number,
+    edits: () => readonly Edit[],
+    options: EditOptions = {},
+    blocks: Uint8Array[] = [],
+  ): Promise<EditResult> {
+    return this.editInTurn(() => ({
+      edits: edits(),
+      options: this.keepsPlacesSince(revision)
+        ? options
+        : { ...options, expectedLocalRevision: revision },
+      blocks,
+    }));
+  }
+
+  /** Asks for the edit only when its turn comes, because the workbook may have changed until then. */
+  protected editInTurn(plan: () => PlannedEdit): Promise<EditResult> {
+    return this.#inTurn(() => {
+      const { edits, options, blocks } = plan();
+      const result = this.#engine.edit(edits, options, blocks);
+      const movesCells = edits.some(({ action }) => MOVES_CELLS[action]);
+      if (result.status === "changed") {
+        // With one of these, Rust makes no undo step for it. What isn't listed counts as a move.
+        const hasOwnStep = options.completes === undefined && options.permissions === undefined;
+        if (hasOwnStep) this.#undoable.push(movesCells);
+        else this.#undoable = [];
+        if (this.#undoable.length > UNDO_STEPS_MAX) this.#undoable.shift();
+        this.#redoable = [];
+      }
+      this.#announce(result, movesCells);
+      return result;
+    });
+  }
+
+  undo(): Promise<EditResult> {
+    return this.#inTurn(() => this.#step(this.#engine.undo(), this.#undoable, this.#redoable));
+  }
+
+  redo(): Promise<EditResult> {
+    return this.#inTurn(() => this.#step(this.#engine.redo(), this.#redoable, this.#undoable));
+  }
+
+  #step(result: EditResult, from: boolean[], to: boolean[]): EditResult {
+    if (result.status === "changed") {
+      // An edit from before this workbook was opened may have moved cells.
+      const movesCells = from.pop() ?? true;
+      to.push(movesCells);
+      this.#announce(result, movesCells);
+    }
+    return result;
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  openReader(): GridReader {
+    return this.#engine.openReader();
+  }
+
+  /** The reader of a closed workbook has gone with its engine. */
+  closeReader(reader: GridReader): void {
+    if (this.#isClosed) return;
+    // The engine can have stopped while it used the reader, and the grid still has to let go of it.
+    try {
+      reader.free();
+    } catch (error) {
+      reportError(error);
+    }
+  }
+
+  /** What is in sight, at once, also where a value isn't there yet. */
+  view(reader: GridReader, sheetId: string, parts: Uint32Array): Uint8Array {
+    return this.#engine.view(reader, sheetId, parts);
+  }
+
+  /** For General numbers that are wider than their cells. */
+  shortenNumbers(asked: NumbersToShorten): string[] {
+    return this.#engine.shortenNumbers(asked);
+  }
+
+  async close(): Promise<void> {
+    await this.#inTurn(() => {
+      this.#isClosed = true;
+      this.#engine.close();
+    });
+  }
+
+  #inTurn<Answer>(call: () => Answer): Promise<Answer> {
+    const turn = this.#lastTurn.then(call);
+    this.#lastTurn = turn.catch(() => undefined);
+    return turn;
+  }
+
+  #announce({ status, localRevision }: EditResult, movesCells: boolean): void {
+    if (status !== "changed") return;
+
+    this.#revision = localRevision;
+    if (movesCells) this.#lastMoveRevision = localRevision;
+    for (const listener of this.#listeners) {
+      // The edit is made, so a listener that throws must not look like a refusal to its caller.
+      try {
+        listener();
+      } catch (error) {
+        reportError(error);
+      }
+    }
+  }
+}

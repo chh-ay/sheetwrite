@@ -3,14 +3,16 @@
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, CellBlock, Change,
-    ChangeRefusal, ChangedCells, Direction, Edit, EditOptions, EditResult, OthersChange,
-    Permissions, Problem, SheetArea, StepAfter, Undo, UndoList, UndoOptions, UndoStep,
+    apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, steps_lost,
+    AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions,
+    EditResult, EditStatus, NewIds, OthersChange, Permissions, Problem, SheetArea, StepAfter,
+    TablesAround, Undo, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
+use crate::store::view::{View, ViewMemory, ViewedPart};
 use crate::store::CellStore;
 use steps::{Finished, StepPlace, Steps};
 
@@ -22,16 +24,18 @@ pub struct Workbook {
     /// Those of the person or the program that uses it.
     permissions: Permissions,
     numbers: NumberFormatter,
+    new_ids: NewIds,
     steps: Steps,
 }
 
 impl Workbook {
     #[must_use]
-    pub fn new(store: CellStore) -> Self {
+    pub fn new(store: CellStore, new_ids: NewIds) -> Self {
         Self {
             store,
             permissions: Permissions::default(),
             numbers: NumberFormatter::default(),
+            new_ids,
             steps: Steps::default(),
         }
     }
@@ -78,13 +82,18 @@ impl Workbook {
             return EditResult::unchanged(self.store.local_revision());
         }
         let completed = options.completes.map(|first| self.steps.place_of(first));
+        let tables_before = self.store.saved_tables();
 
-        let (mut result, made) = self.open(WholeEdit::New, |workbook| {
-            apply_edits(edits, workbook, options)
-        });
+        let (mut result, made) = self.open(
+            |new_ids| WholeEdit::New(new_ids),
+            |workbook| apply_edits(edits, workbook, options),
+        );
         if let Some(MadeEdit { changes, undo_list }) = made {
             see(&changes.undo);
-            let step = UndoStep::new(changes.undo, result.local_revision);
+            let step = UndoStep::new(changes.undo, result.local_revision).between(TablesAround {
+                before: tables_before,
+                after: self.store.saved_tables(),
+            });
             let finished = match (undo_list, completed) {
                 (UndoList::Added, None) => Finished::NewStep(step),
                 (UndoList::Added, Some(StepPlace::Newest)) => Finished::RestOfNewest(step),
@@ -111,9 +120,10 @@ impl Workbook {
             return EditResult::unchanged(self.store.local_revision());
         }
 
-        self.open(WholeEdit::New, |workbook| {
-            check_edits(edits, workbook, options)
-        })
+        self.open(
+            |new_ids| WholeEdit::New(new_ids),
+            |workbook| check_edits(edits, workbook, options),
+        )
         .0
     }
 
@@ -145,26 +155,56 @@ impl Workbook {
         let Some(step) = self.steps.take(direction) else {
             return EditResult::unchanged(self.store.local_revision());
         };
+        let tables_before = self.store.saved_tables();
 
-        let ((mut result, after), made) = self.open(WholeEdit::MadeBefore, |workbook| {
-            apply_undo(&step, workbook, options)
-        });
+        let ((mut result, after), made) = self.open(
+            |_| WholeEdit::MadeBefore,
+            |workbook| apply_undo(&step, workbook, options),
+        );
         let stays = match after {
             StepAfter::Kept => {
                 self.steps.put(direction, step);
                 return result;
             }
+            StepAfter::Dropped
+                if direction == Direction::Redo && result.status == EditStatus::Refused =>
+            {
+                if self.steps.forget_redos() {
+                    result.problems.push(later_redos_gone());
+                }
+                return result;
+            }
             StepAfter::Dropped => step.what_stays(),
-            StepAfter::Made { left_out } if left_out.is_empty() => Vec::new(),
-            StepAfter::Made { left_out } => vec![OthersChange::cells(left_out)],
+            StepAfter::Made { left_out } => {
+                let stays = [OthersChange::cells(left_out), step.moved_by_others()];
+                stays.into_iter().filter(|own| !own.is_empty()).collect()
+            }
         };
-        if let Some(MadeEdit { changes, .. }) = made {
-            let back = match direction {
-                Direction::Undo => Direction::Redo,
-                Direction::Redo => Direction::Undo,
+        // What wrote only what was there already is nothing to do again.
+        let changed = made.filter(|own| {
+            result.status != EditStatus::Unchanged
+                && !(step.has_met_others() && self.store.is_already(&own.changes.undo))
+        });
+        if changed.is_none() && result.status == EditStatus::Changed {
+            result.status = EditStatus::Unchanged;
+            result.written_cells.clear();
+            if result.problems.is_empty() {
+                result.problems.push(nothing_left_to_undo().as_warning());
+            }
+        }
+        if let Some(MadeEdit { changes, .. }) = changed {
+            let (back, step_back) = match direction {
+                Direction::Undo => (Direction::Redo, step.redo(changes.undo)),
+                Direction::Redo => (
+                    Direction::Undo,
+                    UndoStep::new(changes.undo, step.revision()),
+                ),
             };
-            let step_back = UndoStep::new(changes.undo, step.revision());
-            self.steps.put(back, step_back);
+            let tables = TablesAround {
+                before: tables_before,
+                after: self.store.saved_tables(),
+            };
+            self.steps.put(back, step_back.between(tables));
         }
         let formulas = self.store.object_formulas();
         let lost = self.steps.go_past_rest(direction, stays, &formulas);
@@ -201,23 +241,42 @@ impl Workbook {
 
     fn open<T>(
         &mut self,
-        whole: WholeEdit,
+        whole: impl FnOnce(&NewIds) -> WholeEdit<'_>,
         then: impl FnOnce(OpenWorkbook<'_>) -> T,
     ) -> (T, Option<MadeEdit>) {
         let numbers = &self.numbers;
-        let read_typing = |text: &str, cell_format: Option<&str>, locale: &str| {
-            numbers.typed_input(text, cell_format, locale)
-        };
+        let read_typing = |locale: &str| numbers.text_reader(locale).boxed();
 
         let mut made = None;
         let answer = then(OpenWorkbook::new(
-            &mut self.store,
-            whole,
+            self.store.changes_in_steps(whole(&self.new_ids)),
             &self.permissions,
+            &self.new_ids,
             &read_typing,
             &mut made,
         ));
         (answer, made)
+    }
+
+    /// What somebody sees in each of these parts, such as the panes of a grid. A calculation
+    /// doesn't say yet which cells are unfinished: a cell that waits says so itself, and the
+    /// whole answer will once formulas know what they wait for.
+    ///
+    /// # Errors
+    ///
+    /// A sheet that doesn't exist, or too many cells.
+    pub fn view(
+        &self,
+        parts: &[ViewedPart],
+        memory: &mut ViewMemory,
+    ) -> Result<Vec<View<'_>>, Problem> {
+        self.store.view(parts, self.numbers.locales(), memory)
+    }
+
+    /// Counts the changes made here. An edit can name the one it was planned for.
+    #[must_use]
+    pub const fn local_revision(&self) -> u32 {
+        self.store.local_revision()
     }
 
     #[must_use]

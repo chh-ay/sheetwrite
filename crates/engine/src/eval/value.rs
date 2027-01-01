@@ -142,8 +142,8 @@ pub(crate) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaErro
 }
 
 /// Whether two texts differ at most in case, which is all that an exact MATCH,
-/// VLOOKUP and HLOOKUP and a pivot's groups forgive: `=` also calls "straße"
-/// and "strasse" equal, and these don't.
+/// VLOOKUP and HLOOKUP forgive: `=` also calls "straße" and "strasse" equal,
+/// and these don't.
 pub(crate) fn differ_only_in_case(left: &str, right: &str) -> bool {
     for (left_byte, right_byte) in left.bytes().zip(right.bytes()) {
         if !left_byte.is_ascii() || !right_byte.is_ascii() {
@@ -217,7 +217,7 @@ pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -
 
 /// Compares numbers at 15 digits; lookups, sorts and UNIQUE compare every bit.
 #[inline]
-pub(super) fn compare_operands(
+pub(crate) fn compare_operands(
     left_value: &Value,
     right_value: &Value,
 ) -> Result<Ordering, FormulaError> {
@@ -317,7 +317,7 @@ fn is_refused(code: &str) -> bool {
     })
 }
 
-pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
+pub(crate) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
     if is_refused(format) {
         return Err(if let Value::Error(error) = value {
             *error

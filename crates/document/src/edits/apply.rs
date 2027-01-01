@@ -4,7 +4,7 @@ use crate::edits::problems::change_problem;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{EditableWorkbook, EditedWorkbook, UndoList};
 use crate::problem::{Problem, ProblemCode};
-use crate::record::{checked_list, choice, record};
+use crate::record::{checked_list, choice, options};
 use crate::short_text::KeptText;
 
 choice! {
@@ -22,7 +22,7 @@ checked_list! {
     Permissions of KeptText, up to 1_000
 }
 
-record! {
+options! {
     EditOptions {
         on_refused_cell: OnRefusedCell = "onRefusedCell",
         /// For this call, besides those of the workbook. An app uses them for what
@@ -75,15 +75,20 @@ pub fn check_edits(
     let left = list.take_changes();
     if !list.is_refused {
         // Only making it tells whether a move tears a merge or a table apart.
-        let has_moves = left.iter().any(|allowed| allowed.change().is_structural());
+        let has_moves =
+            list.locks.is_waiting() || left.iter().any(|allowed| allowed.change().is_structural());
         let checked = if has_moves {
-            let made = workbook.make(left);
-            made.and_then(|()| workbook.check_changes(Vec::new()))
+            let made = list.make_rest(left, &mut workbook, options);
+            made.and_then(|()| {
+                let checked = workbook.check_changes(Vec::new());
+                checked.map_err(|refusal| Box::new(change_problem(refusal)))
+            })
         } else {
-            workbook.check_changes(left)
+            let checked = workbook.check_changes(left);
+            checked.map_err(|refusal| Box::new(change_problem(refusal)))
         };
-        if let Err(refusal) = checked {
-            list.refuse(change_problem(refusal));
+        if let Err(problem) = checked {
+            list.refuse(*problem);
         }
     }
 
@@ -101,12 +106,12 @@ pub fn apply_edits(
     let mut list = plan_edits(edits, &mut workbook, options);
     let left = list.take_changes();
     if !list.is_refused {
-        if let Err(refusal) = workbook.make(left) {
-            list.refuse(change_problem(refusal));
+        if let Err(problem) = list.make_rest(left, &mut workbook, options) {
+            list.refuse(*problem);
         }
     }
 
-    let mut local_revision = revision_before;
+    let mut finished = None;
     let has_changes = list.has_changes();
     if has_changes {
         // A user who lacks a permission couldn't undo what it was given for.
@@ -116,14 +121,17 @@ pub fn apply_edits(
             UndoList::LeftOut
         };
         match workbook.finish(undo_list) {
-            Ok(revision) => local_revision = revision,
+            Ok(edit) => finished = Some(edit),
             Err(refusal) => list.refuse(change_problem(refusal)),
         }
     } else {
         workbook.take_back();
     }
 
-    EditResult::new(list, local_revision)
+    match finished {
+        Some(edit) => EditResult::finished(list, edit),
+        None => EditResult::new(list, revision_before),
+    }
 }
 
 /// Plans each edit when the ones before it are made: a lock or a rule can read what
@@ -142,11 +150,9 @@ fn plan_edits(
 
     for (index, edit) in (0..).zip(edits) {
         let earlier = list.take_changes();
-        if !earlier.is_empty() {
-            if let Err(refusal) = workbook.make(earlier) {
-                list.refuse(change_problem(refusal));
-                return list;
-            }
+        if let Err(problem) = list.make_rest(earlier, workbook, options) {
+            list.refuse(*problem);
+            return list;
         }
 
         Planner {

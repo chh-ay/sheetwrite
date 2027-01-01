@@ -27,6 +27,7 @@ import {
   insertRemap,
   moveRemap,
   normalizedRange,
+  partInSheet,
   rangeInSheet,
 } from "./ranges.js";
 import type { SheetRegistry } from "./sheet-registry.js";
@@ -184,6 +185,16 @@ export class CellLoads {
     this.awaits_pages = awaitsPages;
   }
 
+  /** No cell counts as known any more. */
+  forgetAll(): void {
+    this.takeKnown({
+      complete: new Set(),
+      blanks: new Map(),
+      unformatted: new Map(),
+      awaitsPages: this.awaits_pages,
+    });
+  }
+
   /** Whether a grid asks its data source for the rows that aren't here. */
   get awaitsPages(): boolean {
     return this.awaits_pages;
@@ -280,7 +291,8 @@ export class CellLoads {
   /** Whether an edit wrote the value of a cell in a dense sheet whose format is still unknown. */
   needsFormatOnly(sheet: SheetId, row: number, col: number): boolean {
     const rows = this.paged ? undefined : this.unformatted.get(sheet)?.rows(col);
-    return rows?.intersects(row, row + 1) === true;
+    // A sort marks its whole block, also the cells in it that no page has brought.
+    return rows?.intersects(row, row + 1) === true && !this.isUnread(sheet, row, col);
   }
 
   /** Takes the cells whose value is known and whose format is not out of `loaded`. */
@@ -371,9 +383,12 @@ export class CellLoads {
   }
 
   within(input: Range, limit = MAX_UNLOADED_RANGES): UnloadedCells | null {
-    const { sheet, start, end } = normalizedRange(input);
+    const { sheet } = input;
     const { blanks } = this;
     if (blanks === null || this.complete.has(sheet)) return null;
+    const range = partInSheet(input, this.sheets.sheetMeta(sheet));
+    if (!range) return null;
+    const { start, end } = range;
     const handle = this.sheets.handleOf(sheet);
     if (this.paged && this.wasm.rangeFullyLoaded(handle, start.row, start.col, end.row, end.col)) {
       return null;

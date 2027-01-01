@@ -9,6 +9,10 @@ mod support;
 #[path = "edits/files.rs"]
 mod files;
 
+#[cfg(test)]
+#[path = "edits/locks.rs"]
+mod locks;
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::{fs, io};
@@ -391,34 +395,6 @@ fn what_cannot_be_done_is_refused_with_its_reason() {
 }
 
 #[test]
-fn a_protected_sheet_is_changed_only_when_asked() {
-    let book = write_workbook(&Written {
-        file_name: "protected.xlsx",
-        after_sheets: "",
-        sheets: &[(
-            "Data",
-            &format!("<sheetData>{ROWS}</sheetData><sheetProtection sheet=\"1\"/>"),
-        )],
-        table: None,
-        pivot: None,
-    });
-    let edits = write_edits(
-        "protected.json",
-        &json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]),
-    );
-    let command = ["edit", book.to_str().unwrap(), "--edits", &edits];
-
-    let (exit_code, report) = run_for_json(&command);
-    assert_eq!(
-        (exit_code, &report["problems"][0]["code"]),
-        (4, &json!("protected"))
-    );
-
-    let asked = [&command[..], &["--ignore-protection"]].concat();
-    assert_eq!(run(&asked).exit_code, 0);
-}
-
-#[test]
 fn the_column_names_of_a_table_stay() {
     let book = write_workbook(&Written {
         file_name: "table-header.xlsx",
@@ -432,6 +408,7 @@ fn the_column_names_of_a_table_stay() {
              </tableColumns>",
         ),
         pivot: None,
+        formats: None,
     });
 
     for (target, exit_code) in [
@@ -831,32 +808,63 @@ fn results_that_follow_the_clock_are_renewed_with_an_edit() {
 fn a_formula_that_reads_the_clock_is_renewed_whatever_it_gives() {
     // Saved on 1 June 2024, day 45444. The edit is made on 2 January 2026, day 46024.
     let last_30_days = r#"COUNTIFS(A1:A2,"&gt;="&amp;TODAY()-30,A1:A2,"&lt;="&amp;TODAY())"#;
-    for (first, renewed) in [
+    for (first, more, renewed) in [
         (
             format!("<c r=\"C1\"><f>{last_30_days}</f><v>2</v></c>"),
+            "",
             json!([["Data!C1", 2, 0]]),
         ),
         (
             "<c r=\"C1\"><f>IF(YEAR(TODAY())=2024,1,0)</f><v>1</v></c>\
              <c r=\"D1\"><f>C1+1</f><v>2</v></c>"
                 .to_owned(),
+            "",
             json!([["Data!C1", 1, 0], ["Data!D1", 2, 1]]),
         ),
         (
             "<c r=\"C1\" t=\"str\" cm=\"1\"><f t=\"array\" ref=\"C1:D1\">_xlfn.HSTACK(\"Date\",TODAY())</f>\
              <v>Date</v></c><c r=\"D1\"><v>45444</v></c>"
                 .to_owned(),
+            "",
             json!([["Data!C1", "Date", "Date"]]),
+        ),
+        (
+            "<c r=\"B1\"><f>TODAY()</f><v>45444</v></c>\
+             <c r=\"C1\"><f>INDIRECT(\"B1\")+1</f><v>45445</v></c>\
+             <c r=\"D1\"><f>C1+1</f><v>45446</v></c>"
+                .to_owned(),
+            "",
+            json!([
+                ["Data!B1", 45_444, 46_024],
+                ["Data!C1", 45_445, 46_025],
+                ["Data!D1", 45_446, 46_026]
+            ]),
         ),
         (
             "<c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1\">_xlfn.SEQUENCE(DAY(TODAY()))</f><v>1</v></c>"
                 .to_owned(),
+            "",
             json!([["Data!C1", 1, 1]]),
+        ),
+        // D2 reads a cell that the array fills only now.
+        (
+            "<c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1\">_xlfn.SEQUENCE(DAY(TODAY()))</f><v>1</v></c>"
+                .to_owned(),
+            "<c r=\"D2\"><f>C2+1</f><v>1</v></c>",
+            json!([["Data!C1", 1, 1], ["Data!D2", 1, 3]]),
+        ),
+        // D3 reads a cell that the array doesn't fill any more.
+        (
+            "<c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C3\">_xlfn.SEQUENCE(DAY(TODAY()))</f><v>1</v></c>"
+                .to_owned(),
+            "<c r=\"C2\"><v>2</v></c></row>\
+             <row r=\"3\"><c r=\"C3\"><v>3</v></c><c r=\"D3\"><f>C3+1</f><v>4</v></c>",
+            json!([["Data!C1", 1, 1], ["Data!D3", 4, 1]]),
         ),
     ] {
         let rows = format!(
             "<row r=\"1\"><c r=\"A1\"><v>45430</v></c>{first}</row>\
-             <row r=\"2\"><c r=\"A2\"><v>45440</v></c></row>"
+             <row r=\"2\"><c r=\"A2\"><v>45440</v></c>{more}</row>"
         );
         let book = one_sheet("reads-clock.xlsx", &rows);
         let sum = json!([{"action": "writeCells", "target": "Data!H1", "values": {"formula": "=SUM(C1:D2)"}}]);
@@ -1139,6 +1147,7 @@ fn a_write_into_a_pivot_table_is_refused() {
         sheets: &[("Data", &format!("<sheetData>{ROWS}</sheetData>"))],
         table: None,
         pivot: Some("ref=\"D3:E6\" rowPageCount=\"1\" colPageCount=\"1\""),
+        formats: None,
     });
 
     for (target, exit_code) in [
@@ -1201,6 +1210,7 @@ fn a_damaged_pivot_table_stops_no_command_but_an_edit_names_it() {
         sheets: &[("Data", &format!("<sheetData>{ROWS}</sheetData>"))],
         table: None,
         pivot: Some("ref=\"D3:E6"),
+        formats: None,
     });
     let path = book.to_str().unwrap();
     let edits = write_edits(

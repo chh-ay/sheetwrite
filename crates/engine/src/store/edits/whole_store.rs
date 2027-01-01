@@ -23,7 +23,7 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         formula_results: _,   // only during a calculation
         recalculation: _,     // begins anew with each edit
         graph: _,             // compared by the edits made after it
-        conditional_rules: _, // no edit in steps changes them: their owner sends them
+        conditional_rules: _, // read from the document again
         custom_functions: _,  // likewise
         styles: _,            // an undo leaves the numbers of new styles, which no cell has then
         regex_patterns: _,    // compiled again when needed
@@ -38,7 +38,6 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         keeps_spill_holders,
         spill_holder_changes,
         pivots,
-        relationships,
         stored_tables,
     } = store;
 
@@ -50,8 +49,7 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         format!("objects {}", objects.as_transfer()),
         format!("merges to look at {:?}", objects.moved_merges),
         format!("spill holders {keeps_spill_holders} {spill_holder_changes:?}"),
-        format!("unsaved cells are kept {}", !unsaved_before.is_empty()),
-        format!("relationships {relationships:?}"),
+        format!("unsaved cells are kept {} times", unsaved_before.len()),
         format!("stored tables {stored_tables:?}"),
         circular.described(|id| formula_slots.location(id)),
     ];

@@ -2,18 +2,19 @@ import type { PivotDefinition, SheetSnapshot, WorkbookSnapshot } from "@sheetwri
 
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 
-/** Whether the workbook has the sheet or table that `pivot` reads. */
+/** Whether the workbook has the sheet, or every table, that `pivot` reads. */
 export function pivotSourceExists(snapshot: WorkbookSnapshot, pivot: PivotDefinition): boolean {
   const { source } = pivot;
   if ("range" in source) {
     return snapshot.sheets.some((sheet) => sheet.id === source.range.sheet);
   }
 
-  const id = "model" in source ? source.model.table : source.table;
-  if (snapshot.sheets.some((sheet) => sheet.tables?.some((table) => table.id === id))) return true;
+  const on_sheets = snapshot.sheets.flatMap((sheet) => sheet.tables ?? []);
+  if (!("model" in source)) return on_sheets.some((table) => table.id === source.table);
 
-  const stored = snapshot.workbook.dataModel?.storedTables ?? [];
-  return "model" in source && stored.some((table) => table.id === id);
+  const tables = [...on_sheets, ...(snapshot.workbook.dataModel?.storedTables ?? [])];
+  const ids = new Set(tables.map((table) => table.id));
+  return [source.model, ...source.model.fields].every(({ table }) => ids.has(table));
 }
 
 /**

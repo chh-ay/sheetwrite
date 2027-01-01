@@ -9,6 +9,7 @@ import {
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
+import { MODEL_SAVE_FAMILIES, slopModelTableIds } from "./new-excel-model.js";
 import { withSheetViews } from "./saved-sheet-views.js";
 import {
   admitOpenedSnapshot,
@@ -17,7 +18,7 @@ import {
 } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import type { StoreDataEngine } from "./store/data-engine.js";
+import { requireAllCells, type StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { ChartView } from "./types/chart.js";
@@ -90,6 +91,13 @@ function xlsx_call_failure(
   );
 }
 
+/** The table export writes the active sheet, or the first one. */
+function require_table_cells(workbook: Workbook, store: Store): void {
+  const { activeSheet: active, sheets } = workbook;
+  const sheet = sheets.find(({ id }) => id === active) ?? sheets[0];
+  if (sheet !== undefined) requireAllCells(store, sheet.id);
+}
+
 /**
  * Exports a table model through the registered optional XLSX backend.
  *
@@ -116,6 +124,7 @@ export async function toXlsxTable(
   if (!backend) throw missing_xlsx_backend("toXlsxTable", "xlsx-export");
   try {
     options?.signal?.throwIfAborted();
+    require_table_cells(workbook, store);
     return await backend.toXlsxTable(workbook, store, options);
   } catch (error) {
     throw xlsx_call_failure(error, options?.signal, {
@@ -138,8 +147,13 @@ export function toXlsxTableStream(
   options?: XlsxWorkbookOptions,
 ): ReadableStream<Uint8Array> {
   const backend = xlsxTableExportBackend();
-  if (!backend?.toXlsxTableStream) throw missing_xlsx_backend("toXlsxTableStream", "xlsx-export");
-  return readableBytes(backend.toXlsxTableStream(workbook, store, options), (error) =>
+  const write = backend?.toXlsxTableStream?.bind(backend);
+  if (!backend || !write) throw missing_xlsx_backend("toXlsxTableStream", "xlsx-export");
+  const bytes = async function* (): AsyncGenerator<Uint8Array> {
+    require_table_cells(workbook, store);
+    yield* write(workbook, store, options);
+  };
+  return readableBytes(bytes(), (error) =>
     xlsx_call_failure(error, options?.signal, {
       operation: "xlsx-export",
       backend: backend.name,
@@ -297,7 +311,7 @@ function store_source(
     ...pivot_content(store, sheets),
   };
   if (!reads_store) return { snapshot, context };
-  return { snapshot, context: { ...context, cells: new XlsxStoreCells(engine) } };
+  return { snapshot, context: { ...context, cells: new XlsxStoreCells(engine, snapshot) } };
 }
 
 /** The source of a snapshot that no live store gave. */
@@ -318,9 +332,10 @@ async function load_dashboard_exports(): Promise<void> {
 
 /** Starts loading what the export of `store` calls and isn't there yet. */
 function missing_modules(store: SheetwriteStore, reads_store: boolean): Promise<void>[] {
-  const { sheets, dataModel: model } = store.getWorkbook();
+  const workbook = store.getWorkbook();
+  const { sheets } = workbook;
   const families: EngineFamily[] = reads_store ? ["xlsxExport", "xlsx"] : [];
-  if ((model?.calculatedColumns?.length ?? 0) > 0) families.push("pivot", "dax");
+  if (slopModelTableIds({ sheets, workbook }).size > 0) families.push(...MODEL_SAVE_FAMILIES);
   const missing = families.filter((family) => !isEngineFamilyLoaded(family));
   const loads = missing.length > 0 ? [loadEngineFamilies(missing)] : [];
   if (has_pivot_content(sheets) && dashboard_exports === undefined) {

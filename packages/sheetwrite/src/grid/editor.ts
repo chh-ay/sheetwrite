@@ -1,0 +1,387 @@
+import { areasName, cellName, onSheet } from "#grid/address";
+import { type CommandResult, type Edits, problemsOf } from "#grid/edits";
+import type { NoticeContent, Notices } from "#grid/notices";
+import {
+  enter,
+  isOneCell,
+  oneCell,
+  type Selection,
+  stay,
+  type Step,
+  withoutOverlaps,
+} from "#grid/selection";
+import { type Draft, type GridState, type Place, typingIn, type WatchedState } from "#grid/state";
+import { fillText, TEXTS } from "#grid/texts";
+import type { Sheet } from "#workbook/sheet";
+import type { Problem } from "#workbook/types";
+import type { Workbook } from "#workbook/workbook";
+
+interface Entry {
+  readonly draft: Draft;
+  /** What was selected when it was typed, for when it comes back refused. */
+  readonly selection: Selection;
+  /** Ctrl+Enter writes it into all of these. That ends with its answer, so it isn't in the draft. */
+  readonly fills: boolean;
+}
+
+/** What a key has asked for that isn't a text, such as a paste or an undo. */
+interface Request {
+  readonly run: () => void;
+  /** With the problems of the formula that was refused before it. */
+  readonly giveUp: (problems: readonly Problem[]) => void;
+}
+
+/** One text field for the whole grid, which has the focus also while nobody types. */
+export class Editor {
+  readonly #field: HTMLTextAreaElement;
+  readonly #state: WatchedState<GridState>;
+  readonly #workbook: Workbook;
+  readonly #edits: Edits;
+  readonly #notices: Notices;
+  /** The revision of the picture that one sees. */
+  readonly #shownAt: () => number;
+  readonly #endPress: () => void;
+  /** A formula that waits for its answer. */
+  #waiting: Promise<boolean> | null = null;
+  /** Everything that came after that formula, in its order. */
+  #later: (Entry | Request)[] = [];
+  /** An input method has the field until its word is taken. */
+  #word: PromiseWithResolvers<void> | null = null;
+  /** The reference that the pointer put into the field last; the next one takes its place. */
+  #reference: { readonly start: number; readonly end: number } | null = null;
+  #lastId = 0;
+
+  constructor(
+    field: HTMLTextAreaElement,
+    state: WatchedState<GridState>,
+    workbook: Workbook,
+    edits: Edits,
+    notices: Notices,
+    shownAt: () => number,
+    endPress: () => void,
+  ) {
+    this.#field = field;
+    this.#state = state;
+    this.#workbook = workbook;
+    this.#edits = edits;
+    this.#notices = notices;
+    this.#shownAt = shownAt;
+    this.#endPress = endPress;
+    this.#fill("");
+  }
+
+  /** What the field holds, if somebody is typing. */
+  get openDraft(): Draft | null {
+    return typingIn(this.#state.current).draft;
+  }
+
+  /** Whether arrows belong to the text, and don't enter it. */
+  get keepsArrows(): boolean {
+    const draft = this.openDraft;
+    return draft !== null && (draft.isReopened === true || isFormula(draft));
+  }
+
+  /** Whether a press on a cell puts its name into the formula. */
+  get waitsForReference(): boolean {
+    if (!this.openDraft) return false;
+    const textBeforeCaret = this.#field.value.slice(0, this.#field.selectionStart);
+    return this.#reference !== null || WAITS_FOR_REFERENCE.test(textBeforeCaret);
+  }
+
+  get hasReference(): boolean {
+    return this.#reference !== null;
+  }
+
+  /** What a screen reader says about the field. */
+  get label(): string {
+    const { selection } = typingIn(this.#state.current);
+    const cell = cellName(selection.activeCell);
+    return isOneCell(selection)
+      ? fillText(TEXTS.editor.label, { cell })
+      : fillText(TEXTS.editor.labelInSelection, { cell, cells: areasName(selection.areas) });
+  }
+
+  /** The field's text has changed, by a key, an input method, a dictation or a command. */
+  takeTyped(): void {
+    this.#reference = null;
+    const text = this.#field.value;
+    if (text === "" && !this.openDraft) return;
+    this.#state.update((state) => {
+      const typing = typingIn(state);
+      const draft = typing.draft ? { ...typing.draft, text } : this.#newDraft(state, text);
+      return state.next ? { next: { ...typing, draft } } : { draft, draftProblems: [] };
+    });
+  }
+
+  /** Begins with an empty text in the active cell, as Backspace does. */
+  openEmpty(): void {
+    this.#state.update((state) => {
+      const draft = this.#newDraft(state, "");
+      return state.next ? { next: { ...state.next, draft } } : { draft, draftProblems: [] };
+    });
+  }
+
+  startWord(): void {
+    this.#word = Promise.withResolvers();
+  }
+
+  endWord(): void {
+    const word = this.#word;
+    // Firefox sends the word's last input only after this event.
+    setTimeout(() => {
+      if (this.#word === word) this.#word = null;
+      word?.resolve();
+    });
+  }
+
+  /** Takes the word as it stands. An input method ends its work when the field loses the focus. */
+  takeWord(): void {
+    if (!this.#word) return;
+    this.#field.blur();
+    this.#field.focus({ preventScroll: true });
+  }
+
+  /** Puts a reference at the caret, or in place of the last one. */
+  insertReference(name: string): void {
+    const { selectionStart, selectionEnd } = this.#field;
+    const { start, end } = this.#reference ?? { start: selectionStart, end: selectionEnd };
+    this.#field.setRangeText(name, start, end, "end");
+    this.takeTyped();
+    this.#reference = { start, end: start + name.length };
+  }
+
+  cancel(): void {
+    this.#fill("");
+    this.#state.update(({ next }) =>
+      next ? { next: { ...next, draft: null } } : { draft: null, draftProblems: [] },
+    );
+  }
+
+  /** Selects something else, but never while a text is open: it belongs to its cell. */
+  extend(step: Step): void {
+    if (this.openDraft) return;
+
+    this.#state.update((state) => {
+      const selection = step(typingIn(state).selection, this.#sheet, this.#shownAt());
+      return state.next ? { next: { selection, draft: null } } : { selection };
+    });
+  }
+
+  /** Runs at once, or in its order after a formula that waits. */
+  inOrder(run: Request["run"], giveUp: Request["giveUp"]): void {
+    if (this.#waiting) this.#later.push({ run, giveUp });
+    else run();
+  }
+
+  /**
+   * Tells whether the text is in the workbook. A formula stays open until it's answered, and
+   * what is typed meanwhile is entered after it. With `fills`, the text goes into all selected
+   * cells.
+   */
+  enter(step: Step = stay, fills = false): Promise<boolean> {
+    const { selection, draft } = typingIn(this.#state.current);
+    const after = step(selection, this.#sheet, this.#shownAt());
+    const entry = draft && { draft, selection, fills: fills && !isOneCell(selection) };
+    if (this.#waiting) {
+      this.#enterLater(entry, after);
+      return this.#waiting;
+    }
+
+    if (!entry) {
+      this.#state.update(() => ({ selection: after }));
+      return Promise.resolve(true);
+    }
+
+    this.#fill("");
+    if (isFormula(entry.draft)) {
+      this.#later = [entry];
+      this.#state.update(() => ({ next: { selection: after, draft: null } }));
+      this.#waiting = this.#enterInOrder();
+      return this.#waiting;
+    }
+    this.#state.update(({ sending }) => ({
+      selection: after,
+      draft: null,
+      draftProblems: [],
+      sending: [...sending, entry.draft],
+    }));
+    return this.#enterText(entry);
+  }
+
+  /**
+   * Enters what is open and waits for every answer, also that of a paste or an undo. Tells
+   * whether nothing was refused meanwhile and no text is left over.
+   */
+  async settle(): Promise<boolean> {
+    const { refusedCount } = this.#edits;
+    while (this.#state.current.draft || this.#edits.areWaiting || this.#word) {
+      await this.#word?.promise;
+      await this.#enterOpen();
+      await this.#edits.settle();
+      if (this.#edits.refusedCount > refusedCount) return false;
+    }
+    return !this.#state.current.notices.some(({ draft }) => draft);
+  }
+
+  /** Whether a cell that was chosen earlier surely is the same cell now. */
+  isSameCell({ revision }: Place): boolean {
+    return this.#workbook.keepsPlacesSince(revision);
+  }
+
+  /** Opens a refused text again: in its own cell, or in the selected one if the cells have moved. */
+  async editAgain(noticeId: number): Promise<void> {
+    const { notices, sheetId } = this.#state.current;
+    const draft = notices.find(({ id }) => id === noticeId)?.draft;
+    if (!draft) return;
+
+    // Noted now, because the selection goes on while the open text is entered.
+    const { activeCell } = typingIn(this.#state.current).selection;
+    const place = this.isSameCell(draft)
+      ? { sheetId: draft.sheetId, selection: oneCell(draft.cell, draft.revision) }
+      : { sheetId, selection: oneCell(activeCell, this.#shownAt()) };
+    while (this.#state.current.draft || this.#word) {
+      await this.#word?.promise;
+      if (!(await this.#enterOpen()) && this.#state.current.draft) return;
+    }
+
+    this.#fill(draft.text);
+    this.#field.focus({ preventScroll: true });
+    this.#state.update((state) => {
+      const shown = { ...state, ...place, next: null };
+      return {
+        ...shown,
+        draft: { ...this.#newDraft(shown, draft.text), isReopened: true },
+        draftProblems: [],
+        notices: state.notices.filter(({ id }) => id !== noticeId),
+      };
+    });
+  }
+
+  /** As the Enter key does, so that what is typed meanwhile doesn't overwrite it. */
+  #enterOpen(): Promise<boolean> {
+    return this.enter(this.openDraft ? enter(1) : stay);
+  }
+
+  #fill(text: string): void {
+    this.#field.value = text;
+    this.#reference = null;
+  }
+
+  get #sheet(): Sheet {
+    return this.#workbook.sheetWithId(this.#state.current.sheetId);
+  }
+
+  #enterLater(entry: Entry | null, after: Selection): void {
+    if (entry) this.#later.push(entry);
+    this.#fill("");
+
+    this.#state.update(({ sending }) => ({
+      next: { selection: after, draft: null },
+      sending: entry ? [...sending, entry.draft] : sending,
+    }));
+  }
+
+  /** The workbook answers in the order of the calls, so only a formula has to be waited for. */
+  async #enterInOrder(): Promise<boolean> {
+    for (let next = this.#later.shift(); next; next = this.#later.shift()) {
+      if ("run" in next) next.run();
+      else if (!isFormula(next.draft)) void this.#enterText(next);
+      else if (!(await this.#enterFormula(next))) return false;
+    }
+
+    this.#waiting = null;
+    this.#state.update((state) => ({ ...typingIn(state), next: null }));
+    return true;
+  }
+
+  async #enterFormula(entry: Entry): Promise<boolean> {
+    const { draft, selection } = entry;
+    this.#state.update(({ sending }) => ({
+      draft,
+      draftProblems: [],
+      selection,
+      sending: sending.filter(({ id }) => id !== draft.id),
+    }));
+    // A refused one gets the field back, with its reasons beside it.
+    const { status, problems } = await this.#send(entry, (result) =>
+      result.status === "refused" ? null : problemsOf(result),
+    );
+    if (status !== "refused") return true;
+
+    await this.#word?.promise;
+    this.#openRefused(draft, problems);
+    return false;
+  }
+
+  /** The refused formula gets the field back, and every text that came after it gets a notice. */
+  #openRefused(draft: Draft, problems: readonly Problem[]): void {
+    const later = this.#later;
+    this.#later = [];
+    this.#waiting = null;
+    // A pointer that is still held began from a selection that is gone now.
+    this.#endPress();
+    const isSame = this.isSameCell(draft);
+    if (!isSame) this.#notices.add(this.#offerOf(draft, problems));
+
+    const open = this.#state.current.next?.draft;
+    const texts = later.flatMap((step) => ("draft" in step ? [step.draft] : []));
+    for (const text of open?.text ? [...texts, open] : texts) {
+      const message = fillText(TEXTS.notices.afterRefused, { text: text.text });
+      this.#notices.add({ message, problems, draft: text });
+    }
+    for (const step of later) if ("giveUp" in step) step.giveUp(problems);
+
+    this.#fill(isSame ? draft.text : "");
+    this.#state.update(({ sending }) => ({
+      draft: isSame ? draft : null,
+      draftProblems: isSame ? problems : [],
+      next: null,
+      sending: sending.filter((sent) => !texts.includes(sent)),
+    }));
+  }
+
+  async #enterText(entry: Entry): Promise<boolean> {
+    const { draft } = entry;
+    const { status } = await this.#send(entry, (result) =>
+      result.status === "refused" ? this.#offerOf(draft, result.problems) : problemsOf(result),
+    );
+    this.#state.update(({ sending }) => ({ sending: sending.filter(({ id }) => id !== draft.id) }));
+    return status !== "refused";
+  }
+
+  #send(
+    { draft: { sheetId, cell, text, revision }, selection, fills }: Entry,
+    noticeOf: (result: CommandResult) => NoticeContent | null,
+  ): Promise<CommandResult> {
+    // A formula is written for the first cell that is named, so that one is the active one.
+    const areas = withoutOverlaps(fills ? selection.areas : [], cell);
+    const target = onSheet(this.#workbook.sheetWithId(sheetId), areasName(areas));
+    const asked = this.#workbook.editPlaces(revision, () => [
+      { action: "enterText", target, text },
+    ]);
+    return this.#edits.make(asked, noticeOf);
+  }
+
+  /** A refused text, to be edited again. */
+  #offerOf(draft: Draft, problems: readonly Problem[]): NoticeContent {
+    const { notEntered, cellsMoved } = TEXTS.notices;
+    const isSame = this.isSameCell(draft);
+    const sentence = fillText(isSame ? notEntered : cellsMoved, { text: draft.text });
+    const reasons = isSame ? problems.map(({ message }) => message) : [];
+    return { message: [sentence, ...reasons].join(" "), problems, draft };
+  }
+
+  #newDraft(state: GridState, text: string): Draft {
+    const { activeCell, chosenAt } = typingIn(state).selection;
+    const { sheetId } = state;
+    this.#lastId += 1;
+    return { id: this.#lastId, sheetId, cell: activeCell, text, revision: chosenAt };
+  }
+}
+
+/** A formula that ends like this waits for a reference, a number or a name. */
+const WAITS_FOR_REFERENCE = /^\s*=(.*[=(,+\-*/^&<>:;])?\s*$/s;
+
+function isFormula({ text }: Draft): boolean {
+  return text.trimStart().startsWith("=");
+}

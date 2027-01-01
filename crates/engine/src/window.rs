@@ -3,115 +3,31 @@
 
 use rustc_hash::FxHashMap;
 use sheetwrite_document::{is_within, Formula};
-use std::cell::RefCell;
-use std::rc::Rc;
 
-use crate::convert::u32_from_usize;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::statistics::percentile;
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
 use crate::sheet_handle::SheetHandle;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
-use crate::cells::{
-    payload_num, payload_str_id, values_changed, values_revision, DenseColumn, StyledCell,
-};
-use crate::query::find::TextNeedle;
+use crate::cells::{payload_num, payload_str_id, DenseColumn, StyledCell};
 use crate::sheet::{formula_error_kind, formula_error_with_entry, SheetData};
 use crate::store::CellStore;
 use crate::types::{
-    cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
-    KIND_NUMBER, KIND_STRING, NO_STRING,
+    cell_key, FormulaError, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING, NO_STRING,
 };
-use conditional::{
-    cond_matches_for_window, visit_rule_values, CondWindow, RangeStats, Shown, WindowRows,
-};
+use conditional::{cond_matches_for_window, CondWindow, Shown, WindowRows};
 
 mod conditional;
+mod made_rules;
+mod rules;
+
+pub(crate) use rules::ConditionalRules;
 
 /// Global style id of a cell with no style of its own.
 const NO_STYLE_ID: u32 = 0;
-
-/// One conditional-format predicate, mirroring the host's rule kinds. String
-/// needles for case-insensitive `Contains` are pre-lowercased at rule-set time;
-/// formula ASTs are parsed once, written for the rule range's top-left cell,
-/// and read at every other covered cell with that cell's distance from it.
-/// The host sends Excel's cell-value, text, blank, error and date rules as
-/// the formulas Excel defines them by. Top, average, duplicate and scale
-/// rules read their whole range once per revision of the sheet's cells
-/// ([`RangeStats`], [`CondRule::range_stats`]).
-enum CondPred {
-    GtNum(f64),
-    LtNum(f64),
-    EqNum(f64),
-    EqStr(String),
-    EqEmpty,
-    Contains {
-        needle: String,
-        match_case: bool,
-    },
-    Formula(FormulaRule),
-    /// Excel's Top/Bottom rule: numbers among the `rank` highest, or lowest
-    /// with `bottom`.
-    Top {
-        rank: TopRank,
-        bottom: bool,
-    },
-    /// Excel's Above/Below Average rule, `std_devs` sample standard
-    /// deviations away from the mean of the range's numbers.
-    Average {
-        below: bool,
-        or_equal: bool,
-        std_devs: f64,
-    },
-    /// Excel's Duplicate Values rule, or Unique Values with `unique`.
-    Duplicate {
-        unique: bool,
-    },
-    /// A colour scale, data bar or icon set. It holds at every number cell;
-    /// the host draws it from the thresholds each window resolves.
-    Scale(Vec<Threshold>),
-    /// A rule over several areas ([`AreaRule`]).
-    Areas(Box<AreaRule>),
-}
-
-/// A rule over several areas, as Excel's `sqref` lists them. Its predicate
-/// is written for the first area's top-left cell and holds in every area;
-/// a rule that reads its range reads all its areas together. The rule's own
-/// rectangle is the areas' bounding box. Boxed, so a rule over one area,
-/// the usual one, takes no more memory for it.
-struct AreaRule {
-    areas: Box<[[u32; 4]]>,
-    pred: CondPred,
-}
-
-/// One point of a colour scale, data bar or icon set: where it sits among
-/// the numbers of the rule's range.
-struct Threshold {
-    kind: u8,
-    value: f64,
-    /// The formula that gives `value`, read at the rule range's top-left cell.
-    formula: Option<Ast>,
-}
-
-// Threshold kinds, as `CONDITIONAL_THRESHOLD_*` in
-// packages/core/src/store/wire-tags.ts. Kind 4 (a number) and kind 7 (a
-// formula) are `value` itself.
-const THRESHOLD_MIN: u8 = 0;
-const THRESHOLD_MAX: u8 = 1;
-const THRESHOLD_AUTO_MIN: u8 = 2;
-const THRESHOLD_AUTO_MAX: u8 = 3;
-const THRESHOLD_PERCENT: u8 = 5;
-const THRESHOLD_PERCENTILE: u8 = 6;
-
-// Rule flag bits, as the `CONDITIONAL_*` flags in wire-tags.ts.
-const FLAG_MATCH_CASE: u8 = 1;
-const FLAG_STOP_IF_TRUE: u8 = 2;
-const FLAG_PERCENT: u8 = 4;
-/// Bottom for a Top rule, below for an Average rule.
-const FLAG_LOW: u8 = 8;
-const FLAG_OR_EQUAL: u8 = 16;
-const FLAG_UNIQUE: u8 = 32;
 
 /// Matches of one window are reported as one bit per rule, in words of this
 /// many bits.
@@ -276,325 +192,11 @@ fn translated_formula(ast: &Ast, shift: (i64, i64)) -> Ast {
     translated
 }
 
-/// One conditional-format rule: a normalized cell rectangle plus a predicate.
-/// The window read reports per-cell matches as bitmasks over the rules that
-/// reach the window, so the host merges styles only for matched cells;
-/// predicates evaluate here, where the cell data lives.
-struct CondRule {
-    r0: u32,
-    c0: u32,
-    r1: u32,
-    c1: u32,
-    pred: CondPred,
-    stop_if_true: bool,
-    /// A formula rule that holds alike at every cell of a row
-    /// ([`same_across_row`]), so a window reads it once per row. It sits in
-    /// the rule's padding, so a rule takes no more memory for it.
-    same_across_row: bool,
-}
-
-/// Range statistics shared by the windows read at one value revision.
-type SharedStats = Rc<RangeStats>;
-/// A rule that reaches a window, with what it read from its range.
-type WindowRule<'a> = (&'a CondRule, Option<SharedStats>);
-/// The value revision the cached statistics were read at, and each rule's,
-/// by the rule's address.
-type StatsCache = (u64, FxHashMap<usize, SharedStats>);
-
-thread_local! {
-    /// What rules read from their ranges at one value revision
-    /// ([`crate::cells::values_revision`]). It holds entries only while rules
-    /// that read their range are being drawn, and empties at the first read
-    /// after any change, so a rule never meets a stale entry. A rule's
-    /// address names it: a new rule takes an address only after rules
-    /// change, which takes a new revision.
-    static RANGE_STATS: RefCell<StatsCache> = RefCell::new((0, FxHashMap::default()));
-}
-
-impl CondRule {
-    /// The rule's predicate, inside a rule over several areas, and the cell
-    /// its formulas are written for: the top-left of its first area.
-    fn pred_and_anchor(&self) -> Anchored<'_> {
-        if let CondPred::Areas(rule) = &self.pred {
-            let anchor = rule
-                .areas
-                .first()
-                .map_or((self.r0, self.c0), |&[r0, c0, _, _]| (r0, c0));
-            (&rule.pred, anchor)
-        } else {
-            (&self.pred, (self.r0, self.c0))
-        }
-    }
-
-    /// Whether the rule covers `cell`, in one of its areas.
-    fn covers(&self, (row, column): (u32, u32)) -> bool {
-        if row < self.r0 || row > self.r1 || column < self.c0 || column > self.c1 {
-            return false;
-        }
-        let CondPred::Areas(rule) = &self.pred else {
-            return true;
-        };
-        rule.areas
-            .iter()
-            .any(|&[r0, c0, r1, c1]| row >= r0 && row <= r1 && column >= c0 && column <= c1)
-    }
-
-    /// What the rule reads from its whole range; none for a rule that reads
-    /// only its own cell. Windows read while nothing changes (scrolling)
-    /// share one read ([`RANGE_STATS`]). A scale with a formula threshold
-    /// reads other cells too, so it reads again for each window.
-    fn range_stats(
-        &self,
-        store: &CellStore,
-        sheet: SheetHandle,
-        results: &mut FormulaResults,
-    ) -> Option<SharedStats> {
-        let reads_only_its_range = if let CondPred::Scale(points) = self.pred_and_anchor().0 {
-            points.iter().all(|point| point.formula.is_none())
-        } else {
-            true
-        };
-        if !reads_only_its_range {
-            return RangeStats::read(store, sheet, self, results).map(Rc::new);
-        }
-        let key = std::ptr::from_ref(self) as usize;
-        let revision = values_revision();
-        RANGE_STATS.with_borrow_mut(|(read_at, cache)| {
-            if *read_at != revision {
-                *read_at = revision;
-                cache.clear();
-                cache.shrink_to_fit();
-            }
-            if let Some(stats) = cache.get(&key) {
-                return Some(Rc::clone(stats));
-            }
-            let stats = Rc::new(RangeStats::read(store, sheet, self, results)?);
-            cache.insert(key, Rc::clone(&stats));
-            Some(stats)
-        })
-    }
-}
-
-/// Parsed conditional-format rules per sheet handle, synced from the host and
-/// evaluated per window. Not transferred on memory release: the host re-sends
-/// rules, and parsed ASTs would otherwise need their own codec.
-#[derive(Default)]
-pub(crate) struct ConditionalRules {
-    by_sheet: FxHashMap<SheetHandle, Vec<CondRule>>,
-}
-
-impl ConditionalRules {
-    fn for_sheet(&self, sheet: SheetHandle) -> &[CondRule] {
-        self.by_sheet.get(&sheet).map_or(&[], Vec::as_slice)
-    }
-
-    /// Drops the rules of a removed sheet: its handle never renders again.
-    pub(crate) fn remove_sheet(&mut self, sheet: SheetHandle) {
-        self.by_sheet.remove(&sheet);
-    }
-
-    /// Whether a rule reads a formula, which may call SUBTOTAL or AGGREGATE.
-    pub(crate) fn has_formula_rules(&self) -> bool {
-        self.by_sheet
-            .values()
-            .flatten()
-            .any(|rule| reads_formula(&rule.pred))
-    }
-}
-
-/// Whether `pred` reads a formula.
-fn reads_formula(pred: &CondPred) -> bool {
-    match pred {
-        CondPred::Formula(_) => true,
-        CondPred::Scale(points) => points.iter().any(|point| point.formula.is_some()),
-        CondPred::Areas(rule) => reads_formula(&rule.pred),
-        CondPred::GtNum(_)
-        | CondPred::LtNum(_)
-        | CondPred::EqNum(_)
-        | CondPred::EqStr(_)
-        | CondPred::EqEmpty
-        | CondPred::Contains { .. }
-        | CondPred::Top { .. }
-        | CondPred::Average { .. }
-        | CondPred::Duplicate { .. } => false,
-    }
-}
-
-/// The threshold input of `setConditionalRules`, read in rule order.
-struct ThresholdInput<'a> {
-    /// For each scale rule: its threshold count, then a kind and a value per threshold.
-    nums: std::slice::Iter<'a, f64>,
-    /// One formula source per threshold, empty where the value is a number.
-    formulas: std::vec::IntoIter<String>,
-}
-
-impl ThresholdInput<'_> {
-    /// The next scale rule's thresholds; formulas are parsed for `sheet`.
-    fn next_scale(&mut self, store: &CellStore, sheet: SheetHandle) -> Vec<Threshold> {
-        let count = self.nums.next().copied().unwrap_or_default() as usize;
-        let mut points = Vec::with_capacity(count.min(self.nums.len().div_euclid(2)));
-        for _ in 0..count {
-            let (Some(&kind), Some(&value)) = (self.nums.next(), self.nums.next()) else {
-                break;
-            };
-            let source = self.formulas.next().unwrap_or_default();
-            let formula = (!source.is_empty())
-                .then(|| conditional_formula(store, &source, sheet).unwrap_or(Ast::InvalidRef));
-            points.push(Threshold {
-                kind: kind as u8,
-                value,
-                formula,
-            });
-        }
-        points
-    }
-}
-
 /// `source` parsed for `sheet` at A1; `None` when it is too long or does not parse.
 fn conditional_formula(store: &CellStore, source: &str, sheet: SheetHandle) -> Option<Ast> {
     is_within(source, Formula::UNITS_MAX)
         .then(|| store.parse_formula_entry(source, sheet, 0, 0).ast)
         .flatten()
-}
-
-/// The predicate of rule kind `kind` with its operands; `None` for an
-/// unknown kind, which the rule set skips.
-fn cond_pred(
-    store: &CellStore,
-    sheet: SheetHandle,
-    (kind, flag): (u8, u8),
-    (number, text): (f64, String),
-    thresholds: &mut ThresholdInput<'_>,
-) -> Option<CondPred> {
-    let match_case = flag & FLAG_MATCH_CASE != 0;
-    Some(match kind {
-        0 => CondPred::GtNum(number),
-        1 => CondPred::LtNum(number),
-        2 => CondPred::EqNum(number),
-        3 => CondPred::EqStr(text),
-        4 => CondPred::EqEmpty,
-        5 => CondPred::Contains {
-            needle: if match_case {
-                text
-            } else {
-                text.to_lowercase()
-            },
-            match_case,
-        },
-        6 => {
-            let ast = conditional_formula(store, &text, sheet).unwrap_or(Ast::InvalidRef);
-            CondPred::Formula(FormulaRule::from_ast(ast))
-        }
-        7 => CondPred::Top {
-            rank: if flag & FLAG_PERCENT != 0 {
-                TopRank::Percent(number)
-            } else {
-                TopRank::Items(number)
-            },
-            bottom: flag & FLAG_LOW != 0,
-        },
-        8 => CondPred::Average {
-            below: flag & FLAG_LOW != 0,
-            or_equal: flag & FLAG_OR_EQUAL != 0,
-            std_devs: number,
-        },
-        9 => CondPred::Duplicate {
-            unique: flag & FLAG_UNIQUE != 0,
-        },
-        10 => CondPred::Scale(thresholds.next_scale(store, sheet)),
-        _ => return None,
-    })
-}
-
-impl CellStore {
-    /// An entry missing from `nums` or `flags` reads as 0.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
-    pub fn set_conditional_rules(
-        &mut self,
-        sheet: u32,
-        kinds: &[u8],
-        bounds: &[u32],
-        nums: &[f64],
-        strs: Vec<String>,
-        flags: &[u8],
-        thresholds: &[f64],
-        threshold_formulas: Vec<String>,
-        areas: &[u32],
-    ) {
-        let handle = SheetHandle::from_raw(sheet);
-        if self.sheets.get(handle.index()).is_none() {
-            return;
-        }
-
-        let mut threshold_input = ThresholdInput {
-            nums: thresholds.iter(),
-            formulas: threshold_formulas.into_iter(),
-        };
-        let mut area_input = areas.iter().copied();
-        let mut rules: Vec<CondRule> = Vec::with_capacity(kinds.len());
-        for (i, ((&kind, text), &[r0, c0, r1, c1])) in kinds
-            .iter()
-            .zip(strs)
-            .zip(bounds.as_chunks::<4>().0)
-            .enumerate()
-        {
-            let number = nums.get(i).copied().unwrap_or_default();
-            let flag = flags.get(i).copied().unwrap_or_default();
-            let rule_areas = next_areas(&mut area_input);
-            let Some(parsed) = cond_pred(
-                self,
-                handle,
-                (kind, flag),
-                (number, text),
-                &mut threshold_input,
-            ) else {
-                continue;
-            };
-
-            let row_invariant = if let CondPred::Formula(formula) = &parsed {
-                same_across_row(&formula.ast)
-            } else {
-                false
-            };
-            let pred = if rule_areas.is_empty() {
-                parsed
-            } else {
-                CondPred::Areas(Box::new(AreaRule {
-                    areas: rule_areas,
-                    pred: parsed,
-                }))
-            };
-            rules.push(CondRule {
-                r0,
-                c0,
-                r1,
-                c1,
-                pred,
-                stop_if_true: flag & FLAG_STOP_IF_TRUE != 0,
-                same_across_row: row_invariant,
-            });
-        }
-
-        // Rules are read from their ranges again ([`RANGE_STATS`]).
-        values_changed();
-        self.conditional_rules.by_sheet.insert(handle, rules);
-    }
-}
-
-/// The next rule's areas from the `areas` input of `setConditionalRules`:
-/// none for a rule over its bounds alone.
-fn next_areas(input: &mut impl Iterator<Item = u32>) -> Box<[[u32; 4]]> {
-    let count = input.next().unwrap_or_default() as usize;
-    let mut areas = Vec::with_capacity(count.min(SHEET_COLS as usize));
-    for _ in 0..count {
-        let [r0, c0, r1, c1] =
-            std::array::from_fn(|_| input.next().expect("core sends four numbers for each area"));
-        areas.push([r0.min(r1), c0.min(c1), r0.max(r1), c0.max(c1)]);
-    }
-    areas.into_boxed_slice()
 }
 
 impl CellStore {
@@ -651,13 +253,30 @@ impl CellStore {
 
     pub fn get_window_rows(&self, sheet: u32, rows: &[u32], columns: &[u32]) -> WindowView {
         let handle = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(handle.index()) else {
+        let Some(cells) = self.read_rows(handle, rows, columns) else {
             return WindowView::empty(self.strings.epoch);
         };
+
+        let window_rows = WindowRows {
+            at: |ri: usize| rows[ri],
+            first: rows.iter().copied().min().unwrap_or_default(),
+            last: rows.iter().copied().max().unwrap_or_default(),
+        };
+        let cond = cond_matches_for_window(self, handle, &window_rows, columns, &cells);
+
+        WindowView::new(self.strings.epoch, cells, cond)
+    }
+
+    /// `None` for a sheet that doesn't exist, and for more cells than can be counted.
+    pub(crate) fn read_rows(
+        &self,
+        handle: SheetHandle,
+        rows: &[u32],
+        columns: &[u32],
+    ) -> Option<WindowCells> {
+        let data = self.sheets.get(handle.index())?;
         let n_cols = columns.len();
-        let Some(mut cells) = WindowCells::new(rows.len(), n_cols) else {
-            return WindowView::empty(self.strings.epoch);
-        };
+        let mut cells = WindowCells::new(rows.len(), n_cols)?;
         let source = WindowSource {
             sheet: data,
             slots: &self.formula_slots,
@@ -681,14 +300,7 @@ impl CellStore {
                 });
         }
 
-        let window_rows = WindowRows {
-            at: |ri: usize| rows[ri],
-            first: rows.iter().copied().min().unwrap_or_default(),
-            last: rows.iter().copied().max().unwrap_or_default(),
-        };
-        let cond = cond_matches_for_window(self, handle, &window_rows, columns, &cells);
-
-        WindowView::new(self.strings.epoch, cells, cond)
+        Some(cells)
     }
 }
 
@@ -741,7 +353,7 @@ struct WindowCell {
 /// the numbers (8-byte aligned), the pool string ids, the window-local string
 /// ids and the window-local style ids. [`WindowCells::into_packed`] appends
 /// the style dictionary and the conditional matches and writes the header.
-struct WindowCells {
+pub(crate) struct WindowCells {
     n_rows: usize,
     n_cols: usize,
     cell_count: usize,
@@ -753,6 +365,8 @@ struct WindowCells {
     /// Window-local formula-error sentinels, indexed by the local string ids.
     strings: Vec<String>,
     style_dict: Vec<u32>,
+    /// The places of the styles in `style_dict` after the first [`SCANNED_STYLES`].
+    later_styles: FxHashMap<u32, u32>,
     error_slots: [i32; FormulaError::SHOWN_COUNT],
 }
 
@@ -765,7 +379,8 @@ const _: () = assert!(
 
 /// Room for the style dictionary after the cell sections: a window holds a
 /// handful of styles, so appending it does not move the buffer.
-const STYLE_DICT_RESERVE_BYTES: usize = 16 * size_of::<u32>();
+const STYLE_DICT_RESERVE_BYTES: usize = SCANNED_STYLES * size_of::<u32>();
+const SCANNED_STYLES: usize = 16;
 
 impl WindowCells {
     /// `None` when the window's byte length overflows `usize`.
@@ -795,6 +410,7 @@ impl WindowCells {
             style_index_start,
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
+            later_styles: FxHashMap::default(),
             error_slots: [-1i32; FormulaError::SHOWN_COUNT],
         })
     }
@@ -815,6 +431,7 @@ impl WindowCells {
             style_index_start: START,
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
+            later_styles: FxHashMap::default(),
             error_slots: [-1i32; FormulaError::SHOWN_COUNT],
         }
     }
@@ -846,6 +463,27 @@ impl WindowCells {
         }
     }
 
+    /// The place of a style in `style_dict`. Most windows hold a handful of styles, and then a
+    /// scan beats a map in every frame.
+    fn local_style_index(&mut self, style_id: u32) -> u32 {
+        let styles = &mut self.style_dict;
+        let mut scanned = styles.iter().take(SCANNED_STYLES);
+        if let Some(place) = scanned.position(|&known| known == style_id) {
+            return u32_from_usize(place);
+        }
+
+        let is_short = styles.len() < SCANNED_STYLES;
+        let mut added = || {
+            styles.push(style_id);
+            u32_from_usize(styles.len() - 1)
+        };
+        if is_short {
+            added()
+        } else {
+            *self.later_styles.entry(style_id).or_insert_with(added)
+        }
+    }
+
     /// Write the cell `at` of `source` into its window slot. `None` marks an
     /// unloaded cell; its payload must not be read before this check.
     #[inline(always)]
@@ -862,7 +500,7 @@ impl WindowCells {
             return;
         };
 
-        let style_index = local_style_index(style, &mut self.style_dict);
+        let style_index = self.local_style_index(style);
         self.write(self.style_index_start, slot, style_index.to_le_bytes());
 
         match stored_kind {
@@ -920,22 +558,38 @@ impl WindowCells {
         bytes
     }
 
-    fn kind(&self, slot: usize) -> u8 {
+    pub(crate) fn kind(&self, slot: usize) -> u8 {
         self.packed[WINDOW_PACKED_HEADER_BYTES + slot]
     }
 
-    fn number(&self, slot: usize) -> f64 {
+    /// 1 and 0 for a boolean.
+    pub(crate) fn number(&self, slot: usize) -> f64 {
         f64::from_le_bytes(self.read(self.numbers_start, slot))
     }
 
-    fn pool_string_id(&self, slot: usize) -> u32 {
+    pub(crate) fn pool_string_id(&self, slot: usize) -> u32 {
         u32::from_le_bytes(self.read(self.string_ids_start, slot))
+    }
+
+    /// `None` for a cell without an error.
+    pub(crate) fn error_text(&self, slot: usize) -> Option<&str> {
+        let index = usize::try_from(self.local_string_id(slot)).ok()?;
+        self.strings.get(index).map(String::as_str)
+    }
+
+    /// The numbers of the styles that its cells have themselves.
+    pub(crate) fn styles(&self) -> &[u32] {
+        &self.style_dict
+    }
+
+    /// The place of a cell's style in [`Self::styles`].
+    pub(crate) fn style_index(&self, slot: usize) -> usize {
+        usize_from_u32(u32::from_le_bytes(self.read(self.style_index_start, slot)))
     }
 
     fn local_string_id(&self, slot: usize) -> i32 {
         i32::from_le_bytes(self.read(self.string_index_start, slot))
     }
-
     /// The packed window with the conditional section of `cond` and the
     /// count of its local strings; `None` when `cond` has another number of
     /// masks than its cells need or a count overflows the header.
@@ -986,17 +640,6 @@ impl WindowCells {
     }
 }
 
-/// Window-local style index: linear scan over the (tiny) per-window dict. A
-/// visible window holds a handful of distinct styles, so a scan beats a
-/// per-frame `HashMap` allocation and hashing on the 60Hz render path.
-fn local_style_index(style_id: u32, style_dict: &mut Vec<u32>) -> u32 {
-    if let Some(local_index) = style_dict.iter().position(|&known| known == style_id) {
-        return local_index as u32;
-    }
-    style_dict.push(style_id);
-    (style_dict.len() - 1) as u32
-}
-
 /// Window-local index of an error's sentinel, with one slot per `FormulaError`.
 fn local_error_index(
     error: FormulaError,
@@ -1011,13 +654,16 @@ fn local_error_index(
     *slot
 }
 
-/// Whether the formula at (`row`, `column`) of `data` holds an error.
-fn formula_has_error(store: &CellStore, data: &SheetData, row: usize, column: usize) -> bool {
-    let Some(cell) = cell_key(row, column) else {
-        return false;
-    };
+/// The error that the formula at (`row`, `column`) of `data` holds.
+fn formula_error(
+    store: &CellStore,
+    data: &SheetData,
+    row: usize,
+    column: usize,
+) -> Option<FormulaError> {
+    let cell = cell_key(row, column)?;
     let entry = data.formulas.get(cell, &store.formula_slots);
-    formula_error_with_entry(data, cell, entry).is_some()
+    formula_error_with_entry(data, cell, entry)
 }
 
 /// [`visit_rule_values`] over the rows and columns of one area.
@@ -1030,16 +676,19 @@ fn visit_area_values<'a>(
     for column in columns {
         visit_column_cells(data, rows.clone(), column, |row, resolved| {
             let Some(StyledCell { kind, payload, .. }) = resolved else {
+                visit(Shown::NotLoaded);
                 return;
             };
             let shown = match kind {
-                KIND_FORMULA if formula_has_error(store, data, row, column) => return,
-                KIND_NUMBER | KIND_FORMULA => Shown::Number(payload_num(payload)),
+                KIND_FORMULA => formula_error(store, data, row, column)
+                    .map_or_else(|| Shown::Number(payload_num(payload)), Shown::Error),
+                KIND_NUMBER => Shown::Number(payload_num(payload)),
                 KIND_BOOL => Shown::Logical(payload_num(payload) != 0.0),
-                KIND_STRING => match store.strings.get(payload_str_id(payload)) {
-                    Some(text) => Shown::Text(text),
-                    None => return,
-                },
+                KIND_STRING => {
+                    let text = store.strings.get(payload_str_id(payload));
+                    Shown::Text(text.unwrap_or_default())
+                }
+                KIND_ERROR => Shown::Error(FormulaError::from_calculated_or_value_error(payload)),
                 _ => return,
             };
             visit(shown);
@@ -1049,156 +698,6 @@ fn visit_area_values<'a>(
 
 /// The rows and columns of one area, clipped to the sheet.
 type AreaSpan = (std::ops::Range<usize>, std::ops::Range<usize>);
-
-/// A rule's predicate and the cell its formulas are written for.
-type Anchored<'a> = (&'a CondPred, (u32, u32));
-
-/// The numbers of `rule`'s range.
-fn range_numbers(store: &CellStore, sheet: SheetHandle, rule: &CondRule) -> Vec<f64> {
-    let mut numbers = Vec::new();
-    visit_rule_values(store, sheet, rule, &mut |value| {
-        if let Shown::Number(number) = value {
-            numbers.push(number);
-        }
-    });
-    numbers
-}
-
-/// How many of a range's numbers a Top/Bottom rule keeps: a count of items,
-/// or a percent of the range's numbers.
-#[derive(Clone, Copy)]
-enum TopRank {
-    Items(f64),
-    Percent(f64),
-}
-
-/// The `rank`th highest of `numbers` (lowest with `bottom`), counting at
-/// least one; NaN when there are no numbers.
-fn top_bound(numbers: &mut [f64], rank: TopRank, bottom: bool) -> f64 {
-    let count = numbers.len();
-    if count == 0 {
-        return f64::NAN;
-    }
-    let wanted = match rank {
-        TopRank::Items(items) => items.floor(),
-        TopRank::Percent(percent) => (count as f64 * percent / 100.0).floor(),
-    };
-    let nth = (wanted.max(1.0) as usize).min(count) - 1;
-    let index = if bottom { nth } else { count - 1 - nth };
-    let (_, bound, _) = numbers.select_nth_unstable_by(index, f64::total_cmp);
-    *bound
-}
-
-/// The mean of `numbers`, `std_devs` sample standard deviations above it
-/// (below with `below`); NaN when there is no number, or when a standard
-/// deviation is asked of one number, where Excel's STDEV gives `#DIV/0!`.
-fn average_bound(numbers: &[f64], below: bool, std_devs: f64) -> f64 {
-    let count = numbers.len() as f64;
-    let mean = numbers.iter().sum::<f64>() / count;
-    if std_devs == 0.0 {
-        return mean;
-    }
-    let squares = numbers
-        .iter()
-        .map(|number| (number - mean) * (number - mean))
-        .sum::<f64>();
-    let deviation = (squares / (count - 1.0)).sqrt() * std_devs;
-    if below {
-        mean - deviation
-    } else {
-        mean + deviation
-    }
-}
-
-/// Each threshold of a scale resolved over its range's numbers, all NaN
-/// when the range has none. Formula values are read at the range's
-/// top-left cell.
-fn scale_thresholds(
-    store: &CellStore,
-    (sheet, rule): (SheetHandle, &CondRule),
-    points: &[Threshold],
-    results: &mut FormulaResults,
-) -> Vec<f64> {
-    let mut numbers = range_numbers(store, sheet, rule);
-    if numbers.is_empty() {
-        return vec![f64::NAN; points.len()];
-    }
-    let low = numbers.iter().copied().fold(f64::INFINITY, f64::min);
-    let high = numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    points
-        .iter()
-        .map(|point| {
-            let value = point.formula.as_ref().map_or(point.value, |formula| {
-                results.clear();
-                let place = ConditionalPlace {
-                    sheet,
-                    target: rule.pred_and_anchor().1,
-                    shift: (0, 0),
-                };
-                match store.eval_conditional_ast(formula, place, results) {
-                    Value::Number(number) => number,
-                    Value::Bool(_) | Value::Text(_) | Value::Blank | Value::Error(_) => f64::NAN,
-                }
-            });
-            match point.kind {
-                THRESHOLD_MIN => low,
-                THRESHOLD_MAX => high,
-                THRESHOLD_AUTO_MIN => low.min(0.0),
-                THRESHOLD_AUTO_MAX => high.max(0.0),
-                THRESHOLD_PERCENT => low + (high - low) * value / 100.0,
-                THRESHOLD_PERCENTILE => {
-                    percentile(&mut numbers, (value / 100.0).clamp(0.0, 1.0)).unwrap_or(f64::NAN)
-                }
-                _ => value,
-            }
-        })
-        .collect()
-}
-
-fn cond_pred_matches(pred: &CondPred, kind: u8, number: f64, text: Option<&str>) -> bool {
-    match pred {
-        CondPred::GtNum(bound) => kind == KIND_NUMBER && number > *bound,
-        CondPred::LtNum(bound) => kind == KIND_NUMBER && number < *bound,
-        CondPred::EqNum(bound) => kind == KIND_NUMBER && number == *bound,
-        CondPred::EqEmpty => kind == KIND_EMPTY,
-        CondPred::EqStr(expected) => {
-            matches!(kind, KIND_STRING | KIND_ERROR) && text == Some(expected.as_str())
-        }
-        CondPred::Contains { needle, match_case } => {
-            if !matches!(kind, KIND_STRING | KIND_ERROR) || needle.is_empty() {
-                return false;
-            }
-            let text_needle = TextNeedle {
-                text: needle,
-                case_insensitive: !match_case,
-                whole_cell: false,
-            };
-            text.is_some_and(|hay| text_needle.matches(hay))
-        }
-        CondPred::Formula(_)
-        | CondPred::Top { .. }
-        | CondPred::Average { .. }
-        | CondPred::Duplicate { .. }
-        | CondPred::Scale(_)
-        | CondPred::Areas(_) => false,
-    }
-}
-
-/// Displayed text of a window cell: pooled text, or a window-local error sentinel.
-fn cell_text<'a>(
-    pool_id: u32,
-    local_id: i32,
-    pool: &'a StringStorage,
-    local_strings: &'a [String],
-) -> Option<&'a str> {
-    if pool_id != NO_STRING {
-        return pool.get(pool_id);
-    }
-
-    // A cell without a window-local string has -1.
-    let local = usize::try_from(local_id).ok()?;
-    Some(&local_strings[local])
-}
 
 const WINDOW_PACKED_MAGIC: u32 = 0x3157_4e53;
 /// Version 2 lists the rules that reach the window before the masks.

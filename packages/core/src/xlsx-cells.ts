@@ -235,8 +235,8 @@ export class XlsxCells {
 
   /**
    * Gives the cells to `store`, an object of the same engine. `handles` has the store's sheet for
-   * each sheet of the file, or `undefined` to leave it out. Returns for each sheet of the file what
-   * the store couldn't take.
+   * each sheet of the file, or `undefined` to leave it out. Returns what the store couldn't take, in
+   * the order of `problems`.
    */
   fill(
     store: CellStore,
@@ -272,6 +272,6 @@ export interface SnapshotCells {
   readonly sheets: readonly (SheetId | undefined)[];
   /** The whole style of each cell format of the file. */
   readonly styles: readonly (Style | undefined)[];
-  /** Hears what the store couldn't take, for each sheet of the file. */
+  /** Hears what the store couldn't take: first what belongs to no sheet, then a list for each sheet. */
   readonly onProblems: (problems: readonly (readonly XlsxProblem[])[]) => void;
 }

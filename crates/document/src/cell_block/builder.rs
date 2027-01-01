@@ -1,5 +1,6 @@
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{CellError, CellKind};
+use std::num::TryFromIntError;
 
 use super::texts::Texts;
 use super::{
@@ -12,6 +13,16 @@ pub enum BlockParts {
     Content,
     Styles,
     ContentAndStyles,
+}
+
+impl BlockParts {
+    pub(crate) const fn has_content(self) -> bool {
+        matches!(self, Self::Content | Self::ContentAndStyles)
+    }
+
+    pub(crate) const fn has_styles(self) -> bool {
+        matches!(self, Self::Styles | Self::ContentAndStyles)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +80,13 @@ pub enum BlockError {
     PartNotHeld,
     /// Such as an infinite number, or a text this builder doesn't have.
     InvalidContent,
+}
+
+/// A count of rows, cells or bytes that a block can't have.
+impl From<TryFromIntError> for BlockError {
+    fn from(_: TryFromIntError) -> Self {
+        Self::TooLarge
+    }
 }
 
 /// Cells that are not set stay blank, with style 0.

@@ -19,7 +19,8 @@ import {
   openDocument,
 } from "./full-document.js";
 
-const STORIES = 40;
+/** In each of the four tests, which a slow machine ends in time. */
+const STORIES = 10;
 const EDITS_IN_STORY = 25;
 const SHEETS = ["a", "b", "c"];
 
@@ -134,7 +135,7 @@ const OTHER_CHANGES: Record<string, (store: SheetwriteStore) => unknown> = {
 
 /** The calls that only read, apply a transaction, or belong to the store and not to its workbook. */
 const NO_OTHER_CHANGES = `
-  aggregate applyTransaction areColumnsFullyLoaded captureRangeHistory cellValues
+  aggregate answerNotLoaded applyTransaction areColumnsFullyLoaded captureRangeHistory cellValues
   circularReferences clearView columnFilters dataEdge dataRowAt dispose distinctValues exportSnapshot filterBy
   getCalculatedColumns getCell getCellLoadState getClipboardWindow getDashboard getDataWindow
   getFormula getFormulaMatrixResourcePeak getHierarchies getMeasureStatus getMeasures getPagedStats
@@ -263,11 +264,11 @@ it("a step that a restart couldn't make doesn't spoil the next restart", async (
 });
 
 describe("a workbook made again after its engine stopped", () => {
-  it("is the same as one that never stopped, whatever was edited while it was copied", async () => {
+  it.each([1, 2, 3, 4])("is the same as one that never stopped, part %i of 4", async (part) => {
     let interrupted = 0;
     let finished = 0;
 
-    for (let seed = 0; seed < STORIES; seed++) {
+    for (let seed = (part - 1) * STORIES; seed < part * STORIES; seed++) {
       const below = random_numbers(seed);
       const { stopping, twin, edit_both } = pair_of_workbooks(below);
       const { store } = stopping;
@@ -308,7 +309,7 @@ describe("a workbook made again after its engine stopped", () => {
     }
 
     // Both ways through a copy were tried.
-    expect(interrupted).toBeGreaterThan(10);
-    expect(finished).toBeGreaterThan(10);
+    expect(interrupted).toBeGreaterThan(2);
+    expect(finished).toBeGreaterThan(2);
   });
 });
