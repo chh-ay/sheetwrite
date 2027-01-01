@@ -1,22 +1,31 @@
 //! Texts that begin with `+`, `-` or `@`, typed and from another program.
 
+use std::rc::Rc;
+
 use sheetwrite_document::{
     CellInput, EditResult, EditStatus, MadeBy, ProblemCode, ProblemSeverity,
 };
 
-use super::pasted_texts::{content, format_code, give_format, paste, type_text};
+use super::pasted_texts::{content, format_code, give_format, paste, type_text, with_format};
 use super::{apply, put, store};
+use crate::eval::custom::CustomFunction;
 use crate::store::CellStore;
+use crate::types::Value;
 
 const TEXT: &str = r#"{"numberFormat":{"code":"@"}}"#;
 const MAY_RUN: &str = r#"{"runFormulas":true}"#;
 
-/// With the name `Total`, the function `Twice`, the table `Sales` with a column `Price`, and a
-/// name of a linked workbook.
+/// With the name `Total`, the function `Twice`, the app's function `TaxRate`, the table `Sales`
+/// with a column `Price`, and a name of a linked workbook.
 fn store_with_words() -> CellStore {
     let mut store = store();
     assert!(store.set_named_range("Total", -1, 0, 1, 1, 1, 1));
     assert!(store.set_named_formula("Twice", -1, "=LAMBDA(x,x*2)"));
+    let tax_rate = CustomFunction {
+        implementation: Rc::new(|_, _| Value::Number(0.2)),
+        volatile: false,
+    };
+    assert!(store.install_custom_function("TaxRate", tax_rate));
     // As an opened XLSX file spells it.
     assert!(store.set_named_range("'[Budget.xlsx]'!Rate", -1, 0, 1, 1, 1, 1));
     let (ids, names) = (vec!["c1".to_owned()], vec!["Price".to_owned()]);
@@ -92,6 +101,9 @@ fn words_behind_a_sign_calculate_when_the_workbook_knows_each() {
         ("+total", "=+total"),
         ("-SUM(B1:B2)+Total", "=-SUM(B1:B2)+Total"),
         ("+Twice(3)", "=+Twice(3)"),
+        ("+taxrate(1)", "=+taxrate(1)"),
+        ("-SUM(Total,TaxRate(1))", "=-SUM(Total,TaxRate(1))"),
+        ("@TaxRate(1)", "=TaxRate(1)"),
         ("+LAMBDA(x,x*2)(3)", "=+LAMBDA(x,x*2)(3)"),
         ("+Data!Total", "=+Data!Total"),
         ("+[Budget.xlsx]!Rate", "=+[Budget.xlsx]!Rate"),
@@ -130,6 +142,7 @@ fn a_sign_before_anything_else_stays_and_is_never_refused() {
         "+PI(1)",
         "+SUM(",
         "+NOSUCH(1)",
+        "+TaxRate",
         "+Missing!A1",
         "+Missing!Total",
         "+Table9[Price]",
@@ -198,6 +211,15 @@ fn a_text_cell_and_a_kept_text_take_no_formula_behind_a_sign() {
             give_format(&mut store, "A1", TEXT);
             apply(&mut store, &edit);
             assert_eq!(content(&store, "A1"), as_written(given), "{edit}");
+        }
+
+        // The Text format comes along with the text.
+        for parse_texts in ["true", MAY_RUN] {
+            let edit = paste(&format!(r#"[["{given}"]]"#), &with_format("@")).replace(
+                r#""parseTexts":true"#,
+                &format!(r#""parseTexts":{parse_texts}"#),
+            );
+            assert_eq!(after(&edit).0, as_written(given), "{edit}");
         }
 
         let kept = paste(&format!(r#"[[{{"text":"{given}"}}]]"#), "");

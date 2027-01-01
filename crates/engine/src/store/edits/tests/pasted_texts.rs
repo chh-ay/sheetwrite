@@ -25,7 +25,7 @@ pub(super) fn paste(values: &str, more: &str) -> String {
     )
 }
 
-fn with_format(code: &str) -> String {
+pub(super) fn with_format(code: &str) -> String {
     format!(r#","styles":{{"own":{{"numberFormat":{{"code":"{code}"}}}}}},"cellStyles":[["own"]]"#)
 }
 

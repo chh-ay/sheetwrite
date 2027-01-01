@@ -153,7 +153,9 @@ impl CellStore {
         }
 
         if written.is_called {
-            return written.name == LAMBDA_CALL || names.formula_id(written.name, sheet).is_some();
+            return written.name == LAMBDA_CALL
+                || self.has_custom_function(written.name)
+                || names.formula_id(written.name, sheet).is_some();
         }
         names.defines_on(&key, sheet) || self.bindings.tables.named(written.name).is_some()
     }
