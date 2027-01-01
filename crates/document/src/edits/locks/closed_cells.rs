@@ -12,7 +12,9 @@ use crate::edits::open_cells::open_cells;
 use crate::edits::problems::{
     changed_locks_problem, locked_by_format_problem, refused_by_reason, sheet_problem, RefusedCells,
 };
-use crate::edits::workbook::{EditedSheet, LockState, ProtectedWorkbook, UndoableWorkbook};
+use crate::edits::workbook::{
+    EditedSheet, LockReads, LockState, ProtectedWorkbook, UndoableWorkbook,
+};
 use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;
 use crate::problem::ProblemCode;
@@ -306,7 +308,11 @@ fn closed_cells_now(
         let own = range.areas.as_slice().iter();
         own.filter_map(move |cells| cells.intersection(area))
     });
-    let LockOfEachCell { lock, references } = match lock_of_each_cell(workbook, range) {
+    let LockOfEachCell {
+        lock,
+        references,
+        is_same_across_row,
+    } = match lock_of_each_cell(workbook, range) {
         Err(reason) => {
             let closed = places.map(|place| ClosedCells {
                 area: place,
@@ -322,7 +328,7 @@ fn closed_cells_now(
     // sheets every line: the lock reads the same there.
     let speaks_from = [
         reads_one_row(&references).then(|| workbook.first_blank_line(Axis::Row)),
-        if workbook.is_same_across_row(lock) {
+        if is_same_across_row {
             Some(0)
         } else {
             reads_one_column(&references).then(|| workbook.first_blank_line(Axis::Column))
@@ -369,6 +375,7 @@ pub(in crate::edits) struct LockOfEachCell<'r> {
     lock: &'r Formula,
     /// What it reads, as seen from the cell.
     pub(in crate::edits) references: Vec<ReferenceFromCell>,
+    is_same_across_row: bool,
 }
 
 /// The lock that says for each cell whether it is closed, or why all of them are.
@@ -377,7 +384,11 @@ pub(in crate::edits) fn lock_of_each_cell<'r>(
     range: &'r ProtectedRange,
 ) -> Result<LockOfEachCell<'r>, ClosedBy> {
     let lock = range.locked_when.as_ref().ok_or(ClosedBy::Range)?;
-    if !workbook.names_all_it_reads(lock) {
+    let LockReads {
+        names_all,
+        is_same_across_row,
+    } = workbook.lock_reads(lock);
+    if !names_all {
         return Err(ClosedBy::LockOfUnknownCells);
     }
 
@@ -386,7 +397,11 @@ pub(in crate::edits) fn lock_of_each_cell<'r>(
         return Err(ClosedBy::LockOfOtherLines);
     }
 
-    Ok(LockOfEachCell { lock, references })
+    Ok(LockOfEachCell {
+        lock,
+        references,
+        is_same_across_row,
+    })
 }
 
 /// Whether each reference stays in the cell's own row or in rows that are the same for all

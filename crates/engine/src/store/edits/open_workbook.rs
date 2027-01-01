@@ -8,11 +8,11 @@ use sheetwrite_document::{
     cells_of_object, covered_cells, objects_that_hold, older_merges_beside, AllowedChange,
     AllowedUndo, AlreadyClosed, AreaIndex, BlockSize, CalculatedCells, CellBlock, ChangeRefusal,
     Compared, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, MadeBy,
-    MoveChange, NoCells, NoOrder, NoTyping, ObjectKey, ObjectScope, ObjectType, OnDemandObject,
-    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
-    SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
-    TypedCells, UndoList, UndoPart, UndoableWorkbook, ValidationRule,
+    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockReads, LockState,
+    MadeBy, MoveChange, NoCells, NoOrder, NoTyping, ObjectKey, ObjectScope, ObjectType,
+    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
+    RuleAnswer, RuleValue, SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style,
+    StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -183,12 +183,8 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         self
     }
 
-    fn names_all_it_reads(&self, formula: &Formula) -> bool {
-        self.read(|store| store.names_all_it_reads(formula))
-    }
-
-    fn is_same_across_row(&self, formula: &Formula) -> bool {
-        self.read(|store| store.is_same_across_row(formula))
+    fn lock_reads(&self, lock: &Formula) -> LockReads {
+        self.read(|store| store.lock_reads(lock))
     }
 
     fn first_blank_line(&self, axis: Axis) -> u32 {
