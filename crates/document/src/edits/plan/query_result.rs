@@ -471,11 +471,10 @@ impl Planner<'_> {
             let [first, old_first] = [&wide, &now].map(|own| own.area.lines(Axis::Column).first());
             let on_left = usize_from_u32(old_first - first);
             let old_end = on_left + now.columns.as_slice().len();
-            for new in [0..on_left, old_end..column_count] {
-                if !new.is_empty() {
-                    let cells = table_columns(&own_sheet, &wide, &new)?;
-                    self.write_headers(&own_sheet, &wide, cells)?;
-                }
+            let both_sides = [0..on_left, old_end..column_count];
+            for new in both_sides.iter().filter(|new| !new.is_empty()) {
+                let cells = table_columns(&own_sheet, &wide, new)?;
+                self.write_headers(&own_sheet, &wide, cells)?;
             }
         }
 
