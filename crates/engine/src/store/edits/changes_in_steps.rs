@@ -5,7 +5,7 @@ use std::iter::from_fn;
 
 use sheetwrite_document::{
     AllowedChange, Change, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange, MadeBy,
-    MovePart, SheetId, StyleTable, Undo, UndoPart,
+    MovePart, SentChanges, SheetId, StyleTable, Undo, UndoPart,
 };
 
 use super::carried_along::CarriedAlong;
@@ -36,6 +36,9 @@ pub(crate) struct ChangesInSteps<'s> {
     store: &'s mut CellStore,
     whole: WholeEdit,
     revision: u64,
+    /// What others have to make too, as it was made here: without what a move had taken away
+    /// already. `None` if nobody asks for it.
+    sent: Option<Vec<Change>>,
     /// The first part first.
     made: Vec<MadePart>,
     /// `None` once the edit is finished.
@@ -48,6 +51,8 @@ struct MadePart {
     formulas: ChangedFormulas,
     /// For a part that moved cells.
     carried: Option<CarriedAlong>,
+    /// How many changes were sent before it.
+    sent_before: usize,
 }
 
 /// What takes back as much of a part as is made, in the order in which it was made.
@@ -109,6 +114,7 @@ impl CellStore {
             store: self,
             whole,
             revision,
+            sent: None,
             made: Vec::new(),
             before: Some(before),
         }
@@ -141,6 +147,17 @@ impl std::fmt::Debug for ChangesInSteps<'_> {
 }
 
 impl ChangesInSteps<'_> {
+    /// Keeps the changes for [`MadeChanges::sent`]. Call it before the first step.
+    pub(crate) fn keep_for_others(&mut self) {
+        self.sent = Some(Vec::new());
+    }
+
+    fn send<'c>(&mut self, made: impl IntoIterator<Item = &'c InPlaceChange>) {
+        if let Some(sent) = &mut self.sent {
+            sent.extend(made.into_iter().cloned().map(Change::from));
+        }
+    }
+
     /// Makes all the changes, or none of them. It doesn't calculate: that happens
     /// when [`Self::calculated_store`] or [`Self::finish`] asks for it. A step may
     /// pass the limit of unsaved cells, which counts for the whole edit.
@@ -173,6 +190,7 @@ impl ChangesInSteps<'_> {
         part: &EditPart,
         made_by: MadeBy,
     ) -> Result<(), ChangeRefusal> {
+        let sent_before = self.sent.as_ref().map_or(0, Vec::len);
         let carried = part.moves_cells().then(|| CarriedAlong::of(self.store));
         self.store.formula_slots.begin_saving(std::iter::empty());
         let mut back = BackSoFar::default();
@@ -183,6 +201,7 @@ impl ChangesInSteps<'_> {
             undo: UndoPart::from(EditPart::from(back)),
             formulas,
             carried,
+            sent_before,
         });
         if made.is_err() {
             self.take_back_to(self.made.len() - 1);
@@ -210,6 +229,11 @@ impl ChangesInSteps<'_> {
                 let made = self.store.make_move_of(own, made_by)?;
                 self.store.mark_sheets_saved(&saved);
                 back.moved = Some(made.back);
+                if let Some(sent) = &mut self.sent {
+                    sent.push(own.moved.clone().into());
+                }
+                let with_the_move = own.after.len() - made.left.len();
+                self.send(&own.after[..with_the_move]);
                 self.write_in_place(made.left, made_by, &mut back.after)
             }
         }
@@ -226,17 +250,11 @@ impl ChangesInSteps<'_> {
         for alike in changes.chunk_by(|one, next| are_cells(one) && are_cells(next)) {
             if let [InPlaceChange::Objects(objects)] = alike {
                 back.push(self.store.make_document_change(objects, made_by)?.into());
+                self.send(alike);
                 continue;
             }
             if let [InPlaceChange::FollowedObjects(objects)] = alike {
-                // The move can have taken some of them away already.
-                let now = self.store.objects.document().objects();
-                let left = now
-                    .without_gone(&objects.objects)
-                    .map(DocumentChanges::from);
-                let changes = left.as_ref().unwrap_or(objects);
-                let before = self.store.make_document_change(changes, made_by)?;
-                back.push(InPlaceChange::FollowedObjects(before));
+                back.push(self.write_followed(objects, made_by)?);
                 continue;
             }
 
@@ -263,8 +281,27 @@ impl ChangesInSteps<'_> {
                 self.store.sheets[sheet].cells.mark_saved(places);
             }
             back.extend(before.into_iter().map(InPlaceChange::from));
+            self.send(alike);
         }
         Ok(())
+    }
+
+    /// Leaves out the objects that the move has taken away already, and returns what was there.
+    fn write_followed(
+        &mut self,
+        objects: &DocumentChanges,
+        made_by: MadeBy,
+    ) -> Result<InPlaceChange, ChangeRefusal> {
+        let now = self.store.objects.document().objects();
+        let left = now
+            .without_gone(&objects.objects)
+            .map(DocumentChanges::from);
+        let changes = left.as_ref().unwrap_or(objects);
+        let before = self.store.make_document_change(changes, made_by)?;
+        if let Some(sent) = &mut self.sent {
+            sent.push(Change::Document(changes.clone()));
+        }
+        Ok(InPlaceChange::FollowedObjects(before))
     }
 
     /// What takes the newest part back.
@@ -279,6 +316,9 @@ impl ChangesInSteps<'_> {
     /// Leaves only the first `part_count` parts.
     pub(super) fn take_back_to(&mut self, part_count: usize) {
         for made in self.made.drain(part_count..).rev() {
+            if let Some(sent) = &mut self.sent {
+                sent.truncate(made.sent_before);
+            }
             let ChangedFormulas {
                 before,
                 places_after,
@@ -361,6 +401,7 @@ impl ChangesInSteps<'_> {
     pub(crate) fn finish(mut self) -> Result<MadeChanges, ChangeRefusal> {
         self.check_limits()?;
         let added = self.add_marks()?;
+        let sent = self.sent.take().map(SentChanges::new).transpose()?;
         self.before = None;
         self.store.stop_noting();
         self.store.commit_sources();
@@ -369,6 +410,7 @@ impl ChangesInSteps<'_> {
         Ok(MadeChanges {
             undo: Undo::new(made.map(|part| part.undo).collect()),
             added,
+            sent,
             revision: self.revision,
         })
     }

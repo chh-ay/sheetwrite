@@ -22,7 +22,7 @@ use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::graph::DirtyRect;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::{parts_of, ChangesInSteps, WholeEdit};
+use crate::store::edits::changes_in_steps::{parts_of, ChangesInSteps};
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
@@ -50,15 +50,14 @@ pub(crate) struct MadeEdit {
 impl<'s> OpenWorkbook<'s> {
     /// `made` is written when the edit is finished, and stays as it is when nothing
     /// was changed.
-    pub(crate) fn new(
-        store: &'s mut CellStore,
-        whole: WholeEdit,
+    pub(crate) const fn new(
+        steps: ChangesInSteps<'s>,
         permissions: &'s Permissions,
         read_typing: &'s ReadTyping<'s>,
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps(whole)),
+            steps: RefCell::new(steps),
             permissions,
             read_typing,
             made,

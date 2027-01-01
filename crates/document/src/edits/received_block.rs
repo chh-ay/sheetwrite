@@ -18,7 +18,7 @@ impl ReceivedBlock {
         let fault = if block.styles().is_some() {
             Some("has styles, and an edit takes only content".to_owned())
         } else {
-            fault_in(&block)
+            fault_in(&block).or_else(|| array_in(&block))
         };
 
         match fault {
@@ -95,49 +95,61 @@ pub(crate) fn unreadable(error: ReadError) -> (ProblemCode, String) {
 }
 
 /// The blocks that came with a text, which has to name each of them once.
-pub(super) struct ReceivedBlocks(Vec<Option<ReceivedBlock>>);
+pub(crate) struct NamedBlocks<T>(Vec<Option<T>>);
 
-impl ReceivedBlocks {
-    pub(super) fn new(blocks: Vec<ReceivedBlock>) -> Self {
+pub(super) type ReceivedBlocks = NamedBlocks<ReceivedBlock>;
+
+impl From<ReceivedBlock> for CellBlock {
+    fn from(ReceivedBlock(block): ReceivedBlock) -> Self {
+        block
+    }
+}
+
+impl<T> NamedBlocks<T> {
+    pub(crate) fn new(blocks: Vec<T>) -> Self {
         Self(blocks.into_iter().map(Some).collect())
     }
 
     /// An error is the rest of a sentence that starts with the field that names the block.
-    pub(super) fn take(&mut self, place: u32) -> Result<CellBlock, String> {
+    pub(crate) fn take(&mut self, place: u32) -> Result<T, String> {
         let count = self.0.len();
         let named = self
             .0
             .get_mut(usize_from_u32(place))
             .ok_or_else(|| format!("names the block {place}, and {count} came with the text"))?;
-        let ReceivedBlock(block) = named
+        named
             .take()
-            .ok_or_else(|| format!("names the block {place} a second time"))?;
-        Ok(block)
+            .ok_or_else(|| format!("names the block {place} a second time"))
     }
 
-    pub(super) fn first_unnamed(&self) -> Option<usize> {
+    pub(crate) fn first_unnamed(&self) -> Option<usize> {
         self.0.iter().position(Option::is_some)
     }
 }
 
 /// What is wrong with the first cell that nobody could write. A saved result or a held spill
 /// belongs to the workbook that calculated it.
-fn fault_in(block: &CellBlock) -> Option<String> {
+pub(crate) fn fault_in(block: &CellBlock) -> Option<String> {
     let mut cells = block.content()?.columns().flatten().enumerate();
     let (position, fault) = cells.find_map(|(position, cell)| Some((position, fault_of(cell)?)))?;
+    Some(fault_at(block, position, &fault))
+}
 
+fn array_in(block: &CellBlock) -> Option<String> {
+    let mut formulas = block.content()?.formulas();
+    let (position, _) = formulas.find(|(_, formula)| formula.array_area().is_some())?;
+    let fault = "was entered with Ctrl+Shift+Enter, which no edit can do yet";
+    Some(fault_at(block, usize_from_u32(position), fault))
+}
+
+fn fault_at(block: &CellBlock, position: usize, fault: &str) -> String {
     let row_count = usize_from_u32(block.size().rows.get());
     let (row, column) = (position % row_count + 1, position / row_count + 1);
-    Some(format!(
-        "can't be written: its cell in row {row} and column {column} {fault}"
-    ))
+    format!("can't be written: its cell in row {row} and column {column} {fault}")
 }
 
 fn fault_of(cell: BlockCell<'_>) -> Option<String> {
     if let BlockCell::Formula(formula) = cell {
-        if formula.array_area().is_some() {
-            return Some("was entered with Ctrl+Shift+Enter, which no edit can do yet".to_owned());
-        }
         if formula.saved().is_some() || formula.held_spill().is_some() {
             return Some("has the state of a calculated formula".to_owned());
         }

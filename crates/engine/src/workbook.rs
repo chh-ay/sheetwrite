@@ -1,12 +1,13 @@
 //! A workbook as everything outside the engine sees it.
 
+mod sent_edits;
 mod steps;
 
 use sheetwrite_document::{
     apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, steps_lost,
-    AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions,
-    EditResult, EditStatus, OthersChange, Permissions, Problem, SheetArea, StepAfter, Undo,
-    UndoList, UndoOptions, UndoStep,
+    AllowedChange, CellBlock, ChangeRefusal, ChangedCells, ConfirmedEdit, Direction, Edit,
+    EditKind, EditOptions, EditResult, EditStatus, OthersChange, Permissions, Problem, SheetArea,
+    StepAfter, StyleTable, Undo, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -14,6 +15,8 @@ use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::store::view::{View, ViewMemory, ViewedPart};
 use crate::store::CellStore;
+pub use sent_edits::SentEdit;
+use sent_edits::SentEdits;
 use steps::{Finished, StepPlace, Steps};
 
 /// Whoever wants to change it says what they want, never which cells to write: locks,
@@ -25,6 +28,8 @@ pub struct Workbook {
     permissions: Permissions,
     numbers: NumberFormatter,
     steps: Steps,
+    /// `None` as long as nobody else works in the workbook.
+    sent: Option<SentEdits>,
 }
 
 impl Workbook {
@@ -35,6 +40,36 @@ impl Workbook {
             permissions: Permissions::default(),
             numbers: NumberFormatter::default(),
             steps: Steps::default(),
+            sent: None,
+        }
+    }
+
+    /// From now on, keeps each edit, undo and redo for others, until
+    /// [`Self::forget_edits`] drops it.
+    pub fn keep_edits(&mut self) {
+        self.sent.get_or_insert_default();
+    }
+
+    /// What was made after this local revision, in the form that others read with
+    /// [`ConfirmedEdit::from_bytes`]. Empty unless [`Self::keep_edits`] was called. What
+    /// couldn't be told to others is refused and not made, so nothing is missing here.
+    #[must_use]
+    pub fn edits_after(&self, local_revision: u32) -> Vec<SentEdit> {
+        let kept = self.sent.iter();
+        kept.flat_map(|all| all.after(local_revision, &self.store.styles))
+            .collect()
+    }
+
+    /// Drops what was made up to this local revision, because the server has it.
+    pub fn forget_edits(&mut self, until: u32) {
+        if let Some(kept) = &mut self.sent {
+            kept.forget(until);
+        }
+    }
+
+    fn keep_for_others(&mut self, kind: EditKind, made: &mut MadeEdit, local_revision: u32) {
+        if let Some((kept, changes)) = self.sent.as_mut().zip(made.changes.sent.take()) {
+            kept.add(kind, local_revision, changes);
         }
     }
 
@@ -81,10 +116,12 @@ impl Workbook {
         }
         let completed = options.completes.map(|first| self.steps.place_of(first));
 
-        let (mut result, made) = self.open(WholeEdit::New, |workbook| {
+        let (mut result, edit) = self.open(WholeEdit::New, |workbook| {
             apply_edits(edits, workbook, options)
         });
-        if let Some(MadeEdit { changes, undo_list }) = made {
+        if let Some(mut made) = edit {
+            self.keep_for_others(EditKind::Edit, &mut made, result.local_revision);
+            let MadeEdit { changes, undo_list } = made;
             see(&changes.undo);
             let step = UndoStep::new(changes.undo, result.local_revision);
             let finished = match (undo_list, completed) {
@@ -182,7 +219,13 @@ impl Workbook {
                 result.problems.push(nothing_left_to_undo().as_warning());
             }
         }
-        if let Some(MadeEdit { changes, .. }) = changed {
+        if let Some(mut made) = changed {
+            let kind = match direction {
+                Direction::Undo => EditKind::Undo,
+                Direction::Redo => EditKind::Redo,
+            };
+            self.keep_for_others(kind, &mut made, result.local_revision);
+            let changes = made.changes;
             let (back, step_back) = match direction {
                 Direction::Undo => (Direction::Redo, step.redo(changes.undo)),
                 Direction::Redo => (
@@ -199,25 +242,39 @@ impl Workbook {
         result
     }
 
-    /// Makes what the server has confirmed, all of it or nothing. No lock stops it, and it
-    /// isn't the person's to undo: the steps go past it. Returns what the person has to hear
-    /// when some of them couldn't.
+    /// Makes somebody's edit that the server has confirmed, all of it or nothing. No lock
+    /// stops it, and it isn't the person's to undo: the steps go past it. Returns what the
+    /// person has to hear when some of them couldn't.
     ///
     /// # Errors
     ///
     /// Why it can't be made.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the sync with the server is the first caller")
-    )]
+    pub fn make_confirmed_edit(
+        &mut self,
+        edit: ConfirmedEdit,
+    ) -> Result<Option<Problem>, ChangeRefusal> {
+        self.make_allowed(|styles| edit.into_allowed(styles))
+    }
+
+    /// As [`Self::make_confirmed_edit`], for tests about what somebody else has changed.
+    #[cfg(test)]
     pub(crate) fn make_confirmed(
         &mut self,
-        changes: Vec<Change>,
+        changes: Vec<sheetwrite_document::Change>,
     ) -> Result<Option<Problem>, ChangeRefusal> {
-        let theirs: Vec<_> = changes.iter().flat_map(OthersChange::of).collect();
+        let allowed = changes.into_iter().map(AllowedChange::confirmed).collect();
+        self.make_allowed(|_| allowed)
+    }
 
+    fn make_allowed(
+        &mut self,
+        allowed: impl FnOnce(&mut StyleTable) -> Vec<AllowedChange>,
+    ) -> Result<Option<Problem>, ChangeRefusal> {
         let mut steps = self.store.changes_in_steps(WholeEdit::MadeBefore);
-        steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;
+        let changes = allowed(steps.styles());
+        let each = changes.iter().map(AllowedChange::change);
+        let theirs: Vec<_> = each.flat_map(OthersChange::of).collect();
+        steps.make(changes)?;
         steps.finish()?;
 
         let finished = Finished::WithoutStep(theirs);
@@ -234,9 +291,12 @@ impl Workbook {
         let read_typing = |locale: &str| numbers.text_reader(locale).boxed();
 
         let mut made = None;
+        let mut steps = self.store.changes_in_steps(whole);
+        if self.sent.is_some() {
+            steps.keep_for_others();
+        }
         let answer = then(OpenWorkbook::new(
-            &mut self.store,
-            whole,
+            steps,
             &self.permissions,
             &read_typing,
             &mut made,

@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockCells, BlockError, BlockParts, CellBlock, CellChange, CellOffset, Change,
-    ChangeRefusal, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    ChangeRefusal, NoRoom, ScatteredCells, SentChanges, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
@@ -32,6 +32,8 @@ pub(crate) struct MadeChanges {
     /// Marks of spills that a new edit needed, made already and in the undo. They are
     /// sent behind its changes.
     pub added: Option<Change>,
+    /// What others have to make, the marks included, if the edit is kept for them.
+    pub sent: Option<SentChanges>,
     /// A data source that has saved the cells says so with this number.
     pub revision: u64,
 }

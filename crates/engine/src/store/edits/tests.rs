@@ -81,8 +81,7 @@ fn open<T>(
     let read_typing = |locale: &str| numbers.text_reader(locale).boxed();
     let mut made = None;
     let answer = then(OpenWorkbook::new(
-        store,
-        WholeEdit::New,
+        store.changes_in_steps(WholeEdit::New),
         &permissions,
         &read_typing,
         &mut made,

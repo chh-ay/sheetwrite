@@ -3,7 +3,8 @@ pub(crate) mod bytes;
 mod selected;
 mod texts;
 
-use self::builder::BlockParts;
+use self::builder::{BlockError, BlockParts};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
@@ -263,7 +264,7 @@ impl Content {
 }
 
 /// Styles are numbers of the workbook the block was taken from, so it can be
-/// written only to that workbook, and nothing sends one to a peer yet.
+/// written only to that workbook. Others get it as a part of a written edit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellBlock {
     size: BlockSize,
@@ -314,6 +315,41 @@ impl CellBlock {
         };
         let filled = content.filled.values().map(|own| own.kinds.len());
         content.kinds.len() + filled.sum::<usize>()
+    }
+
+    /// Without what only the workbook knows that calculated it: saved results and spills.
+    pub(crate) fn without_results(&self) -> Result<Cow<'_, Self>, BlockError> {
+        let has_results = |own: &FormulaCell| own.saved.is_some() || own.held_spill.is_some();
+        let (BlockData::Content(content) | BlockData::Both(content, _)) = &self.data else {
+            return Ok(Cow::Borrowed(self));
+        };
+        if !content.formulas.iter().any(has_results) {
+            return Ok(Cow::Borrowed(self));
+        }
+
+        let mut own = self.clone();
+        if let BlockData::Content(content) | BlockData::Both(content, _) = &mut own.data {
+            content.filled.clear();
+            for formula in &mut content.formulas {
+                formula.held_spill = None;
+                formula.saved = None;
+            }
+        }
+        // The copy has only the texts that something still names.
+        let (rows, columns) = (self.size.rows.get(), self.size.columns.get());
+        let cells = (0..columns)
+            .flat_map(|column| (0..rows).map(move |row| CellOffset { row, column }))
+            .collect::<Vec<_>>();
+        let copied = own.selected(self.size, &cells, &mut |_, text| text.to_owned());
+        copied.map(Cow::Owned)
+    }
+
+    pub(crate) fn change_styles(&mut self, after: &mut dyn FnMut(u32) -> u32) {
+        if let BlockData::Styles(styles) | BlockData::Both(_, styles) = &mut self.data {
+            for style in styles {
+                *style = after(*style);
+            }
+        }
     }
 
     /// The memory that the cells take.

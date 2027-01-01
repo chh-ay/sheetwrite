@@ -31,10 +31,12 @@ impl AllowedChange {
     /// For what the server has confirmed. No lock stops it any more.
     #[must_use]
     pub const fn confirmed(change: Change) -> Self {
-        Self {
-            change,
-            made_by: MadeBy::Peer,
-        }
+        Self::confirmed_as(change, MadeBy::Peer)
+    }
+
+    /// As [`Self::confirmed`], for somebody's undo or redo, which is made as one here too.
+    pub(crate) const fn confirmed_as(change: Change, made_by: MadeBy) -> Self {
+        Self { change, made_by }
     }
 
     const fn of_this_person(change: Change) -> Self {

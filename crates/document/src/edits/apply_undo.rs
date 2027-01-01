@@ -553,6 +553,7 @@ const fn can_work_later(refusal: &ChangeRefusal) -> bool {
         | ChangeRefusal::OutsideSheet(_)
         | ChangeRefusal::Document(_)
         | ChangeRefusal::NotMadeHere
+        | ChangeRefusal::NotSendable(_)
         | ChangeRefusal::Fault(_) => false,
     }
 }

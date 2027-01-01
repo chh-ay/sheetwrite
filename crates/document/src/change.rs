@@ -224,6 +224,27 @@ impl CellChange {
         }
     }
 
+    pub(crate) fn block_mut(&mut self) -> Option<&mut CellBlock> {
+        match self {
+            Self::Block { cells, .. } => Some(&mut cells.block),
+            Self::ScatteredCells { cells, .. } | Self::FollowedFormulas { cells, .. } => {
+                Some(&mut cells.block)
+            }
+            Self::ClearCells(_) | Self::Styles { .. } => None,
+        }
+    }
+
+    pub(crate) fn change_styles(&mut self, after: &mut dyn FnMut(u32) -> u32) {
+        match self {
+            Self::Block { cells, .. } => cells.block.change_styles(after),
+            Self::ScatteredCells { cells, .. } | Self::FollowedFormulas { cells, .. } => {
+                cells.block.change_styles(after);
+            }
+            Self::Styles { styles, .. } => styles.change_styles(after),
+            Self::ClearCells(_) => {}
+        }
+    }
+
     /// Whether it gives cells a format.
     pub(crate) fn has_styles(&self) -> bool {
         let block = match self {
@@ -515,8 +536,28 @@ pub enum ChangeRefusal {
     /// This workbook can't make this kind of change. It goes once the engine makes changes of
     /// tabs, and an undo knows every kind of object.
     NotMadeHere,
+    /// Others work in the workbook too, and nobody could tell them of it.
+    NotSendable(NotSendable),
     /// A mistake of our own, and what it is about, such as "the styles of a copy".
     Fault(&'static str),
+}
+
+/// Why an edit can't be sent to others.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotSendable {
+    /// Nobody knows what is in some of its cells: they were never loaded.
+    NotLoaded,
+    /// It changes tabs or settings.
+    TabsOrSettings,
+    /// A cell holds what nobody can write, such as a text that is too long. The reason is the
+    /// rest of a sentence that starts with the block.
+    InvalidCell(String),
+}
+
+impl From<NotSendable> for ChangeRefusal {
+    fn from(reason: NotSendable) -> Self {
+        Self::NotSendable(reason)
+    }
 }
 
 impl From<BlockError> for ChangeRefusal {

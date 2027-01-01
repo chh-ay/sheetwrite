@@ -37,7 +37,7 @@ use crate::style_runs::{StyleRuns, StylesByPlace};
 use crate::validation_rule::{AlertStyle, ValidationRule};
 
 /// As many as the largest sheet that the engine holds in memory.
-pub(super) const CELLS_MAX: u32 = 20_000_000;
+pub(crate) const CELLS_MAX: u32 = 20_000_000;
 
 /// The tests reach a small limit without filling memory.
 const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024 };

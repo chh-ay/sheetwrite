@@ -6,7 +6,7 @@ use super::*;
 use crate::sheet_handle::SheetHandle;
 
 /// 4 columns and 8 rows with a data source, all loaded except column D.
-fn paged() -> Workbook {
+pub(super) fn paged() -> Workbook {
     let mut store = CellStore::new();
     let sheet = store.new_paged_sheet(4, 8, 0, 1 << 20, 100).unwrap();
     store.set_sheet_name(sheet, "s1", "Data");

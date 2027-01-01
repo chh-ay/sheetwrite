@@ -137,7 +137,7 @@ pub use store::{CellOut, CellSnapshot, CellStore};
 pub use transfer::TransferSource;
 pub use types::{AbsCellKey, CellKey, Value};
 pub use window::WindowView;
-pub use workbook::Workbook;
+pub use workbook::{SentEdit, Workbook};
 
 #[must_use]
 pub fn function_names() -> Vec<String> {

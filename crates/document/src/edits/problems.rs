@@ -4,7 +4,7 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::change::{ChangeRefusal, NoRoom};
+use crate::change::{ChangeRefusal, NoRoom, NotSendable};
 use crate::document::DocumentRefusal;
 use crate::edits::edit::EditAction;
 use crate::edits::locks::closed_cells::{ClosedBy, ClosedCells};
@@ -384,6 +384,18 @@ pub fn change_problem(refusal: ChangeRefusal) -> Problem {
                 "The workbook can't move cells or change objects here yet.",
             )
         }
+        ChangeRefusal::NotSendable(NotSendable::NotLoaded) => Problem::new(
+            ProblemCode::NotLoaded,
+            "Some of these cells were never loaded, so nobody could tell the others what they hold.",
+        ),
+        ChangeRefusal::NotSendable(NotSendable::TabsOrSettings) => Problem::new(
+            ProblemCode::EditNotSupported,
+            "Changes of tabs and settings can't be sent to others yet.",
+        ),
+        ChangeRefusal::NotSendable(NotSendable::InvalidCell(reason)) => Problem::new(
+            ProblemCode::InvalidEdit,
+            format!("This can't be sent to the others. The block {reason}."),
+        ),
         ChangeRefusal::Fault(subject) => Problem::new(
             ProblemCode::InternalFault,
             format!("Sheetwrite made a mistake with {subject}. Nothing was changed."),

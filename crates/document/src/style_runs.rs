@@ -45,6 +45,12 @@ impl StyleRuns {
         (covered == cells_in(area)).then_some(Self { area, runs })
     }
 
+    pub(crate) fn change_styles(&mut self, after: &mut dyn FnMut(u32) -> u32) {
+        for style in self.runs.iter_mut().filter_map(|run| run.style.as_mut()) {
+            *style = after(*style);
+        }
+    }
+
     #[must_use]
     pub fn uniform(area: Area, style: u32) -> Self {
         let run = StyleRun {

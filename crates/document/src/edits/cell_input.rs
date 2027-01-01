@@ -283,7 +283,7 @@ impl CellInputs {
         let content = if names_cell {
             Err("needs one of text, formula, error and block".to_owned())
         } else {
-            blocks.take(place)
+            blocks.take(place).map(CellBlock::from)
         };
         content.map_or_else(
             |reason| {
