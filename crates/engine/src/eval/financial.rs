@@ -241,13 +241,14 @@ impl Secant {
             value_before = value;
             place = next;
             value = value_at(place);
-            if (self.is_last_step)(before, place) {
-                if value.abs() < SECANT_LAST_VALUE {
-                    return Ok(place);
-                }
-                if value.abs() <= SECANT_ROUNDING * self.scale {
-                    found = Some(place);
-                }
+            if !(self.is_last_step)(before, place) {
+                continue;
+            }
+            if value.abs() < SECANT_LAST_VALUE {
+                return Ok(place);
+            }
+            if value.abs() <= SECANT_ROUNDING * self.scale {
+                found = Some(place);
             }
         }
         found.ok_or(FormulaError::Num)
