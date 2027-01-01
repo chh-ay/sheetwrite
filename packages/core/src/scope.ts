@@ -141,6 +141,7 @@ export function runApart(run: () => void): void {
     reportError(error);
   }
 }
+
 /**
  * One operation of a kind at a time: `next()` closes the scope of the
  * running operation before it opens a new one, so a newer operation aborts

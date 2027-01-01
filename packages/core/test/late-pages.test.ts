@@ -68,6 +68,16 @@ function range(r0: number, c0: number, r1: number, c1: number): Range {
   return { sheet: "s", start: { row: r0, col: c0 }, end: { row: r1, col: c1 } };
 }
 
+function one_cell(row: number, col: number) {
+  return { kind: "cell", addr: { sheet: "s", row, col } } as const;
+}
+
+/** A key in the grid. */
+function press(key: string): void {
+  document
+    .querySelector('[role="grid"]')!
+    .dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+}
 function shown_cells(store: SheetwriteStore) {
   return Array.from({ length: ROWS }, (_, row) =>
     KEYS.map((_key, col) => {
@@ -625,6 +635,28 @@ it.each(["dense", "paged"] as const)(
       "102",
     );
     expect(grid.getActiveCellInput()).toMatchObject({ text: "102", isLoading: false });
+  },
+);
+
+it.each([
+  ["another cell", (grid: Grid) => grid.setSelection(one_cell(3, 1)), 3],
+  ["Escape", () => press("Escape"), 2],
+] as const)(
+  "after a refused F2, a letter is a new entry again with %s",
+  async (_name, ends, row) => {
+    const { grid, answer } = open_grid("dense");
+    const opened: number[] = [];
+    grid.on("edit-begin", ({ addr }) => opened.push(addr.row));
+    grid.setSelection(one_cell(2, 1));
+    press("F2");
+    await answer();
+    press("x");
+    expect(opened).toEqual([]);
+    expect(document.body.textContent).toContain("B3 has loaded. Open it again to edit it.");
+
+    ends(grid);
+    press("x");
+    expect(opened).toEqual([row]);
   },
 );
 

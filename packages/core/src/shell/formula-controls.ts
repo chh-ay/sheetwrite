@@ -990,8 +990,17 @@ export function createFormulaBar(
     focus_grid();
   };
 
+  /** Whether the key changes a text field's text: a letter, also through AltGr, or a deletion. */
+  const would_type = ({
+    key,
+    ctrlKey: ctrl,
+    altKey: alt,
+    metaKey: meta,
+  }: KeyboardEvent): boolean =>
+    key.length === 1 ? !meta && (!ctrl || alt) : /^(?:Backspace|Delete|Process)$/.test(key);
+
   const on_keydown = (event: KeyboardEvent): void => {
-    if (input.readOnly) typed_in_vain = true;
+    if (input.readOnly && would_type(event)) typed_in_vain = true;
     if (composing || event.isComposing) {
       event.stopPropagation();
       return;
