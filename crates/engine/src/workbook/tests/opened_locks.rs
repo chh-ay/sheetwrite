@@ -171,7 +171,10 @@ fn protect_with(workbook: &mut Workbook, sheet_id: &str, allowed: &str) {
         ..DocumentChanges::default()
     };
     let change = Change::Document(on_sheet);
-    workbook.store.make_confirmed(&[change]).unwrap();
+    workbook
+        .store_for_old_calls()
+        .make_confirmed(&[change])
+        .unwrap();
 }
 
 #[test]
@@ -251,7 +254,7 @@ fn an_edit_in_several_places_is_asked_as_a_whole() {
         let is_twelve = r#"{"formula":"=ROWS(Data!$A$1:$A$12)=12"}"#;
         write(&mut workbook, "Status!B1", is_twelve);
         if has_table {
-            let answer = workbook.store.change_objects(table);
+            let answer = workbook.store_for_old_calls().change_objects(table);
             assert!(!answer.contains("\"code\""), "{answer}");
         }
         protect(

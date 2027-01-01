@@ -146,6 +146,8 @@ pub struct CellStore {
     _formula_templates: crate::calc::FormulaTemplatesHold,
     /// The defined names, by the id formulas hold, and the tables.
     pub(crate) bindings: names::Bindings,
+    /// Boxed: only a file that is being opened has some.
+    pub(crate) waiting_formulas: Option<Box<bulk_load::WaitingFormulas>>,
     pub(crate) time: SharedTime,
     pub(crate) random: RandomSource,
     pub(crate) limits: StorageLimits,
@@ -201,6 +203,7 @@ impl CellStore {
             unsaved_before: Vec::new(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
+            waiting_formulas: None,
             time: SharedTime::default(),
             random: RandomSource::from_state(seed),
             limits: StorageLimits::MAX,

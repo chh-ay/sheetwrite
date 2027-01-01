@@ -3,15 +3,16 @@ use sheetwrite_document::{BlockCell, BlockFormula, Problem};
 use sheetwrite_xlsx::{Input, PlacedBlock, RowSettings, SheetReader, Table};
 
 use super::date_shift::DateShift;
-use super::formulas::{FormulaReader, SheetFormulas, SheetTable};
+use super::formulas::{ArrayFormulas, FormulaReader, SheetTable};
 use super::hidden_rows::HiddenRows;
 use super::linked_workbooks::LinkedWorkbooks;
 use super::sheet_size::{SheetSize, PLACES_MAX};
-use super::{cell_values, FoundCell, FoundValue, ImportError};
+use super::{FoundCell, FoundValue, ImportError};
 use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
-use crate::store::bulk_load::{LoadRefusal, PlacedCells, SavedResult, SheetLoad};
+use crate::store::bulk_load::cell_values::plain;
+use crate::store::bulk_load::{LoadRefusal, PlacedCells, SheetLoad, UnreadFormulas};
 use crate::store::CellStore;
 use crate::types::{CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_STRING};
 
@@ -20,7 +21,9 @@ pub(super) struct LoadedSheet {
     /// The style of a cell is the number of its format plus one, and 0 where the file sets nothing.
     load: SheetLoad<PlacedCells>,
     filled_cells_max: usize,
-    formulas: SheetFormulas,
+    /// Their cells in `load` have the saved results.
+    formulas: UnreadFormulas,
+    arrays: ArrayFormulas,
     /// What formulas and tables need, even where the cells are blank.
     room: SheetSize,
     last_set_column: Option<u32>,
@@ -59,7 +62,8 @@ impl LoadedSheet {
             name,
             load: SheetLoad::new(PLACES_MAX),
             filled_cells_max,
-            formulas: SheetFormulas::default(),
+            formulas: UnreadFormulas::default(),
+            arrays: ArrayFormulas::default(),
             room: SheetSize::ONE_CELL,
             last_set_column: None,
             hidden: HiddenRows::default(),
@@ -84,6 +88,7 @@ impl LoadedSheet {
         loop {
             let mut formula_reader = FormulaReader {
                 formulas: &mut self.formulas,
+                arrays: &mut self.arrays,
                 links,
                 tables,
             };
@@ -100,6 +105,7 @@ impl LoadedSheet {
                 .map_err(|refusal| ImportError::Sheet(self.name.clone(), refusal))?;
         }
 
+        self.formulas.sort();
         let set_columns = reader.columns().iter();
         self.last_set_column = set_columns.map(|run| run.columns.last()).max();
         let hidden_rows = reader.rows().iter().filter(|run| run.hides_cells());
@@ -145,6 +151,7 @@ impl LoadedSheet {
     pub(super) fn values_in(&self, area: Area) -> Vec<FoundCell> {
         let cells = self.load.values_in(area).into_iter();
         cells
+            .filter(|(at, _)| !self.formulas.has(*at))
             .map(|(at, cell)| FoundCell {
                 at,
                 // Each of them has a value, so none has the 0 of an unset cell.
@@ -187,8 +194,8 @@ impl LoadedSheet {
 
         if has_removed {
             let formulas = &self.formulas;
-            self.old_arrays.retain(|at| !formulas.is_removed(*at));
-            self.spills.retain(|(at, _)| !formulas.is_removed(*at));
+            self.old_arrays.retain(|at| formulas.has(*at));
+            self.spills.retain(|(at, _)| formulas.has(*at));
         }
     }
 
@@ -273,8 +280,12 @@ impl LoadedSheet {
     ) -> (u8, u64) {
         match cell {
             BlockCell::Formula(formula) => {
-                self.add_formula(formula, at, style, dates);
-                (KIND_EMPTY, 0)
+                self.note_formula(formula, at);
+                match formula.saved() {
+                    Some(BlockCell::Text(text)) => (KIND_STRING, self.load.text(text)),
+                    Some(saved) => plain(shift(saved, style, dates)),
+                    None => (KIND_EMPTY, 0),
+                }
             }
             BlockCell::Text(text) => (KIND_STRING, self.load.text(text)),
             BlockCell::Number(_)
@@ -285,30 +296,15 @@ impl LoadedSheet {
         }
     }
 
-    fn add_formula(
-        &mut self,
-        formula: BlockFormula<'_>,
-        at: CellKey,
-        style: u32,
-        dates: &DateShift,
-    ) {
-        let result = formula
-            .saved()
-            .filter(|value| !matches!(value, BlockCell::Blank));
-        let has_result = result.is_some();
-        let saved = result.map(|value| {
-            if let BlockCell::Text(text) = value {
-                SavedResult::Text(text.to_owned())
-            } else {
-                plain(shift(value, style, dates)).into()
-            }
-        });
-        self.formulas.save(at, style, saved);
-
+    fn note_formula(&mut self, formula: BlockFormula<'_>, at: CellKey) {
+        let has_result = !matches!(formula.saved(), None | Some(BlockCell::Blank));
         self.room.reach(at.0, at.1);
         if let Some(filled) = formula.held_spill() {
             let is_one_cell = filled.rows.get() == 1 && filled.columns.get() == 1;
-            if !is_one_cell && self.formulas.is_old_array(at) {
+            if !is_one_cell {
+                self.formulas.note_filled_cells();
+            }
+            if !is_one_cell && self.arrays.old.contains(&at) {
                 self.old_arrays.push(at);
             }
 
@@ -367,34 +363,23 @@ impl LoadedSheet {
         self.room.covering(self.load.rows(), self.load.columns())
     }
 
-    pub(super) const fn formulas(&self) -> &SheetFormulas {
+    pub(super) const fn formulas(&self) -> &UnreadFormulas {
         &self.formulas
     }
 
-    /// Everything but the formulas, which need the other sheets first.
-    pub(super) fn into_parts(self) -> (SheetContent, SheetFormulas) {
-        let content = SheetContent {
-            load: self.load,
-            hidden: self.hidden,
-        };
-        (content, self.formulas)
+    pub(super) const fn has_arrays(&self) -> bool {
+        self.arrays.has_any
     }
-}
 
-pub(super) struct SheetContent {
-    load: SheetLoad<PlacedCells>,
-    hidden: HiddenRows,
-}
-
-impl SheetContent {
-    /// `styles` has the store's style for each one of the load.
-    pub(super) fn attach(
+    /// `styles` has the store's style for each one of the load. The formulas wait in the store,
+    /// because they need the other sheets first.
+    pub(super) fn store_in(
         self,
         store: &mut CellStore,
         sheet: SheetHandle,
         styles: &[u32],
     ) -> Result<(), LoadRefusal> {
-        self.load.attach(store, sheet, styles)?;
+        store.store_sheet(sheet, self.load, self.formulas, styles)?;
         self.hidden.attach(store, sheet);
         Ok(())
     }
@@ -417,16 +402,5 @@ fn shift<'a>(value: BlockCell<'a>, format: u32, dates: &DateShift) -> BlockCell<
         BlockCell::Number(dates.apply(number, format))
     } else {
         value
-    }
-}
-
-fn plain(value: BlockCell<'_>) -> (u8, u64) {
-    match value {
-        BlockCell::Number(number) => cell_values::number(number),
-        BlockCell::Bool(is_true) => cell_values::boolean(is_true),
-        BlockCell::Error(error) => cell_values::error(error),
-        BlockCell::Blank | BlockCell::NotLoaded | BlockCell::Text(_) | BlockCell::Formula(_) => {
-            (KIND_EMPTY, 0)
-        }
     }
 }

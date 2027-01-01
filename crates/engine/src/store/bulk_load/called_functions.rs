@@ -1,5 +1,5 @@
 /// The names that `formula` calls, without the `_xlfn.` of a file.
-pub(super) fn called_functions(formula: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn called_functions(formula: &str) -> impl Iterator<Item = &str> {
     let mut quote = None;
     formula
         .bytes()

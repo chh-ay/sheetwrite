@@ -1,7 +1,7 @@
 //! Functions whose results come from a server or another program. Nothing here asks for them, so a
 //! cell that calls one keeps the value saved in the file.
 
-use super::called_functions::called_functions;
+use crate::store::bulk_load::called_functions;
 
 const FUNCTIONS: [&str; 8] = [
     "CUBEMEMBER",

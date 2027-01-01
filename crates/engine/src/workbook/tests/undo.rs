@@ -21,7 +21,10 @@ fn paged() -> Workbook {
 }
 
 fn unsaved(workbook: &Workbook) -> usize {
-    workbook.store.unsaved_cells(SheetHandle::from_raw(0)).len()
+    workbook
+        .store()
+        .unsaved_cells(SheetHandle::from_raw(0))
+        .len()
 }
 
 fn put_as_other(workbook: &mut Workbook, object_type: &str, json: &str) {
@@ -216,7 +219,9 @@ fn the_undo_of_a_sort_takes_somebody_elses_note_along_with_its_row() {
 fn a_cell_that_an_undo_skips_is_not_unsaved() {
     let mut workbook = paged();
     write(&mut workbook, "Data!A1:A2", "[[1],[2]]");
-    workbook.store.mark_range_clean(0, 0, 7, 0, 3);
+    workbook
+        .store_for_old_calls()
+        .mark_range_clean(0, 0, 7, 0, 3);
     assert_eq!(unsaved(&workbook), 0, "the test is set up");
     protect(&mut workbook, r#"{"id":"r1","areas":["A1"]}"#);
 
@@ -249,9 +254,11 @@ fn an_undo_waits_for_the_cell_that_its_lock_reads() {
         assert!(workbook.can_undo());
         assert_eq!(shown(&workbook), ["1", "", "2", ""]);
     }
-    workbook.store.begin_page_load();
-    workbook.store.set_string(0, 0, 3, "Open", 0);
-    workbook.store.commit_sources();
+    workbook.store_for_old_calls().begin_page_load();
+    workbook
+        .store_for_old_calls()
+        .set_string(0, 0, 3, "Open", 0);
+    workbook.store_for_old_calls().commit_sources();
     let undone = workbook.undo(&UndoOptions::default());
     assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
 }
@@ -640,8 +647,10 @@ fn an_edit_that_a_protected_sheet_allowed_can_be_undone() {
         r#"{"action":"clearCells","target":"Data!B1:B2","parts":["styles"]}"#,
     ] {
         let mut workbook = empty();
-        let other = workbook.store.add_sheet(4, 8);
-        workbook.store.set_sheet_name(other, "s2", "Other");
+        let other = workbook.store_for_old_calls().add_sheet(4, 8);
+        workbook
+            .store_for_old_calls()
+            .set_sheet_name(other, "s2", "Other");
         write(&mut workbook, "Data!B1:B3", "[[1],[2],[3]]");
         make(
             &mut workbook,

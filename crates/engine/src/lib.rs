@@ -55,6 +55,7 @@ mod eval;
 mod families;
 pub mod files;
 mod float_text;
+mod formula_binding;
 mod formula_reads;
 mod formula_rewrite;
 mod formula_slots;

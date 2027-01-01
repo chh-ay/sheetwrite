@@ -2,11 +2,16 @@
 //! or edits a half-filled sheet, and dropping the load leaves no trace.
 
 mod areas;
-mod formulas;
+mod called_functions;
+pub(crate) mod cell_values;
 mod placed_cells;
+mod unread_formulas;
+mod waiting;
 
-pub(crate) use formulas::{LoadedFormula, SavedResult};
+pub(crate) use called_functions::called_functions;
 pub(crate) use placed_cells::PlacedCells;
+pub(crate) use unread_formulas::{Calculation, Source, UnreadFormula, UnreadFormulas};
+pub(crate) use waiting::{FirstOfGroup, ReadCell, WaitingFormulas, WaitingSheet};
 
 use crate::cells::{encode_str_id, CellStorage, DirtyRowWrite, StyledCell, MAX_DENSE_CELLS};
 use crate::convert::u32_from_usize;

@@ -1,8 +1,6 @@
 //! Excel workbooks to sheets. The whole file is read first, into loads that nothing else sees; only
 //! then does the store change, all at once.
 
-mod called_functions;
-mod cell_values;
 mod date_shift;
 pub mod export;
 #[cfg(test)]
@@ -24,6 +22,7 @@ mod test_workbook;
 
 use std::io::{Read, Seek};
 
+use crate::formula_binding::more_formulas;
 pub use crate::store::bulk_load::LoadRefusal;
 use sheetwrite_base::Area;
 use sheetwrite_document::{FileProblems, Loss, Problem, ProblemCode};
@@ -31,10 +30,8 @@ pub use sheetwrite_xlsx::Limits;
 use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
 
 use self::date_shift::DateShift;
-use self::export::position;
-use self::formulas::{SheetFormulas, SheetTable, Unreadable};
-use self::linked_workbooks::{make_room_for_read_cells, LinkedWorkbooks};
-use self::outside_data::reads_outside_data;
+use self::formulas::{modules_of, SheetTable};
+use self::linked_workbooks::LinkedWorkbooks;
 use self::sheet::LoadedSheet;
 use self::sheet_size::widen;
 use crate::convert::usize_from_u32;
@@ -71,44 +68,6 @@ const SPILL_NEEDS_ROOM: Loss<'static> = (
     ProblemCode::SpillNeedsRoom,
     "A formula has more results than fit on the sheet, so it shows #SPILL!.",
 );
-
-fn more_formulas(count: u32) -> String {
-    match count {
-        1 => "1 more formula like this was found.".to_owned(),
-        _ => format!("{count} more formulas like this were found."),
-    }
-}
-
-/// The number of a link that wasn't read, as a file writes it: `[1]`.
-fn reads_link(formula: &str) -> bool {
-    let mut brackets = formula.split('[').skip(1);
-    brackets.any(|rest| {
-        let number = rest.split_once(']').map_or("", |(inner, _)| inner);
-        !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
-    })
-}
-
-fn report_formula(problems: &mut FileProblems, unreadable: &Unreadable) {
-    // A shared formula has no text when the cell with it comes too late.
-    let formula = match unreadable.text.as_str() {
-        "" => "A formula",
-        text => text,
-    };
-    let is_outside = reads_link(formula) || reads_outside_data(formula);
-    let (code, reason) = if is_outside {
-        let reason = "reads data from outside the workbook";
-        (ProblemCode::OutsideFormulaNotLoaded, reason)
-    } else {
-        (ProblemCode::FormulaNotLoaded, "can't be calculated here")
-    };
-    let shown = if unreadable.has_saved_value {
-        "The cell keeps the value from the file."
-    } else {
-        "The cell shows the formula as text."
-    };
-    let message = format!("{formula} {reason}. {shown}");
-    problems.report_own((code, &message), more_formulas, position(unreadable.at));
-}
 
 /// A cell with a value and no formula, before any store has it.
 #[derive(Clone, Debug, PartialEq)]
@@ -272,14 +231,14 @@ impl LoadedWorkbook {
     /// reaches has to be known then. 0 without an array formula, since no other formula spills.
     #[must_use]
     pub fn modules_for_spills(&self) -> u32 {
-        let formulas = || self.sheets.iter().map(LoadedSheet::formulas);
-        if !formulas().any(SheetFormulas::has_arrays) {
+        if !self.sheets.iter().any(LoadedSheet::has_arrays) {
             return 0;
         }
 
         // Functions of the main module need these two for some arguments.
         let always = Module::Array.bit() | Module::Math.bit();
-        formulas().fold(always, |modules, sheet| modules | sheet.modules())
+        let formulas = self.sheets.iter().map(LoadedSheet::formulas);
+        formulas.fold(always, |modules, sheet| modules | modules_of(sheet))
     }
 
     /// How many styles [`Self::attach`] takes.
@@ -399,45 +358,23 @@ impl LoadedWorkbook {
 
         let last_set = self.sheets.iter().map(LoadedSheet::last_set_column);
         let set_columns: Vec<_> = last_set.collect();
-        let sheets = self.sheets.into_iter().zip(handles);
-        let names = store.names_by_values();
-        let mut problems = Vec::with_capacity(handles.len());
-        let (contents, formulas): (Vec<_>, Vec<_>) = sheets
-            .map(|(sheet, handle)| {
-                let (content, formulas) = sheet.into_parts();
-                let mut unreadable = Vec::new();
-                let on_sheet = names.on_sheet(*handle);
-                let bound = formulas.bind(store, on_sheet, styles, &mut unreadable);
-
-                let mut on_this_sheet = FileProblems::on_sheet(&store.tabs.names()[*handle]);
-                for formula in &unreadable {
-                    report_formula(&mut on_this_sheet, formula);
-                }
-                problems.push(on_this_sheet);
-                (content, bound)
-            })
-            .unzip();
-
-        make_room_for_read_cells(&formulas, store);
         // The sheets of the file have no cells yet, so none has to move.
         let set = handles.iter().zip(set_columns);
         let last_columns = set.filter_map(|(handle, column)| Some((*handle, column?)));
         widen(store, last_columns);
 
-        for (content, handle) in contents.into_iter().zip(handles) {
-            let attached = content.attach(store, *handle, &loaded_styles);
-            attached.map_err(|refusal| {
+        for (sheet, handle) in self.sheets.into_iter().zip(handles) {
+            let stored = sheet.store_in(store, *handle, &loaded_styles);
+            stored.map_err(|refusal| {
                 let name = store.tabs.names()[*handle].clone();
                 ImportError::Sheet(name, refusal)
             })?;
         }
 
-        for (loaded, handle) in formulas.into_iter().zip(handles) {
-            for formula in loaded {
-                store.load_formula(*handle, formula);
-            }
-        }
-
-        Ok(problems)
+        store.load_waiting_formulas(usize::MAX);
+        let problems = handles
+            .iter()
+            .map(|handle| store.take_formula_problems(*handle));
+        Ok(problems.collect())
     }
 }

@@ -362,6 +362,7 @@ impl CellStore {
             keeps_spill_holders: _,
             spill_holder_changes: _,
             bindings: _, // `write_defined_names` below; the tables are among the objects
+            waiting_formulas: _, // read before a state is taken
             unsaved_before: _, // only open inside an edit
             // Rebuilt when needed.
             formula_results: _,

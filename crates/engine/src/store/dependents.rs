@@ -1,9 +1,9 @@
-use sheetwrite_base::{CellPos, Col, Row};
+use sheetwrite_base::CellPos;
 
 use super::CellStore;
 use crate::eval::all_readers;
 use crate::sheet_handle::SheetHandle;
-use crate::types::AbsCellKey;
+use crate::types::{cell_position, AbsCellKey};
 
 impl CellStore {
     /// The formulas that read one of the cells, also through other formulas and the cells that
@@ -18,14 +18,7 @@ impl CellStore {
 
         readers
             .keys(&self.formula_slots)
-            .filter_map(|reader| Some((reader.sheet.raw(), position(reader.row, reader.column)?)))
+            .filter_map(|reader| Some((reader.sheet.raw(), cell_position(reader.local())?)))
             .collect()
     }
-}
-
-fn position(row: u32, column: u32) -> Option<CellPos> {
-    Some(CellPos {
-        row: Row::new(row)?,
-        col: Col::new(column)?,
-    })
 }
