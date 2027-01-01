@@ -1,3 +1,4 @@
+import type { UnreadCells } from "../transaction-inverses.js";
 import type { DocumentOp } from "../types/document.js";
 import type { EditOrigin } from "./applied-rows.js";
 import type { UnloadedIssue } from "./unloaded-cells.js";
@@ -25,4 +26,6 @@ export interface ApplyOptions {
   beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
   /** Gets what undoing `operation` needs besides the operation back. */
   afterApply?: (operation: DocumentOp, restores: readonly DocumentOp[]) => void;
+  /** The cells that a rollback makes unread again, in the same engine edit. */
+  unread?: UnreadCells;
 }

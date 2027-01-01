@@ -145,11 +145,6 @@ impl EditState {
         ended
     }
 
-    /// A load and an edit of someone else write what is saved already.
-    pub(crate) const fn writes_saved_cells(&self) -> bool {
-        self.load_mode().is_some()
-    }
-
     pub(super) const fn has_open_edit(&self) -> bool {
         matches!(
             self.running,

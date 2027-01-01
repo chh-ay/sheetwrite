@@ -8,7 +8,7 @@ import {
   requestTransactionReplayRollback,
   takeTransactionReplayRollback,
 } from "../src/transaction-admission.js";
-import type { Range } from "../src/types.js";
+import type { CellValue, Range } from "../src/types.js";
 
 const ROWS = 32;
 const LOADED_ROWS = 16;
@@ -36,8 +36,12 @@ const ALL_CELLS = Array.from({ length: ROWS }, (_, row) =>
 /** Rows 17 to 32 aren't loaded. */
 function partly_loaded_store(storage: "paged" | "dense"): SheetwriteStore {
   const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
+  const sheets = [
+    { id: "s", name: "S", rowCount: ROWS, columns },
+    { id: "other", name: "Other", rowCount: 4, columns },
+  ];
   const store = new SheetwriteStore(
-    { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }] },
+    { activeSheet: "s", sheets },
     undefined,
     { storage, chunkRows: 16 },
   );
@@ -47,7 +51,8 @@ function partly_loaded_store(storage: "paged" | "dense"): SheetwriteStore {
 }
 
 function cells(store: SheetwriteStore): string[] {
-  const sheet = store.getWorkbook().sheets[0]!;
+  const sheet = store.getWorkbook().sheets.find(({ id }) => id === "s");
+  if (!sheet) return [];
   return Array.from({ length: sheet.rowCount }, (_, row) =>
     sheet.columns
       .map((_column, col) => {
@@ -71,7 +76,7 @@ const clear = (...corners: Parameters<typeof range>): DocumentOp => ({
 const column = (key: string) => ({ key, header: key, width: 80 });
 const REFUSED: DocumentOp = {
   op: "addColumns",
-  sheet: "s",
+  sheet: "other",
   at: 1,
   atEnd: true,
   columns: [column("refused")],
@@ -116,6 +121,21 @@ const stories: Array<[name: string, patches: DocumentOp[]]> = [
     },
     clear(14, 0, 14, 2),
   ]],
+  ["cells written and another sheet added", [
+    clear(20, 0, 21, 0),
+    {
+      op: "addSheet",
+      sheet: { id: "new", name: "New", order: 2, rowCount: 5, columns: [column("x")], cells: [] },
+    },
+    { op: "set", addr: { sheet: "new", row: 1, col: 0 }, value: { kind: "literal", value: 5 } },
+    { op: "addRows", sheet, at: 1, count: 1 },
+    clear(25, 1, 32, 1),
+  ]],
+  ["cells written and the sheet removed", [
+    { op: "addRows", sheet, at: 1, count: 2 },
+    clear(25, 1, 33, 1),
+    { op: "removeSheet", sheet },
+  ]],
   ["rows added and a value typed", [
     { op: "addRows", sheet, at: 1, count: 3 },
     { op: "set", addr: { sheet, row: 34, col: 0 }, value: { kind: "literal", value: 5 } },
@@ -153,11 +173,39 @@ describe.each(["paged", "dense"] as const)("in a %s sheet with unread rows", (st
     requestTransactionReplayRollback(patches);
     const outcome = controller.applyRemoteOperations(patches, { localReplay: true });
     if (outcome.status !== "applied") throw new Error(JSON.stringify(outcome));
+    const theirs = partly_loaded_store(storage);
+    theirs.applyTransaction({ patches }, { source: "remote" });
+    expect(cells(store)).toEqual(cells(theirs));
+    theirs.dispose();
     takeTransactionReplayRollback(outcome.transaction)!.rollback();
     expect(cells(store)).toEqual(before);
 
     load(store, LOADED_ROWS, ROWS);
     expect(cells(store)).toEqual(ALL_CELLS);
+    store.dispose();
+  });
+
+  it.each(stories)("%s: what was typed beside them is kept and still unsaved", (_name, patches) => {
+    const store = partly_loaded_store(storage);
+    const set = (row: number, col: number, value: CellValue): DocumentOp => ({
+      op: "set",
+      addr: { sheet, row, col },
+      value,
+    });
+    const typed = [3, 14, 15].map((row) => set(row, 0, { kind: "literal", value: -row }));
+    const reader = set(0, 2, { kind: "formula", src: "=SUM(A4,A15:A18)" });
+    expect(store.applyTransaction({ patches: [...typed, reader] }).status).toBe("applied");
+    const before = { cells: cells(store), unsaved: store.getPagedStats(sheet).dirtyCells };
+    if (storage === "paged") expect(before.unsaved).toBe(4);
+
+    const outcome = store.applyTransaction({ patches: [...patches, REFUSED] }, { source: "remote" });
+    expect(outcome.status).toBe("rejected");
+    const after = { cells: cells(store), unsaved: store.getPagedStats(sheet).dirtyCells };
+    expect(after).toEqual(before);
+
+    load(store, LOADED_ROWS, ROWS);
+    const sum = -3 - 14 - 15 + 17 + 18;
+    expect(store.getCell({ sheet, row: 0, col: 2 }).resolved).toBe(sum);
     store.dispose();
   });
 });

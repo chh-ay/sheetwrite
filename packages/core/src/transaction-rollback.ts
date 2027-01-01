@@ -65,12 +65,11 @@ export function takeBackApplied(
       isRollback: true,
       captureChanges: false,
       origin: "undo",
+      unread,
     });
     if (effects.refused || effects.appliedPatches.length !== patches.length) {
       throw new Error("Transaction rollback failed");
     }
-
-    engine.forgetCells(unread);
   });
   engine.unsaved.restore();
 }

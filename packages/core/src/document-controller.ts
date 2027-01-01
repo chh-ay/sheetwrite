@@ -85,6 +85,7 @@ import {
   disposeParts,
   incompleteIssue,
   type InverseApplicationOptions,
+  type UnreadCells,
   TransactionInverses,
 } from "./transaction-inverses.js";
 import { preparedHistoryBlock, TransactionPreparation } from "./transaction-preparation.js";
@@ -318,7 +319,7 @@ export class DocumentController {
 
       const opposite = outcome.status === "applied" && replaced?.take(outcome.transaction.patches);
       if (!opposite) replaced?.dispose();
-      else if (opposite.unread.length > 0) disposeParts(opposite.action);
+      else if (!opposite.unread.isEmpty) disposeParts(opposite.action);
       else this.applying_history.way_back = opposite.action;
 
       return outcome;
@@ -360,7 +361,7 @@ export class DocumentController {
 
     // Earlier steps need this one undone first, which a missing inverse or a deleted sheet with
     // unread cells prevents.
-    if (!taken || !grown.inverse || taken.unread.length > 0) {
+    if (!taken || !grown.inverse || !taken.unread.isEmpty) {
       disposeParts(taken?.action ?? []);
       disposeParts(grown.inverse ?? []);
       this.history.clear();
@@ -515,7 +516,7 @@ export class DocumentController {
   rollBack(
     inverses: TransactionInverses,
     applied: readonly DocumentOp[],
-    apply: (patches: DocumentOp[], unread: readonly Range[]) => void,
+    apply: (patches: DocumentOp[], unread: UnreadCells) => void,
   ): void {
     const inverse = inverses.take(applied);
     if (!inverse) throw new Error("A refused transaction has no inverse");
@@ -597,12 +598,13 @@ export class DocumentController {
       const fitted = this.fit_history_patches(patches, preparation);
       // Rollback is not a new local edit. It must bypass sync admission and
       // dirty-capacity checks, including while the pending queue is hydrating.
+      const options: InverseApplicationOptions = { source: "remote", unread };
       const outcome = this.options.store.applyTransaction(
         withAdmittedTransactionResources({ patches: fitted.patches }, fitted.admitted),
-        { source: "remote" },
+        options,
       );
       if (outcome.status !== "applied") throw new Error("Durable replay rollback failed");
-      storeEngine(this.options.store)?.forgetCells(unread);
+      if (storeEngine(this.options.store)) unread.requireNamed();
     } finally {
       preparation.dispose();
     }

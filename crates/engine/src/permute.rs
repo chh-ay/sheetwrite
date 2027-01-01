@@ -6,7 +6,7 @@
 //! Formulas are read as source text and written back through the same
 //! source-replacement path that packed block writes use, so this module does
 //! not depend on how the store keeps formulas.
-//! Another client can move cells no page has brought here; they stay unread where they land.
+//! Cells that no page has brought here stay unread where they land.
 
 use std::ops::Range;
 
@@ -510,7 +510,7 @@ impl CellStore {
     ) {
         let (source_row, source_col) = (usize_from_u32(source.0), usize_from_u32(source.1));
         let data = &self.sheets[sheet];
-        if self.edit.writes_saved_cells() && !data.cells.is_loaded(source_row, source_col) {
+        if !data.cells.is_loaded(source_row, source_col) {
             column.push_unread();
             return;
         }

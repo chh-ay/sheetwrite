@@ -3,6 +3,7 @@
 
 import type { CapturedInverse, InversePart } from "./history-cells.js";
 import type { HistoryAction } from "./history.js";
+import { isAxisEdit } from "./operation-facts.js";
 import { UnloadedCells, unloadedCellsIssue, type UnloadedIssue } from "./store/unloaded-cells.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -10,7 +11,69 @@ import type { TransactionApplicationOptions } from "./types/transaction.js";
 
 export interface AppliedInverse {
   action: HistoryAction;
-  unread: Range[];
+  unread: UnreadCells;
+}
+
+/**
+ * The cells that no page had brought before a transaction, which its rollback makes unread again.
+ * Their places are those before the operation that wrote them, so the rollback names them while the
+ * sheet is as it was then: before it takes back an earlier operation that moved cells.
+ *
+ * It goes with this rollback once the grid's edits are made in Rust, where the cells before a change
+ * hold by themselves that they weren't loaded.
+ */
+export class UnreadCells {
+  private readonly before_moves = new Map<DocumentOp, Range[]>();
+  private waiting: Range[] = [];
+  private is_named = false;
+
+  get isEmpty(): boolean {
+    return this.waiting.length === 0 && this.before_moves.size === 0;
+  }
+
+  /** The steps come from the last to the first, as they are taken back. */
+  addStep({ parts }: CapturedInverse, unread: readonly Range[]): void {
+    if (this.waiting.length > 0) {
+      const way_back = parts.find((part) => "op" in part && movesCells(part));
+      if (way_back && "op" in way_back) {
+        this.before_moves.set(way_back, this.waiting);
+        this.waiting = [];
+      }
+    }
+    this.waiting.push(...unread);
+  }
+
+  /** Those to name before `operation` applies. */
+  takeBefore(operation: DocumentOp): readonly Range[] {
+    const ranges = this.before_moves.get(operation);
+    if (!ranges) return [];
+    this.before_moves.delete(operation);
+    return ranges;
+  }
+
+  /** Those to name once every operation has applied. */
+  takeRest(): readonly Range[] {
+    if (this.before_moves.size > 0) {
+      throw new Error("A rollback left out an operation that moves unread cells back");
+    }
+    this.is_named = true;
+    return this.waiting;
+  }
+
+  /** The store of a host may not pass the options on. */
+  requireNamed(): void {
+    if (!this.is_named) throw new Error("A rollback left cells loaded that no page has brought");
+  }
+}
+
+function movesCells(operation: DocumentOp): boolean {
+  return (
+    isAxisEdit(operation) ||
+    operation.op === "moveCells" ||
+    operation.op === "permuteRows" ||
+    operation.op === "addSheet" ||
+    operation.op === "removeSheet"
+  );
 }
 
 export function disposeParts(parts: readonly InversePart[]): void {
@@ -61,7 +124,7 @@ export class TransactionInverses {
    */
   take(applied: readonly DocumentOp[]): AppliedInverse | null {
     const action: HistoryAction = [];
-    const unread: Range[] = [];
+    const unread = new UnreadCells();
     let left = applied.length;
     // The store of a host may return copies of the operations.
     const is_all_applied = this.steps.length === applied.length;
@@ -77,7 +140,7 @@ export class TransactionInverses {
       for (const part of inverse.parts) {
         action.push("kind" in part ? part : { kind: "patches", patches: [part] });
       }
-      if (inverse.kind === "incomplete") unread.push(...inverse.unread);
+      unread.addStep(inverse, inverse.kind === "incomplete" ? inverse.unread : []);
     }
 
     if (left > 0) {
@@ -100,4 +163,6 @@ export class TransactionInverses {
 export interface InverseApplicationOptions extends TransactionApplicationOptions {
   /** Filled while the transaction applies. */
   readonly inverses?: TransactionInverses;
+  /** For a transaction that is a rollback. */
+  readonly unread?: UnreadCells;
 }

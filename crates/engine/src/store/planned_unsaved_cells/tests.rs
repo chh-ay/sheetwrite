@@ -34,6 +34,13 @@ fn store_with_edits(random: &mut Random) -> (CellStore, Model) {
     let sheet = store
         .new_paged_sheet(COLUMNS, ROWS, 0, 1 << 20, 1_000)
         .unwrap();
+    // Somebody who moves lines has all their cells.
+    store.begin_page_load();
+    for (row, column) in (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| (row, column))) {
+        store.clear_cell(sheet, row, column, 0);
+    }
+    store.commit_sources();
+
     let mut unsaved = BTreeSet::new();
     store.begin_mutation();
     for _ in 0..random.below(8) {
