@@ -65,6 +65,11 @@ impl InPlaceChange {
         }
     }
 
+    /// Nobody wrote these formulas: they only followed a move.
+    pub(crate) const fn is_repair(&self) -> bool {
+        matches!(self, Self::Cells(CellChange::FollowedFormulas { .. }))
+    }
+
     pub(crate) const fn as_objects(&self) -> Option<&DocumentChanges> {
         match self {
             Self::Cells(_) => None,
