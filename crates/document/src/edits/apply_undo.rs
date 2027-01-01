@@ -203,8 +203,6 @@ fn make_left_of(
     }))
 }
 
-/// What the part writes and moves, as an edit reports it. What only comes back beside a move
-/// isn't named.
 /// Whether a part of it alone would be wrong: cells in other places, or the values of a merge
 /// that stays. A table counts only when it comes, goes or gets another area.
 fn is_one_whole(part: &EditPart, workbook: &impl UndoableWorkbook) -> bool {
@@ -233,6 +231,8 @@ fn is_one_whole(part: &EditPart, workbook: &impl UndoableWorkbook) -> bool {
         })
 }
 
+/// What the part writes and moves, as an edit reports it. What only comes back beside a move
+/// isn't named.
 fn list_made(
     allowed: &AllowedUndo,
     workbook: &impl UndoableWorkbook,

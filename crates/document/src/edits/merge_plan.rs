@@ -21,6 +21,8 @@ impl Planner<'_> {
         let sheet = sheet_of(self.workbook, address)?;
         check_no_cell_twice(address)?;
 
+        // Two areas can grow from the same merge. Then they become one.
+        let mut grown: Vec<GrownArea> = Vec::new();
         for &named in address.areas() {
             if !sheet.whole.covers(named) {
                 let message = format!("{address} reaches past the end of the sheet.");
@@ -28,7 +30,18 @@ impl Planner<'_> {
                 return Err(Box::new(problem.at(address.clone())));
             }
 
-            let merges = self.merges_grown_from(&sheet.sheet_id, named);
+            let mut merges = self.merges_grown_from(&sheet.sheet_id, named);
+            while let Some(met) = grown
+                .iter()
+                .position(|other| other.area.intersects(merges.area))
+            {
+                let joined = merges.area.joined_with(grown.remove(met).area);
+                merges = self.merges_grown_from(&sheet.sheet_id, joined);
+            }
+            grown.push(merges);
+        }
+
+        for merges in grown {
             let is_merged = |merge: &Merge| merge.area.area() == merges.area;
             match MergeArea::new(merges.area) {
                 Some(merged) if !merges.inside.iter().any(is_merged) => {
