@@ -597,6 +597,34 @@ fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
     }
 }
 
+/// H1 closes a loop through a spill that would fill the cell below it. The loop keeps it
+/// from doing so, and the formula that reads that cell still belongs to the loop.
+#[test]
+fn what_reads_a_cell_that_a_loop_keeps_empty_belongs_to_it() {
+    let sheets: [[TypedCell; 4]; 2] = [
+        [
+            (0, 1, "=IF($H$1,B1#,B1:E3)"),
+            (0, 2, "=F2+1"),
+            (0, 3, "=SUM(D1:F2)"),
+            (0, 5, "=SEQUENCE(2,1,SUM(B1#),0)"),
+        ],
+        [
+            (0, 0, "=D2+1"),
+            (0, 2, "=SUM(B1:E3)"),
+            (0, 3, "=SEQUENCE(2,1,IF($H$1,SUM(D1#),C1+1),0)"),
+            (0, 4, "=INDEX(A1:A3,1)"),
+        ],
+    ];
+    for formulas in sheets {
+        let opened = [formulas.as_slice(), &[(0, 7, "=0")]].concat();
+        let edited = [formulas.as_slice(), &[(0, 7, "=1"), (0, 7, "=0")]].concat();
+        assert_eq!(
+            loops_shown(&edited, 5, false),
+            loops_shown(&opened, 5, false),
+            "{formulas:?}"
+        );
+    }
+}
 /// The ways in which functions take the range `@`. `~` begins before the changed cells.
 const RANGE_ARGUMENTS: [&str; 20] = [
     "@",

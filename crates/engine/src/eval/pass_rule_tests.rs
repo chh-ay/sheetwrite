@@ -224,7 +224,8 @@ const SCENARIOS: &[Scenario] = &[
         formulas: &[("B1", "=INDIRECT(\"B2\")+A1"), ("B2", "=B1+1"), ("B3", "=B2*2")],
         edit: ("A1", 5.0),
         shown: &["B1", "B2", "B3"],
-        expected: "B1=0 B2=0 B3=0 #7|B1=0 B2=0 B3=0 #7",
+        // A circle through a spill runs twice: until it is found, and then from empty cells.
+        expected: "B1=0 B2=0 B3=0 #13|B1=0 B2=0 B3=0 #13",
     },
     Scenario {
         name: "INDIRECT pulls a chain whose formulas come later in reading order",

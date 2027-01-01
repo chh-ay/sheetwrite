@@ -43,6 +43,7 @@ impl CellStore {
             let known = affected.len();
             self.run_spills(affected, results);
             let is_done = if is_fresh {
+                self.select_readers_of_areas(affected, results);
                 affected.len() == known
             } else {
                 !self.has_spill_circle(affected, results)
@@ -69,6 +70,7 @@ impl CellStore {
         let mut place = 0;
         while let Some(id) = affected.id_at(place) {
             place += 1;
+            affected.extend(self.readers_of_areas(id, results.spill_pass()));
             if let Some(known) = self.circular.take_spill_loop_of(id) {
                 let live = |id: &FormulaId| self.formula_slots.get(*id).is_some();
                 let selected = affected.len();
@@ -90,6 +92,33 @@ impl CellStore {
         results.unfinished = Default::default();
     }
 
+    /// Selects what reads a cell that a formula of the pass fills or wants: a spill in
+    /// a circle doesn't get to fill its cells, and its readers belong to the circle.
+    fn select_readers_of_areas(&self, affected: &mut FormulaWork, results: &mut FormulaResults) {
+        let mut place = 0;
+        while let Some(id) = affected.id_at(place) {
+            place += 1;
+            affected.extend(self.readers_of_areas(id, results.spill_pass()));
+        }
+    }
+
+    /// What reads `id`, or a cell that its spill fills or wants.
+    fn readers_of_areas(&self, id: FormulaId, spill_pass: &mut SpillPass) -> Vec<FormulaId> {
+        let own = self.formula_slots.location(id);
+        let attempt = own.and_then(|key| {
+            let range = self.sheets[key.sheet].spill.attempt(key.local())?;
+            Some(spill_cells(key.sheet, range))
+        });
+        let areas = [
+            own.map(CellRange::of_cell),
+            attempt,
+            spill_pass.waits.wanted(id),
+            self.fillable_cells(id),
+        ];
+        let cells = areas.map(|area| cells_in(area.as_slice())).concat();
+        self.readers_of(&cells, spill_pass)
+    }
+
     /// Whether the cells that a spill fills or wants lead back to it, by what the
     /// formulas name and what OFFSET and INDIRECT chose.
     fn has_spill_circle(&self, affected: &FormulaWork, results: &mut FormulaResults) -> bool {
@@ -105,26 +134,9 @@ impl CellStore {
         }
         let mut readers = Vec::with_capacity(ids.len());
         for &id in &ids {
-            let own = self.formula_slots.location(id);
-            let attempt = own.and_then(|key| {
-                let range = self.sheets[key.sheet].spill.attempt(key.local())?;
-                Some(spill_cells(key.sheet, range))
-            });
-            let own = own.map(CellRange::of_cell);
-            let spill_pass = results.spill_pass();
-            let areas = [
-                own,
-                attempt,
-                spill_pass.waits.wanted(id),
-                self.fillable_cells(id),
-            ];
-            let cells = areas.map(|area| cells_in(area.as_slice())).concat();
-            let found = self.readers_of(&cells, spill_pass).into_iter();
-            readers.push(
-                found
-                    .filter_map(|reader| nodes.get(reader).copied())
-                    .collect(),
-            );
+            let found = self.readers_of_areas(id, results.spill_pass()).into_iter();
+            let within = found.filter_map(|reader| nodes.get(reader).copied());
+            readers.push(within.collect());
         }
 
         let spills = &results.spill_pass().spills.ids;
