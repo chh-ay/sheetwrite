@@ -171,7 +171,8 @@ fn every_edit_that_reaches_a_locked_cell_is_refused_whole() {
     }
 }
 
-/// Excel does the same: nobody writes into these cells, the formula above them fills them.
+/// As recorded in Excel (`session-spill-over-locked`): nobody writes into these cells, the formula
+/// above them fills them.
 #[test]
 fn an_array_grows_into_locked_cells() {
     let inside = "<sheetData><row r=\"1\"><c r=\"A1\" s=\"1\"><v>2</v></c><c r=\"C1\" cm=\"1\">\

@@ -4,7 +4,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::windows_1252;
 
 use crate::sha512::sha512;
-use crate::sheet_protection::{PasswordCheck, PasswordHash};
+use crate::sheet_protection::{DamagedPassword, PasswordCheck, PasswordHash};
 
 /// A typed password on its way to an answer. A file can ask for millions of
 /// rounds, so the caller takes them in steps, and drops the attempt to stop.
@@ -41,7 +41,7 @@ impl PasswordCheck {
                 expected: stored.get().to_be_bytes().to_vec(),
                 rounds_left: 0..0,
             }),
-            Self::Damaged(_) => Err(PasswordCheckFault::Damaged),
+            Self::Damaged(stored) => Err(fault_of(stored)),
         }
     }
 }
@@ -69,12 +69,21 @@ impl PasswordAttempt {
 }
 
 const HASH_BYTES: usize = 64;
+const KNOWN_ALGORITHM: &str = "SHA-512";
+
+/// What looks damaged can be how another algorithm is written.
+fn fault_of(stored: &DamagedPassword) -> PasswordCheckFault {
+    match &stored.algorithm {
+        Some(name) if name.as_str() != KNOWN_ALGORITHM => PasswordCheckFault::UnsupportedAlgorithm,
+        _ => PasswordCheckFault::Damaged,
+    }
+}
 
 fn attempt_salted(
     stored: &PasswordHash,
     password: &str,
 ) -> Result<PasswordAttempt, PasswordCheckFault> {
-    if stored.algorithm.as_str() != "SHA-512" {
+    if stored.algorithm.as_str() != KNOWN_ALGORITHM {
         return Err(PasswordCheckFault::UnsupportedAlgorithm);
     }
 
