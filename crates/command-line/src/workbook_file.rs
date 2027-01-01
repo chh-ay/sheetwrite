@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 use sheetwrite_document::{
-    A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, ChangeRefusal, Problem,
+    A1Reference, BlockCell, BlockFormula, BlockSize, CellBlock, CellOffset, ChangeRefusal, Problem,
     ProblemCode, SheetArea, SheetProtection, Style,
 };
 use sheetwrite_engine::Workbook;
@@ -753,9 +753,13 @@ fn parts_of(lines: Lines, count_max: u32) -> impl Iterator<Item = Lines> {
 }
 
 fn area_of(placed: &PlacedBlock) -> Option<Area> {
-    let size = placed.block.size();
-    let last = moved(placed.first, size.rows.get() - 1, size.columns.get() - 1)?;
-    Some(Area::new(placed.first, last))
+    area_from(placed.first, placed.block.size())
+}
+
+/// `None` when it goes past Excel's last row or column.
+pub(crate) fn area_from(first: CellPos, size: BlockSize) -> Option<Area> {
+    let last = moved(first, size.rows.get() - 1, size.columns.get() - 1)?;
+    Some(Area::new(first, last))
 }
 
 /// The cells of the block that hold something, in a part of its area.

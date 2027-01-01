@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    change_problem, edits_from_json, A1Reference, BlockCell, ClearedPart, CopiedContent,
-    CopiedParts, Edit, EditOptions, EditStatus, Problem, ProblemCode, ProblemSeverity, SheetArea,
+    change_problem, edits_from_json, A1Reference, BlockCell, CellInputs, ClearedPart,
+    CopiedContent, CopiedParts, Edit, EditOptions, EditStatus, Problem, ProblemCode,
+    ProblemSeverity, SheetArea,
 };
 
 use crate::arguments::EditArguments;
@@ -18,7 +19,7 @@ use crate::recalculate::ChangedResults;
 use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, ProblemList, Report};
 use crate::saved_workbook::SaveTarget;
 use crate::sheet_size::{rooms_for_formats, ReachedCells};
-use crate::workbook_file::{id_of_sheet, FileSheet, WorkbookFile};
+use crate::workbook_file::{area_from, id_of_sheet, FileSheet, WorkbookFile};
 
 const PROBLEMS_LISTED_MAX: usize = 1_000;
 
@@ -156,8 +157,17 @@ fn read_input(asked: &EditArguments) -> Result<(Vec<Edit>, Option<String>), Fail
 fn reached_cells(workbook: &WorkbookFile, edits: &[Edit]) -> Vec<ReachedCells> {
     let mut reached = vec![ReachedCells::default(); workbook.sheets.len()];
     for edit in edits {
-        let (target, is_typed) = match edit {
-            Edit::EnterText { target, .. } => (target, true),
+        let (target, typed) = match edit {
+            Edit::EnterText { target, .. } => (target, target.areas().to_vec()),
+            Edit::WriteCells {
+                target,
+                values: Some(CellInputs::Unread(texts)),
+                ..
+            } => {
+                let first = target.areas().first().map(|area| area.first());
+                let pasted = first.and_then(|at| area_from(at, texts.block.size()));
+                (target, pasted.into_iter().collect())
+            }
             Edit::WriteCells { target, .. }
             | Edit::CopyCells { target, .. }
             | Edit::FillCells { target, .. }
@@ -165,7 +175,7 @@ fn reached_cells(workbook: &WorkbookFile, edits: &[Edit]) -> Vec<ReachedCells> {
             | Edit::SetCellStyle { target, .. }
             | Edit::InsertCells { target, .. }
             | Edit::DeleteCells { target, .. }
-            | Edit::SortRows { target, .. } => (target, false),
+            | Edit::SortRows { target, .. } => (target, Vec::new()),
             // These can write to several sheets.
             Edit::MoveCells { .. } | Edit::NotSupported(_) => {
                 for cells in &mut reached {
@@ -182,9 +192,7 @@ fn reached_cells(workbook: &WorkbookFile, edits: &[Edit]) -> Vec<ReachedCells> {
         };
 
         reached[place].is_written = true;
-        if is_typed {
-            reached[place].typed.extend(target.areas());
-        }
+        reached[place].typed.extend(typed);
     }
     reached
 }
