@@ -158,6 +158,7 @@ impl<'a> DirtyWalk<'a> {
         }
     }
 
+    /// Looks the cells up one by one, until going through all that is read costs less.
     fn readers_of_filled_cells(&mut self, formula: AbsCellKey) {
         // Looking up one cell took about 60 ns, and passing one source 1 to 2 ns.
         const SOURCES_PER_CELL: usize = 32;
@@ -173,15 +174,18 @@ impl<'a> DirtyWalk<'a> {
             col_end: spill.col_end,
         };
         let sources = self.index.exact_sources + self.index.range_groups.len();
-        if spill.cells() > sources / SOURCES_PER_CELL {
-            self.readers_in(formula.sheet, &|area| filled.intersects(area));
-            return;
-        }
         let columns = spill.anchor.1..=spill.col_end;
         let cells = (spill.anchor.0..=spill.row_end)
             .flat_map(|row| columns.clone().map(move |column| (row, column)));
+        let mut passed = 0;
         for cell in cells {
+            if passed > sources {
+                self.readers_in(formula.sheet, &|area| filled.intersects(area));
+                return;
+            }
             self.readers(AbsCellKey::from_local(formula.sheet, cell));
+            // Every range over the cell is passed again for the next one.
+            passed += SOURCES_PER_CELL + self.range_matches.len();
         }
     }
 
