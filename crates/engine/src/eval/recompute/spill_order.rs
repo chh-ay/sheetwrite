@@ -309,8 +309,8 @@ impl CellStore {
         spills.retain(|&spill| !results.has(spill));
         for spill in spills {
             let fillable = self.fillable_cells(spill).into_iter();
-            let wanted = results.spill_pass().waits.wanted(spill);
-            found.extend(fillable.chain(wanted).map(|area| (area, spill)));
+            let counting = results.spill_pass().waits.counting(spill);
+            found.extend(fillable.chain(counting).map(|area| (area, spill)));
         }
         found
     }

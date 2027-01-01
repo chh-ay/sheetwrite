@@ -48,6 +48,8 @@ struct Wait {
     /// Whether the formula read one of them, or needs `other` for another reason. If
     /// not, it doesn't wait, and only a change of other cells has it run again.
     is_known: bool,
+    /// Whether it was forgotten once. If it comes back, it stays.
+    was_forgotten: bool,
 }
 
 /// Sets of formulas that only grow. Each formula is in one at most.
@@ -120,6 +122,8 @@ pub(crate) struct Waits {
 
     /// All cells that a spill in a group wanted.
     wanted: FormulaMap<Option<CellRange>>,
+    /// The cells that each spill wanted in its latest run.
+    latest: FormulaMap<Option<CellRange>>,
     /// What the formulas of loops that iterate showed before the pass.
     starts: FormulaMap<Option<Value>>,
 
@@ -147,6 +151,7 @@ impl Waits {
                 other,
                 area: None,
                 is_known: false,
+                was_forgotten: false,
             });
         }
         &mut all[at]
@@ -160,6 +165,22 @@ impl Waits {
             self.runs = 0;
         }
         is_new
+    }
+
+    /// Whether `id` waits for `other` and that can still be forgotten.
+    pub(super) fn can_forget(&self, id: FormulaId, other: FormulaId) -> bool {
+        let mut all = self.of.get(id).into_iter().flatten();
+        all.any(|wait| wait.other == other && wait.is_known && !wait.was_forgotten)
+    }
+
+    /// Has `id` no longer wait for `other`, whose latest size doesn't reach what `id`
+    /// reads or wants.
+    pub(super) fn forget(&mut self, id: FormulaId, other: FormulaId) {
+        let wait = self.wait_of(id, other);
+        wait.area = None;
+        wait.is_known = false;
+        wait.was_forgotten = true;
+        self.runs = 0;
     }
 
     /// Records that `id` read cells which `others` had changed too late.
@@ -381,6 +402,18 @@ impl Waits {
 
     pub(super) fn wanted(&self, id: FormulaId) -> Option<CellRange> {
         self.wanted.get(id).copied().flatten()
+    }
+
+    /// Records the cells that the latest run of the spill `id` wanted.
+    pub(super) fn set_latest(&mut self, id: FormulaId, area: CellRange) {
+        *self.latest.get_or_insert(id, None) = Some(area);
+    }
+
+    /// The cells through which the spill `id` can close a circle: those of its latest
+    /// run, or of a guess if it has not run.
+    pub(super) fn counting(&self, id: FormulaId) -> Option<CellRange> {
+        let latest = self.latest.get(id).copied().flatten();
+        latest.or_else(|| self.wanted(id))
     }
 
     /// What `id` showed before the pass: `shown` when nobody asked before.
