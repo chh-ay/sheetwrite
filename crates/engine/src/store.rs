@@ -52,7 +52,7 @@ mod bulk_load_tests;
 mod calculated_column_tests;
 mod cell_look;
 mod cell_reads;
-mod circular;
+pub(crate) mod circular;
 #[cfg(test)]
 mod dax_measure_tests;
 mod dependents;
@@ -110,6 +110,7 @@ mod transfer;
 mod undo_tests;
 mod unloaded_cells;
 mod unsaved_before;
+pub(crate) mod view;
 
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::{CellOut, CellSnapshot};
@@ -138,7 +139,8 @@ pub struct CellStore {
     /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     pub(crate) edit: EditState,
-    unsaved_before: unsaved_before::UnsavedBefore,
+    /// One inside the other.
+    unsaved_before: Vec<unsaved_before::UnsavedBefore>,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
     _formula_templates: crate::calc::FormulaTemplatesHold,
@@ -153,11 +155,6 @@ pub struct CellStore {
     /// See [`CellStore::take_spill_holder_changes`].
     pub(crate) spill_holder_changes: Vec<SpillHolderChange>,
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
-    #[expect(
-        clippy::box_collection,
-        reason = "boxed so the field stays one pointer: most workbooks have no model"
-    )]
-    pub(crate) relationships: Option<Box<Vec<relationships::Relationship>>>,
     /// Read-only model tables whose rows only Excel's data model holds.
     /// `None` until the host sends one.
     #[expect(
@@ -206,7 +203,6 @@ impl CellStore {
             keeps_spill_holders: false,
             spill_holder_changes: Vec::new(),
             pivots: None,
-            relationships: None,
             stored_tables: None,
         }
     }
@@ -701,6 +697,9 @@ impl CellStore {
                 return false;
             }
         }
+
+        // A key that shows dates makes its table a date table for the measures.
+        self.settle_pivots();
         true
     }
 

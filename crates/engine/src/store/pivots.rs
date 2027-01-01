@@ -8,12 +8,12 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_document::ModelColumn;
 
 use super::measures::MeasureValue;
 use super::model_layout::LaidOutPivot;
 use super::model_source::ModelSource;
 use super::pivot_output::{attempt_cut, OutputPlacement};
-use super::relationships::ColumnRef;
 use super::CellStore;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::{calculated_slot, settled_cell_value};
@@ -140,7 +140,7 @@ pub(super) enum SourceRef {
     Table(String),
     Model {
         table: String,
-        fields: Vec<ColumnRef>,
+        fields: Vec<ModelColumn>,
     },
     Invalid,
 }
@@ -935,10 +935,17 @@ impl CellStore {
         }
     }
 
+    /// Whether a pivot has changes that its output doesn't show yet.
+    pub(crate) fn has_waiting_pivots(&self) -> bool {
+        self.pivots
+            .as_deref()
+            .is_some_and(|registry| !registry.is_idle())
+    }
+
     /// Works round by round, until nothing changes. Pending changes wait, recorded, while the pivot
     /// family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
-        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle)
+        if !self.has_waiting_pivots()
             || !crate::families::is_resident(crate::families::Module::Pivot)
         {
             return;
@@ -1028,7 +1035,7 @@ impl CellStore {
     fn update_pivots(&mut self) -> Vec<SheetHandle> {
         // Every change that needs output work marks a pivot pending, also a structural edit that
         // moves anchors.
-        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle) {
+        if !self.has_waiting_pivots() {
             return Vec::new();
         }
         let Some(mut registry) = self.pivots.take() else {
@@ -1294,7 +1301,7 @@ impl CellStore {
         offsets: &[usize],
     ) -> bool {
         // The anchor shows a caption that only a new layout changes.
-        debug_assert!(!offsets.contains(&0), "a changed offset at the anchor");
+        assert!(!offsets.contains(&0), "a changed offset at the anchor");
 
         let values = offsets
             .iter()

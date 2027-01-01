@@ -1,7 +1,7 @@
 //! Physical source cells, calculated slots, paging and borrowed read runs.
 
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::{u32_from_usize, u64_from_usize, usize_from_u32};
 use crate::derived::{decode_cell, encode_cell};
 use crate::graph::DirtyRect;
 use crate::types::{
@@ -663,8 +663,31 @@ impl CellStorage {
     }
 
     pub(crate) fn set_derived(&mut self, index: usize, kind: u8, payload: u64) -> bool {
-        self.changed();
         self.note_result(index);
+        self.write_calculated(index, kind, payload)
+    }
+
+    /// Covers the cell at `index`, which has no source, while a run is watched: it
+    /// reads as a formula cell, so every reader leaves it to `eval_at`, which records
+    /// the read and takes the value at `place` of the pass's list. No result changes,
+    /// so none is noted.
+    pub(crate) fn cover_watched(&mut self, index: usize, place: usize) {
+        self.write_calculated(index, KIND_FORMULA, u64_from_usize(place));
+    }
+
+    /// Ends [`Self::cover_watched`].
+    pub(crate) fn uncover_watched(&mut self, index: usize, value: Option<(u8, u64)>) {
+        match value {
+            Some((kind, payload)) => {
+                self.write_calculated(index, kind, payload);
+            }
+            None => self.drop_calculated(index),
+        }
+    }
+
+    #[inline]
+    fn write_calculated(&mut self, index: usize, kind: u8, payload: u64) -> bool {
+        self.changed();
         let column_room = self.column_room;
 
         if let Some(paged) = &mut self.paged {
@@ -1165,7 +1188,7 @@ impl<'a> DenseColumn<'a> {
 
     /// Style ids of `rows`, as one slice so scans hoist the bounds check.
     #[inline]
-    pub(crate) fn styles(&self, rows: std::ops::RangeInclusive<usize>) -> &[u32] {
+    pub(crate) fn styles(&self, rows: std::ops::RangeInclusive<usize>) -> &'a [u32] {
         &self.styles[rows]
     }
 }

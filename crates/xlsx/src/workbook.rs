@@ -15,6 +15,7 @@ use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
+use crate::pivot_areas::{read_areas, PivotAreas, PIVOT_TABLES};
 use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
@@ -202,6 +203,33 @@ impl<F: Read + Seek> WorkbookReader<F> {
     /// for a caller that shows a file without calculating it.
     pub const fn keep_filled_values(&mut self) {
         self.keeps_filled_values = true;
+    }
+
+    /// Where the pivot tables on the sheet at `index` are. One that can't be read is no error:
+    /// nothing else in the file depends on it.
+    pub fn pivot_areas(&mut self, index: usize) -> PivotAreas {
+        let mut found = PivotAreas::default();
+        let Some(sheet_part) = self.sheets.get(index).and_then(|sheet| sheet.part.clone()) else {
+            return found;
+        };
+        let Ok(related) = self.package.relationships(&sheet_part) else {
+            found.has_unread = true;
+            return found;
+        };
+
+        for relationship in related {
+            let Some(part) = part_of(&relationship, PIVOT_TABLES) else {
+                continue;
+            };
+            match self.package.xml(part).and_then(read_areas) {
+                Ok(read) => {
+                    found.has_unread |= read.has_unread;
+                    found.areas.extend(read.areas);
+                }
+                Err(_) => found.has_unread = true,
+            }
+        }
+        found
     }
 
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.

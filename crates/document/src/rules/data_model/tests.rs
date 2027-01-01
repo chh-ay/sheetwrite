@@ -47,7 +47,7 @@ fn relationship(id: &str, link: &str) -> ObjectChange {
 
 fn measure(id: &str, name: &str) -> ObjectChange {
     put(OnDemandObject::Measure(read(&format!(
-        r#"{{"id":"{id}","name":"{name}","tableId":"t","formula":"=1"}}"#
+        r#"{{"id":"{id}","name":"{name}","tableId":"t","formula":"=1","position":0}}"#
     )))
     .into())
 }

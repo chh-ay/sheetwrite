@@ -217,6 +217,7 @@ interface CellInputSnapshot
   export interface CellInputSnapshot {
     readonly address: CellAddress;
     readonly text: string;
+    readonly isLoading: boolean;
     readonly numberFormat?: string;
     readonly numberLocale?: string;
   }
@@ -1550,20 +1551,6 @@ interface DatePickerOptions
   export interface DatePickerOptions {
     weekNumbers?: "iso"
       | "locale";
-  }
-
-interface DecodedStoredColumn
-  export interface DecodedStoredColumn {
-    readonly id: string;
-    readonly ids: Int32Array;
-    readonly values: StoredColumnValues;
-  }
-
-interface DecodedStoredTable
-  export interface DecodedStoredTable {
-    readonly id: StoredTableId;
-    readonly rows: number;
-    readonly columns: readonly DecodedStoredColumn[];
   }
 
 interface DiagonalBorder
@@ -5023,6 +5010,7 @@ class SheetwriteStore
     [Symbol.dispose]: () => void;
     acknowledgeOperations: (operations: readonly DocumentOp[], storageRevision?: bigint) => void;
     aggregate: (sheet: SheetId, col: number, op: AggregateOp) => number;
+    answerNotLoaded: () => void;
     applyTransaction: (tx: Transaction, reasonOrOptions?: CommitReason | TransactionApplicationOptions) => ApplyTransactionResult;
     areColumnsFullyLoaded: (sheet: SheetId, startRow: number, endRow: number, columns: readonly number[]) => boolean;
     captureRangeHistory: (input: Range) => CompactRangeHistory | null;
@@ -5160,7 +5148,6 @@ interface SheetwriteXlsxParts
     readonly workbook?: XlsxWorkbookBackend;
     readonly tableImport?: XlsxTableImportBackend;
     readonly tableExport?: XlsxTableExportBackend;
-    readonly modelStore?: XlsxModelStoreReader;
   }
 
 interface Slicer
@@ -5297,23 +5284,6 @@ type StoredColumnType
     | "currency"
     | "date"
     | "boolean";
-
-type StoredColumnValues
-  export type StoredColumnValues =
-    | {
-    readonly encoding: "text";
-    readonly text: string;
-    readonly ends: Uint32Array
-  }
-    | {
-    readonly encoding: "numbers";
-    readonly numbers: Float64Array
-  }
-    | {
-    readonly encoding: "arithmetic";
-    readonly base: number;
-    readonly magnitude: number
-  };
 
 interface StoredTable
   export interface StoredTable {
@@ -5799,11 +5769,6 @@ interface XlsxFormulaEngine
     refusedFormulas(formulas: readonly string[]): Map<number, string>;
   }
 
-interface XlsxModelStoreReader
-  export interface XlsxModelStoreReader {
-    decodeStoredTables( part: XlsxSourcePart, tables: readonly StoredTable[], signal?: AbortSignal, ): Promise<DecodedStoredTable[]>;
-  }
-
 class XlsxResourceError
   class XlsxResourceError extends SheetwriteError {
     constructor(resource: keyof XlsxResourceLimits, limit: number, actual: number, operation: "import" | "export");
@@ -5841,6 +5806,11 @@ interface XlsxSourceDataModel
     readonly tables: readonly XlsxSourceModelTable[];
     readonly relationships: readonly XlsxSourceModelRelationship[];
     readonly names: readonly XlsxSourceDefinedName[];
+    readonly columns: readonly {
+      readonly table: string;
+      readonly column: string;
+      readonly name: string;
+    }[];
     readonly needs: readonly {
       readonly table: string;
       readonly column: string;

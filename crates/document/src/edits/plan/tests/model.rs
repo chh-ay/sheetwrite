@@ -10,16 +10,17 @@ use crate::block_area::{cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{CellChange, Change, ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;
-use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
-use crate::edits::cell_input::CellInput;
+use crate::edits::cell_input::{CellInput, UnreadTexts};
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{edits_from_json, Edit, FillRule};
+use crate::edits::locks::allowed_change::AllowedChange;
+use crate::edits::locks::opened_cells::Compared;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    NoCells, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, SeriesCells, TriedCell,
-    TypedCells, UndoList,
+    BroughtStyles, CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook,
+    LockState, NoCells, NoOrder, NoTyping, ProtectedWorkbook, ReadTexts, RuleAnswer, RuleValue,
+    SeriesCells, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -361,6 +362,16 @@ fn is_on(own: &Areas, areas: &[Area]) -> bool {
 }
 
 impl ProtectedWorkbook for Model {
+    fn closes_cells(&self) -> bool {
+        !self.protected.is_empty() || self.sheet_protection.is_some()
+    }
+    fn sheets_with_locks(&self) -> Vec<EditedSheet> {
+        let own = self.sheet("Data").ok();
+        own.into_iter()
+            .filter(|_| !self.protected.is_empty() || self.sheet_protection.is_some())
+            .collect()
+    }
+
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
         let is_here = sheet_id.as_str() == "s1";
         let mut ranges = self.protected.clone();
@@ -379,6 +390,11 @@ impl ProtectedWorkbook for Model {
             || vec![area.area],
             |cells| area.area.without(cells).into_iter().collect(),
         )
+    }
+
+    /// So that the locks are always compared.
+    fn has_calculated_cells(&self, _areas: &[SheetArea]) -> bool {
+        true
     }
 
     fn permissions(&self) -> &Permissions {
@@ -577,7 +593,21 @@ impl EditedWorkbook for Model {
         };
 
         let area = cells.area;
-        Ok(vec![TypedCells { area, input, style }])
+        Ok(vec![TypedCells {
+            area,
+            input,
+            style,
+            loses_digits: false,
+        }])
+    }
+
+    fn read_texts(
+        &self,
+        _cells: &SheetArea,
+        _texts: &UnreadTexts,
+        _brought: Option<BroughtStyles<'_>>,
+    ) -> Result<ReadTexts, NoTyping> {
+        Err(NoTyping::Refused(self.refusal.clone()))
     }
 
     fn styles_after(
@@ -645,6 +675,10 @@ impl EditedWorkbook for Model {
         Err(self.refusal.clone())
     }
 
+    fn formula_fault(&self, text: &str) -> Option<String> {
+        (text == "=(").then(|| "The formula ends too early.".to_owned())
+    }
+
     /// `=@` stands for a formula with references: it says how far it moved.
     fn formula_at<'t>(
         &self,
@@ -652,17 +686,14 @@ impl EditedWorkbook for Model {
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, String> {
-        if text == "=(" {
-            return Err("The formula ends too early.".to_owned());
-        }
+    ) -> Cow<'t, str> {
         if text != "=@" || written_at == at {
-            return Ok(Cow::Borrowed(text));
+            return Cow::Borrowed(text);
         }
 
         let rows = at.row.index() - written_at.row.index();
         let columns = at.col.index() - written_at.col.index();
-        Ok(Cow::Owned(format!("=@+{rows},{columns}")))
+        Cow::Owned(format!("=@+{rows},{columns}"))
     }
 
     fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
@@ -687,6 +718,14 @@ pub(super) struct ModelInSteps<'m> {
 }
 
 impl ProtectedWorkbook for ModelInSteps<'_> {
+    fn closes_cells(&self) -> bool {
+        self.model.closes_cells()
+    }
+
+    fn sheets_with_locks(&self) -> Vec<EditedSheet> {
+        self.model.sheets_with_locks()
+    }
+
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
         self.model.protected_ranges(sheet_id, areas)
     }
@@ -697,6 +736,10 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
 
     fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
         self.model.locked_by_format(area)
+    }
+
+    fn has_calculated_cells(&self, areas: &[SheetArea]) -> bool {
+        self.model.has_calculated_cells(areas)
     }
 
     fn permissions(&self) -> &Permissions {
@@ -796,6 +839,15 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.typed_cells(cells, text)
     }
 
+    fn read_texts(
+        &self,
+        cells: &SheetArea,
+        texts: &UnreadTexts,
+        brought: Option<BroughtStyles<'_>>,
+    ) -> Result<ReadTexts, NoTyping> {
+        self.model.read_texts(cells, texts, brought)
+    }
+
     fn styles_after(
         &self,
         cells: &SheetArea,
@@ -857,13 +909,17 @@ impl EditedWorkbook for ModelInSteps<'_> {
             .styles_after_paste(sheet_id, pasted, parts, keeps_locks)
     }
 
+    fn formula_fault(&self, text: &str) -> Option<String> {
+        self.model.formula_fault(text)
+    }
+
     fn formula_at<'t>(
         &self,
         sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, String> {
+    ) -> Cow<'t, str> {
         self.model.formula_at(sheet_id, text, written_at, at)
     }
 
@@ -873,7 +929,11 @@ impl EditedWorkbook for ModelInSteps<'_> {
 }
 
 impl EditableWorkbook for ModelInSteps<'_> {
-    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+    /// The model has no undo of moves.
+    fn note_closed_by_own_move(&mut self, _cells: &[SheetArea]) {}
+
+    fn make(&mut self, compared: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal> {
+        let changes = compared.into_inner();
         if !self.model.has_memory {
             return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
         }

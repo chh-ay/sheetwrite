@@ -4,7 +4,8 @@ use super::{
 };
 use crate::record::{from_json, to_json, Record, RecordError};
 
-const MEASURE: &str = r#"{"id":"m1","name":"Total","tableId":"t1","formula":"=SUM(Sales[Net])"}"#;
+const MEASURE: &str =
+    r#"{"id":"m1","name":"Total","tableId":"t1","formula":"=SUM(Sales[Net])","position":3}"#;
 const HIERARCHY: &str = r#"{"id":"h1","name":"Place","tableId":"t1","levels":["a","b"]}"#;
 const STORED_TABLE: &str = r##"{"id":"s1","name":"Orders","rowCount":2,"columns":[{"id":"Net ","name":"Net ","type":"currency","numberFormat":"#,##0.00"},{"id":"Day","name":"Day","type":"date"}],"excelTableId":"Orders_1"}"##;
 
@@ -25,7 +26,7 @@ fn each_kind_is_written_as_it_was_read() {
     assert_kept::<Relationship>(&relationship);
     assert_kept::<Relationship>(&relationship.replace("}}", r#"},"inactive":true}"#));
     assert_kept::<Measure>(MEASURE);
-    assert_kept::<CalculatedColumn>(&MEASURE.replace("])\"", "])\",\"position\":3"));
+    assert_kept::<CalculatedColumn>(MEASURE);
     assert_kept::<DateTable>(&key("day"));
     assert_kept::<Hierarchy>(HIERARCHY);
     assert_kept::<StoredTable>(STORED_TABLE);

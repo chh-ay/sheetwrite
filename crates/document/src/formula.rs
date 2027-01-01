@@ -1,7 +1,7 @@
 //! Formulas are text here. What the objects need to know of one, its references,
 //! comes from the engine through [`FormulaReferences`].
 
-use sheetwrite_base::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Lines, Row};
 
 use crate::ids::SheetId;
 use crate::record::checked_text;
@@ -38,6 +38,9 @@ pub trait FormulaReferences {
         formula: &str,
         replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
     ) -> String;
+
+    /// The formula of a cell that a sort puts into another row.
+    fn sorted_formula(&self, formula: &str, from: Row, to: Row) -> String;
 }
 
 /// A cell, or the cells from a first to a last one, as a formula names them.

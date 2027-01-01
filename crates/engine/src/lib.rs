@@ -61,6 +61,7 @@ mod formula_slots;
 mod formula_tokens;
 mod formula_xlsx;
 mod graph;
+mod opening_workbook;
 mod permute;
 mod pivot;
 mod query;
@@ -92,6 +93,8 @@ mod formula_tokens_tests;
 #[cfg(test)]
 mod number_keys_tests;
 #[cfg(test)]
+mod opening_workbook_tests;
+#[cfg(test)]
 mod permute_tests;
 #[cfg(test)]
 mod tests;
@@ -101,7 +104,8 @@ mod transfer_tests;
 use sheetwrite_base::number_conversion as convert;
 
 pub use clock::{ChosenClock, Clock, ClockConflict};
-pub use dax::{check_dax_syntax, rename_dax_reference};
+pub use data_model::KeyProblem;
+pub use dax::{check_dax_syntax, rename_dax_reference, DaxFault};
 pub use eval::custom::{CustomArgument, CustomCallOrigin, CustomFunction, CustomImplementation};
 pub use eval::needed_code::request_code_of;
 pub use eval::SpillHolderChange;
@@ -115,6 +119,7 @@ pub use formula_xlsx::{
     convert_xlsx_formulas, export_xlsx_formulas, formula_for_file, typed_formula,
     xlsx_array_formulas, SeveralValues,
 };
+pub use opening_workbook::OpeningWorkbook;
 pub use query::distinct::DistinctColumn;
 pub use query::find::FindSession;
 pub use query::sort_keys::text_ranks;
@@ -128,6 +133,9 @@ pub use store::objects::object_changes_after_edit;
 pub use store::pivots::{PivotFields, PivotOutput};
 pub use store::planned_unsaved_cells::PlannedRoom;
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
+pub use store::relationships::{relationship_answer, RelationshipError};
+pub use store::stored_tables::{StoredColumn, StoredTable};
+pub use store::view::{View, ViewMemory, ViewedCell, ViewedMerge, ViewedPart, ViewedValue};
 pub use store::{CellOut, CellSnapshot, CellStore};
 pub use transfer::TransferSource;
 pub use types::{AbsCellKey, CellKey, Value};

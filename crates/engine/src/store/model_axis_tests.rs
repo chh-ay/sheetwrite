@@ -9,6 +9,7 @@ use super::dax_measure_tests::{install_table, settled};
 use super::pivot_tests::{ModelSource, PivotPayload};
 use super::CellStore;
 use crate::convert::usize_from_u32;
+use crate::store::dax_measure_tests::TestModel;
 use crate::types::Value;
 
 /// One sale: customer, day and quantity.
@@ -85,27 +86,11 @@ fn install_model(formula: &str, rows: &[usize], columns: &[usize]) -> (CellStore
     );
     install_table(&mut store, days, "Days", &["Day", "Week"], DAYS.len());
     fill_tables(&mut store, sales, customers, days);
-    let model = [
-        "r1",
-        "Sales",
-        "Customer",
-        "Customers",
-        "ID",
-        "r2",
-        "Sales",
-        "Day",
-        "Days",
-        "Day",
-        "m0",
-        "Sales",
-        formula,
-        "",
-        "Measure",
-    ];
-    assert!(
-        store.set_relationships(model.map(String::from).to_vec(), Vec::new()),
-        "the model installs"
-    );
+    let model = TestModel::default()
+        .relate("r1", ["Sales", "Customer"], ["Customers", "ID"])
+        .relate("r2", ["Sales", "Day"], ["Days", "Day"])
+        .measure("m0", "Sales", "Measure", formula);
+    model.install(&mut store);
     let strings = [
         "pivot",
         "Sales",

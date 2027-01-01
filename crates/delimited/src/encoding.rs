@@ -1,6 +1,6 @@
 //! Bytes to text, the same for any split of the bytes into chunks.
 
-use crate::windows_1252;
+use sheetwrite_base::windows_1252;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoding {

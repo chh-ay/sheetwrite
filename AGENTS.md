@@ -14,7 +14,7 @@ Single-context: one root `GLOSSARY.md`. Design decisions are tracked as GitHub i
 
 ### Rust code
 
-Before changing any Rust crate (everything in `crates/`), read `docs/contributing/rust.md`: the lint policy and the performance conventions. Check with `bun run lint:rust`.
+Before changing any Rust crate (everything in `crates/`), read `docs/contributing/rust.md`: where code goes, how it stays coherent, the lint policy, the performance conventions and the review rules. Look for the existing helper, type, error, limit or cache before you write one, and never put a second one beside it. Check with `bun run lint:rust`.
 
 ### Naming
 

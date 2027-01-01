@@ -1,12 +1,13 @@
 //! What is left of a change when rows or columns were inserted, removed or moved
 //! before it, by someone who didn't know of it.
 //!
-//! A change aims at rows and columns, not at what is in them. So only whole lines take
-//! it to another place: a sort, a cut or a write that came before leaves it as it is.
+//! A change aims at rows and columns, not at what is in them. For a cut and pushed cells, see
+//! [`super::earlier_move`]; a sort or a write that came before leaves it as it is.
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
+use super::earlier_move::formula_after;
 use super::left_cells::CellsLeft;
 use super::left_cells::LeftCells;
 use super::row_sort::RowSort;
@@ -20,7 +21,6 @@ use crate::moved_cells::{MadeBy, MovedCells};
 use crate::object::change::ObjectChanges;
 use crate::object::shared::SharedObject;
 use crate::objects::references_of;
-use crate::sheet_area::SheetArea;
 use crate::sorted_rows::RowOrder;
 
 /// The lines of a sheet that were edited first.
@@ -51,6 +51,9 @@ pub enum AfterEarlier {
     },
     /// Nothing is left, a cut lost a line, or a sort lost a row that it moves.
     NoLongerFits,
+    /// Lines that move together have others between them now, so they have no one place to go
+    /// to.
+    Parted,
 }
 
 /// Lines that stay together: how far the first one is from the start, and where they
@@ -126,18 +129,7 @@ impl LeftCells for EarlierLines<'_> {
 
     fn formula(&self, sheet: &SheetId, text: &str) -> String {
         let moved = MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit));
-
-        self.formulas.with_references(text, &mut |reference| {
-            let Some(area) = reference.area() else {
-                return Some(reference);
-            };
-            let named_sheet = reference.sheet_id.clone();
-            let followed = moved.follow_reference(&SheetArea {
-                sheet_id: named_sheet.clone().unwrap_or_else(|| sheet.clone()),
-                area,
-            })?;
-            Some(reference.moved_to(named_sheet, followed.area))
-        })
+        formula_after(&moved, text, sheet, self.formulas)
     }
 }
 
@@ -172,9 +164,10 @@ impl EarlierLines<'_> {
             LineShift::Move(moved) => {
                 let from = moved.from();
                 let left = joined(self.runs(from));
-                // Lines that aren't together any more have no one place to go to.
-                let [together] = left.as_slice() else {
-                    return AfterEarlier::NoLongerFits;
+                let together = match left.as_slice() {
+                    [] => return AfterEarlier::NoLongerFits,
+                    [together] => together,
+                    _ => return AfterEarlier::Parted,
                 };
                 let after = self.start_after(start_before_move(moved));
                 let edit = after.and_then(|start| move_before(*together, start));
@@ -225,7 +218,7 @@ impl EarlierLines<'_> {
                     })] => PartShift::new(*left, across),
                     _ => None,
                 },
-                Some(AfterEarlier::NoLongerFits) | None => None,
+                Some(AfterEarlier::NoLongerFits | AfterEarlier::Parted) | None => None,
             }
         };
 
@@ -346,32 +339,41 @@ impl EarlierLines<'_> {
     /// Whether some are left out: their cells are gone, or the lines tear them apart. Of
     /// a rule that its formulas split, the first part stays.
     fn objects(&self, changes: &ObjectChanges) -> (ObjectChanges, bool) {
-        let moved =
-            MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit)).made_by(MadeBy::Peer);
-        let mut left = ObjectChanges::default();
-        let mut is_shortened = false;
-
-        for (key, change) in changes.iter() {
-            let Some(object) = change else {
-                left.push(key.clone(), None);
-                continue;
-            };
-
-            let references = references_of(object, self.formulas);
-            let after = pieces_after_move(object, &key.scope, &moved, references, self.formulas);
-            let pieces = match after {
-                Ok(None) => vec![object.clone()],
-                Ok(Some(pieces)) => pieces.on_own_sheet,
-                Err(_) => Vec::new(),
-            };
-            is_shortened |= pieces.len() != 1;
-            if let Some(piece) = pieces.into_iter().next() {
-                left.push(key.clone(), Some(SharedObject::from(piece)));
-            }
-        }
-
-        (left, is_shortened)
+        let moved = MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit));
+        objects_after(changes, moved, self.formulas)
     }
+}
+
+/// Changed objects after somebody else's move, and whether some of them are left out.
+pub(crate) fn objects_after(
+    changes: &ObjectChanges,
+    moved: MovedCells<'_>,
+    formulas: &dyn FormulaReferences,
+) -> (ObjectChanges, bool) {
+    let by_them = moved.made_by(MadeBy::Peer);
+    let mut left = ObjectChanges::default();
+    let mut is_shortened = false;
+
+    for (key, change) in changes.iter() {
+        let Some(object) = change else {
+            left.push(key.clone(), None);
+            continue;
+        };
+
+        let references = references_of(object, formulas);
+        let after = pieces_after_move(object, &key.scope, &by_them, references, formulas);
+        let pieces = match after {
+            Ok(None) => vec![object.clone()],
+            Ok(Some(pieces)) => pieces.on_own_sheet,
+            Err(_) => Vec::new(),
+        };
+        is_shortened |= pieces.len() != 1;
+        if let Some(piece) = pieces.into_iter().next() {
+            left.push(key.clone(), Some(SharedObject::from(piece)));
+        }
+    }
+
+    (left, is_shortened)
 }
 
 /// From the first to the last, with neighbours as one.

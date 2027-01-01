@@ -139,36 +139,6 @@ export interface StoredTable {
 }
 
 /**
- * The values of a stored column by Excel's data identifier: `text`, where
- * identifier `k` is `text.slice(ends[k - 4] ?? 0, ends[k - 3])`; `numbers`,
- * where it is `numbers[k - 3]`; or Excel's value encoding `arithmetic`,
- * where it is `(k + base) / magnitude`.
- */
-export type StoredColumnValues =
-  | { readonly encoding: "text"; readonly text: string; readonly ends: Uint32Array }
-  | { readonly encoding: "numbers"; readonly numbers: Float64Array }
-  | { readonly encoding: "arithmetic"; readonly base: number; readonly magnitude: number };
-
-/** One stored column's rows, as Excel stored them. */
-export interface DecodedStoredColumn {
-  readonly id: string;
-  /**
-   * Excel's data identifier of each row, in storage order: 2 is blank, and 3
-   * and up name a value of `values`. Its length is the table's row count.
-   */
-  readonly ids: Int32Array;
-  readonly values: StoredColumnValues;
-}
-
-/** A stored table's rows, read from the kept model part. */
-export interface DecodedStoredTable {
-  readonly id: StoredTableId;
-  readonly rows: number;
-  /** In the table's column order. */
-  readonly columns: readonly DecodedStoredColumn[];
-}
-
-/**
  * Whether a stored table's rows are in the engine: `loading` while they are
  * read, `ok` once measures and pivots can use them, and `unavailable` when
  * they cannot be read (the kept model part is gone, no XLSX add-on reads it,

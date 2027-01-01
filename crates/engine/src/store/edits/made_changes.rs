@@ -71,7 +71,9 @@ impl CellStore {
             .iter()
             .map(|change| match change {
                 Change::Cells(cells) => Ok(cells),
-                Change::Move(_) | Change::Document(_) => Err(ChangeRefusal::NotMadeHere),
+                Change::Move(_) | Change::Document(_) => {
+                    Err(ChangeRefusal::Fault("a check of cells"))
+                }
             })
             .collect::<Result<_, _>>()?;
         self.checked(&only_cells, UnsavedLimit::OfThisList)?;
@@ -182,15 +184,22 @@ impl CellStore {
     }
 
     fn note_results_in(&mut self, write: &CellWrite<'_>) {
-        let places: Vec<Place> = match write.cells {
-            WrittenCells::Block(area, _) | WrittenCells::Cleared(area) => cells_of(area).collect(),
+        match write.cells {
+            WrittenCells::Block(area, _) => self.note_results_at(write.sheet, cells_of(area)),
             WrittenCells::Scattered(cells) | WrittenCells::Followed(cells) => {
-                cells.places().iter().copied().map(place).collect()
+                let places = cells.places().iter().copied().map(place);
+                self.note_results_at(write.sheet, places);
             }
-            WrittenCells::Styles(_) => Vec::new(),
-        };
+            WrittenCells::Cleared(area) => {
+                let filled: Vec<Place> = self.filled_cells(write.sheet_id, area).collect();
+                self.note_results_at(write.sheet, filled);
+            }
+            WrittenCells::Styles(_) => {}
+        }
+    }
 
-        let cells = &mut self.sheets[write.sheet].cells;
+    fn note_results_at(&mut self, sheet: SheetHandle, places: impl IntoIterator<Item = Place>) {
+        let cells = &mut self.sheets[sheet].cells;
         for (row, column) in places {
             let index = cells.index(usize_from_u32(row), usize_from_u32(column));
             cells.note_result(index);
@@ -340,6 +349,16 @@ impl CellStore {
         Ok(room)
     }
 
+    /// Whether this would leave everything as it is.
+    pub(crate) fn is_already(&self, undo: &Undo) -> bool {
+        undo.changes_nothing(|cells| {
+            let Ok(write) = self.cell_write(cells) else {
+                return false;
+            };
+            matches!(self.change_back(&write), Ok(Some(now)) if now == *cells)
+        })
+    }
+
     /// `None` for a clear of cells that are blank already.
     fn change_back(&self, write: &CellWrite<'_>) -> Result<Option<CellChange>, BlockError> {
         let sheet = write.sheet_id.clone();
@@ -395,7 +414,7 @@ impl CellStore {
                 for (at, style) in styled_cells(styles) {
                     let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
                     let is_written = cells.write_style(row, column, style, revision);
-                    debug_assert!(is_written, "room for the style is reserved");
+                    assert!(is_written, "room for the style is reserved");
                 }
             }
             WrittenCells::Cleared(area) => {
@@ -453,7 +472,7 @@ impl CellStore {
                 cell.copied().unwrap_or(StyledCell::EMPTY)
             },
         );
-        debug_assert!(is_written, "room for the block is reserved");
+        assert!(is_written, "room for the block is reserved");
 
         self.unload(sheet, &not_loaded);
     }
@@ -494,7 +513,7 @@ impl CellStore {
             source,
             mode: WriteMode::Edit { revision },
         });
-        debug_assert!(is_written, "room for the cell is reserved");
+        assert!(is_written, "room for the cell is reserved");
     }
 
     fn held_style(&self, sheet: SheetHandle, (row, column): Place) -> u32 {

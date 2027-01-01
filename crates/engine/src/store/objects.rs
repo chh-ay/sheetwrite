@@ -74,6 +74,8 @@ pub(crate) enum NotMoved {
     /// [`CellStore::take_moved_objects`] says by which object.
     Refused,
     NoRoom,
+    /// The sheet doesn't have the lines.
+    Invalid,
 }
 
 pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
@@ -81,6 +83,7 @@ pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
         Ok(()) => BLOCK_OK,
         Err(NotMoved::Refused) => REFUSED_BY_OBJECT,
         Err(NotMoved::NoRoom) => BLOCK_RESOURCE_LIMIT,
+        Err(NotMoved::Invalid) => BLOCK_INVALID,
     }
 }
 
@@ -100,6 +103,11 @@ pub(crate) enum ObjectMove<'a> {
 }
 
 impl CellStore {
+    pub(crate) fn has_spill_holders(&self) -> bool {
+        let objects = self.objects.document.objects();
+        objects.has(ObjectType::SpillHolder)
+    }
+
     /// The formulas with a [`sheetwrite_document::SpillHolder`], and the cells that
     /// have one but no formula any more, each once.
     pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {
@@ -132,6 +140,7 @@ impl CellStore {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
         self.tables_have_changed(undo);
+        self.model_has_changed(undo);
     }
 
     pub(super) const fn document(&self) -> &Document {
@@ -187,7 +196,9 @@ impl CellStore {
         match changed {
             Ok(undo) => {
                 self.objects_changed(&undo);
-                if !tables_among(&undo).is_empty() {
+                if tables_among(&undo).is_empty() {
+                    self.settle_pivots();
+                } else {
                     self.recompute_all_sheets();
                 }
 

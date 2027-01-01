@@ -1,0 +1,15 @@
+{
+  "name": "sheetwrite",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@sheetwrite/wasm": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

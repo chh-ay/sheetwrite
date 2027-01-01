@@ -6,12 +6,13 @@
 mod arguments;
 mod calculation;
 mod cell_content;
+mod cell_formats;
 mod edit;
-mod edited_workbook;
 mod formula_text;
 mod formula_tokens;
 mod inspect;
 mod moment;
+mod opened_workbook;
 mod recalculate;
 mod report;
 mod saved_workbook;

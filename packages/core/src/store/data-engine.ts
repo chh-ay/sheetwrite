@@ -237,6 +237,7 @@ import type {
   PagedStoreStats,
   QueryCapability,
   ResolvedCell,
+  Store,
   TransientResourcePeak,
   VisibleWindowView,
 } from "../types/store.js";
@@ -252,13 +253,13 @@ import {
 import type { SnapshotCells } from "../xlsx-cells.js";
 import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
+import { slop_relationship_status, SlopDataModel } from "./data-model.slop.js";
 import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
 import { expectedFilledCells, FilledCells, filledCellsOf } from "./filled-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import type { KeptDocument } from "./kept-document.js";
 import { followLines, lineMove, type MoveLinesOperation } from "./line-items.js";
 import { ListDrafts } from "./list-drafts.js";
-import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
 import {
   cellBlockMove,
   followCells,
@@ -287,6 +288,7 @@ import {
   mergesOverlap,
   normalizedRange,
   normalizeMerge,
+  partInSheet,
   positiveCount,
   rangeInSheet,
   rangesIntersect,
@@ -494,6 +496,15 @@ function store_failure(
   return new SheetwriteError(code, "store", message, context === undefined ? {} : { context });
 }
 
+/**
+ * Whatever takes the values of `sheet` out of the grid asks this first: a cell that isn't loaded,
+ * also because the engine stopped, reads as `#GETTING_DATA`, which only the screen may show.
+ */
+export function requireAllCells(store: Store, sheet: SheetId): void {
+  const capability = store.queryCapability?.(sheet);
+  if (capability?.status === "incomplete") throw new IncompleteDataError(sheet, capability);
+}
+
 /** Error thrown when an operation requires datasource cells that are not loaded. */
 export class IncompleteDataError extends SheetwriteError {
   /** Always `"IncompleteDataError"`. */
@@ -646,9 +657,7 @@ export class StoreDataEngine {
    * as `table\u0000column` lines, so a format edit resends the model only
    * when it changes them.
    */
-  private sent_date_keys = "";
-  /** Rows of stored tables that wait for the pivot family. */
-  private send_stored_rows: ((wasm: CellStore) => void) | undefined;
+  private readonly slop_data_model = new SlopDataModel();
   /** Called when a memory release replaced the engine, which then has no stored rows. */
   storedRowsLost?: () => void;
   /**
@@ -958,7 +967,7 @@ export class StoreDataEngine {
 
   /**
    * Sends the pivots of `sheet` to the engine. Until the pivot family loads
-   * they wait in the workbook; its arrival sends them (`send_waiting_pivots`).
+   * they wait in the workbook; its arrival sends them (`sendWaitingPivots`).
    */
   private sync_pivots(sheet: Sheet, wasm: CellStore = this.wasm): void {
     const pivots = sheet.pivots ?? [];
@@ -1068,26 +1077,26 @@ export class StoreDataEngine {
   }
 
   /**
-   * Sends every relationship, measure, calculated column and date column of
-   * `model` to the engine, as `modelRecords` lays them out; the relationship
-   * keys of dates are found by `date_key_columns`.
-   * Returns false when the engine refuses them. Until the pivot family
-   * loads, the model waits in the workbook and its arrival sends it
-   * (`send_waiting_pivots`). Measures and calculated columns also need the
+   * Sends the relationships, measures, calculated columns and date columns of
+   * `model` to the document; the relationship keys of dates are found by
+   * `date_key_columns`.
+   * Returns false when it refuses them. Until the pivot and object families
+   * load, the model waits in the workbook and their arrival sends it
+   * (`sendWaitingPivots`). Measures and calculated columns also need the
    * DAX family, which their model pivots wait for.
    */
-  private sync_relationships(model: DataModel | undefined, wasm: CellStore = this.wasm): boolean {
+  private sync_relationships(model: DataModel | undefined): boolean {
     const has_formulas = Boolean(model?.measures?.length || model?.calculatedColumns?.length);
     if (has_formulas && !isEngineFamilyLoaded("dax")) requestEngineFamily("dax");
-    if (!isEngineFamilyLoaded("pivot")) {
-      if (dataModelHasMembers(model)) requestEngineFamily("pivot");
+    const missing = (["pivot", "objects"] as const).filter(
+      (family) => !isEngineFamilyLoaded(family),
+    );
+    if (missing.length > 0) {
+      if (dataModelHasMembers(model)) for (const family of missing) requestEngineFamily(family);
       return true;
     }
     const date_keys = this.date_key_columns(model?.relationships ?? []);
-    const records = modelRecords(model, date_keys);
-    if (!wasm.setRelationships(records.strings, records.inactive)) return false;
-    this.sent_date_keys = dateKeyLines(date_keys);
-    return true;
+    return this.slop_data_model.send(this.wasm, model, date_keys);
   }
 
   /**
@@ -1200,9 +1209,7 @@ export class StoreDataEngine {
       const table = findTable(this.workbook.sheets, relationship.to.table);
       return table !== undefined && rangesIntersect(table.range, range);
     });
-    if (!touched) return;
-    if (dateKeyLines(this.date_key_columns(relationships)) === this.sent_date_keys) return;
-    this.sync_relationships(this.workbook.dataModel);
+    if (touched) this.sync_relationships(this.workbook.dataModel);
   }
 
   /**
@@ -1509,16 +1516,6 @@ export class StoreDataEngine {
     const handle = this.sheets.handles.get(sheet);
     if (handle === undefined && bands.length === 0) return;
     this.wasm.pinViewportBands(handle ?? this.sheets.handleOf(sheet), bands);
-  }
-
-  forgetCells(ranges: readonly Range[]): void {
-    if (ranges.length === 0) return;
-    this.wasm.beginMutation();
-    try {
-      for (const range of ranges) this.loads.forget(range);
-    } finally {
-      this.commit_engine_sources();
-    }
   }
 
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
@@ -1830,7 +1827,8 @@ export class StoreDataEngine {
    * family loads.
    */
   getRelationshipStatus(id: string): RelationshipStatus {
-    return this.relationship_status(this.wasm.relationshipStatus(id));
+    const relationship = findRelationship(this.workbook.dataModel, id);
+    return relationship ? this.getRelationshipKeyStatus(relationship) : { status: "unavailable" };
   }
 
   /**
@@ -1838,14 +1836,7 @@ export class StoreDataEngine {
    * cell values; `unavailable` until the engine's pivot family loads.
    */
   getRelationshipKeyStatus(relationship: TableRelationship): RelationshipStatus {
-    const { from, to } = relationship;
-    return this.relationship_status(
-      this.wasm.relationshipKeyStatus(from.table, from.column, to.table, to.column),
-    );
-  }
-
-  private relationship_status(record: Uint32Array): RelationshipStatus {
-    const status = relationshipStatusOf(record);
+    const status = slop_relationship_status(this.wasm, relationship);
     if (status) return status;
     // A panel asks before any commit would; its arrival sends a change event.
     if (!isEngineFamilyLoaded("pivot")) requestEngineFamily("pivot");
@@ -2240,7 +2231,8 @@ export class StoreDataEngine {
    * so its arrival sends them first.
    */
   recalculateFamilies(mask: number): void {
-    if ((mask & (1 << FAMILY_BITS.pivot)) !== 0) this.send_waiting_pivots();
+    const model_families = (1 << FAMILY_BITS.pivot) | (1 << FAMILY_BITS.objects);
+    if ((mask & model_families) !== 0) this.sendWaitingPivots();
     this.validation_reads_cache?.invalidate();
     this.wasm.recalculateFamilies(mask);
     if (this.chart_recalculation_tracked)
@@ -2248,28 +2240,17 @@ export class StoreDataEngine {
   }
 
   /**
-   * Puts the rows of the model's stored tables in the engine with `send`,
-   * or keeps it until the pivot family arrives (`send_waiting_pivots`).
+   * Sends the pivots and the model that wait in the workbook, after the rows of the model's
+   * stored tables, which `sendRows` puts in the engine. The engine keeps them through model edits.
    */
-  setStoredRows(send: (wasm: CellStore) => void): void {
-    this.send_stored_rows = send;
-    if (!isEngineFamilyLoaded("pivot")) {
-      requestEngineFamily("pivot");
-      return;
-    }
-    this.send_waiting_pivots();
-  }
-
-  private send_waiting_pivots(): void {
+  sendWaitingPivots(sendRows?: (wasm: CellStore) => void): void {
     const model = this.workbook.dataModel;
     const has_model = dataModelHasMembers(model);
     if (!has_model && !this.workbook.sheets.some((sheet) => sheet.pivots?.length)) return;
 
     this.wasm.beginMutation();
     try {
-      // Stored rows go once; the engine keeps them through model edits.
-      this.send_stored_rows?.(this.wasm);
-      this.send_stored_rows = undefined;
+      sendRows?.(this.wasm);
       // The store accepted this model when it arrived; a model the engine
       // refuses leaves its pivots showing their errors.
       if (has_model) this.sync_relationships(model);
@@ -2837,8 +2818,9 @@ export class StoreDataEngine {
    * order among the visible positions. Keys are columns inside the range.
    */
   sortRangePlan(range: Range, keys: readonly SortKey[], hasHeader: boolean): SortRangePlan {
-    const bounds = normalizedRange(range);
-    const sheet = this.sheets.sheetMeta(bounds.sheet);
+    const sheet = this.sheets.sheetMeta(range.sheet);
+    const bounds = partInSheet(range, sheet);
+    if (!bounds) return { kind: "unchanged" };
     const data_start = bounds.start.row + (hasHeader ? 1 : 0);
     const keys_inside = keys.every(
       (key) => integerAt(key.col) && key.col >= bounds.start.col && key.col <= bounds.end.col,
@@ -3356,7 +3338,6 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
-      isRollback = false,
       isHistoryStep = false,
       ownEdit = false,
       keepsSpillHolders = false,
@@ -3367,6 +3348,7 @@ export class StoreDataEngine {
       replayPivotSources = false,
       beforeApply,
       afterApply,
+      unread,
     }: ApplyOptions,
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
@@ -3380,8 +3362,9 @@ export class StoreDataEngine {
     let refused: StoreDataEngineEffects["refused"];
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
     let mutation_revision = 0n;
-    if (remoteLoad) this.wasm.beginRemoteLoad();
-    else if (isRollback) this.wasm.beginRollback();
+    // Somebody else's edit leaves unsaved cells alone, but its rollback has to put them back.
+    if (unread) this.wasm.beginRollback();
+    else if (remoteLoad) this.wasm.beginRemoteLoad();
     else if (isHistoryStep) mutation_revision = this.wasm.beginHistoryStep();
     else mutation_revision = this.wasm.beginMutation();
     const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
@@ -3395,6 +3378,7 @@ export class StoreDataEngine {
         const patch = patches[operation_index];
         if (patch === undefined) continue;
         if (patch.op !== "setRowMeta") this.refresh_row_views();
+        for (const range of unread?.takeBefore(patch) ?? []) this.loads.forget(range);
 
         if (beforeApply && operation_index >= announced_until) {
           announced_until = endOfSets(patches, operation_index);
@@ -3463,6 +3447,7 @@ export class StoreDataEngine {
         }
       }
 
+      if (unread && !refused) for (const range of unread.takeRest()) this.loads.forget(range);
       this.refresh_row_views();
       this.flush_pivots();
       this.range_mutation_stats.documentOperations += applied_patches.length;
@@ -5752,6 +5737,37 @@ export class StoreDataEngine {
     this.snapshot_authoritative = true;
   }
 
+  /**
+   * After the engine stopped: until the cells are back, none counts as loaded. So whoever still
+   * asks gets the answer of a sheet whose rows are on their way, and nobody calls the stopped engine.
+   */
+  answerNotLoaded(): void {
+    const replacement = new (getEngine().CellStore)();
+    for (const id of this.sheets.idsByHandle) {
+      const sheet = this.sheets.find(id);
+      replacement.addPagedSheet(
+        sheet?.columns.length ?? 0,
+        sheet?.rowCount ?? 0,
+        DEFAULT_PAGED_CHUNK_ROWS,
+        DEFAULT_PAGED_CACHE_BYTES,
+        DEFAULT_PAGED_DIRTY_CELL_LIMIT,
+      );
+    }
+    this.take_cells(replacement);
+    this.loads.forgetAll();
+  }
+
+  private take_cells(replacement: CellStore): void {
+    this.wasm = replacement;
+    for (const sheet of this.workbook.sheets) this.objects.frozenLinesChanged(sheet);
+    if (this.chart_recalculation_tracked) replacement.setRecalculationTracking(true);
+    this.hostFunctions?.adopt(replacement, this.sheets);
+    this.view.replaceEngine(replacement);
+    this.window_reader.replaceEngine(replacement);
+    this.loads.replaceEngine(replacement);
+    this.unsaved.replaceEngine(replacement);
+  }
+
   private prepare_state(instance: EngineInstance, state: Uint8Array): PreparedEngineMemoryRelease {
     const replacement = instance.CellStore.importMemoryState(state);
     const history: Array<{
@@ -5774,9 +5790,6 @@ export class StoreDataEngine {
       // that call them. The registry switches to the replacement only in
       // commit, so an aborted release leaves it on the live store.
       this.hostFunctions?.restore(replacement);
-      if (!this.sync_relationships(this.workbook.dataModel, replacement)) {
-        throw new Error("Sheetwrite: the replacement engine refused the relationships");
-      }
       for (const sheet of this.workbook.sheets) {
         if (computesPivots(sheet)) this.sync_pivots(sheet, replacement);
       }
@@ -5797,14 +5810,7 @@ export class StoreDataEngine {
       },
       commit: () => {
         const previous = this.wasm;
-        this.wasm = replacement;
-        for (const sheet of this.workbook.sheets) this.objects.frozenLinesChanged(sheet);
-        if (this.chart_recalculation_tracked) replacement.setRecalculationTracking(true);
-        this.hostFunctions?.adopt(replacement, this.sheets);
-        this.view.replaceEngine(replacement);
-        this.window_reader.replaceEngine(replacement);
-        this.loads.replaceEngine(replacement);
-        this.unsaved.replaceEngine(replacement);
+        this.take_cells(replacement);
 
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
 
