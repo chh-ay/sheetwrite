@@ -69,6 +69,8 @@ pub(super) enum Argument {
     },
     /// Calculated only if it is chosen, and passed on as it is. Left empty it gives an empty value.
     Branch,
+    /// Calculated always, and passed on unless it is the error that the function catches.
+    Tested,
     Function,
 }
 
@@ -124,6 +126,8 @@ pub(super) enum Gives {
     OneValue,
     /// Whatever the chosen branch is, a reference included.
     Branch,
+    /// The values of the chosen one: `ISREF(IFERROR(B1,0))` is FALSE, `ISREF(IFS(TRUE,B1))` TRUE.
+    ValuesOfBranch,
     PartOfSource,
     Array {
         size: SizeOf,
@@ -142,6 +146,17 @@ pub(super) enum ChangesWith {
     /// SUBTOTAL and AGGREGATE: hiding a row changes the result, too, and another one of the two
     /// leaves out the cell of this one.
     Subtotal,
+}
+
+/// The most that an argument can turn out to be, as far as its text tells. Each can be the ones
+/// before it, too, so an argument that nobody knows is the last one.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+pub(super) enum CanBe {
+    OneValue,
+    Range,
+    Array,
+    /// Several places at once, as from `OFFSET(A1,{0;1},0)`.
+    Places,
 }
 
 /// How an Excel without dynamic arrays reads the arguments.
@@ -171,6 +186,47 @@ const TOOL_PAK: Argument = Argument::OneValue {
     },
     range: Range::Refused,
 };
+
+impl Function {
+    /// Whether a call with `count` arguments can give an array. What a "yes" turns out to be, only
+    /// the calculation knows. After a "no" it is one value, except for a text as a condition:
+    /// `IFS("x",1)` is an array of one `#VALUE!` in Excel. `can_be` is asked for what the argument
+    /// at an index can be, because names and calls of an app's own functions aren't known here.
+    pub(super) fn can_give_array(&self, count: usize, can_be: impl Fn(usize) -> CanBe) -> bool {
+        if matches!(self.gives, Gives::Array { .. }) {
+            return true;
+        }
+
+        (0..count).any(|index| {
+            let least = self
+                .takes
+                .at(index, count)
+                .and_then(Argument::gives_array_from);
+            least.is_some_and(|needed| can_be(index) >= needed)
+        })
+    }
+}
+
+impl Argument {
+    /// The least that makes the call give an array; `None` when nothing in this argument does.
+    const fn gives_array_from(&self) -> Option<CanBe> {
+        match self {
+            Self::OneValue {
+                range: Range::Lifts,
+                ..
+            }
+            | Self::Branch
+            | Self::Tested
+            | Self::Source { .. } => Some(CanBe::Range),
+            Self::OneValue {
+                range: Range::Refused,
+                ..
+            } => Some(CanBe::Array),
+            Self::Reference { .. } => Some(CanBe::Places),
+            Self::List { .. } | Self::Array | Self::Function => None,
+        }
+    }
+}
 
 impl Arguments {
     /// A fixed number of places, of which a call may leave out those behind `required`.
@@ -228,6 +284,20 @@ pub(super) const ROWS: &[Function] = &[
         module: None,
     },
     Function {
+        name: "CHOOSE",
+        spelled: Spelled::Plain,
+        takes: Arguments {
+            required: 2,
+            first: &[VALUE],
+            repeated: &[Argument::Branch],
+            last: Last::None,
+        },
+        gives: Gives::Branch,
+        changes_with: ChangesWith::Arguments,
+        old_excel: OldExcel::AsItsArguments,
+        module: None,
+    },
+    Function {
         name: "COUNTA",
         spelled: Spelled::Plain,
         takes: Arguments {
@@ -278,6 +348,38 @@ pub(super) const ROWS: &[Function] = &[
         name: "IF",
         spelled: Spelled::Plain,
         takes: Arguments::places(2, &[VALUE, Argument::Branch, Argument::Branch]),
+        gives: Gives::Branch,
+        changes_with: ChangesWith::Arguments,
+        old_excel: OldExcel::AsItsArguments,
+        module: None,
+    },
+    Function {
+        name: "IFERROR",
+        spelled: Spelled::Plain,
+        takes: Arguments::places(2, &[Argument::Tested, Argument::Branch]),
+        gives: Gives::ValuesOfBranch,
+        changes_with: ChangesWith::Arguments,
+        old_excel: OldExcel::AsItsArguments,
+        module: None,
+    },
+    Function {
+        name: "IFNA",
+        spelled: Spelled::Future,
+        takes: Arguments::places(2, &[Argument::Tested, Argument::Branch]),
+        gives: Gives::ValuesOfBranch,
+        changes_with: ChangesWith::Arguments,
+        old_excel: OldExcel::AsItsArguments,
+        module: None,
+    },
+    Function {
+        name: "IFS",
+        spelled: Spelled::Future,
+        takes: Arguments {
+            required: 2,
+            first: &[],
+            repeated: &[VALUE, Argument::Branch],
+            last: Last::None,
+        },
         gives: Gives::Branch,
         changes_with: ChangesWith::Arguments,
         old_excel: OldExcel::AsItsArguments,
@@ -380,6 +482,25 @@ pub(super) const ROWS: &[Function] = &[
         old_excel: OldExcel::AsItsArguments,
         module: None,
     },
+    Function {
+        name: "XLOOKUP",
+        spelled: Spelled::Future,
+        takes: Arguments::places(
+            3,
+            &[
+                VALUE,
+                Argument::Array,
+                Argument::Source { areas: Areas::One },
+                Argument::Branch,
+                VALUE,
+                VALUE,
+            ],
+        ),
+        gives: Gives::PartOfSource,
+        changes_with: ChangesWith::Arguments,
+        old_excel: OldExcel::AsItsArguments,
+        module: None,
+    },
 ];
 
 mod tests {
@@ -427,7 +548,11 @@ mod tests {
         assert_eq!(
             differences,
             [
+                "CHOOSE 0: takes one value false, row true",
                 "IF 0: takes one value false, row true",
+                "IFS 0: takes one value false, row true",
+                "IFS 2: takes one value false, row true",
+                "IFS 4: takes one value false, row true",
                 "SORT 3: takes one value false, row true",
                 "SWITCH 0: takes one value false, row true",
                 "SWITCH 1: takes one value false, row true",
@@ -484,6 +609,37 @@ mod tests {
         assert_eq!(is_branch(3), [false, false, true]);
         assert_eq!(is_branch(4), [false, false, true, true]);
         assert_eq!(is_branch(5), [false, false, true, false, true]);
+    }
+
+    #[test]
+    fn a_call_can_give_an_array_by_what_its_arguments_can_be() {
+        use CanBe::{Array, OneValue, Places, Range};
+
+        for (name, arguments, expected) in [
+            // SORT of one cell is an array of one.
+            ("SORT", &[OneValue][..], true),
+            ("COUNTA", &[Range, Array, Places], false),
+            ("LEFT", &[OneValue, OneValue], false),
+            ("LEFT", &[Range, OneValue], true),
+            ("EDATE", &[Range, OneValue], false),
+            ("EDATE", &[Array, OneValue], true),
+            ("SUBTOTAL", &[OneValue, Range], false),
+            ("SUBTOTAL", &[OneValue, Places], true),
+            ("SUBTOTAL", &[Array, Range], true),
+            ("IF", &[OneValue, OneValue, OneValue], false),
+            ("IF", &[Range, OneValue, OneValue], true),
+            ("IF", &[OneValue, OneValue, Range], true),
+            ("IFERROR", &[Range, OneValue], true),
+            ("IFERROR", &[OneValue, OneValue], false),
+            ("IFS", &[OneValue, OneValue, OneValue, Range], true),
+            ("CHOOSE", &[OneValue, OneValue, OneValue], false),
+            ("XLOOKUP", &[OneValue, Range, OneValue], false),
+            ("XLOOKUP", &[OneValue, Range, OneValue, Array], true),
+        ] {
+            let row = ROWS.iter().find(|row| row.name == name).expect(name);
+            let can = row.can_give_array(arguments.len(), |index| arguments[index]);
+            assert_eq!(can, expected, "{name}");
+        }
     }
 
     #[test]
