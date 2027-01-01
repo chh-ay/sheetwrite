@@ -2,11 +2,11 @@
 
 use rustc_hash::FxHashMap;
 use sheetwrite_document::{
-    ChangeRefusal, CopiedCells, CopiedStyles, SheetArea, SheetId, Style, StyleId, StyleRun,
-    StyleRuns,
+    ChangeRefusal, CopiedCells, CopiedStyles, SheetArea, SheetId, Style, StyleId, StyleRuns,
 };
 
 use super::typing::columns_of;
+use crate::store::cell_look::overlaps;
 use crate::store::CellStore;
 
 impl CellStore {
@@ -71,15 +71,15 @@ impl CellStore {
             known.insert((shown, number), style);
             Some(style)
         };
+        let given_styles = pasted.runs().iter().map(|run| (run.cell_count, run.style));
         // An unknown number ends the runs too early.
-        let after =
-            overlaps(shown_styles, pasted.runs()).map_while(|(cell_count, shown, given)| {
-                let Some(number) = given else {
-                    return Some((cell_count, None));
-                };
-                let style = style_after(shown, number)?;
-                Some((cell_count, (style != shown).then(|| style.number())))
-            });
+        let after = overlaps(shown_styles, given_styles).map_while(|(cell_count, shown, given)| {
+            let Some(number) = given else {
+                return Some((cell_count, None));
+            };
+            let style = style_after(shown, number)?;
+            Some((cell_count, (style != shown).then(|| style.number())))
+        });
         StyleRuns::from_counts(pasted.area(), after)
             .ok_or(ChangeRefusal::Fault("the styles after a paste"))
     }
@@ -114,31 +114,4 @@ impl CellStore {
         }
         Some(self.styles.add(style))
     }
-}
-
-/// So many cells that show one style and are given one. Both lists are about the same cells.
-fn overlaps(
-    shown: Vec<(u64, StyleId)>,
-    given: &[StyleRun],
-) -> impl Iterator<Item = (u64, StyleId, Option<u32>)> + '_ {
-    let mut shown = shown.into_iter();
-    let mut given = given.iter().copied();
-    let mut next = (shown.next(), given.next());
-    std::iter::from_fn(move || {
-        let (Some(own), Some(run)) = (&mut next.0, &mut next.1) else {
-            return None;
-        };
-        let cell_count = own.0.min(run.cell_count);
-        let both = (cell_count, own.1, run.style);
-        own.0 -= cell_count;
-        run.cell_count -= cell_count;
-
-        if own.0 == 0 {
-            next.0 = shown.next();
-        }
-        if next.1.is_some_and(|rest| rest.cell_count == 0) {
-            next.1 = given.next();
-        }
-        Some(both)
-    })
 }
