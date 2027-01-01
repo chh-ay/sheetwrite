@@ -4,7 +4,7 @@
 use super::*;
 
 /// Inserts two cells into the column, so a merge around them gets longer.
-fn push_down_as_other(workbook: &mut Workbook, row: u32, column: u32) {
+pub(super) fn push_down_as_other(workbook: &mut Workbook, row: u32, column: u32) {
     let pushed = LineShift::Insert(Lines::new(Axis::Row, row, 2).unwrap());
     let across = Lines::new(Axis::Column, column, 1).unwrap();
     let push = Change::Move(MoveChange::Shift {

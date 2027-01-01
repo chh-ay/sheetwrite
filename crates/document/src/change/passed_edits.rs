@@ -1,7 +1,8 @@
 //! An edit that waits goes past changes that were accepted before it, and they go past
 //! it, so that they fit the edit that waits after it.
 
-use sheetwrite_base::{LineShift, Shift};
+use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_base::{CellPos, LineShift, Shift};
 
 use super::after_earlier_lines::{objects_after, AfterEarlier, EarlierLines};
 use super::earlier_move::formula_taken_along;
@@ -303,25 +304,54 @@ fn repairs_after(
     moved: &MoveChange,
     formulas: &dyn FormulaReferences,
 ) -> Result<Vec<Change>, BlockError> {
-    let moved_cells = moved.as_moved_cells();
-    let size = BlockSize::new(1, 1).ok_or(BlockError::TooLarge)?;
-    let mut left = Vec::with_capacity(cells.places().len());
-    for (row, &from) in (0..).zip(cells.places()) {
-        let Some((on, to)) = moved.cell_after(sheet, from) else {
+    // On the same sheet, and where a cut goes to another one.
+    let mut by_sheet: Vec<(SheetId, Vec<RepairedCell>)> = Vec::new();
+    let after = moved.cells_after(sheet, cells.places());
+    for (row, (&from, after)) in (0..).zip(cells.places().iter().zip(after)) {
+        let Some((on, to)) = after else {
             continue;
         };
-        let only = [CellOffset { row, column: 0 }];
-        let block = cells
-            .block()
-            .selected(size, &only, &mut |text| match &moved_cells {
+        let own = RepairedCell { row, from, to };
+        match by_sheet.iter_mut().find(|(other, _)| *other == on) {
+            Some((_, others)) => others.push(own),
+            None => by_sheet.push((on, vec![own])),
+        }
+    }
+
+    let moved_cells = moved.as_moved_cells();
+    let changes = by_sheet.into_iter().map(|(on, repaired)| {
+        let count = u32_from_usize(repaired.len());
+        let size = BlockSize::new(count, 1).ok_or(BlockError::TooLarge)?;
+        let in_column = |own: &RepairedCell| CellOffset {
+            row: own.row,
+            column: 0,
+        };
+        let offsets: Vec<_> = repaired.iter().map(in_column).collect();
+        let mut text_after = |number: usize, text: &str| {
+            let RepairedCell { from, to, .. } = repaired[number];
+            match &moved_cells {
                 Some(own) => formula_taken_along(own, text, [sheet, &on], formulas),
                 None if from == to => text.to_owned(),
                 None => formulas.sorted_formula(text, from.row, to.row),
-            })?;
-        let cells = ScatteredCells::new(vec![to], block).ok_or(BlockError::OutsideBlock)?;
-        left.push(CellChange::FollowedFormulas { sheet: on, cells }.into());
-    }
-    Ok(left)
+            }
+        };
+        let block = cells.block().selected(size, &offsets, &mut text_after)?;
+        let places = repaired.iter().map(|own| own.to).collect();
+        let left = ScatteredCells::new(places, block).ok_or(BlockError::OutsideBlock)?;
+        Ok(CellChange::FollowedFormulas {
+            sheet: on,
+            cells: left,
+        }
+        .into())
+    });
+    changes.collect()
+}
+
+/// A formula in row `row` of its block.
+struct RepairedCell {
+    row: u32,
+    from: CellPos,
+    to: CellPos,
 }
 
 /// What makes the document with only my edit into the one with theirs and then `left`,

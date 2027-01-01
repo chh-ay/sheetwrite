@@ -707,6 +707,48 @@ fn a_formula_behind_two_moves_of_one_step_reads_my_row_again() {
     assert_eq!(undone.problems, []);
 }
 
+/// An edit with a permission of the app stays out of the undo list, and my steps go past it.
+#[test]
+fn a_formula_that_the_app_cut_away_reads_my_row_again() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!D3", "[[7]]");
+    write(&mut workbook, "Data!C2", r#"[[{"formula":"=D3"}]]"#);
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+    );
+    let options = EditOptions {
+        permissions: from_json(r#"["app"]"#).unwrap(),
+        ..EditOptions::default()
+    };
+    let cut = r#"[{"action":"moveCells","source":"Data!C2","startCell":"Data!A5"}]"#;
+    let result = workbook.edit(edits_from_json(cut).unwrap(), &options);
+    assert_eq!(result.status, EditStatus::Changed, "{result:?}");
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(formula(&workbook, 5, 0), "=D3", "{undone:?}");
+    assert_eq!(undone.problems, []);
+}
+
+#[test]
+fn a_formula_does_not_come_back_over_what_somebody_has_pasted_there() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", "[[5]]");
+    write(&mut workbook, "Data!D3", "[[7]]");
+    write(&mut workbook, "Data!C2", r#"[[{"formula":"=D3"}]]"#);
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+    );
+    cut_as_other(&mut workbook, Area::new(at(0, 0), at(0, 0)), at(1, 2));
+
+    workbook.undo(&UndoOptions::default());
+
+    assert_eq!(formula(&workbook, 1, 2), "");
+    assert_eq!(number(&workbook, 0, 1, 2), 5.0);
+}
+
 /// As their sort would have left it with my row still there: `=D3` moves along with its cell,
 /// and `$D$3` stays.
 #[test]

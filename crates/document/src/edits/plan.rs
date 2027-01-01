@@ -568,7 +568,7 @@ impl Planner<'_> {
             let own = piece.open().area();
             let places: Vec<_> = cells_of(own).map(|at| offset_in(target.area, at)).collect();
             let part = block
-                .selected(size_of(own), &places, &mut str::to_owned)
+                .selected(size_of(own), &places, &mut |_, text| text.to_owned())
                 .map_err(no_block)?;
             self.keep_cells(target, piece, part, styles)?;
         }
