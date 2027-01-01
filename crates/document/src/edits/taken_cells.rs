@@ -2,7 +2,7 @@
 
 use sheetwrite_base::Area;
 
-use crate::edits::allowed_change::{AllowedChange, AskedCells};
+use crate::edits::locks::allowed_change::{AllowedChange, AskedCells};
 use crate::edits::plan::Planner;
 use crate::edits::problems::object_problem;
 use crate::edits::target::Refusal;

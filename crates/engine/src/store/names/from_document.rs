@@ -2,9 +2,9 @@
 //! what formulas need of them, which is read again when a name changes.
 
 use sheetwrite_document::{
-    DefinedName as NameInDocument, DocumentObject, Formula, NameTarget as TargetInDocument,
-    NameText, ObjectChange, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope, ObjectType,
-    SheetArea,
+    DefinedName as NameInDocument, DocumentObject, Formula, NameNotes,
+    NameTarget as TargetInDocument, NameText, ObjectChange, ObjectChanges, ObjectKey,
+    ObjectRefusal, ObjectScope, ObjectType, SheetArea,
 };
 
 use super::defining::{NameInput, NameRefusal, NameTarget};
@@ -131,12 +131,16 @@ impl CellStore {
 
     /// Gives the name to the document and reads it. Formulas don't follow yet, so that many
     /// names can be bound at once.
-    pub(super) fn put_name(&mut self, input: &NameInput<'_>) -> Result<NameId, NameRefusal> {
+    pub(super) fn put_name(
+        &mut self,
+        input: &NameInput<'_>,
+        notes: NameNotes,
+    ) -> Result<NameId, NameRefusal> {
         let scope = self.scope_with(input.scope).ok_or(NameRefusal::Sheet)?;
         let name = NameText::new(input.name).ok_or(NameRefusal::Spelling)?;
         let target = self.target_in_document(input.target)?;
 
-        let change = self.document().name_change(&scope, name, target);
+        let change = self.document().name_change(&scope, name, target, notes);
         self.change_name(change, input.name)
             .ok_or(NameRefusal::Table)
     }

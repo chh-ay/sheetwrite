@@ -4,7 +4,7 @@ use sheetwrite_base::{Area, Axis};
 
 /// Areas of one sheet.
 #[derive(Debug, Default)]
-pub(crate) struct AreaIndex(Vec<OfOneHeight>);
+pub struct AreaIndex(Vec<OfOneHeight>);
 
 /// Areas of about the same height, by their first row. One tall area would otherwise make every
 /// question go through all the low ones below its first row.
@@ -33,11 +33,11 @@ impl FromIterator<Area> for AreaIndex {
 }
 
 impl AreaIndex {
-    pub(crate) fn all(&self) -> impl Iterator<Item = Area> + '_ {
+    pub fn all(&self) -> impl Iterator<Item = Area> + '_ {
         self.0.iter().flat_map(|own| own.areas.iter().copied())
     }
 
-    pub(crate) fn meeting(&self, area: Area) -> impl Iterator<Item = Area> + '_ {
+    pub fn meeting(&self, area: Area) -> impl Iterator<Item = Area> + '_ {
         self.near(area).filter(move |own| own.intersects(area))
     }
 

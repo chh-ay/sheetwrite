@@ -52,6 +52,10 @@ fn write(target: &str, values: &str) -> String {
     format!(r#"{{"action":"writeCells","target":"{target}","values":{values}}}"#)
 }
 
+fn paste(target: &str, texts: &str) -> String {
+    format!(r#"{{"action":"writeCells","target":"{target}","values":{texts},"parseTexts":true}}"#)
+}
+
 #[test]
 fn a_header_names_its_column_as_in_excel() {
     let long = "x".repeat(256);
@@ -67,6 +71,11 @@ fn a_header_names_its_column_as_in_excel() {
         (enter("Data!B1", &long), ["Item", &long[1..], "Price"]),
         (write("Data!B1", "7"), ["Item", "7", "Price"]),
         (write("Data!B1:C1", r#""X""#), ["Item", "X", "X2"]),
+        (paste("Data!B1", r#"[["50%"]]"#), ["Item", "50%", "Price"]),
+        (
+            paste("Data!B1:C1", r#"[["1/2/2024","007"]]"#),
+            ["Item", "1/2/2024", "007"],
+        ),
         (
             r#"{"action":"clearCells","target":"Data!B1:C1"}"#.to_owned(),
             ["Item", "Column1", "Column2"],

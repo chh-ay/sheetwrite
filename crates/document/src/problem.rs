@@ -70,6 +70,8 @@ choice! {
         CellHasNote = "cell-has-note",
         CellHasSparkline = "cell-has-sparkline",
         OverlapsMerge = "overlaps-merge",
+        /// A merge covers the cell, so its new content was left out.
+        UnderMerge = "under-merge",
         OverlapsTable = "overlaps-table",
         RemovesTableHeader = "removes-table-header",
         RemovesTableRows = "removes-table-rows",
@@ -91,6 +93,8 @@ choice! {
         PivotsReadDifferentSources = "pivots-read-different-sources",
         OverlapsDashboardItem = "overlaps-dashboard-item",
         ImageNotFound = "image-not-found",
+        /// A text became a number that can't hold all of its digits, such as a card number.
+        LostDigits = "lost-digits",
         /// Text with formatting of its own inside the cell; only the text is kept.
         RichText = "rich-text",
         /// A reading aid over the text, as Japanese workbooks have.
@@ -154,6 +158,8 @@ choice! {
         EditRulesNotRead = "edit-rules-not-read",
     }
 }
+
+const LOST_DIGITS_HINT: &str = "To keep a card or account number whole, give the cells the format Text first, and enter it again.";
 
 /// In the order in which they were found.
 pub type Problems = Vec<Problem>;
@@ -235,7 +241,9 @@ impl ProblemCode {
             | Self::SavedResultDiffers
             | Self::NotChecked
             | Self::ValidationAlert
+            | Self::UnderMerge
             | Self::Repaired
+            | Self::LostDigits
             | Self::RichText
             | Self::PhoneticText
             | Self::DateText
@@ -360,6 +368,7 @@ impl ProblemCode {
             Self::CellHasNote => "Change the note that is there, or remove it first.",
             Self::CellHasSparkline => "Choose a cell without a sparkline.",
             Self::OverlapsMerge => "Unmerge those cells first.",
+            Self::UnderMerge => "Write to the first cell of the merge, or unmerge it first.",
             Self::OverlapsTable => "Choose cells outside the table.",
             Self::RemovesTableHeader => "Remove the whole table, or keep its header.",
             Self::RemovesTableRows => "Keep one row, or remove the whole table.",
@@ -379,6 +388,7 @@ impl ProblemCode {
             Self::PivotsReadDifferentSources => "Choose pivot tables with one source.",
             Self::OverlapsDashboardItem => "Choose a free place.",
             Self::ImageNotFound => "Add the image first.",
+            Self::LostDigits => LOST_DIGITS_HINT,
             Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
             Self::DateText => "Type the date again.",
             Self::UnknownErrorValue => "Check the cell in Excel.",

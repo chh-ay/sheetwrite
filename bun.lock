@@ -156,6 +156,13 @@
         "react": ">=18",
       },
     },
+    "packages/sheetwrite": {
+      "name": "sheetwrite",
+      "version": "0.0.0",
+      "dependencies": {
+        "@sheetwrite/wasm": "workspace:*",
+      },
+    },
     "packages/svelte": {
       "name": "@sheetwrite/svelte",
       "version": "0.8.1",
@@ -1305,6 +1312,8 @@
     "seroval": ["seroval@1.8.5", "", {}, "sha512-irQd4C+TzC1r9C1I7+O8mPwCW3FJPDqqRBCz/XamXfDu4M2cheeonpVjZeOD9T0hi7WeQez6J3g0TB1eo5SJjA=="],
 
     "seroval-plugins": ["seroval-plugins@1.6.12", "", { "peerDependencies": { "seroval": "^1.0" } }, "sha512-+reiwp/lYxiyctSrdvX7OQ1YLrcbWYgBiZrhSFL+V43b0/DGRLNVSDyZINbQe+tWplPOI2fw2dPrdv6hcc09kQ=="],
+
+    "sheetwrite": ["sheetwrite@workspace:packages/sheetwrite"],
 
     "shell-quote": ["shell-quote@1.12.0", "", {}, "sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q=="],
 

@@ -1,7 +1,7 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::usize_from_u32;
 
-use crate::cell_block::{BlockSize, CellOffset};
+use crate::cell_block::BlockSize;
 use crate::edits::cell_input::{size_of_rows, CellInputs};
 use crate::record::{Fields, Input, Record};
 use crate::style::{Style, CELL_FORMATS_MAX};
@@ -21,10 +21,13 @@ impl CellStyles {
         self.size
     }
 
-    pub(super) fn place(&self, at: CellOffset) -> Option<usize> {
+    /// Down one column after the other. `None` leaves the style of the cell alone.
+    pub(super) fn places(&self) -> impl Iterator<Item = Option<usize>> + '_ {
         let columns = usize_from_u32(self.size.columns.get());
-        let position = usize_from_u32(at.row) * columns + usize_from_u32(at.column);
-        self.places.get(position).copied()?
+        (0..columns).flat_map(move |column| {
+            let below = self.places.iter().skip(column).step_by(columns);
+            below.copied()
+        })
     }
 
     pub(super) fn read(fields: &Fields<'_, '_>, values: Option<&CellInputs>) -> Self {
@@ -34,8 +37,7 @@ impl CellStyles {
             let size = size_of_rows(&mut input.copy(), "cellStyles");
             let expected = match values {
                 None => size,
-                Some(CellInputs::Block(block)) => Some(block.size()),
-                Some(CellInputs::One(_) | CellInputs::Nothing) => None,
+                Some(given) => given.size(),
             };
             if size != expected {
                 input.explain(|| "needs as many rows and cells as values".to_owned());

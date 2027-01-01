@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 
 use super::{
     allowed, cell_of, check_inside, fault, invalid, new_block, no_answer, no_block, set,
@@ -11,12 +11,13 @@ use super::{
 use crate::address::A1Reference;
 use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::{BlockSize, CellBlock, CellOffset};
-use crate::edits::allowed_change::{RestylableCells, WritableCells};
 use crate::edits::cell_input::CellInput;
-use crate::edits::closed_cells::{refused_on_sheet, Asked};
 use crate::edits::copied_objects::InCopy;
 use crate::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
 use crate::edits::edit::{EditAction, FillKind, FillRule};
+use crate::edits::locks::allowed_change::{RestylableCells, WritableCells};
+use crate::edits::locks::closed_cells::{refused_on_sheet, Asked, FormatWish};
+use crate::edits::merged_cells::Brought;
 use crate::edits::problems::not_loaded_problem;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::{CopiedCells, EditedSheet, SeriesCells};
@@ -25,7 +26,7 @@ use crate::problem::{Problem, ProblemCode};
 use crate::record::Choice;
 use crate::sheet_protection::SheetAction;
 use crate::style::StyleId;
-use crate::style_runs::StyleRuns;
+use crate::style_runs::{StyleRuns, StylesByPlace};
 
 /// The copied areas as one block, without the gaps between them.
 struct Copied {
@@ -41,8 +42,6 @@ struct CopiedPiece {
     /// The stored cells of it. The others are blank.
     area: Area,
     cells: CopiedCells,
-    /// Those of `cells`, one for each cell.
-    styles: Vec<Option<u32>>,
 }
 
 /// What the target gets.
@@ -59,9 +58,21 @@ struct Pasted<'c> {
 #[derive(Clone, Copy)]
 pub(super) struct NewStyles<'s> {
     action: EditAction,
-    /// `None` leaves the cell as it is.
-    pub(super) style_at: &'s dyn Fn(CellPos) -> Option<u32>,
-    pub(super) parts: CopiedStyles,
+    /// Of the whole target. `None` leaves the format of a cell alone, and the number
+    /// [`StyleId::NOT_LISTED`] takes it off.
+    styles: &'s StylesByPlace<'s>,
+    parts: CopiedStyles,
+}
+
+impl NewStyles<'_> {
+    /// Also of the whole target.
+    pub(super) const fn with<'s>(self, styles: &'s StylesByPlace<'s>) -> NewStyles<'s> {
+        NewStyles {
+            action: self.action,
+            styles,
+            parts: self.parts,
+        }
+    }
 }
 
 impl CopiedPiece {
@@ -74,15 +85,30 @@ impl CopiedPiece {
         }
     }
 
-    fn style(&self, at: CellPos) -> Option<u32> {
-        if self.area.contains(at) {
-            return self.styles.get(place_in(self.area, at)?).copied()?;
-        }
+    /// Of so many cells from `first` down, by the styles of its stored ones.
+    fn styles_below<'s>(
+        &self,
+        stored: &'s StylesByPlace<'_>,
+        first: CellPos,
+        row_count: u32,
+    ) -> impl Iterator<Item = (u64, Option<u32>)> + 's {
+        let asked = Lines::new(Axis::Row, first.row.index(), row_count).and_then(|rows| {
+            Area::new(first, first)
+                .with_lines(rows)
+                .intersection(self.area)
+        });
+        let stored_count = asked.map_or(0, |cells| cells.lines(Axis::Row).count());
 
         // A column that isn't stored has no style.
-        let column = at.col.index() - self.area.first().col.index();
-        let of_column = self.cells.column_styles.get(usize::try_from(column).ok()?);
-        Some(of_column.copied().unwrap_or(StyleId::PLAIN.number()))
+        let column = first.col.index() - self.area.first().col.index();
+        let of_column = usize::try_from(column)
+            .ok()
+            .and_then(|place| self.cells.column_styles.get(place).copied())
+            .unwrap_or(StyleId::PLAIN.number());
+        let blank = (stored_count < row_count)
+            .then(|| (u64::from(row_count - stored_count), Some(of_column)));
+        let shown = asked.into_iter().flat_map(|cells| stored.of_cells(cells));
+        shown.chain(blank)
     }
 }
 
@@ -108,6 +134,12 @@ impl Copied {
 impl Pasted<'_> {
     /// The copied cell for one of the target, over which the block repeats.
     fn cell_for(&self, at: CellPos) -> Option<(&CopiedPiece, CellPos)> {
+        let (place, from) = self.source_of(at)?;
+        Some((self.copied.pieces.get(place)?, from))
+    }
+
+    /// As [`Self::cell_for`], with the place of the piece.
+    fn source_of(&self, at: CellPos) -> Option<(usize, CellPos)> {
         let within = |place: u32, first: u32, count: NonZeroU32| {
             let distance = i64::from(place) - i64::from(first);
             u32::try_from(distance.rem_euclid(i64::from(count.get()))).ok()
@@ -118,7 +150,7 @@ impl Pasted<'_> {
             column: within(at.col.index(), self.first.col.index(), size.columns)?,
         };
 
-        for piece in pieces {
+        for (place, piece) in pieces.iter().enumerate() {
             let count = piece.named.lines(*axis).count();
             let along = match axis {
                 Axis::Row => &mut offset.row,
@@ -134,10 +166,61 @@ impl Pasted<'_> {
                 row: Row::new(first.row.index() + offset.row)?,
                 col: Col::new(first.col.index() + offset.column)?,
             };
-            return Some((piece, cell));
+            return Some((place, cell));
         }
 
         None
+    }
+
+    /// Column by column from those of the copied cells, without asking for each cell. What
+    /// repeats down a column is looked up once.
+    fn styles(&self, target: Area) -> Option<StyleRuns> {
+        let pieces = self.copied.pieces.iter();
+        let stored: Vec<_> = pieces
+            .map(|piece| StylesByPlace::new(&piece.cells.styles))
+            .collect();
+        let row_count = target.lines(Axis::Row).count();
+        let repeated = row_count.min(self.copied.size.rows.get());
+        let row = target.first().row;
+        let columns = target.first().col.index()..=target.last().col.index();
+
+        let counts = columns.filter_map(Col::new).flat_map(|column| {
+            let first = CellPos { row, col: column };
+            let once = self.styles_down(&stored, first, repeated);
+            let mut left = u64::from(row_count);
+            (0..once.len()).cycle().map_while(move |place| {
+                let &(found, style) = once.get(place)?;
+                let cell_count = found.min(left);
+                left -= cell_count;
+                (cell_count > 0).then_some((cell_count, style))
+            })
+        });
+        StyleRuns::from_counts(target, counts)
+    }
+
+    /// Of so many cells from `first` down.
+    fn styles_down(
+        &self,
+        stored: &[StylesByPlace<'_>],
+        first: CellPos,
+        row_count: u32,
+    ) -> Vec<(u64, Option<u32>)> {
+        let pieces = &self.copied.pieces;
+        let mut next = first.row.index();
+        let end = next + row_count;
+        let parts = std::iter::from_fn(|| {
+            let row = Row::new(next).filter(|_| next < end)?;
+            let (place, from) = self.source_of(CellPos { row, ..first })?;
+            let left_in_piece = pieces.get(place)?.named.last().row.index() + 1;
+            let row_count = (left_in_piece - from.row.index()).min(end - next);
+            next += row_count;
+            Some((place, from, row_count))
+        });
+        let styles = parts.flat_map(|(place, from, row_count)| {
+            let piece = pieces.get(place).zip(stored.get(place)).into_iter();
+            piece.flat_map(move |(own, styles)| own.styles_below(styles, from, row_count))
+        });
+        styles.collect()
     }
 }
 
@@ -310,13 +393,22 @@ impl Planner<'_> {
         taken: CopiedParts,
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
-        let style_at = |at| {
-            let (piece, from) = pasted.cell_for(at)?;
-            piece.style(from)
-        };
-        let styles = self.new_styles(target, pasted.action, taken.styles, &style_at);
+        let found = taken.styles.map(|_| pasted.styles(target.area));
+        let checked = found.map(|own| own.ok_or_else(|| fault("the styles of a copy")));
+        let whole = checked.transpose()?;
+        let by_place = whole.as_ref().map(StylesByPlace::new);
+        let asked = taken.styles.zip(by_place.as_ref());
+        let styles =
+            asked.and_then(|(parts, styles)| self.new_styles(target, pasted.action, parts, styles));
         if taken.content.is_some() {
-            return self.paste(target, pasted, styles);
+            let is_one_cell = pasted.copied.size == BlockSize::ONE_CELL;
+            // By what was asked for: a protected sheet can leave the styles out.
+            let brought = match (taken.styles, pasted.action) {
+                (None | Some(CopiedStyles::OnlyNumberFormats), _) => Brought::OnlyContent,
+                (Some(_), EditAction::CopyCells) if is_one_cell => Brought::OneCell,
+                (Some(_), _) => Brought::Cells,
+            };
+            return self.paste(target, pasted, brought, styles);
         }
         if pasted.action != EditAction::FillCells {
             return self.give_styles(target, styles);
@@ -337,15 +429,14 @@ impl Planner<'_> {
         &mut self,
         target: &Target<'_>,
         action: EditAction,
-        parts: Option<CopiedStyles>,
-        style_at: &'s dyn Fn(CellPos) -> Option<u32>,
+        parts: CopiedStyles,
+        styles: &'s StylesByPlace<'s>,
     ) -> Option<NewStyles<'s>> {
-        let new = NewStyles {
+        self.may_format(target).then_some(NewStyles {
             action,
-            style_at,
-            parts: parts?,
-        };
-        self.may_format(target).then_some(new)
+            styles,
+            parts,
+        })
     }
 
     /// As in Excel, a protected sheet can leave out the formats and still take the content.
@@ -383,12 +474,10 @@ impl Planner<'_> {
             let is_values = taken.content == Some(CopiedContent::Values);
             let found = self.workbook.copied_cells(&cells, is_values);
             let own = found.map_err(|reason| no_answer(action, reason))?;
-            let styles = own.styles.styles().collect();
             pieces.push(CopiedPiece {
                 named,
                 area: from.area,
                 cells: own,
-                styles,
             });
         }
 
@@ -412,9 +501,18 @@ impl Planner<'_> {
         &mut self,
         target: &Target<'_>,
         pasted: &Pasted<'_>,
+        brought: Brought<'_>,
         styles: Option<NewStyles<'_>>,
     ) -> Result<bool, Refusal> {
-        let open = self.ask_locks(target).open();
+        let cells = self.by_merges(target, brought)?;
+        let mut open = Vec::new();
+        for &area in &cells.shown {
+            open.extend(self.ask_locks(&Target { area, ..*target }).open());
+        }
+        for &area in &cells.covered {
+            self.give_styles_under_merge(&Target { area, ..*target }, styles)?;
+        }
+
         let mut is_all_there = super::is_whole(&open, target.area);
         for writable in self.writable(target, open)? {
             let area = writable.open().area();
@@ -450,6 +548,18 @@ impl Planner<'_> {
         Ok(is_there && is_shown)
     }
 
+    /// A merge's border and fill come from all of its cells.
+    pub(super) fn give_styles_under_merge(
+        &mut self,
+        covered: &Target<'_>,
+        styles: Option<NewStyles<'_>>,
+    ) -> Result<(), Refusal> {
+        if styles.is_some() {
+            self.give_styles(covered, styles)?;
+        }
+        Ok(())
+    }
+
     /// As [`Self::paste_parts`]. Without new styles, the sheet doesn't allow them.
     pub(super) fn give_styles(
         &mut self,
@@ -475,7 +585,8 @@ impl Planner<'_> {
 
     fn restylable(&mut self, target: &Target<'_>) -> Vec<RestylableCells> {
         let asked = &Asked::for_edit(&self.options.permissions);
-        let (cells, problems) = RestylableCells::ask(target, self.workbook, asked, false);
+        let wish = FormatWish::KeepsLocks;
+        let (cells, problems) = RestylableCells::ask(target, self.workbook, asked, wish);
         self.refuse(problems);
         cells
     }
@@ -503,7 +614,9 @@ impl Planner<'_> {
                 found.ok_or_else(|| Box::new(not_loaded_problem(target.reference(area))))?;
 
             if let CellInput::Formula(text) = &input {
-                let moved = self.formula(target, text, from, at)?.into_owned();
+                let sheet_id = &target.sheet.sheet_id;
+                let formula = self.workbook.formula_at(sheet_id, text, from, at);
+                let moved = formula.into_owned();
                 self.count_formula_bytes(target, moved.len())?;
                 input = CellInput::Formula(moved.into());
             }
@@ -523,11 +636,11 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         self.check_loaded(target, cells.cells())?;
         let area = cells.cells().area;
-        let styles = cells_of(area).map(new.style_at);
+        let part = new.styles.part(area);
+        let pasted = part.ok_or_else(|| fault("the styles of a paste"))?;
 
         let sheet_id = &target.sheet.sheet_id;
         let keeps_locks = self.workbook.sheet_protection(sheet_id).is_some();
-        let pasted = StyleRuns::new(area, styles).ok_or_else(|| fault("the styles of a paste"))?;
         let after = self
             .workbook
             .styles_after_paste(sheet_id, &pasted, new.parts, keeps_locks)

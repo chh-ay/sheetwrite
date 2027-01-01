@@ -1,6 +1,6 @@
 //! The names of a file, and the formulas that read them.
 
-use sheetwrite_document::ProblemCode;
+use sheetwrite_document::{ObjectScope, ProblemCode, ShortText};
 
 use super::{formula, load, problems, shown, write_workbook_with, Extras};
 use crate::sheet_handle::SheetHandle;
@@ -30,6 +30,38 @@ fn formulas_use_the_names_of_the_file() {
         .collect();
     assert_eq!(first, ["5", "8", "#NAME?", "#NAME?"]);
     assert_eq!(shown(&store, attached.sheets[1], 0, 1), "5");
+}
+
+#[test]
+fn a_name_stays_hidden_and_keeps_its_comment() {
+    let file = write_workbook_with(
+        &["<row r=\"1\"><c r=\"A1\"><v>4</v></c></row>"],
+        &Extras {
+            names: "<definedName name=\"Rate\" hidden=\"1\" comment=\"From the bank\">\
+                    Sheet1!$A$1</definedName>\
+                    <definedName name=\"Twice\" comment=\"Both\">Rate*2</definedName>\
+                    <definedName name=\"Plain\">Sheet1!$A$1</definedName>",
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+
+    assert_eq!(problems(&attached), []);
+    let document = store.document();
+    let notes = ["Rate", "Twice", "Plain"].map(|name| {
+        let defined = document.own_name(&ObjectScope::Workbook, name).unwrap();
+        let comment = defined.comment.as_ref().map(ShortText::as_str);
+        (comment, defined.is_hidden)
+    });
+    assert_eq!(
+        notes,
+        [
+            (Some("From the bank"), true),
+            (Some("Both"), false),
+            (None, false)
+        ]
+    );
 }
 
 /// An older Excel takes one value of a name for several cells: the one in the formula's row or

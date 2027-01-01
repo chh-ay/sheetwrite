@@ -133,6 +133,9 @@ pub struct Undo {
     parts: Vec<UndoPart>,
     /// Every new edit asks it of all steps.
     byte_length: usize,
+    /// Formulas that only followed a move or a table. Every write by others asks it of all
+    /// steps.
+    has_repairs: bool,
 }
 
 impl Undo {
@@ -141,6 +144,7 @@ impl Undo {
         let mut undo = Self {
             parts,
             byte_length: 0,
+            has_repairs: false,
         };
         undo.count_bytes();
         undo
@@ -158,7 +162,7 @@ impl Undo {
     /// For a redo.
     pub(super) fn leave_out_what_its_moves_do(&mut self) {
         for own in &mut self.parts {
-            own.when_made.taken = own.part.leave_out_what_its_move_does();
+            own.part.leave_out_what_its_move_does();
         }
         self.count_bytes();
     }
@@ -194,6 +198,10 @@ impl Undo {
         edited
     }
 
+    pub(crate) const fn has_repairs(&self) -> bool {
+        self.has_repairs
+    }
+
     /// About the memory that it takes.
     #[must_use]
     pub const fn byte_length(&self) -> usize {
@@ -217,6 +225,8 @@ impl Undo {
         self.byte_length = parts
             .map(|own| own.part.byte_length() + own.when_made.byte_length())
             .sum();
+        let mut changes = self.parts.iter().flat_map(|own| own.part.in_place());
+        self.has_repairs = changes.any(InPlaceChange::is_repair);
     }
 }
 

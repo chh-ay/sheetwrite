@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
-use sheetwrite_document::{FileProblems, ProblemCode};
+use sheetwrite_document::{FileProblems, NameNotes, ProblemCode};
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
 use super::names::{fixed_range, insert_as, report_name, FixedRange};
@@ -201,7 +201,8 @@ impl Linked {
             last_column.min(cells.n_cols() - 1).max(first_column),
         ];
         let sheet = handle.raw();
-        insert_as(&shown, -1, NameTarget::Range { sheet, corners }, store)
+        let target = NameTarget::Range { sheet, corners };
+        insert_as(&shown, -1, target, NameNotes::default(), store)
     }
 }
 

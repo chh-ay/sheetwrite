@@ -420,14 +420,10 @@ impl CellStore {
         })
     }
 
-    /// The objects that moving the cells back doesn't restore after the last move;
-    /// `None` when it restores all.
-    pub(crate) fn take_objects_back(&mut self) -> Option<ObjectChanges> {
+    /// What the last move did to the objects; `None` when it changed none.
+    pub(crate) fn take_moved_objects(&mut self) -> Option<MovedObjects> {
         match std::mem::take(&mut self.objects.side_effect) {
-            SideEffect::Changed(moved) => {
-                let objects = moved.not_restored_by_moving_back;
-                (!objects.is_empty()).then_some(objects)
-            }
+            SideEffect::Changed(moved) => Some(moved),
             SideEffect::Untouched | SideEffect::Refused(_) => None,
         }
     }

@@ -15,10 +15,11 @@ use crate::address::A1Reference;
 use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::column_id::{ColumnId, ColumnName};
-use crate::edits::allowed_change::EditedObject;
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{DeleteShift, EditAction, InsertShift};
+use crate::edits::locks::allowed_change::EditedObject;
 use crate::edits::object_plan::ObjectPlace;
+use crate::edits::received_block::ReceivedBlocks;
 use crate::edits::target::{Refusal, Target};
 use crate::edits::workbook::EditedSheet;
 use crate::ids::ObjectId;
@@ -51,7 +52,7 @@ struct GivenDefinition {
 }
 
 impl GivenQueryResult {
-    pub(in crate::edits) fn read(fields: &Fields<'_, '_>) -> Self {
+    pub(in crate::edits) fn read(fields: &Fields<'_, '_>, blocks: &mut ReceivedBlocks) -> Self {
         let mut definitions = Vec::new();
         fields.read("definitions", |list| {
             list.each_entry(DEFINITION_COUNT_MAX, |entry| {
@@ -69,13 +70,13 @@ impl GivenQueryResult {
             column_names: fields.read("columnNames", |list| {
                 list.list(usize_from_u32(Axis::Column.length()))
             }),
-            rows: fields.read("rows", read_rows),
+            rows: fields.read("rows", |input| read_rows(input, blocks)),
         }
     }
 }
 
-fn read_rows(input: &mut Input<'_, '_>) -> Option<CellBlock> {
-    match CellInputs::read(input) {
+fn read_rows(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Option<CellBlock> {
+    match CellInputs::read(input, blocks, None) {
         CellInputs::Block(block) => {
             let content = block.content();
             if content.is_some_and(|cells| cells.formula_count() > 0) {
@@ -84,7 +85,7 @@ fn read_rows(input: &mut Input<'_, '_>) -> Option<CellBlock> {
             Some(block)
         }
         CellInputs::Nothing => None,
-        CellInputs::One(_) => {
+        CellInputs::One(_) | CellInputs::Unread(_) => {
             input.explain(|| "needs rows of cells, such as [[1, 2], [3, 4]]".to_owned());
             None
         }
@@ -127,7 +128,10 @@ impl ColumnPlan {
         let mut new_ones = vec![Vec::new(); columns.len() + 1];
         for (index, id) in shown.iter().enumerate().rev() {
             match id {
-                Some(there) => next = places.get(there).copied().unwrap_or(next),
+                Some(there) => {
+                    let place = places.get(there);
+                    next = *place.expect("`shown_columns` gives only columns of the table");
+                }
                 None => new_ones[next].push(index),
             }
         }
@@ -534,7 +538,7 @@ impl Planner<'_> {
             match rows {
                 Some(all) => {
                     let part = part_in_columns(all, run.first_in_result, run.places.len())?;
-                    self.write_block(&target, part, None)?;
+                    self.write_block(&target, part, None, None)?;
                 }
                 None => {
                     self.add_clear(&target.reference(area))?;
@@ -567,7 +571,7 @@ impl Planner<'_> {
             set(&mut block, area, at, source)?;
         }
 
-        self.write_block(&Target { sheet, area }, block.finish(), None)?;
+        self.write_block(&Target { sheet, area }, block.finish(), None, None)?;
         Ok(())
     }
 
@@ -593,7 +597,11 @@ impl Planner<'_> {
                 area: cells.with_lines(new_rows),
             };
             let first = target.area.first();
-            let own = self.formula(&target, formula.as_str(), cells.first(), first)?;
+            let sheet_id = &target.sheet.sheet_id;
+            let written = formula.as_str();
+            let own = self
+                .workbook
+                .formula_at(sheet_id, written, cells.first(), first);
             let text = CellInput::Formula(Cow::Owned(own.into_owned()));
             self.write_one(&target, &text)?;
         }
@@ -720,7 +728,7 @@ fn headers_of(plan: &ColumnPlan, names: &[ColumnName]) -> Vec<String> {
         let mut numbered = (2_u32..).map(|number| format!("{}{number}", name.as_str()));
         numbered
             .find(|other| taken.insert(name_key(other)))
-            .unwrap_or_default()
+            .expect("a table has fewer columns than there are numbers")
     });
     texts.collect()
 }
@@ -775,6 +783,6 @@ fn part_in_columns(block: &CellBlock, first: usize, count: usize) -> Result<Cell
     let part = area.with_lines(lines);
     let places: Vec<_> = cells_of(part).map(|at| offset_in(area, at)).collect();
     block
-        .selected(size_of(part), &places, &mut str::to_owned)
+        .selected(size_of(part), &places, &mut |_, text| text.to_owned())
         .map_err(no_block)
 }

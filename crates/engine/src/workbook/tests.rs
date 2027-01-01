@@ -1,5 +1,7 @@
 mod beside_others;
 mod copies;
+mod locked_by_status;
+mod opened_locks;
 mod plan_probes;
 mod query_probes;
 mod undo;

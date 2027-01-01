@@ -10,29 +10,31 @@ use self::copies::NewStyles;
 use crate::address::A1Reference;
 use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
-use crate::cell_block::{BlockCell, BlockSize, CellBlock};
+use crate::cell_block::{BlockCell, BlockContent, BlockSize, CellBlock};
 use crate::change::ChangeRefusal;
-use crate::edits::allowed_change::{
+use crate::edits::apply::{EditOptions, OnRefusedCell};
+use crate::edits::cell_input::{CellInput, CellInputs, UnreadTexts};
+use crate::edits::cell_styles::CellStyles;
+use crate::edits::copied_parts::CopiedStyles;
+use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
+use crate::edits::locks::allowed_change::{
     AllowedChange, AskedCells, ClearableCells, JudgedCells, OpenCells, RestylableCells,
     WritableCells,
 };
-use crate::edits::apply::{EditOptions, OnRefusedCell};
-use crate::edits::cell_input::{CellInput, CellInputs};
-use crate::edits::cell_styles::CellStyles;
-use crate::edits::closed_cells::Asked;
-use crate::edits::copied_parts::CopiedStyles;
-use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
+use crate::edits::locks::closed_cells::{Asked, FormatWish};
+use crate::edits::locks::opened_cells::LocksOfEdit;
+use crate::edits::merged_cells::Brought;
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
-    change_problem, fixed_problem, no_answer_problem, no_typing_problem, not_loaded_problem,
-    not_possible_problem,
+    change_problem, fixed_problem, lost_digits_problem, no_answer_problem, no_typing_problem,
+    not_loaded_problem, not_possible_problem,
 };
 use crate::edits::result::NewPlace;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::workbook::{EditableWorkbook, EditedSheet, TypedCells};
+use crate::edits::workbook::{BroughtStyles, EditableWorkbook, EditedSheet, ReadTexts, TypedCells};
 use crate::ids::SheetId;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -40,11 +42,11 @@ use crate::on_demand_object::OnDemandObject;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::style::Style;
-use crate::style_runs::StyleRuns;
+use crate::style_runs::{StyleRuns, StylesByPlace};
 use crate::validation_rule::{AlertStyle, ValidationRule};
 
 /// As many as the largest sheet that the engine holds in memory.
-const CELLS_MAX: u64 = 20_000_000;
+pub(super) const CELLS_MAX: u32 = 20_000_000;
 
 /// The tests reach a small limit without filling memory.
 const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024 };
@@ -54,6 +56,8 @@ const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024
 pub(super) struct PlannedList {
     /// Those that the workbook hasn't made yet.
     pub(super) changes: Vec<AllowedChange>,
+    /// Those of the last edit.
+    pub(super) locks: LocksOfEdit,
     pub(super) written_cells: Vec<A1Reference>,
     pub(super) moved_cells: Vec<NewPlace>,
     pub(super) problems: Vec<Problem>,
@@ -61,6 +65,10 @@ pub(super) struct PlannedList {
     /// Once they are taken.
     has_changes: bool,
     edit_index: u32,
+    /// How many of `written_cells` are of the edits before this one.
+    written_before: usize,
+    /// Cells of this edit whose number can't hold all digits of its text, each in one column.
+    digits_lost: Vec<Area>,
     written_cell_count: u64,
     formula_byte_count: usize,
 }
@@ -74,6 +82,16 @@ impl PlannedList {
 
     pub(super) const fn edit_index(&self) -> u32 {
         self.edit_index
+    }
+    /// Makes the last changes of an edit.
+    pub(super) fn make_rest(
+        &mut self,
+        changes: Vec<AllowedChange>,
+        workbook: &mut dyn EditableWorkbook,
+        options: &EditOptions,
+    ) -> Result<(), Box<Problem>> {
+        let locks = std::mem::take(&mut self.locks);
+        locks.make_last(changes, workbook, &options.permissions)
     }
 
     /// Moves too, also when no cell moved: rows can go from the end of a sheet.
@@ -120,6 +138,7 @@ pub(super) struct Planner<'w> {
 impl Planner<'_> {
     pub(super) fn plan(&mut self, edit_index: u32, edit: Edit) {
         self.list.edit_index = edit_index;
+        self.list.written_before = self.list.written_cells.len();
         let is_skipping = self.options.on_refused_cell == OnRefusedCell::Skip;
         let planned = if is_skipping && edit.is_one_whole() {
             let options = EditOptions {
@@ -151,8 +170,8 @@ impl Planner<'_> {
             return Ok(());
         }
 
-        let made = self.workbook.make(changes);
-        made.map_err(|refusal| Box::new(change_problem(refusal)))
+        let given = &self.options.permissions;
+        self.list.locks.make_part(changes, self.workbook, given)
     }
 
     fn active_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
@@ -308,10 +327,20 @@ impl Planner<'_> {
                     sheet: &sheet,
                     area: area_for_block(address, block.size())?,
                 };
-                is_all_there = self.write_block(&target, block, None)?;
+                is_all_there = self.write_block(&target, block, None, None)?;
+            }
+            CellInputs::Unread(texts) => {
+                let target = Target {
+                    sheet: &sheet,
+                    area: area_for_block(address, texts.block.size())?,
+                };
+                let (block, styles) = self.read_texts(&target, &texts, None)?;
+                let formats = styles.as_ref().map(StylesByPlace::new);
+                is_all_there = self.write_block(&target, block, None, formats.as_ref())?;
             }
         }
 
+        self.report_lost_digits(&sheet);
         self.report_unchanged(address, is_all_there);
         Ok(())
     }
@@ -330,20 +359,42 @@ impl Planner<'_> {
         };
         let added = self.workbook.add_styles(&styles.styles);
         let numbers = added.map_err(|reason| no_answer(EditAction::SetCellStyle, reason))?;
-        let style_at = |at| {
-            let place = styles.place(offset_in(target.area, at))?;
-            numbers.get(place).copied()
-        };
+        let of_cells = styles.places().map(|place| numbers.get(place?).copied());
+        let found = StyleRuns::new(target.area, of_cells);
+        let runs = found.ok_or_else(|| fault("the styles of written cells"))?;
+        let by_place = StylesByPlace::new(&runs);
 
         let action = EditAction::WriteCells;
-        let new = self.new_styles(&target, action, Some(CopiedStyles::Whole), &style_at);
-        let is_all_there = if let Some(CellInputs::Block(block)) = values {
-            self.write_block(&target, block, new)?
-        } else {
-            self.check_size(&target)?;
-            self.give_styles(&target, new)?
+        let new = self.new_styles(&target, action, CopiedStyles::Whole, &by_place);
+        let is_all_there = match values {
+            Some(CellInputs::Block(block)) => self.write_block(&target, block, new, None)?,
+            Some(CellInputs::Unread(texts)) => {
+                let brought = BroughtStyles {
+                    styles: &runs,
+                    is_written: new.is_some(),
+                };
+                let (block, styles) = self.read_texts(&target, &texts, Some(brought))?;
+                let formats = styles.as_ref().map(StylesByPlace::new);
+                match (new, &styles) {
+                    (Some(given), Some(shown)) => {
+                        // An entry's format goes before the General that came along.
+                        let both = shown.styles().zip(runs.styles());
+                        let merged = both.map(|(entry, own)| entry.or(own));
+                        let all = StyleRuns::new(target.area, merged)
+                            .ok_or_else(|| fault("the styles of read texts"))?;
+                        let all_by_place = StylesByPlace::new(&all);
+                        self.write_block(&target, block, Some(given.with(&all_by_place)), None)?
+                    }
+                    _ => self.write_block(&target, block, new, formats.as_ref())?,
+                }
+            }
+            Some(CellInputs::One(_) | CellInputs::Nothing) | None => {
+                self.check_size(&target)?;
+                self.give_styles(&target, new)?
+            }
         };
 
+        self.report_lost_digits(&sheet);
         self.report_unchanged(address, is_all_there);
         Ok(())
     }
@@ -424,7 +475,8 @@ impl Planner<'_> {
                     sheet: &sheet,
                     area: inside,
                 };
-                let (open, _) = RestylableCells::ask(&target, self.workbook, asked, true);
+                let wish = FormatWish::Clear;
+                let (open, _) = RestylableCells::ask(&target, self.workbook, asked, wish);
                 pieces.extend(open);
             }
         }
@@ -435,6 +487,26 @@ impl Planner<'_> {
             has_taken |= self.take_cells(&open, object_type, |_| false)?;
         }
         Ok(has_taken)
+    }
+
+    /// Excel says nothing about them. Only cells that this edit writes are named.
+    fn report_lost_digits(&mut self, sheet: &EditedSheet) {
+        if self.list.digits_lost.is_empty() || self.list.is_refused {
+            return;
+        }
+
+        let mut lost = std::mem::take(&mut self.list.digits_lost);
+        lost.sort_unstable_by_key(|own| (own.first().col, own.first().row));
+        let written = self
+            .list
+            .written_cells
+            .iter()
+            .skip(self.list.written_before);
+        let areas = written.flat_map(|cells| cells.areas());
+        let named: Vec<Area> = areas.flat_map(|&area| parts_inside(&lost, area)).collect();
+        if let Some(problem) = lost_digits_problem(sheet, &named) {
+            self.report(problem);
+        }
     }
 
     pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
@@ -457,6 +529,7 @@ impl Planner<'_> {
             is_all_there &= self.type_into(&target, text, written_at)?;
         }
 
+        self.report_lost_digits(&sheet);
         self.report_unchanged(address, is_all_there);
         Ok(())
     }
@@ -470,6 +543,12 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let typed = self.typed_cells(target, target.area, text)?;
+        let written_first = written_at.unwrap_or_else(|| target.area.first());
+        for cells in &typed {
+            self.check_formula(target, &cells.input, written_first)?;
+        }
+        let losing = typed.iter().filter(|cells| cells.loses_digits);
+        self.list.digits_lost.extend(losing.map(|cells| cells.area));
         let value_at = |at: CellPos| {
             // They go down each column, one after the other.
             let is_before = |cells: &TypedCells| {
@@ -479,8 +558,8 @@ impl Planner<'_> {
             let cells = typed.get(typed.partition_point(is_before))?;
             Some(cells.input.borrowed())
         };
-        let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
-        let written_first = written_at.unwrap_or_else(|| target.area.first());
+        let shown = self.by_merges(target, Brought::Typed)?.shown;
+        let pieces = self.open_parts(target.sheet, &shown, NewContent::Values(&value_at));
         let mut is_all_there = is_whole(&pieces, target.area);
         for writable in self.writable(target, pieces)? {
             for cells in self.typed_cells(target, writable.open().area(), text)? {
@@ -497,6 +576,29 @@ impl Planner<'_> {
         }
 
         Ok(is_all_there)
+    }
+
+    /// Before the locks and the rules are asked, which have to see the values.
+    fn read_texts(
+        &mut self,
+        target: &Target<'_>,
+        texts: &UnreadTexts,
+        brought: Option<BroughtStyles<'_>>,
+    ) -> Result<(CellBlock, Option<StyleRuns>), Refusal> {
+        self.check_size(target)?;
+        let cells = target.sheet_area(target.area);
+        let read = self.workbook.read_texts(&cells, texts, brought);
+        let ReadTexts {
+            block,
+            styles,
+            digits_lost,
+        } = read.map_err(|reason| {
+            let action = EditAction::WriteCells;
+            let problem = no_typing_problem(action, reason, target.reference(target.area));
+            Box::new(problem)
+        })?;
+        self.list.digits_lost.extend(digits_lost);
+        Ok((block, styles))
     }
 
     /// The format that a typed text brings. Its cells are named once: with the text, or
@@ -530,7 +632,9 @@ impl Planner<'_> {
         let typed = self
             .workbook
             .typed_cells(&target.sheet_area(area), text)
-            .map_err(|reason| no_typing_problem(reason, target.reference(area)))?;
+            .map_err(|reason| {
+                no_typing_problem(EditAction::EnterText, reason, target.reference(area))
+            })?;
 
         match typed.iter().find_map(|cells| cells.input.fault()) {
             None => Ok(typed),
@@ -550,13 +654,13 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let mut is_all_there = true;
+        let wish = change.map_or(FormatWish::Clear, FormatWish::Change);
 
         for &area in address.areas() {
             let used = without_unused_lines(area, sheet.stored);
             for unused in unused_parts(&sheet, area, used) {
                 let asked = &Asked::for_edit(&self.options.permissions);
-                let (_, problems) =
-                    RestylableCells::ask(&unused, self.workbook, asked, change.is_none());
+                let (_, problems) = RestylableCells::ask(&unused, self.workbook, asked, wish);
                 self.refuse(problems);
             }
             let target = Target {
@@ -573,8 +677,8 @@ impl Planner<'_> {
     fn restyle(&mut self, target: &Target<'_>, change: Option<&Style>) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let asked = &Asked::for_edit(&self.options.permissions);
-        let is_clear = change.is_none();
-        let (pieces, problems) = RestylableCells::ask(target, self.workbook, asked, is_clear);
+        let wish = change.map_or(FormatWish::Clear, FormatWish::Change);
+        let (pieces, problems) = RestylableCells::ask(target, self.workbook, asked, wish);
         self.refuse(problems);
         let mut is_all_there =
             matches!(pieces.as_slice(), [whole] if whole.cells().area == target.area);
@@ -631,8 +735,11 @@ impl Planner<'_> {
         value: &CellInput<'static>,
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
+        self.check_formula(target, value, target.area.first())?;
         let value_at = |_| Some(value.borrowed());
-        let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
+        let content = NewContent::Values(&value_at);
+        let shown = self.by_merges(target, Brought::Values(content))?.shown;
+        let pieces = self.open_parts(target.sheet, &shown, content);
         let mut is_all_there = is_whole(&pieces, target.area);
 
         for writable in self.writable(target, pieces)? {
@@ -659,7 +766,8 @@ impl Planner<'_> {
         for at in cells_of(piece) {
             let own_text = match value {
                 CellInput::Formula(text) => {
-                    let moved = self.formula(target, text, written_at, at)?;
+                    let sheet_id = &target.sheet.sheet_id;
+                    let moved = self.workbook.formula_at(sheet_id, text, written_at, at);
                     (moved != *text).then(|| moved.into_owned())
                 }
                 CellInput::Blank
@@ -689,28 +797,63 @@ impl Planner<'_> {
         target: &Target<'_>,
         block: CellBlock,
         styles: Option<NewStyles<'_>>,
+        formats_of_texts: Option<&StylesByPlace<'_>>,
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let value_at = |at| cell_of(&block, target.area, at).and_then(CellInput::from_block);
-        let open = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
-        let mut pieces = self.writable(target, open)?;
-
-        for piece in &pieces {
-            self.check_formulas(target, piece.open().area(), &block)?;
+        let has_formulas = |content: BlockContent<'_>| content.formula_count() > 0;
+        if block.content().is_some_and(has_formulas) {
+            let values = cells_of(target.area).filter_map(|at| Some((at, value_at(at)?)));
+            for (at, value) in values {
+                self.check_formula(target, &value, at)?;
+            }
         }
+        let content = NewContent::Values(&value_at);
+        let brought = match styles {
+            None => Brought::Values(content),
+            Some(_) if target.area.first() == target.area.last() => Brought::OneCell,
+            Some(_) => Brought::Cells,
+        };
+        let cells = self.by_merges(target, brought)?;
+        let open = self.open_parts(target.sheet, &cells.shown, content);
+        for &area in &cells.covered {
+            self.give_styles_under_merge(&Target { area, ..*target }, styles)?;
+        }
+        let mut pieces = self.writable(target, open)?;
         if let Some(whole) = pieces.pop_if(|piece| piece.open().area() == target.area) {
-            return self.keep_cells(target, whole, block, styles);
+            return self.keep_block(target, whole, block, styles, formats_of_texts);
         }
 
         for piece in pieces {
             let own = piece.open().area();
             let places: Vec<_> = cells_of(own).map(|at| offset_in(target.area, at)).collect();
             let part = block
-                .selected(size_of(own), &places, &mut str::to_owned)
+                .selected(size_of(own), &places, &mut |_, text| text.to_owned())
                 .map_err(no_block)?;
-            self.keep_cells(target, piece, part, styles)?;
+            self.keep_block(target, piece, part, styles, formats_of_texts)?;
         }
 
+        Ok(false)
+    }
+
+    /// As [`Self::write_block`], for cells that nothing closes.
+    fn keep_block(
+        &mut self,
+        target: &Target<'_>,
+        writable: WritableCells,
+        block: CellBlock,
+        styles: Option<NewStyles<'_>>,
+        formats_of_texts: Option<&StylesByPlace<'_>>,
+    ) -> Result<bool, Refusal> {
+        let area = writable.open().area();
+        let of_part = formats_of_texts.and_then(|formats| formats.part(area));
+        let Some(formats) = of_part.filter(|own| !own.changes_nothing()) else {
+            return self.keep_cells(target, writable, block, styles);
+        };
+
+        let same_cells = allowed(writable.part(area), &target.reference(area))?;
+        let is_there = self.keep_cells(target, writable, block, styles)?;
+        self.keep_format(target, &same_cells, Some(formats.into_owned()), is_there)?;
         Ok(false)
     }
 
@@ -718,7 +861,7 @@ impl Planner<'_> {
         check_inside(target)?;
         let size = size_of(target.area);
         self.list.written_cell_count += u64::from(size.rows.get()) * u64::from(size.columns.get());
-        if self.list.written_cell_count > CELLS_MAX {
+        if self.list.written_cell_count > u64::from(CELLS_MAX) {
             let message = format!("The edits write more than {CELLS_MAX} cells.");
             return Err(too_much(message, target));
         }
@@ -741,39 +884,35 @@ impl Planner<'_> {
         Ok(())
     }
 
-    pub(super) fn formula<'t>(
+    /// Asked before the locks: a broken formula is refused also where only a part of the
+    /// cells takes it.
+    fn check_formula(
         &self,
         target: &Target<'_>,
-        text: &'t str,
-        written_at: CellPos,
+        value: &CellInput<'_>,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, Refusal> {
-        let sheet_id = &target.sheet.sheet_id;
-        self.workbook
-            .formula_at(sheet_id, text, written_at, at)
-            .map_err(|message| {
-                Box::new(
-                    Problem::new(ProblemCode::FormulaSyntax, message)
-                        .with_hint("Correct the formula, or write it as {\"text\": …}.")
-                        .at(target.reference(Area::new(at, at))),
-                )
-            })
+    ) -> Result<(), Refusal> {
+        let CellInput::Formula(text) = value else {
+            return Ok(());
+        };
+        match self.workbook.formula_fault(text) {
+            None => Ok(()),
+            Some(message) => Err(broken_formula(message, target, at)),
+        }
     }
 
-    /// Those of the block in one piece of the target.
-    fn check_formulas(
-        &self,
-        target: &Target<'_>,
-        piece: Area,
-        block: &CellBlock,
-    ) -> Result<(), Refusal> {
-        for at in cells_of(piece) {
-            if let Some(BlockCell::Formula(formula)) = cell_of(block, target.area, at) {
-                self.formula(target, formula.text(), at, at)?;
-            }
+    /// As [`Self::open_cells`], for the parts that no merge covers.
+    fn open_parts(
+        &mut self,
+        sheet: &EditedSheet,
+        parts: &[Area],
+        content: NewContent<'_>,
+    ) -> Vec<OpenCells> {
+        let mut open = Vec::new();
+        for &area in parts {
+            open.extend(self.open_cells(sheet, area, content));
         }
-
-        Ok(())
+        open
     }
 
     /// The parts of the area that take the new content. Reports the others, which
@@ -883,6 +1022,23 @@ impl Planner<'_> {
     }
 }
 
+/// The parts of `areas` in `whole`. Each of them is in one column, and they go down each column
+/// one after the other.
+fn parts_inside(areas: &[Area], whole: Area) -> impl Iterator<Item = Area> + '_ {
+    let (first, last) = (whole.first(), whole.last());
+    (first.col.index()..=last.col.index()).flat_map(move |column| {
+        let from = areas.partition_point(|own| {
+            let end = own.last();
+            (end.col.index(), end.row) < (column, first.row)
+        });
+        areas
+            .iter()
+            .skip(from)
+            .take_while(move |own| own.first().col.index() == column && own.first().row <= last.row)
+            .filter_map(move |own| own.intersection(whole))
+    })
+}
+
 /// `None` reaches beyond the open cells.
 pub(super) fn allowed<T>(part: Option<T>, reference: &A1Reference) -> Result<T, Refusal> {
     part.ok_or_else(|| {
@@ -901,6 +1057,13 @@ fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
 
 fn areas_of(pieces: &[OpenCells]) -> Vec<Area> {
     pieces.iter().map(OpenCells::area).collect()
+}
+
+fn broken_formula(message: String, target: &Target<'_>, at: CellPos) -> Refusal {
+    let problem = Problem::new(ProblemCode::FormulaSyntax, message)
+        .with_hint("Correct the formula, or write it as {\"text\": …}.")
+        .at(target.reference(Area::new(at, at)));
+    Box::new(problem)
 }
 
 fn is_whole(pieces: &[OpenCells], area: Area) -> bool {

@@ -1,7 +1,7 @@
 use sheetwrite_base::{Area, Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     from_json, Change, DocumentChanges, DocumentObject, EditStatus, MoveChange, ObjectChanges,
-    ObjectScope, ObjectType, ProblemCode, SheetId, TableColumns, UndoOptions,
+    ObjectScope, ObjectType, ProblemCode, SheetId, Table, TableColumns, UndoOptions,
 };
 
 use super::undo::protect_sheet;
@@ -10,6 +10,10 @@ use crate::store::edits::confirmed_changes::changes_of;
 use crate::store::edits::tests::apply;
 use crate::tests::support::formula_text;
 use crate::workbook::Workbook;
+
+mod pairs_around_a_table;
+mod renamed_tables;
+mod their_fields;
 
 const NOTE: &str = r#"{"id":"o","cell":"B2","text":"Old"}"#;
 const LINK: &str = r#"{"id":"o","areas":["B2"],"target":{"web":"https://example.com/"}}"#;
@@ -693,7 +697,7 @@ fn a_name_does_not_read_a_new_column_with_the_name_of_a_lost_one() {
 
 /// Later steps name the column that a redo inserts by its id, so it has to be the same one.
 #[test]
-fn redos_beside_others_read_the_same_columns() {
+fn a_redo_reads_the_same_columns_or_is_refused_beside_others() {
     let insert = r#"{"action":"insertCells","target":"Data!B:B"}"#;
     let read_it = r#"{"action":"writeCells","target":"Data!F9","values":[[{"formula":"=COUNTA(Sales[Column1])"}]]}"#;
     let show_totals = r#"{"action":"setTableRows","name":"Sales","totals":true}"#;
@@ -713,21 +717,31 @@ fn redos_beside_others_read_the_same_columns() {
             make(&mut workbook, edit);
         }
         let edited = but_for_ids(seen(&workbook));
-        for _ in &edits {
-            workbook.undo(&UndoOptions::default());
+        let undo_all = |workbook: &mut Workbook| {
+            for _ in &edits {
+                workbook.undo(&UndoOptions::default());
+            }
+        };
+        undo_all(&mut workbook);
+        for edit in &edits {
+            let redone = workbook.redo(&UndoOptions::default());
+            assert_eq!(redone.status, EditStatus::Changed, "{edit}: {redone:?}");
         }
+        assert_eq!(but_for_ids(seen(&workbook)), edited, "{edits:?}");
+
+        undo_all(&mut workbook);
         let note =
             r#"[{"type":"note","sheetId":"s1","put":{"id":"o9","cell":"F15","text":"Theirs"}}]"#;
         let theirs: ObjectChanges = from_json(note).unwrap();
         let change = Change::Document(DocumentChanges::from(theirs));
         workbook.make_confirmed(vec![change]).unwrap();
+        let with_theirs = seen(&workbook);
 
-        for edit in &edits {
-            let redone = workbook.redo(&UndoOptions::default());
-            assert_eq!(redone.status, EditStatus::Changed, "{edit}: {redone:?}");
-        }
+        let redone = workbook.redo(&UndoOptions::default());
 
-        assert_eq!(but_for_ids(seen(&workbook)), edited, "{edits:?}");
+        assert_eq!(redone.status, EditStatus::Refused, "{edits:?}: {redone:?}");
+        assert_eq!(codes(&redone)[0], ProblemCode::ChangedByOther, "{edits:?}");
+        assert_eq!(seen(&workbook), with_theirs, "{edits:?}");
     }
 }
 
@@ -736,7 +750,12 @@ fn redos_beside_others_read_the_same_columns() {
 fn a_redo_keeps_the_column_that_somebody_has_inserted_into_the_table() {
     let insert = r#"{"action":"insertCells","target":"Data!B:B"}"#.to_owned();
     let rename = change_of_table(r#"{"name":"Orders"}"#);
-    for (edit, count) in [(insert, 5), (delete("B:B"), 3), (rename, 4)] {
+    // A redo that moves cells is refused beside any change of others.
+    for (edit, status) in [
+        (insert, EditStatus::Refused),
+        (delete("B:B"), EditStatus::Refused),
+        (rename, EditStatus::Changed),
+    ] {
         for (their_column, place) in [(1, 1_usize), (2, 2)] {
             let mut workbook = with_readers_of_sales();
             make(&mut workbook, &edit);
@@ -752,10 +771,10 @@ fn a_redo_keeps_the_column_that_somebody_has_inserted_into_the_table() {
             let redone = workbook.redo(&UndoOptions::default());
 
             let message = format!("{edit} beside a column at {their_column}: {redone:?}");
-            assert_eq!(redone.status, EditStatus::Changed, "{message}");
+            assert_eq!(redone.status, status, "{message}");
             let ids = column_ids(&workbook);
             assert!(ids.contains(&added), "{message}\n{ids:?} without {added:?}");
-            assert_eq!(ids.len(), count, "{message}");
+            assert_eq!(ids.len(), 4, "{message}");
         }
     }
 }

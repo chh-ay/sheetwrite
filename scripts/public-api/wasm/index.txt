@@ -57,6 +57,7 @@ class CellStore
     cellStyleId: (sheet: number, row: number, column: number) => number;
     changeObjects: (changes: string, made_by_peer: boolean) => string;
     changedStyles: (shown: Uint32Array | number[], change: string) => Uint32Array;
+    check: (edits: string, options: string, blocks: Uint8Array[]) => string;
     circularReferences: () => Uint32Array;
     circularRevision: () => number;
     clearCell: (sheet: number, row: number, column: number, style: number) => void;
@@ -70,6 +71,7 @@ class CellStore
     dataEdgeOrdered: (sheet: number, order: Uint32Array | number[], row: number, column: number, d_row: number, d_col: number) => number;
     distinctValues: (sheet: number, column: number, limit: number) => DistinctColumn;
     distinctValuesInRows: (sheet: number, column: number, start_row: number, end_row: number, limit: number, rows: Uint32Array | number[] | null | undefined, counted: boolean) => DistinctColumn;
+    edit: (edits: string, options: string, blocks: Uint8Array[]) => string;
     exportMemoryPiece: (position: number) => Uint8Array | undefined;
     exportMemoryState: () => Uint8Array;
     filterRows: (sheet: number, column: number, needle: string) => Uint32Array;
@@ -125,6 +127,7 @@ class CellStore
     recalculatedRects: () => Uint32Array;
     recompute: (sheet: number) => void;
     recomputeVolatile: (serial: number) => boolean;
+    redo: (options: string) => string;
     relationshipKeyStatus: (from_table: string, from_column: string, to_table: string, to_column: string) => Uint32Array;
     relationshipStatus: (id: string) => Uint32Array;
     remapRangeStyles: (sheet: number, r0: number, c0: number, r1: number, c1: number, old_ids: Uint32Array | number[], new_ids: Uint32Array | number[]) => boolean;
@@ -186,7 +189,9 @@ class CellStore
     stylesAsJson: (numbers: Uint32Array | number[]) => string;
     takeSideEffects: () => string | undefined;
     takeSpillHolderChanges: () => Uint32Array | undefined;
+    undo: (options: string) => string;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
+    view: (reader: GridReader, sheet_id: string, parts: Uint32Array | number[], theme: Uint32Array | number[]) => Uint8Array;
     static importMemoryState: (bytes: Uint8Array) => CellStore
   }
 
@@ -307,6 +312,12 @@ interface FormulaTables
     readonly holder?: string;
   }
 
+class GridReader
+  class GridReader {
+    [Symbol.dispose]: () => void;
+    free: () => void
+  }
+
 type InitInput
   export type InitInput = RequestInfo
     | URL
@@ -325,6 +336,7 @@ interface InitOutput
     readonly __wbg_csvsheet_free: (a: number, b: number) => void;
     readonly __wbg_distinctcolumn_free: (a: number, b: number) => void;
     readonly __wbg_formulasyntaxerror_free: (a: number, b: number) => void;
+    readonly __wbg_gridreader_free: (a: number, b: number) => void;
     readonly __wbg_lostformulas_free: (a: number, b: number) => void;
     readonly __wbg_movelosses_free: (a: number, b: number) => void;
     readonly __wbg_numberformatter_free: (a: number, b: number) => void;
@@ -387,6 +399,8 @@ interface InitOutput
       number,
       number,
       number];
+    readonly cellstore_check: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
+      number];
     readonly cellstore_circularReferences: (a: number) => [number,
       number];
     readonly cellstore_circularRevision: (a: number) => number;
@@ -402,6 +416,8 @@ interface InitOutput
     readonly cellstore_dataEdgeOrdered: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_distinctValues: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_distinctValuesInRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly cellstore_edit: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
+      number];
     readonly cellstore_exportMemoryPiece: (a: number, b: number) => [number,
       number,
       number,
@@ -490,6 +506,8 @@ interface InitOutput
       number];
     readonly cellstore_recompute: (a: number, b: number) => void;
     readonly cellstore_recomputeVolatile: (a: number, b: number) => number;
+    readonly cellstore_redo: (a: number, b: number, c: number) => [number,
+      number];
     readonly cellstore_relationshipKeyStatus: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number];
     readonly cellstore_relationshipStatus: (a: number, b: number, c: number) => [number,
@@ -570,7 +588,13 @@ interface InitOutput
       number];
     readonly cellstore_takeSpillHolderChanges: (a: number) => [number,
       number];
+    readonly cellstore_undo: (a: number, b: number, c: number) => [number,
+      number];
     readonly cellstore_unloadRange: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly cellstore_view: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
+      number,
+      number,
+      number];
     readonly checkDaxSyntax: (a: number, b: number) => number;
     readonly checkFormulaSyntax: (a: number, b: number) => number;
     readonly convertXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any) => [number,
@@ -648,6 +672,7 @@ interface InitOutput
     readonly formulasyntaxerror_to: (a: number) => number;
     readonly functionNames: () => [number,
       number];
+    readonly gridreader_new: () => number;
     readonly hasRoomFor: (a: number) => number;
     readonly lostformulas_cells: (a: number) => [number,
       number];
@@ -910,6 +935,9 @@ class NumberFormatter
     showText: (text: string, code: string) => string
   }
 
+type PackedCells
+  export type PackedCells = Omit<CellBlock, "row" | "col" | "styles">;
+
 interface PageDownload
   export interface PageDownload {
     readonly address: URL;
@@ -1158,6 +1186,9 @@ function load
 function objectChangesAfterEdit
   (changes: string, sheet_id: string, edit: Uint32Array | number[]): string
     | undefined
+
+function packCellBlock
+  (cells: PackedCells): Uint8Array
 
 function packTexts
   (texts: readonly string[]): {

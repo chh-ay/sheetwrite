@@ -6,8 +6,8 @@ use sheetwrite_base::{Area, Axis, Lines};
 
 use crate::address::A1Reference;
 use crate::defined_name::NameText;
-use crate::edits::allowed_change::EditedObject;
 use crate::edits::edit::{EditAction, InsertShift};
+use crate::edits::locks::allowed_change::EditedObject;
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::plan::{invalid, not_possible, Planner};

@@ -1,4 +1,5 @@
-//! A redo makes its moves again, and they take formulas and objects along by themselves.
+//! A redo that moves cells is made exactly as its edit was, or refused when somebody else has
+//! changed anything since that edit.
 
 use super::*;
 
@@ -27,7 +28,7 @@ fn with_numbers_in_d() -> Workbook {
 }
 
 #[test]
-fn a_redo_follows_cells_that_somebody_has_cut_since_the_undo() {
+fn a_redo_is_refused_when_somebody_has_cut_a_cell_out_of_its_rows() {
     for is_edited_before_the_undo in [false, true] {
         let mut workbook = with_numbers_in_d();
         write(&mut workbook, "Data!B2", r#"[[{"formula":"=D3"}]]"#);
@@ -41,14 +42,14 @@ fn a_redo_follows_cells_that_somebody_has_cut_since_the_undo() {
         workbook.undo(&UndoOptions::default());
 
         cut_as_other(&mut workbook, Area::new(at(2, 3), at(2, 3)), at(7, 2));
-        remove_row_as_other(&mut workbook, 2);
+        let before = whole_sheet(&workbook);
+        let rules = objects(&workbook, "conditionalFormat");
         let redone = workbook.redo(&UndoOptions::default());
 
-        assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
-        assert_eq!(formula(&workbook, 1, 1), "=C6");
-        assert_eq!(workbook.store().get_cell(0, 1, 1).num(), 7.0);
-        let rules = objects(&workbook, "conditionalFormat");
-        assert!(rules.contains("=$C$6>5"), "{rules}");
+        assert_eq!(redone.status, EditStatus::Refused, "{redone:?}");
+        assert_eq!(codes(&redone), [ProblemCode::ChangedByOther]);
+        assert_eq!(whole_sheet(&workbook), before);
+        assert_eq!(objects(&workbook, "conditionalFormat"), rules);
     }
 }
 
@@ -93,12 +94,7 @@ fn a_second_undo_gives_what_the_first_one_gave() {
 }
 
 /// The rules after an edit, and after its undo and redo.
-fn rules_edited_and_redone(
-    object_type: &str,
-    condition: &str,
-    edit: &str,
-    has_others: bool,
-) -> [String; 2] {
+fn rules_edited_and_redone(object_type: &str, condition: &str, edit: &str) -> [String; 2] {
     let mut workbook = with_numbers_in_d();
     for (id, area) in [("r1", "B2:B3"), ("r2", "D2:D3")] {
         let rule = format!(r#"{{"id":"{id}","areas":["{area}"],{condition}}}"#);
@@ -108,9 +104,6 @@ fn rules_edited_and_redone(
     let edited = objects(&workbook, object_type);
 
     workbook.undo(&UndoOptions::default());
-    if has_others {
-        write_as_other(&mut workbook, (7, 0), Content::Number(1.0));
-    }
     workbook.redo(&UndoOptions::default());
     [edited, objects(&workbook, object_type)]
 }
@@ -125,61 +118,85 @@ fn equal_rules_keep_all_of_their_cells_in_a_redo() {
             r#"{"action":"deleteCells","target":"Data!1:1"}"#,
             r#"{"action":"insertCells","target":"Data!4:4"}"#,
         ] {
-            for has_others in [false, true] {
-                let [edited, redone] =
-                    rules_edited_and_redone(object_type, condition, edit, has_others);
-                assert_eq!(redone, edited, "{edit}, others: {has_others}");
-            }
+            let [edited, redone] = rules_edited_and_redone(object_type, condition, edit);
+            assert_eq!(redone, edited, "{edit}");
         }
     }
 }
 
-/// They make it while my rows 5 and 6 are in, so it can begin or end there.
+/// My rows 5 and 6 extend the rule on B3:B4.
 #[test]
-fn an_object_at_the_edge_of_my_rows_has_its_cells_again_after_a_redo() {
-    let rule = r#""priority":1,"condition":{"formula":"=TRUE"}"#;
-    for area in ["B3:B4", "B3:B5", "B3:B6", "B5:B8", "B6:B8"] {
-        for (object_type, object) in [
-            ("merge", format!(r#"{{"id":"m9","area":"{area}"}}"#)),
-            (
-                "conditionalFormat",
-                format!(r#"{{"id":"c9","areas":["{area}"],{rule}}}"#),
-            ),
-        ] {
-            let mut workbook = empty();
-            make(
-                &mut workbook,
-                r#"{"action":"insertCells","target":"Data!5:6"}"#,
-            );
-            put_as_other(&mut workbook, object_type, &object);
-
-            workbook.undo(&UndoOptions::default());
+fn a_redo_that_moves_cells_is_refused_after_any_change_by_somebody_else() {
+    let rule = |id: &str, area: &str| {
+        format!(
+            r#"{{"id":"{id}","areas":["{area}"],"priority":1,"condition":{{"formula":"=TRUE"}}}}"#
+        )
+    };
+    for name in [
+        "nothing",
+        "typed",
+        "row above",
+        "push",
+        "rule elsewhere",
+        "before the undo",
+    ] {
+        let mut workbook = empty();
+        put_as_other(&mut workbook, "conditionalFormat", &rule("c1", "B3:B4"));
+        make(
+            &mut workbook,
+            r#"{"action":"insertCells","target":"Data!5:6"}"#,
+        );
+        if name == "before the undo" {
             write_as_other(&mut workbook, (7, 3), Content::Number(1.0));
-            workbook.redo(&UndoOptions::default());
+        }
+        workbook.undo(&UndoOptions::default());
+        match name {
+            "typed" => write_as_other(&mut workbook, (7, 3), Content::Number(1.0)),
+            "row above" => insert_row_as_other(&mut workbook, 0),
+            "push" => push_down_as_other(&mut workbook, 2, 1),
+            "rule elsewhere" => {
+                put_as_other(&mut workbook, "conditionalFormat", &rule("c9", "D1:D2"));
+            }
+            _ => {}
+        }
+        let before = objects(&workbook, "conditionalFormat");
 
-            let redone = objects(&workbook, object_type);
-            assert!(redone.contains(&format!("\"{area}\"")), "{area}: {redone}");
+        let redone = workbook.redo(&UndoOptions::default());
+
+        let rules = objects(&workbook, "conditionalFormat");
+        if name == "nothing" {
+            assert_eq!(redone.problems, []);
+            assert!(rules.contains("B3:B6"), "{rules}");
+        } else {
+            assert_eq!(codes(&redone), [ProblemCode::ChangedByOther], "{name}");
+            assert_eq!(redone.status, EditStatus::Refused, "{name}");
+            assert_eq!(rules, before, "{name}");
         }
     }
 }
 
-/// The new rows belong to the rule above them, wherever somebody has pushed it.
 #[test]
-fn a_redo_extends_a_rule_where_it_is_by_now() {
-    let mut workbook = empty();
-    let rule = r#"{"id":"c1","areas":["B4:B5"],"priority":1,"condition":{"formula":"=TRUE"}}"#;
-    put_as_other(&mut workbook, "conditionalFormat", rule);
-    make(
-        &mut workbook,
-        r#"{"action":"insertCells","target":"Data!5:6"}"#,
-    );
+fn a_refused_redo_takes_the_later_ones_with_it() {
+    let mut workbook = with_numbers_in_d();
+    write(&mut workbook, "Data!A1", "[[1]]");
+    make(&mut workbook, DELETE_ROWS_3_AND_4);
+    write(&mut workbook, "Data!A2", "[[2]]");
+    for _ in 0..3 {
+        workbook.undo(&UndoOptions::default());
+    }
+    cut_as_other(&mut workbook, Area::new(at(2, 3), at(2, 3)), at(7, 2));
+
+    let first = workbook.redo(&UndoOptions::default());
+    assert_eq!(first.status, EditStatus::Changed, "{first:?}");
+    let second = workbook.redo(&UndoOptions::default());
+
+    assert_eq!(second.status, EditStatus::Refused);
+    let last = second.problems.last().unwrap();
+    assert!(last.message.contains("later steps to redo"), "{second:?}");
+    assert!(!workbook.can_redo());
+    assert_eq!(number(&workbook, 0, 0, 0), 1.0);
     workbook.undo(&UndoOptions::default());
-    insert_row_as_other(&mut workbook, 0);
-
-    workbook.redo(&UndoOptions::default());
-
-    let rules = objects(&workbook, "conditionalFormat");
-    assert!(rules.contains("B5:B8"), "{rules}");
+    assert_eq!(number(&workbook, 0, 0, 0), 0.0);
 }
 
 #[test]

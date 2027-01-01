@@ -6,11 +6,12 @@ use std::iter::from_fn;
 
 use sheetwrite_document::{
     AllowedChange, CellChange, Change, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange,
-    MadeBy, MovePart, NewIds, ObjectChanges, ObjectKey, SheetId, StyleTable, Undo, UndoPart,
+    MadeBy, MoveChange, MovePart, NewIds, ObjectChanges, ObjectKey, ObjectPatch, SheetId,
+    StyleTable, Undo, UndoPart,
 };
 
 use super::carried_along::CarriedAlong;
-use super::header_names::NamedHeaders;
+use super::header_names::{NamedHeaders, NamedLater};
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use crate::cells::StorageSize;
@@ -249,11 +250,13 @@ impl ChangesInSteps<'_> {
     ) -> Result<(), ChangeRefusal> {
         match part {
             EditPart::InPlace(changes) => {
-                self.write_in_place(changes, made_by, WithoutTable::ItsCells, &mut back.before)
+                let without = WithoutTable::ItsCells;
+                self.write_in_place(changes, None, made_by, without, &mut back.before)
             }
             EditPart::Move(own) => {
                 self.write_in_place(
                     &own.before,
+                    Some(&own.moved),
                     made_by,
                     WithoutTable::Nothing,
                     &mut back.before,
@@ -269,22 +272,26 @@ impl ChangesInSteps<'_> {
                 back.moved = Some(made.back);
                 let left_to_do = back.moved.iter().flat_map(|own| &own.after);
                 for objects in left_to_do.filter_map(InPlaceChange::as_objects) {
-                    let lost = self.store.write_lost_references(&objects.objects, made_by);
+                    let before = objects.objects_before();
+                    let lost = self.store.write_lost_references(&before, made_by);
                     let undo = lost.map_err(ChangeRefusal::Document)?;
                     let step = undo.map(InPlaceChange::FollowedObjects);
                     back.after.extend(step.map(BackStep::OfUndo));
                 }
                 let named = self.store.headers_after_move(&own.moved)?;
                 self.write_with_names(&[], named, made_by, &mut back.after)?;
-                self.write_in_place(made.left, made_by, WithoutTable::Nothing, &mut back.after)
+                let without = WithoutTable::Nothing;
+                self.write_in_place(&made.left, None, made_by, without, &mut back.after)
             }
         }
     }
 
-    /// Cells that stand side by side are all checked before the first is written.
+    /// Cells that stand side by side are all checked before the first is written. `next` is the
+    /// move that comes behind them.
     fn write_in_place(
         &mut self,
         changes: &[InPlaceChange],
+        next: Option<&MoveChange>,
         made_by: MadeBy,
         without: WithoutTable,
         back: &mut Vec<BackStep>,
@@ -324,19 +331,20 @@ impl ChangesInSteps<'_> {
                     InPlaceChange::Objects(_) | InPlaceChange::FollowedObjects(_) => None,
                 })
                 .collect();
-            let given_later: Vec<_> = later
-                .iter()
-                .filter_map(|change| match change {
-                    InPlaceChange::Cells(_) => None,
-                    InPlaceChange::Objects(objects) | InPlaceChange::FollowedObjects(objects) => {
-                        Some(objects.objects.iter())
-                    }
+            let objects_later = later.iter().filter_map(InPlaceChange::as_objects);
+            let given_later: Vec<_> = objects_later
+                .flat_map(|own| {
+                    let whole = own.objects.iter().map(|(key, _)| key.clone());
+                    whole.chain(own.patches.iter().map(ObjectPatch::key))
                 })
-                .flat_map(|objects| objects.map(|(key, _)| key))
                 .collect();
+            let later_names = NamedLater {
+                tables: &given_later,
+                next,
+            };
             let named = self
                 .store
-                .headers_named_by(side_by_side.iter().copied(), &given_later)?;
+                .headers_named_by(side_by_side.iter().copied(), later_names)?;
             self.write_with_names(&side_by_side, named, made_by, back)?;
         }
         Ok(())

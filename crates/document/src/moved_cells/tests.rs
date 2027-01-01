@@ -211,23 +211,29 @@ enum Edit {
 
 use Edit::{FromOther, Here, ToOther};
 
-/// Recorded in Excel 16.0 (build 20625), but for the one that says so.
+/// Recorded in Excel 16.0 (build 20625), but for those that say so.
 #[test]
-fn a_protected_range_follows_its_cells() {
+fn a_protected_range_follows_whole_lines_and_moves_only_whole() {
     let cases = [
         (Here(insert(4, 5)), "C3:D8"),
         (Here(remove(2, 4)), "C2:D3"),
         (Here(remove(3, 6)), ""),
         (Here(Shift::Cut(cut("C3:D6", "F9"))), "F9:G12"),
-        (Here(Shift::Cut(cut("C3:D4", "F9"))), "C5:D6,F9:G10"),
-        (Here(Shift::Cut(cut("F3:G6", "C3"))), ""),
-        (Here(Shift::Cut(cut("F3:G4", "C3"))), "C5:D6"),
         (Here(move_rows(3, 3, 10)), "C3:D5,C9:D9"),
         (Here(move_rows(10, 10, 5)), "C3:D4,C6:D7"),
         (Here(move_rows(2, 7, 12)), "C7:D10"),
-        (Here(delete_and_shift_up("C1")), "C2:C5,D3:D6"),
         (ToOther(cut("C3:D6", "F9")), " / F9:G12"),
-        (ToOther(cut("C3:D4", "F9")), "C5:D6 / F9:G10"),
+        // Here Excel takes cells out of the range: a part that moves, and what is pasted over.
+        (Here(Shift::Cut(cut("C3:D4", "F9"))), "C3:D6"),
+        (Here(Shift::Cut(cut("F3:G6", "C3"))), "C3:D6"),
+        (Here(Shift::Cut(cut("F3:G4", "C3"))), "C3:D6"),
+        (Here(delete_and_shift_up("C1")), "C3:D6"),
+        (ToOther(cut("C3:D4", "F9")), "C3:D6"),
+        (FromOther(cut("F3:G6", "C3")), "C3:D6"),
+        // Not recorded.
+        (Here(delete_and_shift_up("C1:D1")), "C2:D5"),
+        (Here(delete_and_shift_up("C4:D4")), "C3:D6"),
+        (Here(delete_and_shift_up("C3:D6")), "C3:D6"),
         // Excel keeps C3:D6, which takes the protection from the moved row.
         (Here(move_rows(4, 4, 10)), "C3:D5,C9:D9"),
     ];
@@ -389,7 +395,8 @@ fn what_a_shift_pushes_past_the_sheets_end_goes() {
         (DocumentObject::Note(note("C9")), "C10"),
         (DocumentObject::Merge(merge("C8:C9")), "C9:C10"),
         (DocumentObject::Merge(merge("C9:C10")), "refused"),
-        (DocumentObject::ProtectedRange(range("C8:C10")), "C9:C10"),
+        (DocumentObject::ProtectedRange(range("C8:C9")), "C9:C10"),
+        (DocumentObject::ProtectedRange(range("C8:C10")), "C8:C10"),
         (
             DocumentObject::Link(link("C10,A1", LinkTarget::Broken)),
             "A1",
@@ -585,7 +592,7 @@ fn after_many_moves_the_areas_cover_exactly_the_cells_they_covered() {
     let mut random = Random(4);
     let mut most_areas = 0;
     for _ in 0..300 {
-        let mut item = range("B3:E9");
+        let mut item = link("B3:E9", LinkTarget::Broken);
         for _ in 0..40 {
             let shift = random.shift();
             let before = cells_of(item.areas.as_slice());
@@ -612,7 +619,7 @@ fn after_many_moves_the_areas_cover_exactly_the_cells_they_covered() {
                     assert!(expected.is_empty(), "{shift:?}");
                     break;
                 }
-                AfterMove::Refused(_) => panic!("a protected range never refuses an edit"),
+                AfterMove::Refused(_) => panic!("a link never refuses an edit"),
             }
 
             let areas = item.areas.as_slice();
@@ -660,7 +667,7 @@ fn inserted_inside(areas: &[Area], lines: Lines) -> BTreeSet<CellPos> {
 #[test]
 fn neighbouring_pieces_become_one_area_again() {
     let sheet = SheetId::new("s1").unwrap();
-    let mut item = range("C3:D6");
+    let mut item = link("C3:D6", LinkTarget::Broken);
     let there_and_back = [("C3:D4", "F9"), ("F9:G10", "C3")];
     for (source, to) in there_and_back {
         let moved = MovedCells::on_sheet(&sheet, Shift::Cut(cut(source, to)));
@@ -670,13 +677,13 @@ fn neighbouring_pieces_become_one_area_again() {
             ..
         } = item.after_move(&ObjectScope::Sheet(sheet.clone()), &moved)
         else {
-            panic!("the cut moves a part of the range");
+            panic!("the cut moves a part of the link");
         };
 
         item = after;
     }
 
-    assert_eq!(item, range("C3:D6"));
+    assert_eq!(item, link("C3:D6", LinkTarget::Broken));
 }
 
 /// Every other cell of a column is moved away, one by one.
@@ -693,7 +700,7 @@ fn an_edit_that_leaves_too_many_areas_is_refused() {
     };
 
     let full = u32::try_from(Areas::COUNT_MAX).unwrap();
-    let mut item = range("A1");
+    let mut item = link("A1", LinkTarget::Broken);
     let mut all_areas: Vec<_> = (0..full - 1).map(single).collect();
     all_areas.push(area("F1:F3"));
     item.areas = Areas::new(all_areas).unwrap();

@@ -92,6 +92,16 @@ impl DocumentChanges {
         tabs.is_empty() && settings.is_empty() && objects.is_empty() && patches.is_empty()
     }
 
+    /// Whether a name or a table changes. Formulas that read it can then give something else,
+    /// although nobody has written to a cell.
+    pub(crate) fn changes_what_formulas_read(&self) -> bool {
+        let whole = self.objects.iter().map(|(key, _)| key.object_type);
+        let in_fields = self.patches.iter().map(|patch| patch.key().object_type);
+        whole
+            .chain(in_fields)
+            .any(|object_type| matches!(object_type, ObjectType::DefinedName | ObjectType::Table))
+    }
+
     /// Whatever it makes of this object, or only of the `fields` that somebody else has changed.
     /// An object that this would remove stays then, with what they changed. Returns whether
     /// there was something to leave out.
@@ -171,6 +181,30 @@ impl MovedObjects {
             .as_ref()
             .is_some_and(|all| !all.lists.is_empty());
         self.previous.is_empty() && self.not_restored_by_moving_back.is_empty() && !has_shifted
+    }
+
+    /// What an undo has to change after it has moved the cells back. Of an object that is there
+    /// then, only the fields that are still wrong: others can have changed the rest since.
+    #[must_use]
+    pub fn into_way_back(self) -> DocumentChanges {
+        let mut objects = self.not_restored_by_moving_back;
+        let mut patches = Vec::new();
+        for (key, returned) in self.after_moving_back.iter() {
+            let original = objects.get(key).cloned().flatten();
+            let Some((left, before)) = returned.zip(original) else {
+                continue;
+            };
+            if let Some(patch) = ObjectPatch::between(key.scope.clone(), left, before) {
+                objects.remove(key);
+                patches.push(patch);
+            }
+        }
+
+        DocumentChanges {
+            objects,
+            patches,
+            ..DocumentChanges::default()
+        }
     }
 }
 

@@ -392,6 +392,23 @@ impl<'a> BlockContent<'a> {
         })
     }
 
+    /// No formula is shared, and none is left over.
+    pub(crate) fn has_one_cell_for_each_formula(self) -> bool {
+        let mut has_cell = vec![false; self.formula_count()];
+        let mut formula_cells = self
+            .stored()
+            .filter(|stored| stored.kind == BlockKind::Loaded(CellKind::Formula));
+        let is_shared = formula_cells.any(|stored| {
+            let index = usize::try_from(stored.payload).ok();
+            let formula = index
+                .and_then(|place| has_cell.get_mut(place))
+                .expect("a block keeps only cells whose formula it has");
+            std::mem::replace(formula, true)
+        });
+
+        !is_shared && !has_cell.contains(&false)
+    }
+
     /// The formulas, column by column, each with its position in [`Self::kinds`].
     pub fn formulas(self) -> impl Iterator<Item = (u32, BlockFormula<'a>)> + 'a {
         (0..)

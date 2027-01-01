@@ -7,12 +7,12 @@ pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, CellPos, Cut, LineShift, Lines, Row, Shift};
+use sheetwrite_base::{Area, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
 
 use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
 use crate::cell_block::builder::{BlockError, BlockParts};
-use crate::cell_block::{CellBlock, RespellAt};
+use crate::cell_block::CellBlock;
 use crate::document::{DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
@@ -55,6 +55,9 @@ impl ScatteredCells {
     }
 }
 
+/// Gets a formula and its cell, and returns `None` for one that stays.
+pub type RespellFormula<'r> = dyn Fn(&SheetId, CellPos, &str) -> Option<String> + 'r;
+
 /// A block and the cells that it fills.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BlockCells {
@@ -93,11 +96,6 @@ impl BlockCells {
     #[must_use]
     pub fn into_block(self) -> Box<CellBlock> {
         self.block
-    }
-
-    /// Writes each formula as `respell` gives it, which returns `None` for one that stays.
-    pub(crate) fn respell_formulas(&mut self, respell: &RespellAt<'_>) -> Result<(), BlockError> {
-        self.block.respell_formulas(respell)
     }
 }
 
@@ -164,6 +162,34 @@ impl From<MoveChange> for Change {
 }
 
 impl CellChange {
+    /// # Errors
+    ///
+    /// When there is no room for the texts.
+    pub(crate) fn respell_formulas(
+        &mut self,
+        respell: &RespellFormula<'_>,
+    ) -> Result<(), BlockError> {
+        match self {
+            Self::Block { sheet, cells } => {
+                let first = cells.area.first();
+                cells.block.respell_formulas(&|at, text| {
+                    let cell = CellPos {
+                        row: Row::new(first.row.index() + at.row)?,
+                        col: Col::new(first.col.index() + at.column)?,
+                    };
+                    respell(sheet, cell, text)
+                })
+            }
+            Self::ScatteredCells { sheet, cells } | Self::FollowedFormulas { sheet, cells } => {
+                let ScatteredCells { places, block } = cells;
+                block.respell_formulas(&|at, text| {
+                    respell(sheet, places[usize_from_u32(at.row)], text)
+                })
+            }
+            Self::ClearCells(_) | Self::Styles { .. } => Ok(()),
+        }
+    }
+
     pub(crate) const fn sheet_id(&self) -> &SheetId {
         match self {
             Self::Block { sheet, .. }
@@ -330,33 +356,42 @@ impl MoveChange {
             .collect()
     }
 
-    pub(crate) const fn inserts_cells(&self) -> bool {
-        let Self::Shift { shift, .. } = self else {
-            return false;
+    /// Where each of these cells of a sheet is afterwards. `None` for one that is gone or under
+    /// something that was pasted.
+    pub(crate) fn cells_after(
+        &self,
+        sheet: &SheetId,
+        cells: &[CellPos],
+    ) -> Vec<Option<(SheetId, CellPos)>> {
+        let Self::Permute(sort) = self else {
+            let after = cells.iter().map(|&cell| self.cell_after(sheet, cell));
+            return after.collect();
         };
-        match shift {
-            Shift::Lines(edit) => matches!(edit, LineShift::Insert(_)),
-            Shift::Part(part) => matches!(part.shift(), LineShift::Insert(_)),
-            Shift::Cut(_) => false,
-        }
+
+        let areas = sort.areas();
+        let order = sort.order().reversed();
+        let first = sort.rows().first();
+        let row_after = |cell: CellPos| {
+            let own = Area::new(cell, cell);
+            if sort.sheet_id() != sheet || !areas.iter().any(|area| area.covers(own)) {
+                return Some(cell.row);
+            }
+            let place = usize_from_u32(cell.row.index() - first);
+            Row::new(first + order.as_slice().get(place)?)
+        };
+        let after = cells.iter().map(|&cell| {
+            let row = row_after(cell)?;
+            Some((sheet.clone(), CellPos { row, ..cell }))
+        });
+        after.collect()
     }
 
-    /// Where one cell is afterwards. `None` when it's gone or something was pasted over it.
-    pub(crate) fn cell_after(&self, sheet: &SheetId, cell: CellPos) -> Option<(SheetId, CellPos)> {
+    /// For any move but a sort.
+    fn cell_after(&self, sheet: &SheetId, cell: CellPos) -> Option<(SheetId, CellPos)> {
         let own = Area::new(cell, cell);
         let stays = || Some((sheet.clone(), cell));
         let (source, target, cut) = match self {
-            Self::Permute(sort) => {
-                let mut areas = sort.areas().into_iter();
-                if sort.sheet_id() != sheet || !areas.any(|area| area.covers(own)) {
-                    return stays();
-                }
-                let first = sort.rows().first();
-                let order = sort.order().reversed();
-                let place = usize_from_u32(cell.row.index() - first);
-                let row = Row::new(first + order.as_slice().get(place)?)?;
-                return Some((sheet.clone(), CellPos { row, ..cell }));
-            }
+            Self::Permute(_) => return stays(),
             Self::Shift {
                 sheet: on,
                 shift: Shift::Cut(cut),
@@ -455,6 +490,13 @@ impl Change {
             }
             Self::Move(moved) => moved.moved_areas(),
             Self::Document(_) => Vec::new(),
+        }
+    }
+
+    pub(crate) const fn as_move(&self) -> Option<&MoveChange> {
+        match self {
+            Self::Move(moved) => Some(moved),
+            Self::Cells(_) | Self::Document(_) => None,
         }
     }
 

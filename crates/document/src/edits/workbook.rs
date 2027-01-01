@@ -7,11 +7,12 @@ use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::{ChangeRefusal, MoveChange};
 use crate::document::RowsToRemove;
-use crate::edits::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::apply::Permissions;
-use crate::edits::cell_input::CellInput;
+use crate::edits::cell_input::{CellInput, UnreadTexts};
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
+use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
+use crate::edits::locks::opened_cells::Compared;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
@@ -25,6 +26,7 @@ use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
+use crate::undo_step::table_names::{NewNames, SavedTables};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoCells {
@@ -140,6 +142,28 @@ pub struct TypedCells {
     pub input: CellInput<'static>,
     /// The number of the format that shows it as typed. `None` keeps the cells' own.
     pub style: Option<u32>,
+    /// The number can't hold all digits of the text.
+    pub loses_digits: bool,
+}
+
+/// The formats that come along with texts from another program.
+#[derive(Clone, Copy, Debug)]
+pub struct BroughtStyles<'s> {
+    /// `None` for a cell that brings none.
+    pub styles: &'s StyleRuns,
+    /// A text is read for its format also where a protected sheet doesn't take the format.
+    pub is_written: bool,
+}
+
+/// What texts from another program are in the cells where they land.
+#[derive(Clone, Debug)]
+pub struct ReadTexts {
+    pub block: CellBlock,
+    /// For the cells that only show an entry as it was written with another format, such as
+    /// a date. `None` leaves a cell alone.
+    pub styles: Option<StyleRuns>,
+    /// The cells whose number can't hold all digits of its text, down each column.
+    pub digits_lost: Vec<Area>,
 }
 
 /// What a fill writes, down one column of its target after the other. `None` is a copy of
@@ -191,6 +215,13 @@ pub enum UndoList {
 
 /// What it takes to say which cells protected ranges close. It changes nothing.
 pub trait ProtectedWorkbook {
+    /// Whether any range or sheet is protected. Nearly no workbook has one, so it's asked before
+    /// anything else about locks.
+    fn closes_cells(&self) -> bool;
+
+    /// The sheets with a protected range, and those that are protected as a whole.
+    fn sheets_with_locks(&self) -> Vec<EditedSheet>;
+
     /// Those with a cell in one of the areas.
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange>;
 
@@ -200,6 +231,9 @@ pub trait ProtectedWorkbook {
     /// The parts of the area that their format locks, as it does without a format. Asked
     /// only on a protected sheet.
     fn locked_by_format(&self, area: &SheetArea) -> Vec<Area>;
+
+    /// Whether a formula fills one of these cells, from there or from another cell.
+    fn has_calculated_cells(&self, areas: &[SheetArea]) -> bool;
 
     /// Those of the person or the program that uses the workbook.
     fn permissions(&self) -> &Permissions;
@@ -367,6 +401,19 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// shows.
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping>;
 
+    /// What texts from another program are in the cells, by the format that comes along with
+    /// each, or by what the cell shows where none does. The block has the size of the cells.
+    ///
+    /// # Errors
+    ///
+    /// Why nobody can read them.
+    fn read_texts(
+        &self,
+        cells: &SheetArea,
+        texts: &UnreadTexts,
+        brought: Option<BroughtStyles<'_>>,
+    ) -> Result<ReadTexts, NoTyping>;
+
     /// The styles of the cells after a change of what they show, or without a style of
     /// their own.
     ///
@@ -416,18 +463,17 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         keeps_locks: bool,
     ) -> Result<StyleRuns, ChangeRefusal>;
 
-    /// The formula in cell `at` that says what `text` says in `written_at`.
-    ///
-    /// # Errors
-    ///
     /// What is wrong with a formula that can't be read, as a sentence.
+    fn formula_fault(&self, text: &str) -> Option<String>;
+
+    /// The formula in cell `at` that says what `text` says in `written_at`.
     fn formula_at<'t>(
         &self,
         sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, String>;
+    ) -> Cow<'t, str>;
 
     /// Asked once for all changes, because together they can need more room than
     /// there is.
@@ -448,7 +494,11 @@ pub trait EditableWorkbook: EditedWorkbook {
     /// # Errors
     ///
     /// Why none of these was made. Those of earlier calls stay.
-    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal>;
+    fn make(&mut self, changes: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal>;
+
+    /// Keeps for the undo which cells the changes so far have closed, because they moved what
+    /// a lock reads.
+    fn note_closed_by_own_move(&mut self, cells: &[SheetArea]);
 
     /// Keeps all changes with one new revision, and as one entry of the undo list if they
     /// go there.
@@ -468,14 +518,31 @@ pub trait EditableWorkbook: EditedWorkbook {
 
 /// A workbook in which edits are taken back.
 pub trait UndoableWorkbook: EditableWorkbook {
+    /// The cells that these styles would unlock, or whose hidden formula they would show.
+    /// Asked only on a protected sheet.
+    fn less_protected_by(&self, sheet_id: &SheetId, styles: &StyleRuns) -> Vec<Area>;
     /// Empty when it's gone or on no cells.
     fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea>;
+
+    /// As [`crate::Objects::as_they_are`] says, with the parts so far in place.
+    fn objects_now(&self, keys: &[&ObjectKey]) -> ObjectChanges;
 
     /// As [`crate::undo_step::objects_that_hold`] says, with the parts so far in place.
     fn objects_that_hold(&self, theirs: &[ObjectKey], moved: &MoveChange) -> Vec<SheetArea>;
 
     /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
     fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
+
+    fn saved_tables(&self) -> SavedTables;
+
+    /// The formula with the new names, all at once. Without a cell, it's the formula of an
+    /// object.
+    fn with_new_names(
+        &self,
+        formula: &str,
+        cell: Option<(&SheetId, CellPos)>,
+        renamed: &[NewNames],
+    ) -> String;
 
     /// As [`crate::undo_step::merges_beside`] says.
     fn merges_beside(&self, moved: &MoveChange) -> Vec<ObjectKey>;
@@ -485,7 +552,7 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// # Errors
     ///
     /// Why nothing of it was made.
-    fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal>;
+    fn make_undo(&mut self, part: Compared<AllowedUndo>) -> Result<(), ChangeRefusal>;
 
     /// Names the columns of each table that came back by its header cells, in which somebody
     /// else can have written since. For the time after the last part: the cells of a table can

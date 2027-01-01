@@ -4,13 +4,13 @@
 import type { CapturedInverse, InversePart } from "./history-cells.js";
 import type { HistoryAction } from "./history.js";
 import { UnloadedCells, unloadedCellsIssue, type UnloadedIssue } from "./store/unloaded-cells.js";
-import type { Range } from "./types/coordinates.js";
+import { UnreadCells } from "./store/unread-cells.js";
 import type { DocumentOp } from "./types/document.js";
 import type { TransactionApplicationOptions } from "./types/transaction.js";
 
 export interface AppliedInverse {
   action: HistoryAction;
-  unread: Range[];
+  unread: UnreadCells;
 }
 
 export function disposeParts(parts: readonly InversePart[]): void {
@@ -61,7 +61,7 @@ export class TransactionInverses {
    */
   take(applied: readonly DocumentOp[]): AppliedInverse | null {
     const action: HistoryAction = [];
-    const unread: Range[] = [];
+    const unread = new UnreadCells();
     let left = applied.length;
     // The store of a host may return copies of the operations.
     const is_all_applied = this.steps.length === applied.length;
@@ -77,7 +77,7 @@ export class TransactionInverses {
       for (const part of inverse.parts) {
         action.push("kind" in part ? part : { kind: "patches", patches: [part] });
       }
-      if (inverse.kind === "incomplete") unread.push(...inverse.unread);
+      unread.addStep(inverse.parts, inverse.kind === "incomplete" ? inverse.unread : []);
     }
 
     if (left > 0) {
@@ -100,4 +100,6 @@ export class TransactionInverses {
 export interface InverseApplicationOptions extends TransactionApplicationOptions {
   /** Filled while the transaction applies. */
   readonly inverses?: TransactionInverses;
+  /** For a transaction that is a rollback. */
+  readonly unread?: UnreadCells;
 }

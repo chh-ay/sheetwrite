@@ -463,9 +463,18 @@ fn spelled_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<String>
     changed_names_from_xlsx(text, tables).or(singles)
 }
 
+/// Takes the `[]` off whole tables. Where a variable has the table's name, it stays: the name
+/// alone would mean the variable.
 fn bare_tables(tokens: &[Spanned<'_>]) -> Vec<Edit<'static>> {
+    let mut locals = None;
+    let mut is_variable = |index: usize| {
+        identifier(&tokens[index]).is_some_and(|name| {
+            is_local(locals.get_or_insert_with(|| bindings(tokens)), index, name)
+        })
+    };
+
     (0..tokens.len())
-        .filter_map(|index| bare_table_at(tokens, index))
+        .filter_map(|index| bare_table_at(tokens, index).filter(|_| !is_variable(index)))
         .map(|(start, end)| (start, end, ""))
         .collect()
 }
@@ -1344,6 +1353,15 @@ mod tests {
                 "=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(1)",
                 "=_xlfn.LAMBDA(_xlpm.a,_xlop.b,IF(_xlfn.ISOMITTED(_xlpm.b),_xlpm.a,_xlpm.a+_xlpm.b))(1)",
             ),
+            // These names differ, though `=` calls their texts equal.
+            (
+                "=LET(Maße,1,MASSE+Maße)",
+                "=_xlfn.LET(_xlpm.Maße,1,MASSE+_xlpm.Maße)",
+            ),
+            (
+                "=LAMBDA(a,[e\u{301}],e\u{301}+a)",
+                "=_xlfn.LAMBDA(_xlpm.a,_xlop.e\u{301},_xlpm.e\u{301}+_xlpm.a)",
+            ),
             (
                 "=SUM(A1)+FILTER(A1:A3,A1:A3>0)",
                 "=SUM(A1)+_xlfn._xlws.FILTER(A1:A3,A1:A3>0)",
@@ -1717,11 +1735,54 @@ mod tests {
         });
     }
 
-    /// Recorded in Excel 16.0.20625, which shows an `@` exactly where a formula typed without it
-    /// needs the array mark.
+    /// Pairs of a formula as typed and as Excel 16.0.20625 shows it from an old file: with an `@`
+    /// exactly where a formula typed without it needs the array mark.
+    fn assert_shown_as_recorded(recorded: &[(&str, &str)]) {
+        without_workbook(|shapes| {
+            for &(typed, shown) in recorded {
+                let tables = FormulaTables::default();
+                let read = changed_formula_from_legacy_xlsx(typed, &tables, shapes)
+                    .unwrap_or_else(|| typed.to_owned());
+                assert_eq!(read, shown, "{typed}");
+                assert_eq!(is_dynamic_array(typed, shapes), typed != shown, "{typed}");
+                assert!(!is_dynamic_array(shown, shapes), "{shown}");
+                assert_eq!(formula_to_xlsx(shown), formula_to_xlsx(typed), "{shown}");
+            }
+        });
+    }
+
+    #[test]
+    fn switch_takes_one_value_to_compare_and_sort_takes_its_index_whole() {
+        assert_shown_as_recorded(&[
+            ("=SUM(SWITCH(1,A1:A3,5,6))", "=SUM(SWITCH(1,@A1:A3,5,6))"),
+            (
+                "=SUMPRODUCT(SWITCH(1,A1:A3,5,6))",
+                "=SUMPRODUCT(SWITCH(1,@A1:A3,5,6))",
+            ),
+            (
+                "=SUM(SWITCH(1,9,5,A1:A3*1,7,6))",
+                "=SUM(SWITCH(1,9,5,@A1:A3*1,7,6))",
+            ),
+            ("=SUM(SWITCH(1,1,A1:A3,6))", "=SUM(SWITCH(1,1,A1:A3,6))"),
+            ("=SUM(SWITCH(1,2,5,A1:A3))", "=SUM(SWITCH(1,2,5,A1:A3))"),
+            (
+                "=SUM(SWITCH(1,{1,2},\"a\",\"e\"))",
+                "=SUM(SWITCH(1,{1,2},\"a\",\"e\"))",
+            ),
+            (
+                "=SUM(SORT(A1:B4,C1:C2*1,1,FALSE))",
+                "=SUM(SORT(A1:B4,C1:C2*1,1,FALSE))",
+            ),
+            (
+                "=SUM(SORT(A1:B4,1,C1:C3*1,FALSE))",
+                "=SUM(SORT(A1:B4,1,C1:C3*1,FALSE))",
+            ),
+        ]);
+    }
+
     #[test]
     fn a_formula_needs_the_mark_where_excel_shows_an_intersection() {
-        let recorded = [
+        assert_shown_as_recorded(&[
             ("=OFFSET(A1,{1,2},0)", "=OFFSET(A1,@{1,2},0)"),
             ("=CHOOSEROWS(A1:B4,A1:A2)", "=@CHOOSEROWS(A1:B4,@A1:A2)"),
             ("=N({1,2})", "=N(@{1,2})"),
@@ -1781,18 +1842,7 @@ mod tests {
                 "=REDUCE({0,10},A1:A6,LAMBDA(a,v,a+v))",
                 "=@REDUCE({0,10},A1:A6,LAMBDA(a,v,@a+@v))",
             ),
-        ];
-        without_workbook(|shapes| {
-            for (typed, shown) in recorded {
-                let tables = FormulaTables::default();
-                let read = changed_formula_from_legacy_xlsx(typed, &tables, shapes)
-                    .unwrap_or_else(|| typed.to_owned());
-                assert_eq!(read, shown, "{typed}");
-                assert_eq!(is_dynamic_array(typed, shapes), typed != shown, "{typed}");
-                assert!(!is_dynamic_array(shown, shapes), "{shown}");
-                assert_eq!(formula_to_xlsx(shown), formula_to_xlsx(typed), "{shown}");
-            }
-        });
+        ]);
     }
 
     #[test]

@@ -9,7 +9,6 @@ use sheetwrite_document::{AverageCondition, BlockCell, RangeEnd, TopCondition};
 use super::rules::{FormatRule, PointValue, ScalePoint, SharedStats, Test};
 use super::*;
 use crate::calc::CmpOp;
-use crate::convert::usize_from_u32;
 use crate::eval::{
     boolean_text, compare_operands, ordering_passes, text_from_value, CountedValues, FoundValues,
     SearchedText,
@@ -476,8 +475,10 @@ fn counted_values(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> R
             Shown::Number(number) => found.numbers.push(number),
             Shown::Logical(logical) => found.logicals.push(logical),
             Shown::Text(text) => found.add_text(text),
+            Shown::NotLoaded | Shown::Error(FormulaError::Loading | FormulaError::Busy) => {
+                is_loaded = false;
+            }
             Shown::Error(error) => found.add_error(error),
-            Shown::NotLoaded => is_loaded = false,
         }
     });
 

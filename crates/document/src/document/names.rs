@@ -1,7 +1,7 @@
 use sheetwrite_base::name_key;
 
 use super::Document;
-use crate::defined_name::{DefinedName, NameTarget, NameText};
+use crate::defined_name::{DefinedName, NameNotes, NameTarget, NameText};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ObjectChange, ObjectKey};
 use crate::object::DocumentObject;
@@ -24,13 +24,14 @@ impl Document {
     }
 
     /// The change that has the name stand for `target`, whether it is there already
-    /// or not. One that is there keeps its comment.
+    /// or not. Only a new one takes the notes.
     #[must_use]
     pub fn name_change(
         &self,
         scope: &ObjectScope,
         name: NameText,
         target: NameTarget,
+        NameNotes { comment, is_hidden }: NameNotes,
     ) -> ObjectChange {
         let defined = match self.own_name(scope, name.as_str()) {
             Some(own) => DefinedName {
@@ -42,8 +43,8 @@ impl Document {
                 id: self.free_name_id(scope, &name),
                 name,
                 target,
-                comment: None,
-                is_hidden: false,
+                comment,
+                is_hidden,
             },
         };
 

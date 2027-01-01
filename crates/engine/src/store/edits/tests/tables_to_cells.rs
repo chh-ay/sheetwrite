@@ -72,6 +72,30 @@ fn formulas_read_the_same_cells_without_the_table() {
     assert_eq!(shown(&store), after);
 }
 
+/// Also from another sheet, where no row is the one of the table.
+#[test]
+fn a_reference_to_its_row_comes_back_as_it_was_written() {
+    for formula in [
+        "=Sales[@[Units]]*2",
+        "=Sales[@Units]*2",
+        "=COUNTA(Sales[@[Item]:[Units]])",
+    ] {
+        for sheet in [0, 1] {
+            let mut store = store();
+            let other = store.add_sheet(5, 5);
+            store.set_sheet_name(other, "other", "Other");
+            put(&mut store, &[("table", TABLE)]);
+            store.set_formula(sheet, 1, 4, formula, 0);
+            store.recompute(sheet);
+
+            let undo = make(&mut store, TO_CELLS);
+            store.make_undo(&undo).unwrap();
+
+            assert_eq!(formula_text(&store, sheet, 1, 4), formula, "on {sheet}");
+        }
+    }
+}
+
 #[test]
 fn a_table_whose_filter_hides_rows_stays_a_table() {
     let mut store = store();
