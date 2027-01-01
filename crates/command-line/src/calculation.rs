@@ -12,10 +12,10 @@ use crate::sheet_size::{sizes_of_sheets, sizes_with_formats, SheetSize};
 use crate::uncalculable::check_formulas;
 use crate::workbook_file::{id_of_sheet, last_filled_by, FileSheet, SheetCell, WorkbookFile};
 
-/// How far the clock is moved to find results that follow it: days back to files of the nineties,
-/// and forward. Each step also draws new random numbers.
 const CLOCK_FUNCTIONS: [&str; 5] = ["NOW", "TODAY", "RAND", "RANDBETWEEN", "RANDARRAY"];
 
+/// How far the clock is moved to find results that follow it: days back to files of the nineties,
+/// and forward. Each step also draws new random numbers.
 const CLOCK_STEPS_IN_DAYS: [f64; 8] = [0.37, 1.5, -1.0, 40.0, -400.0, -3_000.0, -10_000.0, 4_000.0];
 
 /// Style 0 is the default; styles don't change a result.
@@ -217,8 +217,9 @@ impl<'a> Calculation<'a> {
             let is_doubtful = reach.doubtful.contains(&place);
             let is_reached = reach.edits.contains(&place);
             let follows_clock = reach.clock.contains(&place);
-            // The clock explains the other differences.
-            if !follows_clock || is_doubtful {
+            // The clock explains the other differences, also where only `INDIRECT` leads to it.
+            let has_moved = formula.kind == ResultKind::ChangesByItself;
+            if !(follows_clock || has_moved) || is_doubtful {
                 formula.doubtful_before = was.from_file.take();
             }
 
