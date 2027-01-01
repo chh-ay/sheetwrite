@@ -19,7 +19,7 @@ use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::{ObjectScope, SheetId};
 use crate::merge::MergeArea;
-use crate::object::change::ObjectKey;
+use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
@@ -334,16 +334,19 @@ type MergesComingBack = BTreeMap<ObjectKey, (usize, Vec<SheetArea>)>;
 fn add_merges(merges: &mut MergesComingBack, part: &EditPart, moves_before: usize) {
     for (changes, moves_before) in part.around_move().into_iter().zip(moves_before..) {
         for own in changes.iter().filter_map(InPlaceChange::as_objects) {
-            let objects = own.objects_before();
-            let is_merge = |key: &ObjectKey| key.object_type == ObjectType::Merge;
-            for (key, object) in objects.iter().filter(|(key, _)| is_merge(key)) {
-                if let Some(merge) = object {
-                    let cells = cells_of_object(key, merge);
-                    merges.insert(key.clone(), (moves_before, cells));
-                } else {
-                    merges.remove(key);
-                }
-            }
+            add_merges_of(merges, &own.objects_before(), moves_before);
+        }
+    }
+}
+
+fn add_merges_of(merges: &mut MergesComingBack, objects: &ObjectChanges, moves_before: usize) {
+    let changed = objects.iter();
+    for (key, object) in changed.filter(|(key, _)| key.object_type == ObjectType::Merge) {
+        if let Some(merge) = object {
+            let cells = cells_of_object(key, merge);
+            merges.insert(key.clone(), (moves_before, cells));
+        } else {
+            merges.remove(key);
         }
     }
 }
