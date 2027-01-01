@@ -90,6 +90,16 @@ test("a drag selects an area, and first enters what was typed elsewhere", async 
   expect(await selected(page)).toEqual(["C4:E6", "E6"]);
 });
 
+test("Control adds an area, but on a Mac it's the right click", async ({ page }) => {
+  await openStory(page);
+  await drag(page, placeOf("D5"), placeOf("D6"));
+  await page.keyboard.down("Control");
+  await drag(page, placeOf("D6"), placeOf("D7"));
+  await page.keyboard.up("Control");
+  const isMac = await page.evaluate(() => navigator.platform.startsWith("Mac"));
+  expect(await selected(page)).toEqual(isMac ? ["D5:D6", "D5"] : ["D5:D6,D6:D7", "D6"]);
+});
+
 test("Shift and a press extend from the cell where somebody has typed", async ({ page }) => {
   await openStory(page);
   await pressCell(page, "B8");
@@ -494,6 +504,20 @@ for (const isPressedElsewhere of [false, true]) {
     expect(await cellText(page, "E9")).toBe("804");
   });
 }
+
+test("the button of a refused text chooses its cell anew, also among several", async ({ page }) => {
+  await openStory(page);
+  await drag(page, placeOf("D5"), placeOf("E7"));
+  await page.keyboard.type("lost");
+  await insertAbove(page);
+  await page.keyboard.press("Enter");
+  await nextFrame(page);
+  const [, active] = await selected(page);
+  await page.getByRole("button", { name: "Enter in the selected cell" }).click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, active)).toBe("lost");
+  await expect(page.locator(first).getByRole("status").locator("p")).toHaveCount(0);
+});
 
 test("a refused formula ends a drag that began while it waited", async ({ page }) => {
   await openStory(page);

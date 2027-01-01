@@ -14,6 +14,8 @@ interface Press {
   move(cell: Cell): void;
 }
 
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
 /** `null` if the press isn't for it. */
 type PressKind = (spot: PressedWithKeys, editor: Editor) => Press | null;
 
@@ -69,7 +71,8 @@ export class Pointer {
 
   press(event: PointerEvent): void {
     // The text field and the notices lie over the cells and take their own presses.
-    if (!(event.target instanceof HTMLCanvasElement) || event.button !== 0 || this.#press) return;
+    const isRightClick = event.button !== 0 || (IS_MAC && event.ctrlKey);
+    if (!(event.target instanceof HTMLCanvasElement) || isRightClick || this.#press) return;
     this.#last = this.#pointOf(event);
     const spot = this.#viewport.spotAt(this.#last);
     if (!spot) return;

@@ -164,49 +164,56 @@ function walk(
   along: "rows" | "columns",
   direction: 1 | -1,
 ): Selection {
-  const areas = selection.areas.map((area) => withWholeLines(area, sheet));
-  const firstWith = (...cells: Cell[]): number =>
-    areas.findIndex((area) => cells.every((cell) => contains(area, cell)));
+  const areas = selection.areas.map((area): Area => ({
+    ...withWholeLines(area, sheet),
+    whole: null,
+  }));
+  const ownCells = (index: number): Area[] =>
+    areas
+      .slice(0, index)
+      .reduce((left, earlier) => left.flatMap((part) => without(part, earlier)), [areas[index]!]);
 
-  let { activeCell } = selection;
-  let activeArea = firstWith(activeCell);
-  do {
-    const area = areas[activeArea]!;
-    const next = placeIn(area, activeCell, along) + direction;
-    if (next >= 0 && next < cellCount(area)) {
-      activeCell = cellAt(area, next, along);
-      continue;
-    }
-    // An area that lies in an earlier one has no cell of its own.
-    do activeArea = (activeArea + direction + areas.length) % areas.length;
-    while (firstWith(areas[activeArea]!.first, areas[activeArea]!.last) < activeArea);
-    const other = areas[activeArea]!;
-    activeCell = cellAt(other, direction === 1 ? 0 : cellCount(other) - 1, along);
-  } while (firstWith(activeCell) !== activeArea);
+  let activeArea = areas.findIndex((area) => contains(area, selection.activeCell));
+  let activeCell = nextIn(ownCells(activeArea), selection.activeCell, along, direction);
+  // The first area has all its cells to itself, so this ends there at the latest.
+  while (!activeCell) {
+    activeArea = (activeArea + direction + areas.length) % areas.length;
+    activeCell = nextIn(ownCells(activeArea), null, along, direction);
+  }
 
   const corner = activeArea === selection.activeArea ? selection.corner : areas[activeArea]!.last;
   return { ...selection, activeArea, activeCell, corner };
 }
 
-function placeIn({ first, last }: Area, cell: Cell, along: "rows" | "columns"): number {
-  const down = cell.row - first.row;
-  const right = cell.column - first.column;
-  return along === "rows"
-    ? down * (last.column - first.column + 1) + right
-    : right * (last.row - first.row + 1) + down;
-}
+/** The cell after `cell`, or the first one of all; `null` when there is none left. */
+function nextIn(
+  parts: readonly Area[],
+  cell: Cell | null,
+  along: "rows" | "columns",
+  direction: 1 | -1,
+): Cell | null {
+  // Turned so that it always goes forward through `line`, and then to the next one.
+  const turned = ({ row, column }: Cell): { line: number; place: number } =>
+    along === "rows"
+      ? { line: row * direction, place: column * direction }
+      : { line: column * direction, place: row * direction };
+  const after = cell && turned(cell);
 
-function cellAt({ first, last }: Area, place: number, along: "rows" | "columns"): Cell {
-  const length = along === "rows" ? last.column - first.column + 1 : last.row - first.row + 1;
-  const line = Math.floor(place / length);
-  const offset = place % length;
-  return along === "rows"
-    ? { row: first.row + line, column: first.column + offset }
-    : { row: first.row + offset, column: first.column + line };
-}
+  const nexts = parts.flatMap(({ first, last }) => {
+    const [from, to] =
+      direction === 1 ? [turned(first), turned(last)] : [turned(last), turned(first)];
+    if (!after || after.line < from.line) return [from];
+    if (after.line > to.line) return [];
+    if (after.place < to.place) {
+      return [{ line: after.line, place: Math.max(after.place + 1, from.place) }];
+    }
+    return after.line < to.line ? [{ line: after.line + 1, place: from.place }] : [];
+  });
+  const [next] = nexts.toSorted((one, other) => one.line - other.line || one.place - other.place);
+  if (!next) return null;
 
-function cellCount({ first, last }: Area): number {
-  return (last.row - first.row + 1) * (last.column - first.column + 1);
+  const [line, place] = [next.line * direction, next.place * direction];
+  return along === "rows" ? { row: line, column: place } : { row: place, column: line };
 }
 
 export function contains({ first, last }: Area, { row, column }: Cell): boolean {
