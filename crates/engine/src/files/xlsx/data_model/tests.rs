@@ -163,8 +163,8 @@ fn a_table_whose_rows_are_damaged_is_lost_by_name() {
 
     let reader = ModelReader::open(part, &Limits::default()).unwrap();
     let old = OldModel::read(reader).unwrap();
-    let planned = plan_model(Vec::new(), "[]", ModelRows::default(), Some(old), &[]);
-    let planned = planned.unwrap().unwrap().unwrap();
+    let answer = plan_model(Vec::new(), "[]", ModelRows::default(), Some(old), &[]);
+    let planned = answer.unwrap().unwrap().unwrap();
     let losses = messages(planned.losses.as_slice());
     assert_eq!(losses.len(), 1);
     assert!(losses[0].ends_with("whose rows are damaged."), "{losses:?}");
