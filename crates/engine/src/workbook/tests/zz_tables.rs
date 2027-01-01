@@ -56,6 +56,21 @@ fn put(workbook: &mut Workbook, change: &str) {
     assert!(!answer.contains("\"code\""), "{change}: {answer}");
 }
 
+/// Each new column gets a number that no other one had, so a second try has another one.
+fn without_column_numbers(objects: &str) -> String {
+    let mut out = objects.to_owned();
+    for (start, instead) in [(r#","lastRemovedNumber":"#, ""), (r#""column-"#, r#""column"#)] {
+        let mut pieces = out.split(start);
+        let mut clean = pieces.next().unwrap().to_owned();
+        for piece in pieces {
+            clean.push_str(instead);
+            clean.push_str(piece.trim_start_matches(|own: char| own.is_ascii_digit()));
+        }
+        out = clean;
+    }
+    out
+}
+
 fn state(workbook: &Workbook) -> String {
     let store = workbook.store();
     let mut out = String::new();
@@ -70,6 +85,7 @@ fn state(workbook: &Workbook) -> String {
         }
     }
     let objects = to_json(&document_as_changes(store.document()));
+    let objects = without_column_numbers(&objects);
     let _ = write!(out, "{}", objects.replace("},{\"type\"", "},\n{\"type\""));
     out
 }
