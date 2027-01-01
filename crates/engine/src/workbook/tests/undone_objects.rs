@@ -1,7 +1,7 @@
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, DocumentObject, EditStatus, ObjectChanges, ObjectScope,
-    ObjectType, ProblemCode, SheetId, TableColumns, UndoOptions,
+    from_json, Change, DocumentChanges, DocumentObject, EditStatus, MoveChange, ObjectChanges,
+    ObjectScope, ObjectType, ProblemCode, SheetId, TableColumns, UndoOptions,
 };
 
 use super::undo::protect_sheet;
@@ -729,6 +729,47 @@ fn redos_beside_others_read_the_same_columns() {
 
         assert_eq!(but_for_ids(seen(&workbook)), edited, "{edits:?}");
     }
+}
+
+/// Formulas name it by its id, so the redo must not write the table with another one.
+#[test]
+fn a_redo_keeps_the_column_that_somebody_has_inserted_into_the_table() {
+    let insert = r#"{"action":"insertCells","target":"Data!B:B"}"#.to_owned();
+    let rename = change_of_table(r#"{"name":"Orders"}"#);
+    for (edit, count) in [(insert, 5), (delete("B:B"), 3), (rename, 4)] {
+        for (their_column, place) in [(1, 1_usize), (2, 2)] {
+            let mut workbook = with_readers_of_sales();
+            make(&mut workbook, &edit);
+            workbook.undo(&UndoOptions::default());
+            let line = Lines::new(Axis::Column, their_column, 1).unwrap();
+            let theirs = Change::Move(MoveChange::Shift {
+                sheet: SheetId::new("s1").unwrap(),
+                shift: Shift::Lines(LineShift::Insert(line)),
+            });
+            workbook.make_confirmed(vec![theirs]).unwrap();
+            let added = column_ids(&workbook)[place].clone();
+
+            let redone = workbook.redo(&UndoOptions::default());
+
+            let message = format!("{edit} beside a column at {their_column}: {redone:?}");
+            assert_eq!(redone.status, EditStatus::Changed, "{message}");
+            let ids = column_ids(&workbook);
+            assert!(ids.contains(&added), "{message}\n{ids:?} without {added:?}");
+            assert_eq!(ids.len(), count, "{message}");
+        }
+    }
+}
+
+fn change_of_table(fields: &str) -> String {
+    format!(
+        r#"{{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{fields}}}"#
+    )
+}
+
+fn column_ids(workbook: &Workbook) -> Vec<String> {
+    let (_, _, tables) = seen(workbook);
+    let columns = tables.iter().flat_map(|(_, columns)| columns.as_slice());
+    columns.map(|column| format!("{:?}", column.id)).collect()
 }
 
 /// Cells and texts as they are, and each table with its area and the names of its columns. An
