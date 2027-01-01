@@ -66,14 +66,9 @@ export class UnreadCells {
   }
 }
 
+/** An added sheet has no unread cells, and nothing follows on a removed one. */
 function movesCells(operation: DocumentOp): boolean {
-  return (
-    isAxisEdit(operation) ||
-    operation.op === "moveCells" ||
-    operation.op === "permuteRows" ||
-    operation.op === "addSheet" ||
-    operation.op === "removeSheet"
-  );
+  return isAxisEdit(operation) || operation.op === "moveCells" || operation.op === "permuteRows";
 }
 
 export function disposeParts(parts: readonly InversePart[]): void {

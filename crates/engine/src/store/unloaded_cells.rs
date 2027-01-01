@@ -3,6 +3,9 @@ use crate::graph::DirtyRect;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{cell_key, AbsCellKey, KIND_EMPTY};
 
+#[cfg(test)]
+mod tests;
+
 impl CellStore {
     pub fn read_spans(
         &self,
