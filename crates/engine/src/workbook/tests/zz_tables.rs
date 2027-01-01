@@ -1,0 +1,535 @@
+//! Probe of a reader, not for the repository: random edits around tables.
+use std::fmt::Write as _;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+use sheetwrite_document::{apply_edits, check_edits, document_as_changes, to_json};
+
+use super::*;
+use crate::store::edits::changes_in_steps::WholeEdit;
+
+fn changes_of(undo: &sheetwrite_document::Undo) -> Vec<Change> {
+    undo.parts().iter().flat_map(|own| own.part.clone().into_changes()).collect()
+}
+use crate::tests::support::shown as value;
+
+const COLUMNS: usize = 9;
+const ROWS: usize = 22;
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, count: usize) -> usize {
+        (self.next() >> 11) as usize % count
+    }
+    fn pick<'a, T: ?Sized>(&mut self, from: &[&'a T]) -> &'a T {
+        from[self.below(from.len())]
+    }
+    fn one_in(&mut self, count: usize) -> bool {
+        self.below(count) == 0
+    }
+}
+
+fn start(objects: &[String]) -> Workbook {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(COLUMNS, ROWS);
+    store.set_sheet_name(sheet, "s1", "Data");
+    let mut workbook = workbook_of(store);
+    write(&mut workbook, "Data!A3:C7", r#"[["Item","Units","Price"],["a",2,10],["b",3,20],["a",5,30],["c",7,40]]"#);
+    write(&mut workbook, "Data!A13:B15", r#"[["Low","High"],[1,2],[3,4]]"#);
+    write(&mut workbook, "Data!E2:E4", "[[11],[12],[13]]");
+    put(&mut workbook, r#"{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A3:C7","columns":[{"id":"a","name":"Item"},{"id":"b","name":"Units"},{"id":"c","name":"Price"}]}}"#);
+    write(&mut workbook, "Data!H1:H4", r#"[[{"formula":"=SUM(Sales[Units])"}],[{"formula":"=COUNTA(Sales)"}],[{"formula":"=SUM(B4:B7)"}],[{"formula":"=SUM(Sales[[Units]:[Price]])"}]]"#);
+    for object in objects {
+        put(&mut workbook, object);
+    }
+    workbook
+}
+
+fn put(workbook: &mut Workbook, change: &str) {
+    let answer = workbook.store.change_objects(&format!("[{change}]"));
+    assert!(!answer.contains("\"code\""), "{change}: {answer}");
+}
+
+/// Each new column gets a number that no other one had, so a second try has another one.
+fn without_column_numbers(objects: &str) -> String {
+    let mut out = objects.to_owned();
+    // The text is inside another JSON text, so its quotes have a backslash.
+    for (start, instead) in [(r#",\"lastRemovedNumber\":"#, ""), (r#"\"column-"#, r#"\"column"#)] {
+        let mut pieces = out.split(start);
+        let mut clean = pieces.next().unwrap().to_owned();
+        for piece in pieces {
+            clean.push_str(instead);
+            clean.push_str(piece.trim_start_matches(|own: char| own.is_ascii_digit()));
+        }
+        out = clean;
+    }
+    out
+}
+
+fn state(workbook: &Workbook) -> String {
+    let store = workbook.store();
+    let mut out = String::new();
+    for row in 0..ROWS {
+        for column in 0..COLUMNS {
+            let formula = formula_text(store, 0, row, column);
+            let shown = value(store, 0, row, column);
+            let style = store.get_cell(0, row, column).style();
+            if !formula.is_empty() || !shown.is_empty() || style != 0 {
+                let _ = writeln!(out, "R{}C{} {formula} -> {shown} s{style}", row + 1, column + 1);
+            }
+        }
+    }
+    let objects = to_json(&document_as_changes(store.document()));
+    let objects = without_column_numbers(&objects);
+    let _ = write!(out, "{}", objects.replace("},{\"type\"", "},\n{\"type\""));
+    out
+}
+
+/// The lines that only one of them has.
+fn difference(one: &str, other: &str) -> String {
+    let mut out = String::new();
+    for line in one.lines().filter(|line| !other.lines().any(|own| own == *line)) {
+        let _ = writeln!(out, "  - {line}");
+    }
+    for line in other.lines().filter(|line| !one.lines().any(|own| own == *line)) {
+        let _ = writeln!(out, "  + {line}");
+    }
+    out
+}
+
+fn area(random: &mut Random, rows: (usize, usize), columns: (usize, usize)) -> String {
+    let top = rows.0 + random.below(rows.1 - rows.0 + 1);
+    let left = columns.0 + random.below(columns.1 - columns.0 + 1);
+    let bottom = (top + random.below(6)).min(ROWS);
+    let right = (left + random.below(3)).min(COLUMNS);
+    let letter = |column: usize| char::from(b'A' + (column - 1) as u8);
+    format!("Data!{}{top}:{}{bottom}", letter(left), letter(right))
+}
+
+fn table_edit(random: &mut Random) -> String {
+    let name = random.pick(&["Sales", "Sales", "Sales", "Table1", "Low"]);
+    match random.below(9) {
+        0 | 1 => {
+            let target = if random.one_in(2) { "Data!A13:B15".to_owned() } else { area(random, (1, 18), (1, 6)) };
+            let header = random.one_in(2);
+            let named = if random.one_in(2) { r#","name":"Low""# } else { "" };
+            format!(r#"{{"action":"createTable","target":"{target}","hasHeaderRow":{header}{named}}}"#)
+        }
+        2 | 3 | 4 => {
+            let target = random.pick(&["A3:C9", "A3:B7", "B3:C7", "A3:D7", "A3:C5", "A3:C6", "A3:C10", "A2:C7", "A4:D8", "B3:E9", "A13:B17", "A13:C15", "A3:A7"]);
+            format!(r#"{{"action":"resizeTable","name":"{name}","target":"Data!{target}"}}"#)
+        }
+        5 | 6 | 7 => {
+            let rows = random.pick(&[r#""totals":true"#, r#""totals":false"#, r#""header":false"#, r#""header":true"#, r#""header":false,"totals":true"#, r#""header":true,"totals":false"#, r#""header":true,"totals":true"#]);
+            format!(r#"{{"action":"setTableRows","name":"{name}",{rows}}}"#)
+        }
+        _ => format!(r#"{{"action":"tableToCells","name":"{name}"}}"#),
+    }
+}
+
+fn other_edit(random: &mut Random) -> String {
+    match random.below(14) {
+        0 | 1 => {
+            let cell = random.pick(&["A3", "B3", "C3", "D3", "A2", "A13", "B13", "B8", "A8"]);
+            let text = random.pick(&[r#""Units""#, r#""Count""#, "2024", "null", r#""item""#, r#"{"formula":"=1+1"}"#, r#""a b""#, "true"]);
+            format!(r#"{{"action":"writeCells","target":"Data!{cell}","values":{text}}}"#)
+        }
+        2 | 3 => {
+            let cell = random.pick(&["D4", "D5", "F2", "F9", "C5", "B9", "G1", "A10"]);
+            let formula = random.pick(&["=SUM(Sales[Units])", "=Sales[@Units]*2", "=COUNTA(Sales[#Headers])", "=SUM(Sales[#Totals])", "=SUM(Low)", "=B4+1", "=SUM(A3:C8)", "=SUBTOTAL(109,Sales[Price])", "=SUM(Table1[Column1])"]);
+            format!(r#"{{"action":"writeCells","target":"Data!{cell}","values":{{"formula":"{formula}"}}}}"#)
+        }
+        4 => format!(r#"{{"action":"writeCells","target":"{}","values":7}}"#, area(random, (1, 16), (1, 6))),
+        5 => format!(r#"{{"action":"clearCells","target":"{}"}}"#, area(random, (1, 16), (1, 6))),
+        6 => format!(r#"{{"action":"insertCells","target":"Data!{0}:{0}"}}"#, 1 + random.below(15)),
+        7 => {
+            let first = 1 + random.below(15);
+            format!(r#"{{"action":"deleteCells","target":"Data!{first}:{}"}}"#, first + random.below(3))
+        }
+        8 => format!(r#"{{"action":"{}","target":"Data!{1}:{1}"}}"#, random.pick(&["insertCells", "deleteCells"]), random.pick(&["A", "B", "C", "D"])),
+        9 => format!(r#"{{"action":"insertCells","target":"{}","shift":"{}"}}"#, area(random, (1, 15), (1, 6)), random.pick(&["down", "right"])),
+        10 => format!(r#"{{"action":"deleteCells","target":"{}","shift":"{}"}}"#, area(random, (1, 15), (1, 6)), random.pick(&["up", "left"])),
+        11 => format!(r#"{{"action":"moveCells","source":"{}","startCell":"Data!{}"}}"#, random.pick(&["Data!A3:C7", "Data!A3:C3", "Data!B4:B5", "Data!E2:E4", "Data!A13:B15", "Data!B3"]), random.pick(&["A3", "D3", "A9", "E10", "B3", "C1"])),
+        12 => format!(r#"{{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{{"name":"{}"}}}}"#, random.pick(&["Orders", "Sales", "sales", "Low"])),
+        _ => format!(r#"{{"action":"mergeCells","target":"{}"}}"#, area(random, (1, 16), (1, 6))),
+    }
+}
+
+/// Values in F to H, which no table action moves.
+fn edit_elsewhere(random: &mut Random) -> String {
+    let cell = random.pick(&["G5", "G6", "G15", "I2", "I8"]);
+    let content = random.pick(&["41", r#""theirs""#, r#"{"formula":"=1+2"}"#]);
+    format!(r#"{{"action":"writeCells","target":"Data!{cell}","values":{content}}}"#)
+}
+
+/// Theirs, inside the table: no comparison with a workbook of their own then.
+fn edit_inside(random: &mut Random) -> String {
+    let cell = random.pick(&["B4", "B5", "A3", "B3", "C3", "A8", "B8", "D3", "A2", "A7"]);
+    let content = random.pick(&["41", r#""theirs""#, "null", r#""Units""#]);
+    format!(r#"{{"action":"writeCells","target":"Data!{cell}","values":{content}}}"#)
+}
+
+/// As [`Workbook::edit`], and what the others hear of it.
+fn edit(workbook: &mut Workbook, edits: &str, skips: bool) -> (EditResult, Option<Vec<Change>>) {
+    let list = edits_from_json(&format!("[{edits}]")).unwrap();
+    let options = EditOptions {
+        on_refused_cell: if skips { OnRefusedCell::Skip } else { OnRefusedCell::RejectBatch },
+        ..EditOptions::default()
+    };
+    let (said, none) = workbook.open(|ids| WholeEdit::New(ids), |own| check_edits(list.clone(), own, &options));
+    assert!(none.is_none());
+    let result = workbook.edit(list, &options);
+    assert_eq!(said.status, result.status, "check of {edits}: {:?} and {:?}", said.problems, result.problems);
+    for problem in &result.problems {
+        assert_ne!(problem.code, ProblemCode::InternalFault, "{edits}: {problem:?}");
+    }
+    (result, None)
+}
+
+/// Makes the edit in a workbook that is thrown away, to see what is sent.
+fn sent(mut copy: Workbook, edits: &str, skips: bool) -> (Workbook, Option<Vec<Change>>) {
+    let list = edits_from_json(&format!("[{edits}]")).unwrap();
+    let options = EditOptions {
+        on_refused_cell: if skips { OnRefusedCell::Skip } else { OnRefusedCell::RejectBatch },
+        ..EditOptions::default()
+    };
+    let (_, made) = copy.open(|ids| WholeEdit::New(ids), |own| apply_edits(list, own, &options));
+    let changes = made.map(|made| {
+        let redo = copy.store.make_undo(&made.changes.undo).unwrap().undo;
+        let mut all = changes_of(&redo);
+        all.extend(made.changes.added);
+        all
+    });
+    (copy, changes)
+}
+
+fn headers_are_names(workbook: &Workbook, context: &str) {
+    let store = workbook.store();
+    let whole = sheetwrite_base::Area::new(
+        crate::cell_area::cell_at(0, 0).unwrap(),
+        crate::cell_area::cell_at(ROWS as u32 - 1, COLUMNS as u32 - 1).unwrap(),
+    );
+    let on_sheet = ObjectScope::Sheet(SheetId::new("s1").unwrap());
+    for object in store.document().objects().meeting(&on_sheet, ObjectType::Table, &[whole]) {
+        let sheetwrite_document::DocumentObject::Table(table) = object else { continue };
+        assert!(table.fits_its_area(), "{context}: {table:?}");
+        if table.hides_header { continue }
+        for (at, column) in table.area.cells().zip(table.columns.as_slice()) {
+            let (row, place) = (at.row.index() as usize, at.col.index() as usize);
+            let cell = store.get_cell(0, row, place);
+            assert_eq!(cell.string().as_deref(), Some(column.name.as_str()), "{context}: header of {} in R{}C{}", table.name.as_str(), row + 1, place + 1);
+            assert_eq!(formula_text(store, 0, row, place), "", "{context}: a formula in a header");
+        }
+    }
+}
+
+const OBJECTS: &[&str] = &[
+    r#"{"type":"note","sheetId":"s1","put":{"id":"n1","cell":"B8","text":"below"}}"#,
+    r#"{"type":"note","sheetId":"s1","put":{"id":"n2","cell":"A3","text":"header"}}"#,
+    r#"{"type":"note","sheetId":"s1","put":{"id":"n3","cell":"B2","text":"above"}}"#,
+    r#"{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"A9:B9"}}"#,
+    r#"{"type":"merge","sheetId":"s1","put":{"id":"m2","area":"A2:C2"}}"#,
+    r#"{"type":"merge","sheetId":"s1","put":{"id":"m3","area":"C8:D8"}}"#,
+    r#"{"type":"link","sheetId":"s1","put":{"id":"l1","areas":["A8"],"target":{"web":"https://example.com/"}}}"#,
+    r#"{"type":"conditionalFormat","sheetId":"s1","put":{"id":"f1","areas":["B4:B9"],"priority":1,"condition":{"formula":"=SUM(Sales[Units])>B4"}}}"#,
+    r#"{"type":"validationRule","sheetId":"s1","put":{"id":"v1","areas":["B4:C8"],"alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=99"}}}}}"#,
+    r#"{"type":"name","put":{"id":"d1","name":"Total","target":{"formula":"=SUM(Sales[Units])"}}}"#,
+    r#"{"type":"name","put":{"id":"d2","name":"Block","target":{"cells":{"sheetId":"s1","area":"A3:C8"}}}}"#,
+    r#"{"type":"protectedRange","sheetId":"s1","put":{"id":"r1","areas":["B8"]}}"#,
+    r#"{"type":"protectedRange","sheetId":"s1","put":{"id":"r2","areas":["B3"]}}"#,
+    r#"{"type":"protectedRange","sheetId":"s1","put":{"id":"r3","areas":["C5:C6"]}}"#,
+    r#"{"type":"table","sheetId":"s1","put":{"id":"t2","name":"Below","area":"B10:D12","columns":[{"id":"a","name":"x"},{"id":"b","name":"y"},{"id":"c","name":"z"}],"hideHeader":true}}"#,
+];
+
+fn story(seed: u64, counts: &mut [usize; 6]) -> Vec<String> {
+    let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    for _ in 0..5 { random.next(); }
+    let mut objects: Vec<String> = Vec::new();
+    for object in OBJECTS {
+        if random.one_in(5) { objects.push((*object).to_owned()); }
+    }
+    // A merge can't be on the table below.
+    let has_below = objects.iter().any(|own| own.contains("\"t2\""));
+    objects.retain(|own| !(has_below && own.contains("\"m1\"")));
+
+    let mut mine = start(&objects);
+    let mut before_mine: Vec<(String, bool)> = Vec::new();
+    let context = |steps: &[(String, bool)], now: &str| format!("seed {seed}\n objects {objects:#?}\n steps {steps:#?}\n now {now}");
+    let undo = UndoOptions::default();
+    let mut found = Vec::new();
+
+    for _ in 0..1 + random.below(3) {
+        let edits = match random.below(6) {
+            0 => format!("{},{}", table_edit(&mut random), table_edit(&mut random)),
+            1 => format!("{},{}", other_edit(&mut random), table_edit(&mut random)),
+            2 | 3 => other_edit(&mut random),
+            _ => table_edit(&mut random),
+        };
+        let skips = random.one_in(3);
+        let now = context(&before_mine, &edits);
+        let before = state(&mine);
+        let (result, _) = edit(&mut mine, &edits, skips);
+        counts[0] += 1;
+        let after = state(&mine);
+        if result.status != EditStatus::Changed {
+            if before != after { found.push(format!("NOT CHANGED BUT {:?}\n{now}\n{}", result.status, difference(&before, &after))); }
+            continue;
+        }
+        counts[1] += 1;
+        headers_are_names(&mine, &now);
+
+        // Somebody else hears of it.
+        let rebuilt = |steps: &[(String, bool)]| {
+            let mut own = start(&objects);
+            for (step, skipped) in steps { edit(&mut own, step, *skipped); }
+            own
+        };
+        let (_, changes) = sent(rebuilt(&before_mine), &edits, skips);
+        let mut theirs = rebuilt(&before_mine);
+        match changes {
+            None => found.push(format!("NOTHING SENT\n{now}")),
+            Some(changes) => match theirs.make_confirmed(changes) {
+                Err(refusal) => found.push(format!("THE OTHERS REFUSE {refusal:?}\n{now}")),
+                Ok(_) => {
+                    let heard = state(&theirs);
+                    if heard != after { found.push(format!("OTHERS SEE SOMETHING ELSE\n{now}\n{}", difference(&after, &heard))); }
+                    theirs.store.recompute_all_sheets();
+                    let fresh = state(&theirs);
+                    if fresh != heard { found.push(format!("STALE RESULT\n{now}\n{}", difference(&heard, &fresh))); }
+                }
+            },
+        }
+
+        let undone = mine.undo(&undo);
+        let back = state(&mine);
+        if undone.status == EditStatus::Changed || undone.problems.iter().all(|own| !matches!(own.code, ProblemCode::Protected | ProblemCode::Locked)) {
+            if back != before { found.push(format!("UNDO {:?} {:?}\n{now}\n{}", undone.status, codes(&undone), difference(&before, &back))); }
+        }
+        if undone.status == EditStatus::Changed && back == before {
+            let redone = mine.redo(&undo);
+            let again = state(&mine);
+            if again != after { found.push(format!("REDO {:?} {:?}\n{now}\n{}", redone.status, codes(&redone), difference(&after, &again))); }
+        }
+
+        // The other person writes something before my undo.
+        let is_elsewhere = random.one_in(2);
+        let other = if is_elsewhere { edit_elsewhere(&mut random) } else { edit_inside(&mut random) };
+        let both = { let mut own = rebuilt(&before_mine); edit(&mut own, &edits, skips); own };
+        let (_, reply) = sent(both, &other, false);
+        if let Some(reply) = reply {
+            counts[2] += 1;
+            let mut own = rebuilt(&before_mine);
+            edit(&mut own, &edits, skips);
+            own.make_confirmed(reply).unwrap_or_else(|refusal| panic!("{refusal:?} for {other}\n{now}"));
+            let with_theirs = state(&own);
+            headers_are_names(&own, &format!("BEFORE MY UNDO, after {other}\n{now}"));
+            let undone = own.undo(&undo);
+            for problem in &undone.problems { assert_ne!(problem.code, ProblemCode::InternalFault, "{problem:?} {other}\n{now}"); }
+            headers_are_names(&own, &format!("undo after {other}\n{now}"));
+            let mut only_theirs = rebuilt(&before_mine);
+            let moves_all = ["\"Data!1:", ":{0}"].iter().any(|_| false) || edits.contains("insertCells") || edits.contains("deleteCells") || edits.contains("moveCells") || edits.contains("Data!F") || edits.contains("Data!G") || edits.contains(":G") || edits.contains(":H") || edits.contains(":I");
+            if is_elsewhere && !moves_all && undone.status == EditStatus::Changed {
+                counts[3] += 1;
+                edit(&mut only_theirs, &other, false);
+                let expected = state(&only_theirs);
+                let got = state(&own);
+                if got != expected { found.push(format!("UNDO BESIDE {other} {:?}\n{now}\n{}", codes(&undone), difference(&expected, &got))); }
+            }
+            if undone.status == EditStatus::Changed {
+                own.redo(&undo);
+                let again = state(&own);
+                if is_elsewhere && again != with_theirs { found.push(format!("REDO BESIDE {other}\n{now}\n{}", difference(&with_theirs, &again))); }
+                headers_are_names(&own, &format!("redo after {other}\n{now}"));
+            } else { counts[4] += 1; }
+        }
+        // Go on from the edit, made once.
+        before_mine.push((edits, skips));
+        mine = rebuilt(&before_mine);
+    }
+    found
+}
+
+/// My edit, then a larger change of somebody else (rows, columns, cells, tables), then my undo
+/// and redo, twice. Where nobody is told of a problem, a redo gives what was there before.
+#[test]
+fn zz_tables_beside_larger_changes() {
+    let number = |name: &str, or: u64| std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(or);
+    let (first, count) = (number("SEED", 1), number("STORIES", 300));
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut counts = [0_usize; 5];
+    let mut kinds: std::collections::BTreeMap<String, (usize, String)> = std::collections::BTreeMap::new();
+    for seed in first..first + count {
+        let mut found: Vec<(String, String)> = Vec::new();
+        let told = catch_unwind(AssertUnwindSafe(|| {
+            let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            for _ in 0..5 { random.next(); }
+            let mut objects: Vec<String> = OBJECTS.iter().filter(|_| random.one_in(6)).map(|own| (*own).to_owned()).collect();
+            let has_below = objects.iter().any(|own| own.contains("\"t2\""));
+            objects.retain(|own| !(has_below && own.contains("\"m1\"")));
+            let mine = if random.one_in(4) { format!("{},{}", other_edit(&mut random), table_edit(&mut random)) } else { table_edit(&mut random) };
+            let theirs = if random.one_in(3) { table_edit(&mut random) } else { other_edit(&mut random) };
+            let now = format!("seed {seed}\n objects {objects:#?}\n now {mine}\n theirs {theirs}");
+
+            let mut own = start(&objects);
+            if edit(&mut own, &mine, false).0.status != EditStatus::Changed { return; }
+            counts[0] += 1;
+            let both = { let mut copy = start(&objects); edit(&mut copy, &mine, false); copy };
+            let (_, Some(reply)) = sent(both, &theirs, false) else { return };
+            if own.make_confirmed(reply).is_err() { return; }
+            counts[1] += 1;
+            let options = UndoOptions::default();
+            let with_theirs = state(&own);
+            headers_are_names(&own, &format!("BEFORE MY UNDO\n{now}"));
+
+            let mut undone_states: Vec<String> = Vec::new();
+            for turn in ["first", "second"] {
+                let undone = own.undo(&options);
+                headers_are_names(&own, &format!("{turn} undo\n{now}"));
+                for problem in &undone.problems { assert_ne!(problem.code, ProblemCode::InternalFault, "{turn} undo {problem:?}\n{now}"); }
+                if undone.status != EditStatus::Changed || !undone.problems.is_empty() { counts[2] += 1; return; }
+                let after_undo = state(&own);
+                if let Some(before) = undone_states.last() {
+                    if *before != after_undo { found.push((format!("SECOND UNDO | {}", kind(&mine, &theirs)), format!("{now}\n{}", difference(before, &after_undo)))); }
+                }
+                undone_states.push(after_undo);
+
+                let redone = own.redo(&options);
+                headers_are_names(&own, &format!("{turn} redo\n{now}"));
+                for problem in &redone.problems { assert_ne!(problem.code, ProblemCode::InternalFault, "{turn} redo {problem:?}\n{now}"); }
+                if redone.status != EditStatus::Changed || !redone.problems.is_empty() { counts[3] += 1; return; }
+                counts[4] += 1;
+                let again = state(&own);
+                if again != with_theirs { found.push((format!("{turn} REDO | {}", kind(&mine, &theirs)), format!("{now}\n{}", difference(&with_theirs, &again)))); return; }
+            }
+        }));
+        if let Err(fault) = told {
+            let text = fault.downcast_ref::<String>().cloned().unwrap_or_default();
+            let start: String = text.lines().next().unwrap_or("").chars().filter(|own| !own.is_ascii_digit()).take(70).collect();
+            found.push((format!("PANIC | {start}"), format!("seed {seed}\n{text}")));
+        }
+        for (head, text) in found {
+            let entry = kinds.entry(head).or_insert_with(|| (0, String::new()));
+            entry.0 += 1;
+            if entry.1.is_empty() || text.len() < entry.1.len() { entry.1 = text; }
+        }
+    }
+    let _ = std::panic::take_hook();
+    println!("mine made {} beside theirs {} undo with a problem {} redo with a problem {} redone and compared {}", counts[0], counts[1], counts[2], counts[3], counts[4]);
+    for (head, (times, example)) in &kinds { println!("=== {times} x {head}\n{example}\n"); }
+}
+
+fn kind(mine: &str, theirs: &str) -> String {
+    let actions = |edits: &str| {
+        let names: Vec<_> = edits.split("\"action\":\"").skip(1).filter_map(|rest| rest.split('"').next().map(str::to_owned)).collect();
+        names.join("+")
+    };
+    format!("{} | {}", actions(mine), actions(theirs))
+}
+
+/// Hides a totals row after random edits, alone or with another edit. One line for each seed
+/// with all that comes of it, to compare two builds or two switches.
+#[test]
+fn zz_hidden_totals_fingerprints() {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+    let number = |name: &str, or: u64| std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(or);
+    let detail = number("DETAIL", 0);
+    let (first, count) = if detail > 0 { (detail, 1) } else { (number("SEED", 1), number("STORIES", 300)) };
+    let (mut hidden, mut refused, mut panics) = (0, 0, 0);
+    std::panic::set_hook(Box::new(|_| {}));
+    for seed in first..first + count {
+        let told = catch_unwind(AssertUnwindSafe(|| {
+            let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            for _ in 0..5 { random.next(); }
+            let mut objects: Vec<String> = OBJECTS.iter().filter(|_| random.one_in(4)).map(|own| (*own).to_owned()).collect();
+            let has_below = objects.iter().any(|own| own.contains("\"t2\""));
+            objects.retain(|own| !(has_below && own.contains("\"m1\"")));
+            let mut mine = start(&objects);
+            let shown = r#"{"action":"setTableRows","name":"Sales","totals":true}"#;
+            let mut steps = vec![shown.to_owned()];
+            for _ in 0..random.below(4) {
+                steps.push(if random.one_in(3) { table_edit(&mut random) } else { other_edit(&mut random) });
+            }
+            let total = random.pick(&["=SUM(Sales[Units])", "=Sales[[#Totals],[Units]]+1", "=B4*2", "=SUM(B3:B8)", "=C8"]);
+            let cell = random.pick(&["A8", "B8", "C8", "D8", "G1"]);
+            steps.push(format!(r#"{{"action":"writeCells","target":"Data!{cell}","values":{{"formula":"{total}"}}}}"#));
+            if random.one_in(2) { steps.push(shown.to_owned()); }
+            for step in &steps { edit(&mut mine, step, false); }
+
+            if random.one_in(3) {
+                let locked = random.pick(&["A8:C8", "B8", "A9:C9", "B9", "D8", "A7:C7", "A8:C12", "A1:I2"]);
+                put(&mut mine, &format!(r#"{{"type":"protectedRange","sheetId":"s1","put":{{"id":"r4","areas":["{locked}"]}}}}"#));
+            }
+
+            let hide = random.pick(&[r#"{"action":"setTableRows","name":"Sales","totals":false}"#, r#"{"action":"setTableRows","name":"Sales","totals":false,"header":false}"#]);
+            let edits = match random.below(4) {
+                0 => format!("{hide},{}", table_edit(&mut random)),
+                1 => format!("{},{hide}", other_edit(&mut random)),
+                _ => hide.to_owned(),
+            };
+            let before = state(&mine);
+            let (result, _) = edit(&mut mine, &edits, random.one_in(4));
+            let problems: Vec<_> = result.problems.iter().map(|own| format!("{own:?}")).collect();
+            let after = state(&mine);
+            let undone = mine.undo(&UndoOptions::default());
+            let back = state(&mine);
+            let redone = mine.redo(&UndoOptions::default());
+            let again = state(&mine);
+            (result.status == EditStatus::Changed, format!("{steps:#?}\n{edits}\n{:?} {problems:#?}\nBEFORE\n{before}\nAFTER\n{after}\nUNDO {:?} {:?}\n{back}\nREDO {:?} {:?}\n{again}", result.status, undone.status, codes(&undone), redone.status, codes(&redone)))
+        }));
+        let text = match told {
+            Ok((true, text)) => { hidden += 1; text }
+            Ok((false, text)) => { refused += 1; text }
+            Err(fault) => { panics += 1; fault.downcast_ref::<String>().cloned().unwrap_or_default() }
+        };
+        if detail > 0 { println!("{text}"); }
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        println!("SEED {seed} {:016x}", hasher.finish());
+    }
+    let _ = std::panic::take_hook();
+    println!("TOTAL changed {hidden} refused {refused} panics {panics}");
+}
+
+#[test]
+fn zz_table_stories() {
+    let number = |name: &str, or: u64| std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(or);
+    let (first, count) = (number("SEED", 1), number("STORIES", 300));
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut counts = [0; 6];
+    let mut kinds: std::collections::BTreeMap<String, (usize, String)> = std::collections::BTreeMap::new();
+    for seed in first..first + count {
+        let told = catch_unwind(AssertUnwindSafe(|| story(seed, &mut counts)));
+        let list = match told {
+            Ok(list) => list,
+            Err(fault) => {
+                let text = fault.downcast_ref::<String>().cloned().or_else(|| fault.downcast_ref::<&str>().map(|own| (*own).to_owned()));
+                vec![format!("PANIC\nseed {seed}\n{}", text.unwrap_or_default())]
+            }
+        };
+        for one in list {
+            let mut lines = one.lines();
+            let start: String = lines.next().unwrap().chars().take(60).collect();
+            // Known kinds must not hide the others: what was done, and what it was about.
+            let now = one.lines().find(|line| line.starts_with(" now ")).unwrap_or("");
+            let actions: Vec<_> = now.split("\"action\":\"").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+            let about = if start == "PANIC" {
+                one.lines().find_map(|line| line.split(": ").nth(1)).unwrap_or("").chars().filter(|own| !own.is_ascii_digit()).take(40).collect()
+            } else {
+                String::new()
+            };
+            let head = format!("{start} | {} | {about}", actions.join("+"));
+            let entry = kinds.entry(head).or_insert_with(|| (0, String::new()));
+            entry.0 += 1;
+            if entry.1.is_empty() || one.len() < entry.1.len() { entry.1 = one; }
+        }
+    }
+    let _ = std::panic::take_hook();
+    println!("edits {} made {} with somebody else {} compared {} undo refused {}", counts[0], counts[1], counts[2], counts[3], counts[4]);
+    for (head, (times, example)) in &kinds { println!("=== {times} x {head}\n{example}\n"); }
+}
