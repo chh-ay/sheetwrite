@@ -204,6 +204,21 @@ pub enum UndoList {
     LeftOut,
 }
 
+/// What the text of a lock tells about the cells that it reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LockReads {
+    /// Whether the references in the formula are all that it reads, and nothing else
+    /// in it depends on the cell it is in. `false` for a name, a table, several
+    /// sheets, another workbook, a formula that can't be read, and functions such
+    /// as `INDIRECT`, `OFFSET`, `ROW` and `COLUMN`. When in doubt, it is `false`:
+    /// a lock then closes all cells of its range. So answer from a list of the
+    /// functions that are safe, and a new one is `false` until someone adds it.
+    pub names_all: bool,
+    /// Whether the formula says the same for all cells of a row. `false` is right
+    /// for any formula, and slower.
+    pub is_same_across_row: bool,
+}
+
 /// What it takes to say which cells protected ranges close. It changes nothing.
 pub trait ProtectedWorkbook {
     /// Whether any range or sheet is protected. Nearly no workbook has one, so it's asked before
@@ -231,23 +246,13 @@ pub trait ProtectedWorkbook {
 
     fn formula_references(&self) -> &dyn FormulaReferences;
 
-    /// Whether the references in the formula are all that it reads, and nothing else
-    /// in it depends on the cell it is in. `false` for a name, a table, several
-    /// sheets, another workbook, a formula that can't be read, and functions such
-    /// as `INDIRECT`, `OFFSET`, `ROW` and `COLUMN`. When in doubt, it is `false`:
-    /// a lock then closes all cells of its range. So answer from a list of the
-    /// functions that are safe, and a new one is `false` until someone adds it.
-    fn names_all_it_reads(&self, formula: &Formula) -> bool;
-
-    /// Whether the formula says the same for all cells of a row. `false` is right
-    /// for any formula, and slower.
-    fn is_same_across_row(&self, formula: &Formula) -> bool;
+    fn lock_reads(&self, lock: &Formula) -> LockReads;
 
     /// The index of the first row or column behind the stored cells of every sheet. All cells
     /// from there on are blank. The length of the axis when there is no such line.
     ///
     /// One of these lines can speak for the others only about a formula that
-    /// [`Self::names_all_it_reads`]: `=ROW()>1000` doesn't, and it differs between blank rows.
+    /// [`LockReads::names_all`]: `=ROW()>1000` doesn't, and it differs between blank rows.
     fn first_blank_line(&self, axis: Axis) -> u32;
 
     /// What the formula of a lock, written for `written_at`, says about each cell

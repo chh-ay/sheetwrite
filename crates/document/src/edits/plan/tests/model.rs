@@ -19,8 +19,8 @@ use crate::edits::locks::opened_cells::Compared;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     BroughtStyles, CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook,
-    LockState, NoCells, NoOrder, NoTyping, ProtectedWorkbook, ReadTexts, RuleAnswer, RuleValue,
-    SeriesCells, TriedCell, TypedCells, UndoList,
+    LockReads, LockState, NoCells, NoOrder, NoTyping, ProtectedWorkbook, ReadTexts, RuleAnswer,
+    RuleValue, SeriesCells, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -405,29 +405,18 @@ impl ProtectedWorkbook for Model {
         &A1Text
     }
 
-    fn names_all_it_reads(&self, formula: &Formula) -> bool {
-        let text = formula.as_str();
-        let reads_nothing = self
-            .formula_references()
-            .references_from(formula, CellPos::A1)
-            .is_empty();
-
-        !reads_nothing
-            && !["[", "ROW(", "INDIRECT("]
-                .iter()
-                .any(|part| text.contains(part))
-    }
-
-    fn is_same_across_row(&self, formula: &Formula) -> bool {
-        let references = self
-            .formula_references()
-            .references_from(formula, CellPos::A1);
+    fn lock_reads(&self, lock: &Formula) -> LockReads {
+        let references = self.formula_references().references_from(lock, CellPos::A1);
+        let is_unknown = |part: &&str| lock.as_str().contains(*part);
         let is_fixed = |end: EndFromCell| end.distance().is_none();
 
-        self.knows_same_rows
-            && references
-                .iter()
-                .all(|one| one.columns.into_iter().all(is_fixed))
+        LockReads {
+            names_all: !references.is_empty() && !["[", "ROW(", "INDIRECT("].iter().any(is_unknown),
+            is_same_across_row: self.knows_same_rows
+                && references
+                    .iter()
+                    .all(|one| one.columns.into_iter().all(is_fixed)),
+        }
     }
 
     fn first_blank_line(&self, axis: Axis) -> u32 {
@@ -750,12 +739,8 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
         self.model.formula_references()
     }
 
-    fn names_all_it_reads(&self, formula: &Formula) -> bool {
-        self.model.names_all_it_reads(formula)
-    }
-
-    fn is_same_across_row(&self, formula: &Formula) -> bool {
-        self.model.is_same_across_row(formula)
+    fn lock_reads(&self, lock: &Formula) -> LockReads {
+        self.model.lock_reads(lock)
     }
 
     fn first_blank_line(&self, axis: Axis) -> u32 {
