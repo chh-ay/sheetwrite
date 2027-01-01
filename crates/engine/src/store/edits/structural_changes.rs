@@ -15,7 +15,7 @@ use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
     BlockError, BlockParts, BlockSize, CellBlockBuilder, CellChange, CellOffset, CellSource,
     ChangeRefusal, DocumentChanges, EditPart, InPlaceChange, MadeBy, MoveChange, MovePart,
-    NewFormula, NoRoom, ObjectChanges, ObjectKey, ScatteredCells, SheetId,
+    NewFormula, NoRoom, ObjectChanges, ScatteredCells, SheetId,
 };
 
 use crate::cell_area::{area_between, cell_at};
@@ -42,8 +42,6 @@ pub(super) struct MadeMove<'p> {
     pub(super) back: MovePart,
     /// What still has to be made behind the move.
     pub(super) left: Cow<'p, [InPlaceChange]>,
-    /// The objects that came together with it. Their cells come behind it.
-    pub(super) arrived: Vec<ObjectKey>,
 }
 
 /// A move back that brings back everything by itself.
@@ -80,17 +78,14 @@ impl CellStore {
                 let changed =
                     (!patches.is_empty()).then_some(InPlaceChange::FollowedObjects(patches));
                 let after_the_move = changed.into_iter().chain(left.iter().cloned());
-                let arrived = behind.objects.iter().filter(|(_, own)| own.is_some());
                 Ok(MadeMove {
                     back,
                     left: after_the_move.collect(),
-                    arrived: arrived.map(|(key, _)| key.clone()).collect(),
                 })
             }
             (made, left) => Ok(MadeMove {
                 back: made?,
                 left: Cow::Borrowed(left),
-                arrived: Vec::new(),
             }),
         }
     }

@@ -86,8 +86,7 @@ fn an_undo_after_a_redo_has_the_names_of_now() {
 #[test]
 fn a_table_is_pasted_over_another_one_again() {
     let mut workbook = start();
-    let gone =
-        r#"[{"type":"name","put":{"id":"n2","name":"Gone","target":{"formula":"=SUM(Other[Units])"}}}]"#;
+    let gone = r#"[{"type":"name","put":{"id":"n2","name":"Gone","target":{"formula":"=SUM(Other[Units])"}}}]"#;
     let answer = workbook.store.change_objects(gone);
     assert!(!answer.contains("\"code\""), "{answer}");
     write(&mut workbook, "Data!D4", r#"[[{"formula":"=Gone+1"}]]"#);
