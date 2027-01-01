@@ -1,3 +1,5 @@
+import type { Style } from "#workbook/types";
+
 /**
  * What an edit writes to one cell. A text that starts with `=` stays a text, and
  * `{ text }` is one that `parseTexts` leaves as it is.
@@ -43,6 +45,7 @@ export type Edit =
       readonly target: string;
       readonly parts?: readonly ("content" | "styles")[];
     }
+  | { readonly action: "setCellStyle"; readonly target: string; readonly style: Style }
   | {
       readonly action: "insertCells";
       readonly target: string;

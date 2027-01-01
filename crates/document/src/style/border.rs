@@ -72,6 +72,18 @@ impl Record for Border {
 
         object.close();
     }
+
+    #[cfg(test)]
+    fn typescript(types: &mut crate::record::TypeScript) -> String {
+        types.union("Border", |own| {
+            let style = LineStyle::typescript(own);
+            let color = Color::typescript(own);
+            vec![
+                format!("{{ readonly style: \"{}\" }}", Self::NONE_WORD),
+                format!("{{ readonly style: {style}; readonly color?: {color} }}"),
+            ]
+        })
+    }
 }
 
 choice! {

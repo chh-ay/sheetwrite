@@ -16,6 +16,185 @@ export interface UndoOptions {
   readonly expectedLocalRevision?: number;
 }
 
+export interface Style {
+  readonly numberFormat?: NumberFormat;
+  readonly font?: Font;
+  readonly fill?: Fill;
+  readonly borders?: Borders;
+  readonly alignment?: Alignment;
+  readonly protection?: CellProtection;
+}
+
+export type NumberFormat = { readonly builtIn: number } | { readonly code: string };
+
+export interface Font {
+  readonly name?: string;
+  readonly size?: number;
+  readonly color?: Color;
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+  readonly underline?: Underline;
+  readonly strikethrough?: boolean;
+  readonly position?: TextPosition;
+  readonly outline?: boolean;
+  readonly shadow?: boolean;
+  readonly condense?: boolean;
+  readonly extend?: boolean;
+  readonly themeFont?: ThemeFont;
+  readonly family?: FontFamily;
+  readonly characterSet?: number;
+}
+
+export type Color =
+  | `#${string}`
+  | { readonly automatic: true }
+  | { readonly indexed: number; readonly tint?: number }
+  | { readonly rgb: `#${string}`; readonly tint?: number }
+  | { readonly theme: ThemeColor; readonly tint?: number };
+
+export type ThemeColor =
+  | "background1"
+  | "text1"
+  | "background2"
+  | "text2"
+  | "accent1"
+  | "accent2"
+  | "accent3"
+  | "accent4"
+  | "accent5"
+  | "accent6"
+  | "hyperlink"
+  | "followedHyperlink";
+
+export type Underline = "none" | "single" | "double" | "singleAccounting" | "doubleAccounting";
+
+export type TextPosition = "baseline" | "superscript" | "subscript";
+
+export type ThemeFont = "none" | "headings" | "body";
+
+export type FontFamily = "notApplicable" | "roman" | "swiss" | "modern" | "script" | "decorative";
+
+export type Fill =
+  | { readonly none: true }
+  | { readonly solid: Color }
+  | { readonly pattern: PatternFill }
+  | { readonly gradient: Gradient };
+
+export interface PatternFill {
+  readonly style?: Pattern;
+  readonly lineColor?: Color;
+  readonly backgroundColor?: Color;
+}
+
+export type Pattern =
+  | "darkGray"
+  | "mediumGray"
+  | "lightGray"
+  | "gray125"
+  | "gray0625"
+  | "darkHorizontal"
+  | "darkVertical"
+  | "darkDown"
+  | "darkUp"
+  | "darkGrid"
+  | "darkTrellis"
+  | "lightHorizontal"
+  | "lightVertical"
+  | "lightDown"
+  | "lightUp"
+  | "lightGrid"
+  | "lightTrellis";
+
+export interface Gradient {
+  readonly shape: GradientShape;
+  readonly stops: readonly GradientStop[];
+}
+
+export type GradientShape = { readonly angle: number } | { readonly from: InnerRectangle };
+
+export interface InnerRectangle {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export interface GradientStop {
+  readonly position: number;
+  readonly color: Color;
+}
+
+export interface Borders {
+  readonly left?: Border;
+  readonly right?: Border;
+  readonly top?: Border;
+  readonly bottom?: Border;
+  readonly diagonal?: DiagonalBorder;
+  readonly innerVertical?: Border;
+  readonly innerHorizontal?: Border;
+}
+
+export type Border =
+  | { readonly style: "none" }
+  | { readonly style: LineStyle; readonly color?: Color };
+
+export type LineStyle =
+  | "hair"
+  | "thin"
+  | "medium"
+  | "thick"
+  | "double"
+  | "dotted"
+  | "dashed"
+  | "dashDot"
+  | "dashDotDot"
+  | "mediumDashed"
+  | "mediumDashDot"
+  | "mediumDashDotDot"
+  | "slantDashDot";
+
+export interface DiagonalBorder {
+  readonly line?: Border;
+  readonly up?: boolean;
+  readonly down?: boolean;
+}
+
+export interface Alignment {
+  readonly horizontal?: HorizontalAlignment;
+  readonly vertical?: VerticalAlignment;
+  readonly rotation?: TextRotation;
+  readonly wrapText?: boolean;
+  readonly shrinkToFit?: boolean;
+  readonly indent?: number;
+  readonly relativeIndent?: number;
+  readonly justifyLastLine?: boolean;
+  readonly readingOrder?: ReadingOrder;
+}
+
+export type HorizontalAlignment =
+  | "general"
+  | "left"
+  | "center"
+  | "right"
+  | "fill"
+  | "justify"
+  | "centerAcrossSelection"
+  | "distributed";
+
+export type VerticalAlignment = "top" | "center" | "bottom" | "justify" | "distributed";
+
+export type TextRotation =
+  | { readonly degrees: number }
+  | { readonly stacked: true }
+  | { readonly byContext: true };
+
+export type ReadingOrder = "byContext" | "leftToRight" | "rightToLeft";
+
+export interface CellProtection {
+  readonly locked?: boolean;
+  readonly formulaHidden?: boolean;
+}
+
 export interface EditResult {
   readonly status: EditStatus;
   readonly localRevision: number;

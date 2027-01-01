@@ -17,9 +17,14 @@ export class ShownCells {
   readonly #textEnds: Uint32Array;
   readonly #lookPlaces: Uint32Array;
   readonly #kinds: Uint8Array;
+  readonly #sectionColors: Uint8Array;
   /** The cells' texts, then the looks as JSON, then the locales. */
   readonly #texts: string;
   readonly #looks: readonly string[];
+  readonly #values: Float64Array;
+  /** Of numbers in the format General: the place of their locale plus one. */
+  readonly #generalLocales: Uint16Array;
+  readonly #locales: readonly string[];
 
   private constructor(packed: Uint8Array, start: number) {
     const at = packed.byteOffset + start;
@@ -27,7 +32,8 @@ export class ShownCells {
     const [, cells = 0, merges = 0, looks = 0, locales = 0, unknownLocales = 0] = header;
     const [cellTextsLength = 0, textBytes = 0] = header.subarray(6);
 
-    const endsAt = at + HEADER_NUMBERS * WORD_BYTES + cells * Float64Array.BYTES_PER_ELEMENT;
+    const valuesAt = at + HEADER_NUMBERS * WORD_BYTES;
+    const endsAt = valuesAt + cells * Float64Array.BYTES_PER_ELEMENT;
     const placesAt = endsAt + cells * WORD_BYTES;
     const lengthsAt = placesAt + (cells + merges * NUMBERS_PER_MERGE) * WORD_BYTES;
     const localesAt = lengthsAt + (looks + locales + unknownLocales) * WORD_BYTES;
@@ -35,16 +41,22 @@ export class ShownCells {
     const colorsAt = kindsAt + cells;
     const textsAt = colorsAt + cells;
 
+    this.#values = new Float64Array(packed.buffer, valuesAt, cells);
+    this.#generalLocales = new Uint16Array(packed.buffer, localesAt, cells);
     this.#textEnds = new Uint32Array(packed.buffer, endsAt, cells);
     this.#lookPlaces = new Uint32Array(packed.buffer, placesAt, cells);
     this.#kinds = new Uint8Array(packed.buffer, kindsAt, cells);
+    this.#sectionColors = new Uint8Array(packed.buffer, colorsAt, cells);
     this.#texts = decoder.decode(new Uint8Array(packed.buffer, textsAt, textBytes));
 
     let end = cellTextsLength;
-    this.#looks = Array.from(new Uint32Array(packed.buffer, lengthsAt, looks), (length) => {
+    const lengths = new Uint32Array(packed.buffer, lengthsAt, looks + locales);
+    const named = Array.from(lengths, (length) => {
       end += length;
       return this.#texts.slice(end - length, end);
     });
+    this.#looks = named.slice(0, looks);
+    this.#locales = named.slice(looks);
   }
 
   /** One for each part that `view` was asked for. */
@@ -63,6 +75,22 @@ export class ShownCells {
 
   kindAt(index: number): number {
     return this.#kinds[index] ?? 0;
+  }
+
+  /** 1 to 56, or 0 for none. */
+  sectionColorAt(index: number): number {
+    return this.#sectionColors[index] ?? 0;
+  }
+
+  /** 0 for a cell that holds no number. */
+  valueAt(index: number): number {
+    return this.#values[index] ?? 0;
+  }
+
+  /** `null` for a cell that shows no number in the format General. */
+  generalLocaleAt(index: number): string | null {
+    const place = this.#generalLocales[index];
+    return place ? (this.#locales[place - 1] ?? "") : null;
   }
 
   /** As JSON, which also names the look in a cache: its place holds only for this part. */
