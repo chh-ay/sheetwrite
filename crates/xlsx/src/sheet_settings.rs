@@ -12,7 +12,7 @@ mod write;
 use sheetwrite_document::{PageOrientation, PrintedErrors, PrintedNotes, ViewLayout};
 
 pub(crate) use self::page_names::page_names;
-pub(crate) use self::protection::read_workbook_protection;
+pub(crate) use self::protection::add_workbook_protection;
 pub(crate) use self::protection::write_workbook_protection;
 pub(crate) use self::read::FoundSettings;
 pub(crate) use self::read::SettingsContent;

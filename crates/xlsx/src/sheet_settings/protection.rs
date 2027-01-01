@@ -187,8 +187,24 @@ fn closes(tag: StartTag<'_>, name: &str) -> bool {
     flag.is_some_and(|written| !is_flag_off(written.bytes()))
 }
 
+/// A damaged file can have more than one. What one of them locks stays locked.
+pub(crate) fn add_workbook_protection(
+    held: &mut Option<WorkbookProtection>,
+    tag: StartTag<'_>,
+    problems: &mut FileProblems,
+) {
+    *held = match (held.take(), read_workbook_protection(tag, problems)) {
+        (Some(first), Some(second)) => Some(WorkbookProtection {
+            password: first.password.or(second.password),
+            locks_sheets: first.locks_sheets || second.locks_sheets,
+            locks_windows: first.locks_windows || second.locks_windows,
+        }),
+        (first, second) => first.or(second),
+    };
+}
+
 /// The element can stand there without locking anything.
-pub(crate) fn read_workbook_protection(
+fn read_workbook_protection(
     tag: StartTag<'_>,
     problems: &mut FileProblems,
 ) -> Option<WorkbookProtection> {

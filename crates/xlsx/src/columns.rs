@@ -87,28 +87,32 @@ impl Columns {
     }
 }
 
-/// For entries that Excel doesn't write: they overlap or aren't in order.
+/// For entries that Excel doesn't write: they overlap or aren't in order. A column has its last
+/// one, with the format of the last that locks it. A damaged file can name all columns thousands
+/// of times, so nothing is copied before that is known.
 #[expect(clippy::expect_used, reason = "each column comes once and in order")]
 fn overlapped(entries: &[Entry]) -> LineRuns<ColumnSettings> {
-    let mut settled: Vec<Option<ColumnSettings>> = vec![None; RUNS_MAX];
+    let mut last: Vec<Option<&ColumnSettings>> = vec![None; RUNS_MAX];
+    let mut last_locked = last.clone();
     for Entry {
         columns, settings, ..
     } in entries
     {
         let places = usize_from_u32(columns.first())..=usize_from_u32(columns.last());
-        for place in &mut settled[places] {
-            let before = place.take();
-            let mut own = settings.clone();
-            if let Some(locked) = before.filter(|style| is_locked(style) && !is_locked(&own)) {
-                own.format = locked.format;
-            }
-            *place = Some(own);
+        if is_locked(settings) {
+            last_locked[places.clone()].fill(Some(settings));
         }
+        last[places].fill(Some(settings));
     }
 
-    let each = (0..).zip(settled).filter_map(|(column, own)| {
+    let settled = last.into_iter().zip(last_locked);
+    let each = (0..).zip(settled).filter_map(|(column, (own, locked))| {
         let one = Lines::between(Axis::Column, column, column)?;
-        Some((one, own?))
+        let mut settings = own?.clone();
+        if let Some(locked) = locked {
+            settings.format.clone_from(&locked.format);
+        }
+        Some((one, settings))
     });
     LineRuns::new(each).expect("each column comes once and in order")
 }

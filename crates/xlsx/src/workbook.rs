@@ -20,7 +20,7 @@ use crate::problem::SHARED_TABLE;
 use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
-use crate::sheet_settings::read_workbook_protection;
+use crate::sheet_settings::add_workbook_protection;
 use crate::skipped;
 use crate::spreadsheet::{check_root, relationship_id};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHEETS};
@@ -339,7 +339,7 @@ impl Listed {
                         skipped::add_date_system(&mut listed.problems, listed.date_system);
                     }
                     b"workbookProtection" => {
-                        listed.protection = read_workbook_protection(tag, &mut listed.problems);
+                        add_workbook_protection(&mut listed.protection, tag, &mut listed.problems);
                     }
                     b"sheet" => {
                         let sheet = Sheet::parse(tag, &mut unlisted);

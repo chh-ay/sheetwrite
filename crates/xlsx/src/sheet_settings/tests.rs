@@ -126,6 +126,16 @@ fn reads_the_protection_of_a_workbook() {
         assert!(locked, "{damaged}");
     }
 
+    for weaker in ["", " lockStructure=\"0\"", " lockStructure=\"1\""] {
+        let second = format!("<workbookProtection{weaker}/>");
+        for both in [
+            format!("{PROTECTION}{second}"),
+            format!("{second}{PROTECTION}"),
+        ] {
+            assert_eq!(read(&both, "", "").of_workbook, found.of_workbook, "{both}");
+        }
+    }
+
     let password = "<workbookProtection lockStructure=\"1\" workbookPassword=\"none\"/>";
     let codes = read(password, "", "").codes_of_workbook;
     assert!(codes.contains(&ProblemCode::DamagedPassword), "{codes:?}");
@@ -156,6 +166,9 @@ fn of_two_formats_for_a_column_the_later_one_counts_but_unlocks_nothing() {
         assert_ne!(locks_of(&format!("{open}{locked}")).0, Some(false));
     }
     assert!(locks_of(&format!("{plain}{centered}")).1);
+    // The format of the last one that locks, whatever comes behind it.
+    assert!(locks_of(&format!("{plain}{centered}{open}{open}")).1);
+    assert!(!locks_of(&format!("{centered}{plain}{open}")).1);
 }
 
 #[test]
