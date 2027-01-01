@@ -21,7 +21,9 @@ use crate::cell_move::{shifted_cells, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
-use sheetwrite_base::{same_name, Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
+use sheetwrite_base::{
+    same_local_name, same_name, Axis, Carried, Cut, LineMove, LineShift, Lines, Shift,
+};
 
 #[must_use]
 pub fn translate_formula(source: &str, row_delta: i32, col_delta: i32) -> String {
@@ -664,6 +666,9 @@ pub(crate) fn write_references_as(
         out.push_str(&source[copied..span.start]);
         let written = out.len();
         write_ast_with_names(node, &mut out, names);
+        if is_table(node) && has_variable(ast, &out[written..]) {
+            out.push_str("[]");
+        }
         if span.name == Some(NameText::Qualified) {
             keep_typed_name(&mut out, written, &source[span.coordinates_start..span.end]);
         }
@@ -699,6 +704,26 @@ pub(crate) fn write_references_as(
     }
     out.push_str(&source[copied..]);
     out
+}
+
+const fn is_table(reference: &Ast) -> bool {
+    matches!(reference, Ast::Structured(_) | Ast::UnresolvedStructured(_))
+}
+
+/// Whether a LET or LAMBDA in `ast` has a variable called `name`. A table of that name needs
+/// its brackets, `Rate[]`: `Rate` alone would be read as the variable.
+fn has_variable(ast: &Ast, name: &str) -> bool {
+    if let Ast::Name(variable)
+    | Ast::LetName { name: variable, .. }
+    | Ast::Parameter { name: variable, .. } = ast
+    {
+        return same_local_name(variable, name);
+    }
+
+    // A parameter hides the table also where the LAMBDA never uses it.
+    let is_parameter = matches!(ast, Ast::Lambda(definition)
+        if definition.parameters.iter().any(|parameter| has_variable(parameter, name)));
+    is_parameter || ast.any_child(&mut |child| has_variable(child, name))
 }
 
 fn holds_error(ast: &Ast) -> bool {
