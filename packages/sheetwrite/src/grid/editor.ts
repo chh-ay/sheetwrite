@@ -252,7 +252,10 @@ export class Editor {
       sending: sending.filter(({ id }) => id !== draft.id),
     }));
     const { status, problems } = await this.#send(draft);
-    if (status !== "refused") return true;
+    if (status !== "refused") {
+      this.#warn(draft, problems);
+      return true;
+    }
 
     await this.#word?.promise;
     this.#openRefused(draft, problems);
@@ -288,15 +291,13 @@ export class Editor {
   async #enterText(draft: Draft): Promise<boolean> {
     const { status, problems } = await this.#send(draft);
     if (status === "refused") this.#offerAgain(draft, problems);
+    else this.#warn(draft, problems);
     this.#state.update(({ sending }) => ({ sending: sending.filter(({ id }) => id !== draft.id) }));
     return status !== "refused";
   }
 
   #send({ sheetId, cell, text, revision }: Draft): Promise<CommandResult> {
-    const sheet = this.#workbook.sheets.find(({ id }) => id === sheetId);
-    if (!sheet) throw new Error(`There is no sheet ${sheetId}.`);
-
-    const target = cellOnSheet(sheet, cell);
+    const target = cellOnSheet(this.#workbook.sheetWithId(sheetId), cell);
     return answerOf(this.#workbook.editPlaces(revision, { action: "enterText", target, text }));
   }
 
@@ -306,6 +307,14 @@ export class Editor {
     const sentence = fillText(isSame ? notEntered : cellsMoved, { text: draft.text });
     const reasons = isSame ? problems.map(({ message }) => message) : [];
     this.#offer(draft, [sentence, ...reasons].join(" "), problems);
+  }
+
+  /** The text is entered, but not quite as it was typed. */
+  #warn({ id }: Draft, problems: readonly Problem[]): void {
+    if (problems.length === 0) return;
+
+    const message = problems.map((problem) => problem.message).join(" ");
+    this.#state.update(({ notices }) => ({ notices: [...notices, { id, message, problems }] }));
   }
 
   #offer(draft: Draft, message: string, problems: readonly Problem[]): void {
@@ -334,11 +343,12 @@ export class Editor {
     if (move.by === "nothing") return { activeCell: cell, enterColumn };
     if (move.by === "pointer") return { activeCell: move.to, enterColumn: null };
 
+    const { rowCount, columnCount } = this.#workbook.sheetWithId(this.#state.current.sheetId);
     const column = move.by === "enter" ? (enterColumn ?? cell.column) : cell.column;
     return {
       activeCell: {
-        row: Math.min(Math.max(cell.row + move.down, 0), this.#workbook.rowCount - 1),
-        column: Math.min(Math.max(column + move.right, 0), this.#workbook.columnCount - 1),
+        row: Math.min(Math.max(cell.row + move.down, 0), rowCount - 1),
+        column: Math.min(Math.max(column + move.right, 0), columnCount - 1),
       },
       enterColumn: move.by === "tab" ? (enterColumn ?? cell.column) : null,
     };

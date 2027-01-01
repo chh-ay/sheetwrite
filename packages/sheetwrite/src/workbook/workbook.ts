@@ -1,15 +1,7 @@
 import type { Edit } from "#workbook/edit";
 import { Engine, type GridReader } from "#workbook/engine";
+import type { Sheet } from "#workbook/sheet";
 import type { EditOptions, EditResult } from "#workbook/types";
-
-export interface Sheet {
-  readonly id: string;
-  readonly name: string;
-}
-
-/** `open` will read the size from the file. */
-const ROW_COUNT = 2_000;
-const COLUMN_COUNT = 100;
 
 /** What stood in a cell may stand in another one afterwards. */
 const MOVES_CELLS: Readonly<Record<Edit["action"], boolean>> = {
@@ -27,17 +19,15 @@ export interface PlannedEdit {
 }
 
 export async function openWorkbook(content: {
-  readonly sheets: readonly { readonly name: string }[];
+  readonly sheets: readonly Omit<Sheet, "id">[];
 }): Promise<Workbook> {
   const engine = await Engine.start();
-  const sheets = content.sheets.map(({ name }, index) => ({ id: `sheet-${index + 1}`, name }));
-  for (const { id, name } of sheets) engine.addSheet(id, name, ROW_COUNT, COLUMN_COUNT);
+  const sheets = content.sheets.map((sheet, index) => ({ ...sheet, id: `sheet-${index + 1}` }));
+  for (const sheet of sheets) engine.addSheet(sheet);
   return new Workbook(engine, sheets);
 }
 
 export class Workbook {
-  readonly rowCount = ROW_COUNT;
-  readonly columnCount = COLUMN_COUNT;
   readonly #engine: Engine;
   readonly #listeners = new Set<() => void>();
   #lastTurn: Promise<unknown> = Promise.resolve();
@@ -51,6 +41,12 @@ export class Workbook {
     this.#engine = engine;
     this.#revision = engine.revision;
     this.#lastMoveRevision = this.#revision;
+  }
+
+  sheetWithId(sheetId: string): Sheet {
+    const sheet = this.sheets.find(({ id }) => id === sheetId);
+    if (!sheet) throw new Error(`There is no sheet ${sheetId}.`);
+    return sheet;
   }
 
   /** Counts the changes. Whoever keeps a cell for later keeps this number with it. */

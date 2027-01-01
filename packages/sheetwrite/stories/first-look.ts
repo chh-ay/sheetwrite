@@ -8,9 +8,9 @@ import { Engine, type GridReader } from "#workbook/engine";
 import type { EditResult } from "#workbook/types";
 import { type PlannedEdit, Workbook } from "#workbook/workbook";
 
-const SHEET = { id: "data", name: "Data" };
-const ROW_COUNT = 2_000;
-const COLUMN_COUNT = 100;
+const address = new URLSearchParams(location.search);
+const ROW_COUNT = Number(address.get("rows") ?? 2_000);
+const SHEET = { id: "data", name: "Data", rowCount: ROW_COUNT, columnCount: 100 };
 const FILLED_COLUMNS = 20;
 const KIND_NUMBER = 1;
 const KIND_TEXT = 2;
@@ -56,7 +56,7 @@ class StoryWorkbook extends Workbook {
 
 async function openFilledWorkbook(): Promise<StoryWorkbook> {
   const engine = await Engine.start();
-  engine.addSheet(SHEET.id, SHEET.name, ROW_COUNT, COLUMN_COUNT);
+  engine.addSheet(SHEET);
 
   const cells = Array.from({ length: ROW_COUNT * FILLED_COLUMNS }, (_, index) => ({
     row: index % ROW_COUNT,
@@ -144,10 +144,8 @@ function hostOf(id: string): HTMLElement {
 }
 
 async function start(): Promise<FirstLook> {
-  const isFrozen = new URLSearchParams(location.search).has("frozen");
-  const frozen = isFrozen ? { rows: 2, columns: 1 } : { rows: 0, columns: 0 };
-  const workbook = await openFilledWorkbook();
-  const other = await openFilledWorkbook();
+  const frozen = address.has("frozen") ? { rows: 2, columns: 1 } : { rows: 0, columns: 0 };
+  const [workbook, other] = await Promise.all([openFilledWorkbook(), openFilledWorkbook()]);
   const first = new Grid(hostOf("first"), workbook, frozen);
   const second = new Grid(hostOf("second"), workbook, frozen);
   countTexts(() => workbook.counts);

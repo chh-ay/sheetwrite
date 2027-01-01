@@ -65,9 +65,7 @@ export class Clipboard {
 
   async #write(paste: NonNullable<Notice["paste"]>, options: EditOptions): Promise<void> {
     const { sheetId, cell, revision, block } = paste;
-    const sheet = this.#workbook.sheets.find(({ id }) => id === sheetId);
-    if (!sheet) return;
-
+    const sheet = this.#workbook.sheetWithId(sheetId);
     const packed = packCellBlock({
       ...block,
       kinds: Uint8Array.from(block.texts, (text) => (text === "" ? KIND_BLANK : KIND_TEXT)),
@@ -75,7 +73,12 @@ export class Clipboard {
     const { status, problems } = await answerOf(
       this.#workbook.editPlaces(
         revision,
-        { action: "writeCells", target: cellOnSheet(sheet, cell), values: { block: 0 } },
+        {
+          action: "writeCells",
+          target: cellOnSheet(sheet, cell),
+          values: { block: 0 },
+          parseTexts: true,
+        },
         options,
         [packed],
       ),

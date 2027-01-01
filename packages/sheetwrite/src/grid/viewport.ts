@@ -1,4 +1,5 @@
 import type { Cell } from "#grid/state";
+import type { Sheet } from "#workbook/sheet";
 
 export interface Box {
   readonly x: number;
@@ -36,22 +37,30 @@ const ROUNDING_ERROR = 1e-6;
 export class Viewport {
   scrollTop = 0;
   scrollLeft = 0;
+  #rowCount = 0;
+  #columnCount = 0;
 
   constructor(
     readonly width: number,
     readonly height: number,
     /** Device pixels for one CSS pixel. */
     readonly pixelRatio: number,
-    readonly rowCount: number,
-    readonly columnCount: number,
     readonly frozen: Frozen,
   ) {}
+
+  /** From its first cell on. */
+  showSheet({ rowCount, columnCount }: Sheet): void {
+    this.#rowCount = rowCount;
+    this.#columnCount = columnCount;
+    this.scrollTop = 0;
+    this.scrollLeft = 0;
+  }
 
   /** Stays on whole device pixels, so that a picture can be moved without drawing it again. */
   scrollBy(right: number, down: number): void {
     const most = {
-      left: NUMBER_WIDTH + this.columnCount * COLUMN_WIDTH - this.width,
-      top: TITLE_HEIGHT + this.rowCount * ROW_HEIGHT - this.height,
+      left: NUMBER_WIDTH + this.#columnCount * COLUMN_WIDTH - this.width,
+      top: TITLE_HEIGHT + this.#rowCount * ROW_HEIGHT - this.height,
     };
     // A sheet smaller than the grid has less than nothing to scroll.
     const left = Math.max(Math.min(this.scrollLeft + right, most.left), 0);
@@ -123,12 +132,12 @@ export class Viewport {
 
   rowsIn({ y, height }: Box, scrolls: boolean): Lines {
     const start = y - TITLE_HEIGHT + (scrolls ? this.scrollTop : 0);
-    return linesBetween(start, start + height, ROW_HEIGHT, this.rowCount);
+    return linesBetween(start, start + height, ROW_HEIGHT, this.#rowCount);
   }
 
   columnsIn({ x, width }: Box, scrolls: boolean): Lines {
     const start = x - NUMBER_WIDTH + (scrolls ? this.scrollLeft : 0);
-    return linesBetween(start, start + width, COLUMN_WIDTH, this.columnCount);
+    return linesBetween(start, start + width, COLUMN_WIDTH, this.#columnCount);
   }
 
   /** `null` on a header. */
@@ -137,7 +146,7 @@ export class Viewport {
 
     const column = lineAt(x - NUMBER_WIDTH, COLUMN_WIDTH, this.frozen.columns, this.scrollLeft);
     const row = lineAt(y - TITLE_HEIGHT, ROW_HEIGHT, this.frozen.rows, this.scrollTop);
-    return row < this.rowCount && column < this.columnCount ? { row, column } : null;
+    return row < this.#rowCount && column < this.#columnCount ? { row, column } : null;
   }
 
   /** The pane in which a cell is seen. */

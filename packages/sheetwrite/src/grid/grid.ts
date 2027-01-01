@@ -23,16 +23,8 @@ export class Grid implements FramePart {
     element.role = "group";
     element.ariaLabel = TEXTS.grid.label;
     host.append(element);
-    const { rowCount, columnCount } = workbook;
     const { clientWidth, clientHeight } = element;
-    this.#viewport = new Viewport(
-      clientWidth,
-      clientHeight,
-      devicePixelRatio,
-      rowCount,
-      columnCount,
-      frozen,
-    );
+    this.#viewport = new Viewport(clientWidth, clientHeight, devicePixelRatio, frozen);
     this.#painter = new Painter(element, this.#viewport);
 
     const field = document.createElement("textarea");
@@ -106,6 +98,7 @@ export class Grid implements FramePart {
       this.#painter.forgetCells();
       orderFrame(this);
     });
+    this.#viewport.showSheet(workbook.sheetWithId(shown.state.current.sheetId));
     shown.state.subscribe(() => orderFrame(this));
     this.#lastActiveCell = null;
     orderFrame(this);

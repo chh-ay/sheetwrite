@@ -1,5 +1,5 @@
 import type { Cell } from "#grid/state";
-import type { Sheet } from "#workbook/workbook";
+import type { Sheet } from "#workbook/sheet";
 
 const LETTER_COUNT = 26;
 const LETTER_A = 65;

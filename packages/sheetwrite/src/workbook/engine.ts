@@ -1,15 +1,20 @@
 import {
   type CellStore,
   createEngine,
+  createEngineFromModule,
   type EngineInstance,
   type GridReader,
 } from "@sheetwrite/wasm";
 
 import type { Edit } from "#workbook/edit";
+import type { Sheet } from "#workbook/sheet";
 import type { EditOptions, EditResult } from "#workbook/types";
 
 /** Keeps the texts of one grid's numbers from a frame to the next. */
 export type { GridReader };
+
+/** Compiling takes longer than all else when a workbook opens, so a page does it once. */
+let compiledEngine: Promise<WebAssembly.Module> | undefined;
 
 /** One engine for one workbook. Nobody else knows that there is WebAssembly. */
 export class Engine {
@@ -22,10 +27,16 @@ export class Engine {
   }
 
   static async start(): Promise<Engine> {
-    return new Engine(await createEngine());
+    if (compiledEngine) return new Engine(createEngineFromModule(await compiledEngine));
+
+    const first = createEngine();
+    compiledEngine = first.then((instance) => instance.getModule());
+    // The next workbook tries again, for example when the network is back.
+    compiledEngine.catch(() => (compiledEngine = undefined));
+    return new Engine(await first);
   }
 
-  addSheet(id: string, name: string, rowCount: number, columnCount: number): void {
+  addSheet({ id, name, rowCount, columnCount }: Sheet): void {
     const sheet = this.store.addSheet(columnCount, rowCount);
     if (!this.store.setSheetName(sheet, id, name)) {
       throw new Error(`The engine refused a sheet with the name ${name}.`);

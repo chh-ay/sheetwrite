@@ -46,6 +46,13 @@ const pictureOf = (page: Page, grid: string): Promise<string> =>
     .first()
     .evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
 
+test("workbooks that open at the same moment load the engine once", async ({ page }) => {
+  const loaded: string[] = [];
+  page.on("request", (request) => loaded.push(new URL(request.url()).pathname));
+  await openStory(page);
+  expect(loaded.filter((path) => path.endsWith("wasm_bg.wasm"))).toHaveLength(1);
+});
+
 test("a refused entry can be edited again, and the one typed after it is entered", async ({
   page,
 }) => {
@@ -371,6 +378,27 @@ test("a listener of the app that throws doesn't turn a made edit into a failed o
   expect(await textAt(page, 0, 0)).toBe("\uFEFFa");
   await nextFrame(page);
   expect(await textAt(page, 1, 0)).toBe("200");
+});
+
+test("pasted numbers are numbers, a pasted formula is a text, and lost digits are named", async ({
+  page,
+}) => {
+  await openStory(page);
+  await copyText(page, "1,234\t15%\n=1+1\t12345678901234567890");
+  await press(page, first, 5, 3);
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect.poll(() => textAt(page, 6, 3)).toBe("=1+1");
+  const notices = page.locator(first).getByRole("status");
+  await expect(notices.locator("p")).toHaveCount(1);
+
+  await press(page, first, 8, 3);
+  await page.keyboard.type("=SUM(D6:E6)");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => textAt(page, 8, 3)).toBe("1234.15");
+
+  await page.keyboard.type("12345678901234567890");
+  await page.keyboard.press("Enter");
+  await expect(notices.locator("p")).toHaveCount(2);
 });
 
 test("a paste over a locked cell is refused, then fills the others, and one undo takes it back", async ({
