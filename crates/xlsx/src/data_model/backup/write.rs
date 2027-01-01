@@ -1,7 +1,7 @@
-//! Writes the archive that `backup` reads ([MS-XLDM] 2.1). No block is compressed, which is a form
+//! Writes the archive that `read` reads. No block is compressed, which is a form
 //! that Excel uses too.
 
-use super::backup::{CHECKSUM_BYTES, PAGE_BYTES, SERVER_ROOT};
+use super::{CHECKSUM_BYTES, PAGE_BYTES, SERVER_ROOT};
 use crate::error::Result;
 use crate::xml::writer::{Element, OpenTag, XmlValue};
 use sheetwrite_base::number_conversion::{u16_from_usize, usize_from_u32};
@@ -18,40 +18,40 @@ const HEADER_ID: &str = "53DAF767-F2EC-11F1-B1D7-9511A5CB87E2";
 
 /// The paths are relative to the server's folder, with `\\` between the folders.
 #[derive(Debug)]
-pub(super) struct NewBackup {
-    pub(super) database: String,
-    pub(super) partitions: Vec<NewPartition>,
-    pub(super) groups: Vec<FileGroup>,
+pub(in crate::data_model) struct NewBackup {
+    pub(in crate::data_model) database: String,
+    pub(in crate::data_model) partitions: Vec<NewPartition>,
+    pub(in crate::data_model) groups: Vec<FileGroup>,
 }
 
 #[derive(Debug)]
-pub(super) struct NewPartition {
-    pub(super) object_path: String,
-    pub(super) name: String,
+pub(in crate::data_model) struct NewPartition {
+    pub(in crate::data_model) object_path: String,
+    pub(in crate::data_model) name: String,
 }
 
 /// The files of one object of the server, such as a table or the measures.
 #[derive(Debug)]
-pub(super) struct FileGroup {
+pub(in crate::data_model) struct FileGroup {
     /// The number of `SdfFileGroupClassEnum`.
-    pub(super) class: u32,
-    pub(super) id: String,
-    pub(super) name: String,
-    pub(super) version: u32,
-    pub(super) folder: String,
-    pub(super) object_id: String,
-    pub(super) files: Vec<NewFile>,
+    pub(in crate::data_model) class: u32,
+    pub(in crate::data_model) id: String,
+    pub(in crate::data_model) name: String,
+    pub(in crate::data_model) version: u32,
+    pub(in crate::data_model) folder: String,
+    pub(in crate::data_model) object_id: String,
+    pub(in crate::data_model) files: Vec<NewFile>,
 }
 
 #[derive(Debug)]
-pub(super) struct NewFile {
-    pub(super) path: String,
+pub(in crate::data_model) struct NewFile {
+    pub(in crate::data_model) path: String,
     /// All files are held until the last one is packed, so none keeps spare room.
-    pub(super) content: Box<[u8]>,
+    pub(in crate::data_model) content: Box<[u8]>,
 }
 
 impl NewFile {
-    pub(super) fn new(path: String, content: Vec<u8>) -> Self {
+    pub(in crate::data_model) fn new(path: String, content: Vec<u8>) -> Self {
         Self {
             path,
             content: content.into_boxed_slice(),
@@ -109,7 +109,10 @@ impl Directory {
 }
 
 impl NewBackup {
-    pub(super) fn write_to(&self, out: &mut impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+    pub(in crate::data_model) fn write_to(
+        &self,
+        out: &mut impl FnMut(&[u8]) -> Result<()>,
+    ) -> Result<()> {
         let partitions = utf16(&self.partitions_xml());
         let log = utf16(&self.log_xml());
         let mut directory = Directory::new();

@@ -2,9 +2,9 @@ use std::io::Cursor;
 
 use sheetwrite_document::PackedValue;
 
-use super::backup_writer::{FileGroup, NewBackup, NewFile};
-use super::lz77::decompress;
-use super::segments::Segment;
+use super::backup::lz77::decompress;
+use super::backup::write::{FileGroup, NewBackup, NewFile};
+use super::column_files::segments::Segment;
 use super::*;
 use crate::zip::reader::Archive;
 use crate::{ErrorKind, Input};

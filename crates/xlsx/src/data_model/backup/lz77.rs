@@ -11,7 +11,11 @@ const HALF_BYTE_LENGTH_MAX: u8 = 15;
 const BYTE_LENGTH_MAX: u8 = 255;
 
 /// Appends the `size` bytes that `packed` stands for: plain LZ77, [MS-XCA] 2.4.4.
-pub(super) fn decompress(packed: &[u8], size: usize, output: &mut Vec<u8>) -> Result<()> {
+pub(in crate::data_model) fn decompress(
+    packed: &[u8],
+    size: usize,
+    output: &mut Vec<u8>,
+) -> Result<()> {
     let start = output.len();
     let end = start + size;
     let mut input = Fields(packed);

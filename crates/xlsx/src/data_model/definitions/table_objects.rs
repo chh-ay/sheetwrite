@@ -4,17 +4,17 @@
 
 use sheetwrite_document::StoredColumnType;
 
-use super::definitions::{USUAL_DATE_FORMAT, USUAL_LOGICAL_FORMAT};
-use super::file_names::new_partition;
-use super::new_model::{
-    ColumnPlace, PlaceNames, PlacedColumn, PlacedHierarchy, PlacedModel, PlacedRelationship,
-    PlacedTable, TableQuery,
-};
 use super::server_objects::{
     write_annotations, write_format, ServerObject, IN_MEMORY, IN_VIEW, NO_BINDING_CHANGE,
     NO_CACHING, TIME,
 };
-use super::table_store_writer::Role;
+use super::{USUAL_DATE_FORMAT, USUAL_LOGICAL_FORMAT};
+use crate::data_model::file_names::new_partition;
+use crate::data_model::new_model::{
+    ColumnPlace, PlaceNames, PlacedColumn, PlacedHierarchy, PlacedModel, PlacedRelationship,
+    PlacedTable, TableQuery,
+};
+use crate::data_model::table_store::write::Role;
 use crate::xml::writer::{Element, OpenTag};
 
 const KEY_ERRORS: &str = concat!(
@@ -150,7 +150,7 @@ fn with_key(
     });
 }
 
-pub(super) fn write_all_hierarchies<'a>(
+pub(in crate::data_model) fn write_all_hierarchies<'a>(
     parent: &mut Element<'_>,
     table: &PlacedTable<'a>,
     write: impl Fn(&mut Element<'_>, &PlacedHierarchy<'a>),
@@ -162,7 +162,7 @@ pub(super) fn write_all_hierarchies<'a>(
 }
 
 /// `data_files` are the names of the table's files, and `size` is the size of all of them.
-pub(super) fn dimension_xml(
+pub(in crate::data_model) fn dimension_xml(
     model: &PlacedModel<'_>,
     place: usize,
     object_id: &str,
@@ -413,7 +413,11 @@ fn write_end(tag: OpenTag<'_>, multiplicity: &str, key: PlaceNames<'_>) {
 
 /// What a pivot can reach from a row of the table: its own columns, and those of each table that
 /// active relationships lead to.
-pub(super) fn measure_group_xml(model: &PlacedModel<'_>, place: usize, object_id: &str) -> Vec<u8> {
+pub(in crate::data_model) fn measure_group_xml(
+    model: &PlacedModel<'_>,
+    place: usize,
+    object_id: &str,
+) -> Vec<u8> {
     let table = &model.tables[place];
     let group = ServerObject {
         element: "MeasureGroup",
@@ -609,7 +613,11 @@ fn reachable<'m>(model: &'m PlacedModel<'_>, from: usize) -> Vec<&'m PlacedRelat
     found
 }
 
-pub(super) fn partition_xml(model: &PlacedModel<'_>, place: usize, object_id: &str) -> Vec<u8> {
+pub(in crate::data_model) fn partition_xml(
+    model: &PlacedModel<'_>,
+    place: usize,
+    object_id: &str,
+) -> Vec<u8> {
     let table = &model.tables[place];
     let partition = ServerObject {
         element: "Partition",
@@ -668,7 +676,7 @@ fn query_statement(query: &TableQuery) -> String {
 }
 
 /// The table that a query loads, in the view. `source` is needed for all but the view's own.
-pub(super) fn write_view_table(
+pub(in crate::data_model) fn write_view_table(
     view: &mut Element<'_>,
     table: &PlacedTable<'_>,
     query: &TableQuery,

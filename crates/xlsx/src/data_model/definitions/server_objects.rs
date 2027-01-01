@@ -2,10 +2,10 @@
 //! [MS-SSAS]): the database, its cube, its measures and where its queries come from. The tables are
 //! in `table_objects`.
 
-use super::definitions::script::{create_measure, dax_column, dax_table, MODEL};
-use super::file_names::{self, new_script};
-use super::new_model::{PivotMeasure, PlacedModel, PlacedTable, Summary, TableQuery};
+use super::script::{create_measure, dax_column, dax_table, MODEL};
 use super::table_objects::write_all_hierarchies;
+use crate::data_model::file_names::{self, new_script};
+use crate::data_model::new_model::{PivotMeasure, PlacedModel, PlacedTable, Summary, TableQuery};
 use crate::xml::writer::{Element, OpenTag};
 
 const NAMESPACES: &str = concat!(
@@ -26,11 +26,12 @@ const SCHEMA_NAMESPACES: &str = concat!(
 );
 
 /// It never changes, so equal models are equal files.
-pub(super) const TIME: &str = "2026-01-01T00:00:00";
-pub(super) const NO_BINDING_CHANGE: &str =
+pub(in crate::data_model) const TIME: &str = "2026-01-01T00:00:00";
+pub(in crate::data_model) const NO_BINDING_CHANGE: &str =
     "<LastBindingChange>1601-01-01T00:00:00</LastBindingChange>";
-pub(super) const IN_MEMORY: &str = r#"<StorageMode valuens="ddl200_200">InMemory</StorageMode>"#;
-pub(super) const NO_CACHING: &str = concat!(
+pub(in crate::data_model) const IN_MEMORY: &str =
+    r#"<StorageMode valuens="ddl200_200">InMemory</StorageMode>"#;
+pub(in crate::data_model) const NO_CACHING: &str = concat!(
     "<ProactiveCaching><SilenceInterval>-PT1S</SilenceInterval><Latency>-PT1S</Latency>",
     "<SilenceOverrideInterval>-PT1S</SilenceOverrideInterval>",
     "<ForceRebuildInterval>-PT1S</ForceRebuildInterval><Enabled>false</Enabled>",
@@ -39,27 +40,27 @@ pub(super) const NO_CACHING: &str = concat!(
     "<NotificationTechnique>Client</NotificationTechnique></Source></ProactiveCaching>",
 );
 /// In a model with a query, the cube and the tables of queries name the view that lists them.
-pub(super) const IN_VIEW: &str = concat!(
+pub(in crate::data_model) const IN_VIEW: &str = concat!(
     r#"<Source xsi:type="DataSourceViewBinding">"#,
     "<DataSourceViewID>Sandbox</DataSourceViewID></Source>",
 );
 
 /// The definition of one object: what all of them have.
-pub(super) struct ServerObject<'a> {
-    pub(super) element: &'static str,
-    pub(super) object_type: Option<&'static str>,
+pub(in crate::data_model) struct ServerObject<'a> {
+    pub(in crate::data_model) element: &'static str,
+    pub(in crate::data_model) object_type: Option<&'static str>,
     /// The ids of the objects around it, outermost first.
-    pub(super) parents: &'a [(&'static str, &'a str)],
-    pub(super) id: &'a str,
-    pub(super) name: &'a str,
-    pub(super) version: u32,
-    pub(super) object_id: &'a str,
-    pub(super) ordinal: usize,
-    pub(super) data_files: &'a str,
+    pub(in crate::data_model) parents: &'a [(&'static str, &'a str)],
+    pub(in crate::data_model) id: &'a str,
+    pub(in crate::data_model) name: &'a str,
+    pub(in crate::data_model) version: u32,
+    pub(in crate::data_model) object_id: &'a str,
+    pub(in crate::data_model) ordinal: usize,
+    pub(in crate::data_model) data_files: &'a str,
 }
 
 impl ServerObject<'_> {
-    pub(super) fn xml(&self, write_rest: impl FnOnce(&mut Element<'_>)) -> Vec<u8> {
+    pub(in crate::data_model) fn xml(&self, write_rest: impl FnOnce(&mut Element<'_>)) -> Vec<u8> {
         let mut xml = String::new();
         let mut load = OpenTag::new(&mut xml, "Load")
             .attribute_piece(NAMESPACES)
@@ -96,7 +97,10 @@ impl ServerObject<'_> {
 }
 
 /// Remarks that Excel reads, each a name and a value.
-pub(super) fn write_annotations(object: &mut Element<'_>, annotations: &[(&str, &str)]) {
+pub(in crate::data_model) fn write_annotations(
+    object: &mut Element<'_>,
+    annotations: &[(&str, &str)],
+) {
     let mut list = object.child("Annotations").content();
     for (name, value) in annotations {
         let mut annotation = list.child("Annotation").content();
@@ -105,7 +109,7 @@ pub(super) fn write_annotations(object: &mut Element<'_>, annotations: &[(&str, 
     }
 }
 
-pub(super) fn database_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
+pub(in crate::data_model) fn database_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
     let database = ServerObject {
         element: "Database",
         object_type: None,
@@ -136,7 +140,7 @@ pub(super) fn database_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> 
     })
 }
 
-pub(super) fn cube_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
+pub(in crate::data_model) fn cube_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
     let cube = ServerObject {
         element: "Cube",
         object_type: None,
@@ -235,7 +239,7 @@ fn write_cube_dimension(dimensions: &mut Element<'_>, table: &PlacedTable<'_>) {
 }
 
 /// The measures, as the statements that make them.
-pub(super) fn script_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
+pub(in crate::data_model) fn script_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
     let script = ServerObject {
         element: "MdxScript",
         object_type: None,
@@ -370,7 +374,7 @@ fn calculation_property<'e>(list: &'e mut Element<'_>, reference: &str) -> Eleme
 }
 
 /// The annotation that says how Excel shows values.
-pub(super) fn write_format(annotations: &mut Element<'_>, format: &str) {
+pub(in crate::data_model) fn write_format(annotations: &mut Element<'_>, format: &str) {
     let mut annotation = annotations.child("Annotation").content();
     annotation.child("Name").text("Format");
     let mut value = annotation.child("Value").content();
@@ -379,13 +383,13 @@ pub(super) fn write_format(annotations: &mut Element<'_>, format: &str) {
 }
 
 /// The texts of a data source that are encrypted.
-pub(super) struct SealedTexts {
-    pub(super) connection: String,
-    pub(super) password: String,
+pub(in crate::data_model) struct SealedTexts {
+    pub(in crate::data_model) connection: String,
+    pub(in crate::data_model) password: String,
 }
 
 /// Where a query comes from.
-pub(super) fn data_source_xml(
+pub(in crate::data_model) fn data_source_xml(
     model: &PlacedModel<'_>,
     query: &TableQuery,
     object_id: &str,
@@ -425,7 +429,7 @@ pub(super) fn data_source_xml(
 
 /// The view of the tables that queries load, or none without such a table. Calculated columns
 /// belong to the model, so the view doesn't list them.
-pub(super) fn view_xml(model: &PlacedModel<'_>, object_id: &str) -> Option<Vec<u8>> {
+pub(in crate::data_model) fn view_xml(model: &PlacedModel<'_>, object_id: &str) -> Option<Vec<u8>> {
     let of_queries = || {
         let tables = model.tables.iter();
         tables.filter_map(|table| Some((table, table.query?)))

@@ -1,22 +1,21 @@
 //! Writes `<table>.0.tbl.xml`, which says how the columns of a table are stored, and the stores of
 //! the same form behind it: the order of a column's values, the rows of a relationship and the
-//! members of a hierarchy ([MS-XLDM] 2.5).
+//! members of a hierarchy.
 
 use std::ops::RangeInclusive;
 
 use sheetwrite_document::PackedColumn;
 
-use super::new_model::PlaceNames;
-use super::packing::{
-    id_of, NewColumn, NewSegment, NewValues, OrderLayout, BLANK_ID, SEGMENT_ROWS,
-};
-use super::store_classes as class;
-use super::store_words::{
+use super::words::{
     first_version, named, object, plain_object, properties, property, store_xml, truth,
     write_equal_map, write_map_of_one, write_packed_rows, write_table_statistics, Segment,
     SegmentSizes, Statistics, BOOLEAN, INT, LONG,
 };
-use super::table_store::CALCULATED;
+use super::{classes as class, CALCULATED};
+use crate::data_model::column_files::packing::{
+    id_of, NewColumn, NewSegment, NewValues, OrderLayout, BLANK_ID, SEGMENT_ROWS,
+};
+use crate::data_model::new_model::PlaceNames;
 use crate::error::Result;
 use crate::xml::writer::Element;
 
@@ -25,27 +24,27 @@ const USUAL_SETTINGS: u32 = 1025;
 /// The lowest id of a column without values.
 const NO_ID: i32 = i32::MIN;
 
-pub(super) struct TableStore<'a> {
-    pub(super) table: &'a str,
+pub(in crate::data_model) struct TableStore<'a> {
+    pub(in crate::data_model) table: &'a str,
     /// Excel's own column, which numbers the rows.
-    pub(super) row_number: &'a str,
-    pub(super) segment_sizes: &'a [usize],
+    pub(in crate::data_model) row_number: &'a str,
+    pub(in crate::data_model) segment_sizes: &'a [usize],
 }
 
 /// A column with values.
-pub(super) struct ValueColumn<'a> {
-    pub(super) table: &'a str,
-    pub(super) name: &'a str,
-    pub(super) is_calculated: bool,
-    pub(super) role: Role,
+pub(in crate::data_model) struct ValueColumn<'a> {
+    pub(in crate::data_model) table: &'a str,
+    pub(in crate::data_model) name: &'a str,
+    pub(in crate::data_model) is_calculated: bool,
+    pub(in crate::data_model) role: Role,
     /// The number of its type in OLE DB.
-    pub(super) type_number: u8,
-    pub(super) values: &'a NewColumn<'a>,
-    pub(super) segments: &'a [NewSegment],
+    pub(in crate::data_model) type_number: u8,
+    pub(in crate::data_model) values: &'a NewColumn<'a>,
+    pub(in crate::data_model) segments: &'a [NewSegment],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Role {
+pub(in crate::data_model) enum Role {
     /// It names each row once: the one side of a relationship, or the dates of a date table.
     PrimaryKey,
     ForeignKey,
@@ -53,26 +52,26 @@ pub(super) enum Role {
 }
 
 /// A column that the model needs beside those with values, such as the place of each id.
-pub(super) struct HelperColumn {
-    pub(super) name: &'static str,
-    pub(super) settings: u32,
-    pub(super) is_of_hierarchy: bool,
-    pub(super) bits_per_row: u32,
+pub(in crate::data_model) struct HelperColumn {
+    pub(in crate::data_model) name: &'static str,
+    pub(in crate::data_model) settings: u32,
+    pub(in crate::data_model) is_of_hierarchy: bool,
+    pub(in crate::data_model) bits_per_row: u32,
     /// What a packed 0 stands for.
-    pub(super) first: i32,
+    pub(in crate::data_model) first: i32,
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum HelperRecords {
+pub(in crate::data_model) enum HelperRecords {
     InOneSegment(usize),
     InSegments(OrderLayout),
 }
 
-pub(super) struct RelationshipEntry<'a> {
-    pub(super) id: &'a str,
-    pub(super) foreign_key: PlaceNames<'a>,
-    pub(super) primary_key: PlaceNames<'a>,
-    pub(super) record_count: usize,
+pub(in crate::data_model) struct RelationshipEntry<'a> {
+    pub(in crate::data_model) id: &'a str,
+    pub(in crate::data_model) foreign_key: PlaceNames<'a>,
+    pub(in crate::data_model) primary_key: PlaceNames<'a>,
+    pub(in crate::data_model) record_count: usize,
 }
 
 /// What every column of a store has.
@@ -103,7 +102,7 @@ struct Order<'a> {
 
 impl TableStore<'_> {
     /// The closures write the entries of the columns, the relationships and the hierarchies.
-    pub(super) fn xml(
+    pub(in crate::data_model) fn xml(
         &self,
         columns: impl FnOnce(&mut Element<'_>) -> Result<()>,
         relationships: impl FnOnce(&mut Element<'_>) -> Result<()>,
@@ -238,7 +237,7 @@ impl TableStore<'_> {
 }
 
 impl ValueColumn<'_> {
-    pub(super) fn write_into(&self, columns: &mut Element<'_>) {
+    pub(in crate::data_model) fn write_into(&self, columns: &mut Element<'_>) {
         let Self { table, name, .. } = *self;
         let values = &self.values.values;
         let is_empty = values.count() == 0;
@@ -346,7 +345,7 @@ fn write_dictionary_flags(properties: &mut Element<'_>, values: &NewValues<'_>) 
 }
 
 /// A store of helper columns. Its rows lie in `0.<name>.<column>.0.idf`.
-pub(super) fn helper_store_xml(
+pub(in crate::data_model) fn helper_store_xml(
     name: &str,
     settings: u32,
     records: HelperRecords,
@@ -421,11 +420,11 @@ impl HelperColumn {
 
 impl RelationshipEntry<'_> {
     /// The store of its rows.
-    pub(super) fn store(&self) -> String {
+    pub(in crate::data_model) fn store(&self) -> String {
         format!("R${}${}", self.foreign_key.table, self.id)
     }
 
-    pub(super) fn write_into(&self, relationships: &mut Element<'_>) {
+    pub(in crate::data_model) fn write_into(&self, relationships: &mut Element<'_>) {
         let tag = object(relationships, "XMRelationship").attribute("name", self.id);
         let mut entry = first_version(tag);
         properties(&mut entry, |properties| {
@@ -452,7 +451,7 @@ impl RelationshipEntry<'_> {
 }
 
 /// `levels` are the columns, each with the place of its first member in `store`.
-pub(super) fn write_hierarchy(
+pub(in crate::data_model) fn write_hierarchy(
     hierarchies: &mut Element<'_>,
     name: &str,
     store: &str,

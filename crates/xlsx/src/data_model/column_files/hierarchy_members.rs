@@ -8,22 +8,22 @@ use super::packing::{index_of, NewColumn};
 /// The members of a level stand after those of the level above it, in the order of their parents
 /// and then of their values.
 #[derive(Debug, Default)]
-pub(super) struct Members {
+pub(in crate::data_model) struct Members {
     /// The place of each level's first member.
-    pub(super) level_starts: Vec<usize>,
-    pub(super) ids: Vec<i32>,
+    pub(in crate::data_model) level_starts: Vec<usize>,
+    pub(in crate::data_model) ids: Vec<i32>,
     /// The place of each member's parent; [`Self::NONE`] on the outermost level.
-    pub(super) parents: Vec<i32>,
+    pub(in crate::data_model) parents: Vec<i32>,
     /// [`Self::NONE`] on the innermost level.
-    pub(super) first_children: Vec<i32>,
+    pub(in crate::data_model) first_children: Vec<i32>,
     /// [`Self::NONE`] on the innermost level.
-    pub(super) child_counts: Vec<i32>,
+    pub(in crate::data_model) child_counts: Vec<i32>,
 }
 
 impl Members {
-    pub(super) const NONE: i32 = -1;
+    pub(in crate::data_model) const NONE: i32 = -1;
 
-    pub(super) fn of(levels: &[NewColumn<'_>]) -> Self {
+    pub(in crate::data_model) fn of(levels: &[NewColumn<'_>]) -> Self {
         let mut members = Self::default();
         let row_count = levels.first().map_or(0, |level| level.ids.len());
         let mut parent_of_row = vec![Self::NONE; row_count];

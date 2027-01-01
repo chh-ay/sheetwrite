@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use sheetwrite_document::{PackedColumn, StoredColumnType};
 
 use super::definitions::{ColumnName, Definitions, FormulaDefinition, TableDefinition};
-use super::table_store_writer::Role;
+use super::table_store::write::Role;
 use crate::error::{Error, ModelFault, Result};
 
 #[derive(Debug)]

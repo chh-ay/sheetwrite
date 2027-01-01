@@ -7,28 +7,27 @@ use sheetwrite_base::compare_texts;
 use sheetwrite_base::number_conversion::{u32_from_usize, u64_from_usize, usize_from_u32};
 use sheetwrite_document::{PackedColumn, PackedValue, PackedValues, StoredColumnType};
 
-use super::dictionary::{HANDLE_BYTES, LONGS, NO_HASH_TABLE, PAGE_BEGIN, PAGE_END, REALS, TEXTS};
-use super::segments::PACKED_RUN;
-use super::store_classes as class;
+use super::{HANDLE_BYTES, LONGS, NO_HASH_TABLE, PACKED_RUN, PAGE_BEGIN, PAGE_END, REALS, TEXTS};
+use crate::data_model::table_store::classes as class;
 
-pub(super) const BLANK_ID: i32 = 2;
-pub(super) const SEGMENT_ROWS: usize = 1_048_576;
+pub(in crate::data_model) const BLANK_ID: i32 = 2;
+pub(in crate::data_model) const SEGMENT_ROWS: usize = 1_048_576;
 /// Excel reserves so many words for the runs of a segment.
 const RUN_WORDS: usize = 16;
 const BIT_WIDTHS: [u32; 14] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 21, 32];
 
 /// A column with a dictionary of only the values that it has.
 #[derive(Debug)]
-pub(super) struct NewColumn<'c> {
-    pub(super) ids: Cow<'c, [i32]>,
-    pub(super) values: NewValues<'c>,
-    pub(super) has_blanks: bool,
+pub(in crate::data_model) struct NewColumn<'c> {
+    pub(in crate::data_model) ids: Cow<'c, [i32]>,
+    pub(in crate::data_model) values: NewValues<'c>,
+    pub(in crate::data_model) has_blanks: bool,
     /// The ids in the order of their values, a blank first.
-    pub(super) in_order: Vec<i32>,
+    pub(in crate::data_model) in_order: Vec<i32>,
 }
 
 #[derive(Debug)]
-pub(super) enum NewValues<'c> {
+pub(in crate::data_model) enum NewValues<'c> {
     Texts(&'c [Rc<str>]),
     /// Whole numbers, and 0 or 1 for FALSE and TRUE.
     Longs(Cow<'c, [f64]>),
@@ -37,19 +36,19 @@ pub(super) enum NewValues<'c> {
 
 /// Up to [`SEGMENT_ROWS`] rows of a column, as its table describes them.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct NewSegment {
-    pub(super) row_count: usize,
-    pub(super) bits_per_row: u32,
+pub(in crate::data_model) struct NewSegment {
+    pub(in crate::data_model) row_count: usize,
+    pub(in crate::data_model) bits_per_row: u32,
     /// What a packed 0 stands for.
-    pub(super) first_id: i32,
-    pub(super) highest_id: i32,
+    pub(in crate::data_model) first_id: i32,
+    pub(in crate::data_model) highest_id: i32,
     /// [`PackedColumn::FIRST_ID`] if all rows are blank.
-    pub(super) lowest_value_id: i32,
-    pub(super) has_blanks: bool,
+    pub(in crate::data_model) lowest_value_id: i32,
+    pub(in crate::data_model) has_blanks: bool,
 }
 
 impl<'c> NewColumn<'c> {
-    pub(super) fn new(column: &'c PackedColumn) -> Self {
+    pub(in crate::data_model) fn new(column: &'c PackedColumn) -> Self {
         let mut ids = Cow::Borrowed(column.ids());
         let numbers = match column.values() {
             PackedValues::Texts(texts) => {
@@ -108,12 +107,12 @@ impl<'c> NewColumn<'c> {
     }
 
     /// Also counts the ids below the first value.
-    pub(super) fn id_count(&self) -> usize {
+    pub(in crate::data_model) fn id_count(&self) -> usize {
         self.values.count() + index_of(PackedColumn::FIRST_ID)
     }
 
     /// The place of each id in the order of the values.
-    pub(super) fn places(&self) -> Vec<i32> {
+    pub(in crate::data_model) fn places(&self) -> Vec<i32> {
         let mut places = vec![0; self.id_count()];
         for (place, id) in (0..).zip(&self.in_order) {
             places[index_of(*id)] = place;
@@ -123,7 +122,7 @@ impl<'c> NewColumn<'c> {
 }
 
 impl NewValues<'_> {
-    pub(super) fn count(&self) -> usize {
+    pub(in crate::data_model) fn count(&self) -> usize {
         match self {
             Self::Texts(texts) => texts.len(),
             Self::Longs(numbers) | Self::Reals(numbers) => numbers.len(),
@@ -131,7 +130,7 @@ impl NewValues<'_> {
     }
 
     /// The number of its kind in a dictionary, and in the store of its table.
-    pub(super) const fn dictionary_number(&self) -> i32 {
+    pub(in crate::data_model) const fn dictionary_number(&self) -> i32 {
         match self {
             Self::Longs(_) => LONGS,
             Self::Reals(_) => REALS,
@@ -139,7 +138,7 @@ impl NewValues<'_> {
         }
     }
 
-    pub(super) fn dictionary_class(&self) -> String {
+    pub(in crate::data_model) fn dictionary_class(&self) -> String {
         let values = match self {
             Self::Longs(_) => "XM_Long",
             Self::Reals(_) => "XM_Real",
@@ -148,7 +147,7 @@ impl NewValues<'_> {
         format!("{}<{values}>", class::DICTIONARY)
     }
 
-    pub(super) fn fit_in_32_bits(&self) -> bool {
+    pub(in crate::data_model) fn fit_in_32_bits(&self) -> bool {
         let range = f64::from(i32::MIN)..=f64::from(i32::MAX);
         match self {
             Self::Longs(numbers) => numbers.iter().all(|number| range.contains(number)),
@@ -171,22 +170,22 @@ fn renumbered(ids: &[i32], used: &[i32]) -> Vec<i32> {
 }
 
 /// The id of the value at `place`.
-pub(super) fn id_of(place: usize) -> i32 {
+pub(in crate::data_model) fn id_of(place: usize) -> i32 {
     PackedColumn::FIRST_ID + u32_from_usize(place).cast_signed()
 }
 
-pub(super) const fn index_of(id: i32) -> usize {
+pub(in crate::data_model) const fn index_of(id: i32) -> usize {
     usize_from_u32(id.cast_unsigned())
 }
 
 /// The rows of a column, and what its table says of each segment.
 #[derive(Debug)]
-pub(super) struct PackedRows {
-    pub(super) file: Vec<u8>,
-    pub(super) segments: Vec<NewSegment>,
+pub(in crate::data_model) struct PackedRows {
+    pub(in crate::data_model) file: Vec<u8>,
+    pub(in crate::data_model) segments: Vec<NewSegment>,
 }
 
-pub(super) fn packed_rows(ids: &[i32]) -> PackedRows {
+pub(in crate::data_model) fn packed_rows(ids: &[i32]) -> PackedRows {
     let mut file = Vec::new();
     let mut segments = Vec::new();
     for rows in segments_of(ids) {
@@ -210,7 +209,7 @@ pub(super) fn packed_rows(ids: &[i32]) -> PackedRows {
 }
 
 /// The rows of the column that counts them. The file has only their number.
-pub(super) fn row_numbers_file(row_count: usize) -> Vec<u8> {
+pub(in crate::data_model) fn row_numbers_file(row_count: usize) -> Vec<u8> {
     let mut file = Vec::new();
     for rows in segment_sizes(row_count) {
         push_runs(&mut file, rows);
@@ -220,7 +219,7 @@ pub(super) fn row_numbers_file(row_count: usize) -> Vec<u8> {
 }
 
 /// Excel cuts all columns of a table after the same rows. A table without rows has one segment.
-pub(super) fn segment_sizes(row_count: usize) -> Vec<usize> {
+pub(in crate::data_model) fn segment_sizes(row_count: usize) -> Vec<usize> {
     let whole = row_count.div_euclid(SEGMENT_ROWS);
     let rest = row_count - whole * SEGMENT_ROWS;
     let mut sizes = vec![SEGMENT_ROWS; whole];
@@ -287,20 +286,20 @@ fn push_size(file: &mut Vec<u8>, size: usize) {
 /// The order of a column's values, which pivots list them in: one record for each id, in segments
 /// with a record for each value.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct OrderLayout {
-    pub(super) record_count: usize,
-    pub(super) records_per_segment: usize,
+pub(in crate::data_model) struct OrderLayout {
+    pub(in crate::data_model) record_count: usize,
+    pub(in crate::data_model) records_per_segment: usize,
 }
 
 impl OrderLayout {
-    pub(super) fn of(column: &NewColumn<'_>) -> Self {
+    pub(in crate::data_model) fn of(column: &NewColumn<'_>) -> Self {
         Self {
             record_count: column.id_count(),
             records_per_segment: column.in_order.len().max(1),
         }
     }
 
-    pub(super) fn segment_sizes(self) -> impl Iterator<Item = usize> {
+    pub(in crate::data_model) fn segment_sizes(self) -> impl Iterator<Item = usize> {
         let starts = (0..self.record_count).step_by(self.records_per_segment);
         starts.map(move |start| self.records_per_segment.min(self.record_count - start))
     }
@@ -315,14 +314,14 @@ impl OrderLayout {
 }
 
 /// The id at each place in the order; 0 past the last one.
-pub(super) fn ids_by_place_file(column: &NewColumn<'_>) -> Vec<u8> {
+pub(in crate::data_model) fn ids_by_place_file(column: &NewColumn<'_>) -> Vec<u8> {
     let mut records = column.in_order.clone();
     records.resize(column.id_count(), 0);
     OrderLayout::of(column).file(&records)
 }
 
 /// The place of each id. The unused id 1 has the number of places, as in Excel's files.
-pub(super) fn places_by_id_file(column: &NewColumn<'_>) -> Vec<u8> {
+pub(in crate::data_model) fn places_by_id_file(column: &NewColumn<'_>) -> Vec<u8> {
     let mut records = column.places();
     records[1] = u32_from_usize(column.in_order.len()).cast_signed();
     OrderLayout::of(column).file(&records)
@@ -330,7 +329,7 @@ pub(super) fn places_by_id_file(column: &NewColumn<'_>) -> Vec<u8> {
 
 /// For each id of a foreign key, the row with this primary key, or -1. Also gives the bits that a
 /// row takes.
-pub(super) fn relationship_file(rows: &[i32]) -> (Vec<u8>, u32) {
+pub(in crate::data_model) fn relationship_file(rows: &[i32]) -> (Vec<u8>, u32) {
     let highest = rows.iter().copied().max().unwrap_or(0).max(0);
     let bits = bits_for(highest.cast_unsigned() + 1);
     let mut file = Vec::new();
@@ -339,7 +338,7 @@ pub(super) fn relationship_file(rows: &[i32]) -> (Vec<u8>, u32) {
 }
 
 /// `values` with nothing left out: 32 bits for each.
-pub(super) fn members_file(values: &[i32], first: i32) -> Vec<u8> {
+pub(in crate::data_model) fn members_file(values: &[i32], first: i32) -> Vec<u8> {
     let mut file = Vec::new();
     push_packed(&mut file, values, first, u32::BITS);
     file
@@ -347,7 +346,7 @@ pub(super) fn members_file(values: &[i32], first: i32) -> Vec<u8> {
 
 const HASH_BIN_BYTES: i32 = 64;
 
-pub(super) fn dictionary_file(values: &NewValues<'_>) -> Vec<u8> {
+pub(in crate::data_model) fn dictionary_file(values: &NewValues<'_>) -> Vec<u8> {
     let mut file = Vec::new();
     match values {
         NewValues::Texts(texts) => {
@@ -387,7 +386,6 @@ const fn whole(number: f64) -> i64 {
     number as i64
 }
 
-/// A dictionary can have a table of hashes, which Excel makes itself if there is none.
 fn push_dictionary_head(file: &mut Vec<u8>, values: &NewValues<'_>, entry_bytes: i32) {
     let is_text = matches!(values, NewValues::Texts(_));
     push_i32(file, values.dictionary_number());

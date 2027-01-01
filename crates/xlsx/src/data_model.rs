@@ -2,36 +2,26 @@
 //! the definitions of its tables and, for each column, a dictionary and the packed rows.
 
 mod backup;
-mod backup_writer;
+mod column_files;
 pub(crate) mod definitions;
-mod dictionary;
 mod file_names;
-mod hierarchy_members;
 pub(crate) mod known_tables;
-mod lz77;
 pub(crate) mod model_writer;
 pub(crate) mod new_model;
-mod packing;
-mod segments;
-mod server_objects;
 mod source_cipher;
-mod store_classes;
-mod store_words;
 mod table_files;
-mod table_objects;
 mod table_store;
-mod table_store_writer;
 #[cfg(test)]
 mod tests;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 
-use self::backup::Backup;
+use self::backup::read::Backup;
+use self::column_files::dictionary::read_dictionary;
+use self::column_files::segments::read_ids;
 use self::definitions::{read_definitions, DefinitionFiles, Definitions, LeftOuts};
-use self::dictionary::read_dictionary;
-use self::segments::read_ids;
-use self::table_store::{read_table_store, ColumnLayout, ValuesPlace};
+use self::table_store::read::{read_table_store, ColumnLayout, ValuesPlace};
 use crate::error::{Error, ModelFault, Result};
 use crate::limits::Limits;
 use sheetwrite_base::number_conversion::u64_from_usize;

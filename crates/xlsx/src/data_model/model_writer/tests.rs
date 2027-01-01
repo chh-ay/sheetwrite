@@ -5,14 +5,14 @@ use std::rc::Rc;
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 
 use super::*;
+use crate::data_model::column_files::hierarchy_members::Members;
+use crate::data_model::column_files::packing::NewColumn;
 use crate::data_model::definitions::{
     ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, RelationshipDefinition,
     TableDefinition,
 };
-use crate::data_model::hierarchy_members::Members;
 use crate::data_model::known_tables::TableSource;
 use crate::data_model::new_model::{ColumnPlace, NewTable, PivotMeasure, Summary};
-use crate::data_model::packing::NewColumn;
 use crate::{Limits, ModelReader};
 
 /// `ids` are the places of the values, and 2 is a blank.

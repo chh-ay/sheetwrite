@@ -5,29 +5,25 @@ use std::rc::Rc;
 use sheetwrite_base::number_conversion::{f64_from_i64, usize_from_u32};
 use sheetwrite_document::PackedValues;
 
-use super::{text_from_utf16, Budget};
+use super::{HANDLE_BYTES, LONGS, NO_HASH_TABLE, PAGE_BEGIN, PAGE_END, REALS, TEXTS};
+use crate::data_model::{text_from_utf16, Budget};
 use crate::error::{ModelFault, Result};
 use crate::fields::Fields;
 
-pub(super) const LONGS: i32 = 0;
-pub(super) const REALS: i32 = 1;
-pub(super) const TEXTS: i32 = 2;
 /// Four numbers about a hash table that Excel never stores.
 const HASH_TABLE_BYTES: usize = 16;
-pub(super) const NO_HASH_TABLE: i64 = -1;
 
-/// Marks around each page of texts.
-pub(super) const PAGE_BEGIN: u32 = 0xAABB_CCDD;
-pub(super) const PAGE_END: u32 = 0xABCD_ABCD;
 /// All characters of the page have the same upper byte.
 const ONE_CHARACTER_SET: u32 = 0x000A_BA91;
-pub(super) const HANDLE_BYTES: i32 = 8;
 
 const SYMBOL_COUNT: usize = 256;
 /// A code has 1 to 15 bits.
 const CODE_BITS_END: usize = 16;
 
-pub(super) fn read_dictionary(file: &[u8], budget: &mut Budget) -> Result<PackedValues> {
+pub(in crate::data_model) fn read_dictionary(
+    file: &[u8],
+    budget: &mut Budget,
+) -> Result<PackedValues> {
     let mut fields = Fields(file);
     let kind = fields.i32()?;
     fields.take(HASH_TABLE_BYTES)?;

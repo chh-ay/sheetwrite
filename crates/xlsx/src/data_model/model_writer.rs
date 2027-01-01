@@ -2,15 +2,15 @@
 
 use sheetwrite_base::number_conversion::u64_from_usize;
 
-use super::backup_writer::{FileGroup, NewBackup, NewFile, NewPartition};
-use super::file_names::{self, new_partition, new_script};
-use super::new_model::{NewModel, PlacedModel, RowsOf, TableQuery};
-use super::server_objects::{
+use super::backup::write::{FileGroup, NewBackup, NewFile, NewPartition};
+use super::definitions::server_objects::{
     cube_xml, data_source_xml, database_xml, script_xml, view_xml, SealedTexts,
 };
+use super::definitions::table_objects::{dimension_xml, measure_group_xml, partition_xml};
+use super::file_names::{self, new_partition, new_script};
+use super::new_model::{NewModel, PlacedModel, RowsOf, TableQuery};
 use super::source_cipher::{sealed_connection, sealed_empty_password, KEY_FILE};
 use super::table_files::TableFiles;
-use super::table_objects::{dimension_xml, measure_group_xml, partition_xml};
 use crate::error::Result;
 use crate::xml::writer::OpenTag;
 

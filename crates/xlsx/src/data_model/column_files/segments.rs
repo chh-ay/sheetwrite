@@ -1,29 +1,31 @@
 use sheetwrite_base::number_conversion::{u32_halves, usize_from_u32};
 
-use super::Budget;
+use super::PACKED_RUN;
+use crate::data_model::Budget;
 use crate::error::{ModelFault, Result};
 use crate::fields::Fields;
 
-/// The value of a run whose rows are the first packed ones. A later such run has this less the
-/// number of packed rows before it.
-pub(super) const PACKED_RUN: i32 = -1;
 const WORD_BITS: u32 = u64::BITS;
 
 /// Up to 1,048,576 rows of a column. Equal rows are stored as runs, the others packed one after the
 /// other ([MS-XLDM] 2.7.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Segment {
-    pub(super) row_count: usize,
+pub(in crate::data_model) struct Segment {
+    pub(in crate::data_model) row_count: usize,
     /// 1 to 32.
-    pub(super) bits_per_row: u32,
+    pub(in crate::data_model) bits_per_row: u32,
     /// What a packed 0 stands for.
-    pub(super) first_id: i32,
-    pub(super) run_count: usize,
+    pub(in crate::data_model) first_id: i32,
+    pub(in crate::data_model) run_count: usize,
 }
 
 type Word = [u8; 8];
 
-pub(super) fn read_ids(file: &[u8], segments: &[Segment], budget: &mut Budget) -> Result<Vec<i32>> {
+pub(in crate::data_model) fn read_ids(
+    file: &[u8],
+    segments: &[Segment],
+    budget: &mut Budget,
+) -> Result<Vec<i32>> {
     let mut row_count: usize = 0;
     for segment in segments {
         row_count = row_count.saturating_add(segment.row_count);

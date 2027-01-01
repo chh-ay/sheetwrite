@@ -7,17 +7,17 @@ use std::cell::RefCell;
 use rustc_hash::FxHashMap;
 use sheetwrite_document::PackedColumn;
 
-use super::backup_writer::NewFile;
-use super::file_names;
-use super::hierarchy_members::Members;
-use super::new_model::{ColumnPlace, PlacedModel, PlacedRelationship, RowsOf};
-use super::packing::{
+use super::backup::write::NewFile;
+use super::column_files::hierarchy_members::Members;
+use super::column_files::packing::{
     dictionary_file, id_of, ids_by_place_file, index_of, members_file, packed_rows,
     places_by_id_file, relationship_file, row_numbers_file, segment_sizes, NewColumn, NewValues,
     OrderLayout,
 };
+use super::file_names;
+use super::new_model::{ColumnPlace, PlacedModel, PlacedRelationship, RowsOf};
 use super::table_store::type_number;
-use super::table_store_writer::{
+use super::table_store::write::{
     helper_store_xml, write_hierarchy, HelperColumn, HelperRecords, RelationshipEntry, TableStore,
     ValueColumn,
 };

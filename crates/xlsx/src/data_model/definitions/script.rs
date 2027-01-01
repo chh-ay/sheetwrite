@@ -5,7 +5,7 @@ use super::{leave_out, FormulaDefinition, LeftOut, LeftOuts};
 const CREATE_MEASURE: &str = "CREATE MEASURE";
 /// Stands before the table of a measure that a pivot made for a value field, as in
 /// `[Model].'Table'[Sum of Amount]`.
-pub(in crate::data_model) const MODEL: &str = "[Model].";
+pub(super) const MODEL: &str = "[Model].";
 /// They stand in every script.
 const USUAL: [&str; 3] = [
     "CALCULATE",
@@ -47,17 +47,17 @@ enum Defined {
 }
 
 /// `table` is as [`dax_table`] writes it.
-pub(in crate::data_model) fn create_measure(table: &str, name: &str, formula: &str) -> String {
+pub(super) fn create_measure(table: &str, name: &str, formula: &str) -> String {
     format!("{CREATE_MEASURE} {table}{}={formula};\n", dax_column(name))
 }
 
 /// `'It''s'`
-pub(in crate::data_model) fn dax_table(name: &str) -> String {
+pub(super) fn dax_table(name: &str) -> String {
     format!("'{}'", name.replace('\'', "''"))
 }
 
 /// `[a]]b]`, for a column or a measure.
-pub(in crate::data_model) fn dax_column(name: &str) -> String {
+pub(super) fn dax_column(name: &str) -> String {
     format!("[{}]", name.replace(']', "]]"))
 }
 

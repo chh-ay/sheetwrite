@@ -1,7 +1,9 @@
 //! What a data model says about its tables: relationships, measures, calculated columns, hierarchies
 //! and date tables, by the names that Excel gives them.
 
-pub(super) mod script;
+mod script;
+pub(super) mod server_objects;
+pub(super) mod table_objects;
 mod words;
 
 use std::collections::BTreeMap;
@@ -359,9 +361,9 @@ impl OpenColumn {
 }
 
 /// What Excel gives a column of dates by itself.
-pub(super) const USUAL_DATE_FORMAT: &str = "General Date";
+const USUAL_DATE_FORMAT: &str = "General Date";
 /// What Excel gives a column of TRUE and FALSE by itself.
-pub(super) const USUAL_LOGICAL_FORMAT: &str = r#""TRUE";"TRUE";"FALSE""#;
+const USUAL_LOGICAL_FORMAT: &str = r#""TRUE";"TRUE";"FALSE""#;
 
 fn is_usual_format(format: &str) -> bool {
     matches!(format, "" | USUAL_DATE_FORMAT | USUAL_LOGICAL_FORMAT)

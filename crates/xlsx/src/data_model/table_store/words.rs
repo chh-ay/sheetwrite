@@ -1,8 +1,8 @@
 //! The words of a table's store: objects with a class, whose properties have a type each, and what
 //! the store says of segments, statistics and packings ([MS-XLDM] 2.5).
 
-use super::packing::{id_of, BLANK_ID};
-use super::store_classes as class;
+use super::classes as class;
+use crate::data_model::column_files::packing::{id_of, BLANK_ID};
 use crate::error::Result;
 use crate::xml::writer::{Element, OpenTag, XmlValue};
 
