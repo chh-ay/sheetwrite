@@ -4,10 +4,9 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::Area;
 
 use super::when_made::WhenMade;
-use super::{cells_of_object, places_after};
 use crate::area_index::AreaIndex;
 use crate::cell_block::builder::BlockParts;
-use crate::change::edit_part::{is_joined_when_equal, EditPart, InPlaceChange};
+use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::CellChange;
 use crate::document::DocumentChanges;
 use crate::ids::SheetId;
@@ -28,45 +27,6 @@ impl From<EditPart> for UndoPart {
         Self {
             part,
             when_made: WhenMade::default(),
-        }
-    }
-}
-
-impl UndoPart {
-    /// New cells extend the rules above them. Where two are equal by then, one takes the cells
-    /// of the other, which goes with it.
-    fn take_joined_rules(&mut self) {
-        let EditPart::Move(own) = &mut self.part else {
-            return;
-        };
-        let moved = own.moved.clone();
-        let Some(behind) = own.objects_behind().filter(|_| moved.inserts_cells()) else {
-            return;
-        };
-        for key in self
-            .when_made
-            .taken
-            .iter()
-            .filter(|key| is_joined_when_equal(key))
-        {
-            let Some(Some(rule)) = self.when_made.objects.get(key) else {
-                continue;
-            };
-            let alike = behind
-                .iter()
-                .filter(|(own, _)| own.is_in(&key.scope, key.object_type));
-            let taken: Vec<Area> = alike
-                .filter_map(|(own, rule)| Some(cells_of_object(own, rule?)))
-                .flatten()
-                .map(|cells| cells.area)
-                .collect();
-            let cells = places_after(&[&moved], cells_of_object(key, rule));
-            if cells
-                .iter()
-                .all(|own| own.area.without_all(&taken).is_empty())
-            {
-                behind.insert(key.clone(), None);
-            }
         }
     }
 }
@@ -197,7 +157,6 @@ impl Undo {
     pub(super) fn leave_out_what_its_moves_do(&mut self) {
         for own in &mut self.parts {
             own.when_made.taken = own.part.leave_out_what_its_move_does();
-            own.take_joined_rules();
         }
         self.count_bytes();
     }

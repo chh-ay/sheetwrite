@@ -134,8 +134,7 @@ fn equal_rules_keep_all_of_their_cells_in_a_redo() {
     }
 }
 
-/// My insert joins both rules. After its undo, somebody changes or removes one of them. The
-/// redo doesn't join them again, and no cell loses its rule.
+/// My insert joins both rules. After its undo, somebody changes or removes one of them.
 #[test]
 fn a_redo_loses_no_rule_when_somebody_has_changed_one_of_two_equal_ones() {
     let changed = r#""priority":1,"condition":{"formula":"=FALSE"}"#;
@@ -164,8 +163,9 @@ fn a_redo_loses_no_rule_when_somebody_has_changed_one_of_two_equal_ones() {
             put_as_other(&mut workbook, "conditionalFormat", &rule);
         }
 
-        workbook.redo(&UndoOptions::default());
+        let redone = workbook.redo(&UndoOptions::default());
 
+        assert_eq!(redone.status, EditStatus::Refused, "{id}, {is_removed}");
         let rules = objects(&workbook, "conditionalFormat");
         let count = rules.matches(r#""id""#).count();
         assert!(rules.contains(kept), "{id}, {is_removed}: {rules}");

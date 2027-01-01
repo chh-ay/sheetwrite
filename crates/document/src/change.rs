@@ -325,17 +325,6 @@ impl MoveChange {
             .collect()
     }
 
-    pub(crate) const fn inserts_cells(&self) -> bool {
-        let Self::Shift { shift, .. } = self else {
-            return false;
-        };
-        match shift {
-            Shift::Lines(edit) => matches!(edit, LineShift::Insert(_)),
-            Shift::Part(part) => matches!(part.shift(), LineShift::Insert(_)),
-            Shift::Cut(_) => false,
-        }
-    }
-
     /// Where each of these cells of a sheet is afterwards. `None` for one that is gone or under
     /// something that was pasted.
     pub(crate) fn cells_after(

@@ -373,9 +373,13 @@ fn make_parts(
         ..MadeParts::default()
     };
     if left.is_redo {
-        let changed = left.objects.iter();
-        all.held_by
-            .extend(changed.flat_map(|key| workbook.cells_of_object(key)));
+        let parts = || left.parts.iter();
+        let changed = left.objects.iter().flat_map(|key| {
+            // One that is gone has been here.
+            let before = parts().flat_map(|own| own.when_made.cells_of(key));
+            before.chain(workbook.cells_of_object(key))
+        });
+        all.held_by.extend(each_once(changed.collect()));
     }
     let mut moves: Vec<MoveChange> = Vec::new();
     for mut own in left.parts {
