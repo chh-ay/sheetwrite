@@ -367,24 +367,26 @@ fn plan(
     written_queries: &[String],
 ) -> Result<PlannedModel, Refused> {
     let is_written = |query: &TableQuery| written_queries.contains(&query.name);
-    let old_query = |place: usize| match &old.as_ref()?.tables[place].known.source {
-        TableSource::Query(query) => Some(query),
-        TableSource::Sheet | TableSource::Other => None,
-    };
+    let old_source = |place: usize| Some(&old.as_ref()?.tables[place].known.source);
     let mut losses = Vec::new();
     let mut tables = Vec::new();
     let mut models = Vec::new();
     for table in saved {
         let place = old.as_ref().and_then(|old| old.table(&table.excel_name));
         let layout = place.and_then(|place| Some(&old.as_ref()?.tables[place].layout));
-        let before = place.and_then(old_query);
+        let source = place.and_then(old_source);
+        let before = match source {
+            Some(TableSource::Query(query)) => Some(query),
+            Some(TableSource::Sheet | TableSource::Other) | None => None,
+        };
         let query = before.filter(|query| is_written(query)).cloned();
         let id = table.id.as_str().to_owned();
         let has_rows = table.columns.iter().any(|column| {
             let ids = (id.clone(), column.id.as_str().to_owned());
             rows.columns.contains_key(&ids)
         });
-        if !has_rows && query.is_none() {
+        // As in Excel, a table whose sheet is deleted keeps the rows that the model has.
+        if !has_rows && query.is_none() && source != Some(&TableSource::Sheet) {
             losses.push(match before {
                 Some(before) => format!(
                     "The table {}, whose query {} is no longer in the workbook",
@@ -533,8 +535,9 @@ fn add_old_tables(
             continue;
         }
         let query = match &known.source {
-            TableSource::Query(query) if written_queries.contains(&query.name) => query,
-            TableSource::Query(_) | TableSource::Sheet | TableSource::Other => {
+            TableSource::Query(query) if written_queries.contains(&query.name) => Some(query),
+            TableSource::Sheet => None,
+            TableSource::Query(_) | TableSource::Other => {
                 let loss = format!("The table {}", known.name);
                 if !losses.iter().any(|one| one.starts_with(&loss)) {
                     losses.push(loss);
@@ -552,7 +555,7 @@ fn add_old_tables(
         tables.push(PlannedTable {
             id: None,
             name: known.name.clone(),
-            query: Some(query.clone()),
+            query: query.cloned(),
             columns: columns.collect(),
         });
         definitions.tables.push(TableDefinition {

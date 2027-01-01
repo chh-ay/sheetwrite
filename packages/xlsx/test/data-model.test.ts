@@ -1533,9 +1533,55 @@ it.each([
   expect(await lost_after([{ op: "setMeasure", measure }])).toEqual([]);
   expect(await lost_after([], 1000)).toEqual([replaced]);
   expect(await lost_after([{ op: "setMeasure", measure }], 1000)).toEqual([replaced]);
+  // Excel keeps the table in its model too, recorded with 16.0.20625.
   expect(await lost_after([{ op: "removeTable", sheet: "data", tableId: "customers" }])).toEqual(
-    expect.arrayContaining(["Excel's data model", "PivotTable By region over Excel's data model"]),
+    [],
   );
+  expect(
+    await lost_after([
+      { op: "removeTable", sheet: "data", tableId: "customers" },
+      { op: "setMeasure", measure },
+    ]),
+  ).toEqual(expect.arrayContaining([replaced, "PivotTable By region over Excel's data model"]));
+});
+
+it("keeps Excel's data model and its pivot when the sheet table is deleted", async () => {
+  const file = by_excel(
+    await sheetwriteWorkbookBackend.toXlsxWorkbook(
+      authored({ relationships: [orders_to_customers] }, [by_region]),
+    ),
+  );
+  const model_of = (saved: Uint8Array) => unzipSync(saved)["xl/model/item.data"];
+  const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(file));
+  store.applyTransaction({ patches: [{ op: "removeTable", sheet: "data", tableId: "customers" }] });
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await toXlsxWorkbook(store, { onWarning: on_warning });
+  store.dispose();
+  const reopened = await fromXlsxWorkbook(saved, { onWarning: on_warning });
+  const again = await toXlsxWorkbook(reopened, { onWarning: on_warning });
+  expect(warnings).toEqual([]);
+  expect(reopened.workbook.dataModel?.relationships).toHaveLength(1);
+
+  for (const one of [saved, again]) {
+    expect(model_of(one)).toEqual(model_of(file)!);
+    expect(partText(one, "xl/workbook.xml")).toMatch(
+      /<definedName name="_xlcn\.WorksheetConnection_Customers"[^>]*>Customers<\/definedName>/u,
+    );
+    expect(partText(one, "xl/pivotCache/pivotCacheDefinition1.xml")).toContain(
+      "[Customers].[Region]",
+    );
+  }
+
+  // Only Excel's model has the rows now, and a model that is written anew gets them from there.
+  const changed = SheetwriteStore.fromSnapshot(reopened);
+  const measure = { id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Customers)" };
+  changed.applyTransaction({ patches: [{ op: "setMeasure", measure }] });
+  const anew = await fromXlsxWorkbook(withoutSidecar(await toXlsxWorkbook(changed)));
+  changed.dispose();
+  expect(anew.workbook.dataModel?.storedTables?.map(({ name, rows }) => [name, rows])).toEqual([
+    ["Customers", reopened.workbook.dataModel?.storedTables?.[0]?.rows ?? 0],
+  ]);
+  expect(anew.workbook.dataModel?.measures?.map(({ name }) => name)).toContain("Rows");
 });
 
 it("names a key performance indicator that a changed data model loses", async () => {

@@ -23,6 +23,7 @@ import {
   readExcelModelTables,
   slopFilledModel,
   slopModelTables,
+  withoutDeletedTables,
   withoutLostRelationships,
 } from "./data-model.js";
 import { type ChartReader, readDrawings } from "./drawing-read.js";
@@ -201,7 +202,15 @@ async function workbook_data_model(
   const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
   if (tables === undefined) return { model: saved };
   return {
-    model: await read_model_part(loaded, tables, saved, with_stored_tables, context),
+    model: await read_model_part(
+      loaded,
+      tables,
+      saved,
+      metadata?.sheets ?? [],
+      sheets,
+      with_stored_tables,
+      context,
+    ),
     tables,
   };
 }
@@ -214,6 +223,8 @@ async function read_model_part(
   loaded: LoadedWorkbookPackage,
   tables: ExcelModelTables,
   saved: DataModel | undefined,
+  saved_sheets: readonly SheetSnapshot[],
+  sheets: readonly SheetSnapshot[],
   with_stored_tables: boolean,
   context: XlsxCodecContext,
 ): Promise<DataModel | undefined> {
@@ -236,7 +247,7 @@ async function read_model_part(
       );
       const { model, problems } = await part.slopObjects(
         slopModelTables(tables.worksheet, stored),
-        saved,
+        withoutDeletedTables(saved, saved_sheets, sheets, stored),
       );
       for (const message of problems)
         emitWarning(context, { code: "unsupported-feature", message });

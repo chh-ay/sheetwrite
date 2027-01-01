@@ -453,9 +453,13 @@ function model_of_names(
     const id = listed?.worksheetTable ?? stored_table?.id;
     if (id !== undefined) positions.set(id, position);
     const source = sources.get(id ?? "");
+    // The table of a deleted sheet: its pivots name its columns as they were at import.
+    const needed = kept.needs.flatMap((need) =>
+      need.table === id && need.name !== undefined ? [{ id: need.column, name: need.name }] : [],
+    );
     const ids = new Map(
       [
-        ...(source?.columns ?? stored_table?.columns ?? []),
+        ...(source?.columns ?? stored_table?.columns ?? needed),
         ...(data_model?.calculatedColumns ?? []).filter((column) => column.table === id),
       ].map((column) => [column.name.toLowerCase(), column.id]),
     );
@@ -622,9 +626,11 @@ export function withDataModel(
   const named = (preserved?.definedNames ?? []).join("");
   const defined_names = tables.flatMap(({ name: table_name, query, worksheet: shown }) => {
     const name = `_xlcn.WorksheetConnection_${escapeXml(table_name)}`;
-    return query || shown === undefined || named.includes(`name="${name}"`)
-      ? []
-      : [`<definedName name="${name}" hidden="1">${escapeXml(shown.name)}[]</definedName>`];
+    if (query || named.includes(`name="${name}"`)) return [];
+
+    // As Excel does for a deleted table: the name stays and names nothing.
+    const source = shown ? `${shown.name}[]` : table_name.replaceAll(/[^\p{L}\p{N}_.]/gu, "_");
+    return [`<definedName name="${name}" hidden="1">${escapeXml(source)}</definedName>`];
   });
   const workbook_xml = preserved?.workbookXml;
   const own_count = preserved?.workbookRelationships?.length ?? 0;

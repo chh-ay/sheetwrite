@@ -33,6 +33,7 @@ import {
   pivotStyle,
   type ReadPivot,
 } from "../pivot.js";
+import { pivotSourceExists } from "../pivot-source.js";
 import { isAbort, type XlsxCodecContext } from "../resources.js";
 import {
   decodeXstring,
@@ -735,7 +736,10 @@ export async function modelPivotReader(
       const name = decoded_attribute(table, "name") ?? "";
       const meta = saved.find(
         (candidate) =>
-          !matched.has(candidate) && "model" in candidate.source && candidate.name === name,
+          !matched.has(candidate) &&
+          "model" in candidate.source &&
+          candidate.name === name &&
+          pivotSourceExists(snapshot, candidate),
       );
       if (meta) return saved_pivot(table, cache, meta);
       if (model === undefined) return "it reads a data model that Sheetwrite does not import";

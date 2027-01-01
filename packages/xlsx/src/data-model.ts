@@ -99,8 +99,8 @@ export interface ExcelModelTables {
   /** The worksheet table of each model table that has one, by model table name. */
   readonly worksheet: ReadonlyMap<string, WorkbookTable>;
   /**
-   * The model tables that a query or another source loads, not a worksheet
-   * table, though the model may fill a worksheet table from one of them.
+   * The model tables that no worksheet table loads: a query or another source does, or the
+   * worksheet table is deleted. The model may fill a worksheet table from one of them.
    */
   readonly loaded: readonly string[];
   /** Of `loaded`, the tables no worksheet table holds: only Excel's model has their rows. */
@@ -169,7 +169,7 @@ export function readExcelModelTables(
     const table =
       source === undefined ? undefined : worksheet_tables.get(workbookTableNameKey(source));
     if (table !== undefined) worksheet.set(name, table);
-    if (range !== undefined) continue;
+    if (range !== undefined && table !== undefined) continue;
     loaded.push(name);
     if (table !== undefined) continue;
     model_only.push(name);
@@ -182,6 +182,40 @@ export function readExcelModelTables(
     modelOnly: model_only,
     modelOnlyIds: model_only_ids,
     modelConnections: model_connections(connections),
+  };
+}
+
+/**
+ * `saved` without what it says of a worksheet table that is deleted, if only Excel's model can
+ * still have it: that names the same objects, under the ID of the table there (`stored`). Measures
+ * stay, because they are found by name alone.
+ */
+export function withoutDeletedTables(
+  saved: DataModel | undefined,
+  saved_sheets: readonly SheetSnapshot[],
+  sheets: readonly SheetSnapshot[],
+  stored: readonly StoredTable[],
+): DataModel | undefined {
+  if (saved === undefined) return undefined;
+
+  const tables_of = (owners: readonly SheetSnapshot[]) =>
+    owners.flatMap(({ tables }) => tables ?? []);
+  const in_model = new Set(stored.map(({ name }) => workbookTableNameKey(name)));
+  const still_there = new Set([
+    ...[...tables_of(sheets), ...stored, ...(saved.storedTables ?? [])].map(({ id }) => id),
+    // A table that another program deleted or renamed: `withoutLostRelationships` names its losses.
+    ...tables_of(saved_sheets).flatMap(({ id, name }) =>
+      in_model.has(workbookTableNameKey(name)) ? [] : [id],
+    ),
+  ]);
+  const is_there = ({ table }: { readonly table: string }) => still_there.has(table);
+  const { calculatedColumns: columns, dateTables: dates, hierarchies } = saved;
+  return {
+    ...saved,
+    relationships: saved.relationships.filter(({ from, to }) => is_there(from) && is_there(to)),
+    ...(columns ? { calculatedColumns: columns.filter(is_there) } : {}),
+    ...(dates ? { dateTables: dates.filter(is_there) } : {}),
+    ...(hierarchies ? { hierarchies: hierarchies.filter(is_there) } : {}),
   };
 }
 
