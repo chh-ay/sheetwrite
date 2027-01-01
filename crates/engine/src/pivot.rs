@@ -15,6 +15,7 @@ mod getpivotdata;
 pub(crate) mod grouping;
 mod layout;
 pub(crate) mod show_as;
+mod source;
 mod update;
 
 use std::borrow::Cow;
@@ -51,6 +52,7 @@ pub(crate) use cell_path::{CellArea, CellPath};
 pub(crate) use layout::{
     Collapsed, Form, ItemName, ItemOrder, LevelOptions, LineKind, OutputOptions, PivotLayout,
 };
+pub(crate) use source::PivotSource;
 pub(crate) use update::{Changes, MustRebuild, SourceChange, UpdatedCache};
 
 /// More groups give `#NUM!`.
@@ -786,13 +788,6 @@ impl PivotDefinition {
     }
 }
 
-pub(crate) trait PivotSource {
-    fn rows(&self) -> usize;
-    fn width(&self) -> usize;
-    fn header(&self, field: usize) -> Value;
-    fn value(&self, row: usize, field: usize) -> Value;
-}
-
 struct AxisGroup {
     /// This is the key of the group's first source row, as `PIVOTBY` shows it.
     label: Value,
@@ -802,9 +797,6 @@ struct AxisGroup {
     depth: u32,
     /// A group without rows is removed.
     rows: u32,
-    /// The group's place in `by_hash`. Its label can't tell: an item combination of a data model
-    /// reads blank until the combinations are listed again.
-    hash: u64,
     next_same_hash: u32,
 }
 
@@ -835,7 +827,6 @@ impl Axis {
                 parent: NO_GROUP,
                 depth: 0,
                 rows: 0,
-                hash: 0,
                 next_same_hash: NO_GROUP,
             }],
             by_hash: FxHashMap::default(),
@@ -866,10 +857,9 @@ impl Axis {
                     parent,
                     depth: level as u32 + 1,
                     rows: 0,
-                    hash,
                     next_same_hash: NO_GROUP,
                 };
-                self.insert(group)
+                self.insert(hash, group)
             };
             self.groups[group as usize].rows += 1;
             parent = group;
@@ -884,6 +874,8 @@ impl Axis {
         let entry = &mut self.groups[group as usize];
         let relabel = row <= entry.donor && entry.label != *value;
         if relabel {
+            // Equal keys keep one hash, so relabeling keeps the group in
+            // its chain.
             entry.label = value.clone();
         }
         entry.donor = entry.donor.min(row);
@@ -903,8 +895,7 @@ impl Axis {
     }
 
     /// The new group goes to the head of the chain of groups whose keys share its hash.
-    fn insert(&mut self, mut group: AxisGroup) -> u32 {
-        let hash = group.hash;
+    fn insert(&mut self, hash: u64, mut group: AxisGroup) -> u32 {
         group.next_same_hash = self.by_hash.get(&hash).copied().unwrap_or(NO_GROUP);
 
         let index = if let Some(index) = self.free.pop() {
@@ -972,9 +963,17 @@ impl Axis {
                 continue;
             };
 
-            let label = source.value(donor, fields[depth as usize - 1]);
             let entry = &mut self.groups[group as usize];
             entry.donor = donor as u32;
+            // The old label is still the group's key. A blank one would put the group into another
+            // hash chain and make it the blank item.
+            if donor >= source.rows_with_values() {
+                continue;
+            }
+
+            // The donor is a member, so its key equals the group's and the group keeps its hash
+            // chain.
+            let label = source.value(donor, fields[depth as usize - 1]);
             if entry.label != label {
                 entry.label = label;
                 relabeled = true;
@@ -1004,7 +1003,10 @@ impl Axis {
 
     fn remove(&mut self, group: u32) {
         let entry = &self.groups[group as usize];
-        let (hash, next) = (entry.hash, entry.next_same_hash);
+        // A group's label is one of its rows' keys, never an error.
+        let part = key_part(&entry.label).unwrap_or(KeyPart::Blank);
+        let hash = key_hash(entry.parent, &part);
+        let next = entry.next_same_hash;
 
         if self.by_hash.get(&hash) == Some(&group) {
             if next == NO_GROUP {
