@@ -393,6 +393,39 @@ fn p37_undo_of_the_first_refresh_beside_others() {
     }
 }
 
+/// Only the style of the new table is changed by somebody else: then undo, redo, undo.
+#[test]
+fn p38_a_restyled_new_table() {
+    const STYLE: &str = r#"{"action":"setObject","sheetName":"Data","type":"table","id":"T","object":{"style":{"name":"TableStyleLight1"}}}"#;
+    for (what, first) in [
+        ("refresh", refresh(&THREE, TWO_ROWS)),
+        ("createTable", r#"{"action":"createTable","name":"Plain","target":"Data!F2:G4"}"#.to_owned()),
+        ("createTable and values", r#"{"action":"createTable","name":"Plain","target":"Data!F2:G4"},{"action":"writeCells","target":"Data!F3:G3","values":[["v1","v2"]]}"#.to_owned()),
+    ] {
+        let mut workbook = new(11, 14);
+        let mut peer = new(11, 14);
+        let result = try_edit(&mut workbook, &first);
+        try_edit(&mut peer, &first);
+        tell(what, &result);
+        if result.status != EditStatus::Changed {
+            continue;
+        }
+        let tables = table_json(&peer);
+        let id = field(&tables, r#""id":""#, "\"").to_owned();
+        let mut back = None;
+        let edits = edits_from_json(&format!("[{}]", STYLE.replace("\"T\"", &format!("\"{id}\"")))).unwrap();
+        tell("their style", &peer.edit_and_see(edits, &EditOptions::default(), |undo| back = Some(undo.clone())));
+        let forward = peer.store.make_undo(&back.unwrap()).unwrap().undo;
+        workbook.make_confirmed(changes_of(&forward)).unwrap();
+        let before = columns(&workbook);
+        for name in ["undo", "redo", "undo"] {
+            let result = if name == "undo" { workbook.undo(&UndoOptions::default()) } else { workbook.redo(&UndoOptions::default()) };
+            tell(name, &result);
+            say(if columns(&workbook) == before { "cells as before the undo" } else { "cells DIFFERENT" }, &workbook);
+        }
+    }
+}
+
 fn new_sheet() -> Workbook {
     new(6, 20)
 }
