@@ -572,12 +572,17 @@ impl UndoOfEdit {
         };
         let mut moves = Vec::new();
         for own in self.undo.parts() {
+            let [before, after] = own.part.around_move();
+            let hidden = hidden_by_merges(before, &theirs);
+            left.held_by.extend(places_before(&moves, hidden));
             if let Some(moved) = own.part.moved() {
                 let held = held_by(&theirs, moved);
                 left.held_by.extend(places_before(&moves, held));
                 moves.push(moved);
             }
             let part = left_of(&own.part, &mut theirs, &mut left.cells)?;
+            let hidden = hidden_by_merges(after, &theirs);
+            left.held_by.extend(places_before(&moves, hidden));
             if !part.is_empty() {
                 left.parts.push(UndoPart {
                     part,
@@ -791,6 +796,28 @@ fn without(
         }
     }
     Ok(left)
+}
+
+/// What others wrote under a merge that comes back. Nobody would see it there any more, and
+/// formulas would still count it.
+fn hidden_by_merges(changes: &[InPlaceChange], theirs: &MarkedCells) -> Vec<SheetArea> {
+    let mut hidden = Vec::new();
+    for own in changes.iter().filter_map(InPlaceChange::as_objects) {
+        for (key, object) in own.objects_before().iter() {
+            let (ObjectScope::Sheet(sheet), Some(DocumentObject::Merge(merge))) =
+                (&key.scope, object)
+            else {
+                continue;
+            };
+            let area = merge.area.area();
+            for covered in area.without(Area::new(area.first(), area.first())) {
+                let cells = on_sheet(sheet, covered);
+                let written = theirs.content.among(&cells);
+                hidden.extend(written.map(|area| on_sheet(sheet, area)));
+            }
+        }
+    }
+    hidden
 }
 
 /// What others wrote isn't removed, and in cut or pushed cells it isn't moved either: it would

@@ -116,6 +116,45 @@ fn a_merge_over_my_row_holds_the_undo_unless_it_can_get_shorter() {
     }
 }
 
+/// Nobody would see their value under the merge, and a sum would still count it. In the first
+/// cell of the merge it stays in sight.
+#[test]
+fn a_merge_does_not_come_back_over_somebody_elses_value() {
+    let merge = r#"{"action":"mergeCells","target":"Data!A1:B2"}"#;
+    for (place, is_held) in [((1, 1), true), ((0, 0), false), ((2, 1), false)] {
+        for is_redo in [true, false] {
+            let mut workbook = empty();
+            let theirs = Content::Number(9.0);
+            let back = if is_redo {
+                make(&mut workbook, merge);
+                workbook.undo(&UndoOptions::default());
+                write_as_other(&mut workbook, place, theirs);
+                workbook.redo(&UndoOptions::default())
+            } else {
+                let json = r#"{"id":"m","area":"A1:B2"}"#;
+                put_as_other(&mut workbook, "merge", json);
+                let remove =
+                    r#"{"action":"removeObject","sheetName":"Data","type":"merge","id":"m"}"#;
+                make(&mut workbook, remove);
+                write_as_other(&mut workbook, place, theirs);
+                workbook.undo(&UndoOptions::default())
+            };
+
+            let merges = workbook.store().sheet_objects(0, "merge").unwrap();
+            assert_eq!(
+                merges == "[]",
+                is_held,
+                "{place:?} redo {is_redo}: {back:?}"
+            );
+            assert_eq!(number(&workbook, 0, place.0, place.1), 9.0, "{back:?}");
+            if is_held {
+                assert_eq!(codes(&back), [ProblemCode::ChangedByOther]);
+                assert_eq!(places_named(&back), [("Data!B2".to_owned(), 1)]);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_formula_comes_back_under_somebody_elses_format() {
     let mut workbook = empty();
