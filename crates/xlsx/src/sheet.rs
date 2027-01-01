@@ -320,13 +320,20 @@ impl<'a, I: Input> SheetReader<'a, I> {
         holder.map_or(0, |run| run.style)
     }
 
+    /// `row` is the one that is read now.
+    fn row_style(&self, row: u32) -> u32 {
+        let last = self.rows.last().filter(|run| run.rows.contains(row));
+        last.and_then(|run| run.style).unwrap_or_default()
+    }
+
     fn set_blank(&mut self, cell: CellTag, is_filled: bool) -> Result<()> {
         if cell.style != 0 {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
         }
 
-        // Without it, the column's format would show here.
-        if is_filled || self.column_style(cell.at.col.index()) != 0 {
+        // Without it, the format of the row or the column would show here.
+        let is_in_formatted_row = self.row_style(cell.at.row.index()) != 0;
+        if is_filled || is_in_formatted_row || self.column_style(cell.at.col.index()) != 0 {
             return self.tiles.set_plain_blank(cell.at);
         }
         Ok(())

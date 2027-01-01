@@ -11,23 +11,23 @@ use sheetwrite_engine::{OpeningWorkbook, Workbook};
 
 use crate::calculation::{store_with_formats, Start};
 use crate::report::{ExitStatus, Failure};
-use crate::sheet_size::ReachedCells;
+use crate::sheet_size::SheetRoom;
 use crate::workbook_file::{id_of_sheet, FileSheet, FormatNumber, WorkbookFile};
 
 /// More than any password needs at once; the check goes on until it is done.
 const ROUNDS_AT_ONCE: u32 = 1_000_000;
 
-/// `reached` has one entry for each sheet.
+/// `rooms` has one entry for each sheet.
 ///
 /// # Errors
 ///
 /// Why the engine can't hold the workbook.
 pub(crate) fn open(
     workbook: &WorkbookFile,
-    reached: &[ReachedCells],
+    rooms: &[SheetRoom],
     start: &Start,
 ) -> Result<Workbook, Vec<Problem>> {
-    let opening = OpeningWorkbook::new(store_with_formats(workbook, reached, start)?);
+    let opening = OpeningWorkbook::new(store_with_formats(workbook, rooms, start)?);
     let mut settings = Vec::new();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         // Without them the sheet would be open.

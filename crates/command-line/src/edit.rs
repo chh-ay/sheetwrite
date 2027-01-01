@@ -16,7 +16,7 @@ use crate::opened_workbook::{open, unlock};
 use crate::recalculate::ChangedResults;
 use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, ProblemList, Report};
 use crate::saved_workbook::SaveTarget;
-use crate::sheet_size::ReachedCells;
+use crate::sheet_size::{has_whole_lines, rooms_for_formats, ReachedCells, SheetRoom};
 use crate::workbook_file::{id_of_sheet, FileSheet, WorkbookFile};
 
 const PROBLEMS_LISTED_MAX: usize = 1_000;
@@ -66,7 +66,8 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
 
     let start = Start::of(&asked.calculation);
     let reached = reached_cells(&workbook, &edits);
-    let mut cells = open(&workbook, &reached, &start).map_err(refused)?;
+    let rooms = rooms_for_formats(&workbook, &reached);
+    let mut cells = open(&workbook, &rooms, &start).map_err(refused)?;
     let (result, changed) = cells.edit_cells(edits, &EditOptions::default());
     let problems = result.problems.into_iter().map(with_own_hint);
     let mut list = listed(problems.collect());
@@ -74,6 +75,10 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         return Err(Failure::new(ExitStatus::Refused, list));
     }
 
+    let unprepared = typed_past_the_end(&workbook, &reached, &rooms, &changed.areas);
+    if !unprepared.is_empty() {
+        return Err(refused(unprepared));
+    }
     let fixed = fixed_cells(&workbook, &changed.areas);
     if !fixed.is_empty() {
         return Err(refused(fixed));
@@ -181,6 +186,36 @@ fn reached_cells(workbook: &WorkbookFile, edits: &[Edit]) -> Vec<ReachedCells> {
         }
     }
     reached
+}
+
+/// Whole rows and columns go as far as the sheet does, and an edit before them can make it longer.
+/// What a text means in the rows that it adds depends on their formats, which the engine doesn't
+/// have then.
+fn typed_past_the_end(
+    workbook: &WorkbookFile,
+    reached: &[ReachedCells],
+    rooms: &[SheetRoom],
+    changed: &[SheetArea],
+) -> Vec<Problem> {
+    let sheets = workbook.sheets.iter().zip(reached).zip(rooms).enumerate();
+    let found = sheets.filter_map(|(index, ((sheet, cells), room))| {
+        if !cells.typed.iter().copied().any(has_whole_lines) {
+            return None;
+        }
+
+        let id = id_of_sheet(index);
+        let on_sheet = changed.iter().filter(|cells| cells.sheet_id.as_str() == id);
+        let areas: Vec<_> = on_sheet.map(|cells| cells.area).collect();
+        let mut in_rows = sheet.row_formats_in(&areas);
+        let (past, _) = in_rows.find(|(area, _)| !room.size.holds(area.last()))?;
+        let place = A1Reference::new(Some(&sheet.name), past);
+        let message = format!(
+            "Text typed into whole rows or columns reaches {place}, whose rows have formats."
+        );
+        let problem = Problem::new(ProblemCode::EditNotSupported, message).at(place);
+        Some(problem.with_hint("Name the cells instead of whole rows or columns."))
+    });
+    found.collect()
 }
 
 /// The engine can't know how this program opens a protected sheet.

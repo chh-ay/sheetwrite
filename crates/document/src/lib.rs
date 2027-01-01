@@ -261,6 +261,7 @@ pub use edits::edit::InsertShift;
 pub use edits::locks::allowed_change::AllowedChange;
 pub use edits::locks::allowed_change::AllowedUndo;
 pub use edits::locks::opened_cells::Compared;
+pub use edits::plan::without_unused_lines;
 pub use edits::problems::change_problem;
 pub use edits::problems::steps_lost;
 pub use edits::received_block::blocks_from_bytes;
