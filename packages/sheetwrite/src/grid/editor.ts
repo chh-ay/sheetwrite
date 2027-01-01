@@ -40,6 +40,7 @@ export class Editor {
   readonly #notices: Notices;
   /** The revision of the picture that one sees. */
   readonly #shownAt: () => number;
+  readonly #endPress: () => void;
   /** A formula that waits for its answer. */
   #waiting: Promise<boolean> | null = null;
   /** Everything that came after that formula, in its order. */
@@ -57,6 +58,7 @@ export class Editor {
     edits: Edits,
     notices: Notices,
     shownAt: () => number,
+    endPress: () => void,
   ) {
     this.#field = field;
     this.#state = state;
@@ -64,6 +66,7 @@ export class Editor {
     this.#edits = edits;
     this.#notices = notices;
     this.#shownAt = shownAt;
+    this.#endPress = endPress;
     this.#fill("");
   }
 
@@ -315,6 +318,8 @@ export class Editor {
     const later = this.#later;
     this.#later = [];
     this.#waiting = null;
+    // A pointer that is still held began from a selection that is gone now.
+    this.#endPress();
     const isSame = this.isSameCell(draft);
     if (!isSame) this.#notices.add(this.#offerOf(draft, problems));
 

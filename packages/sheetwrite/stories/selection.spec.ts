@@ -448,6 +448,76 @@ test("Enter and Tab reach every cell of areas that overlap", async ({ page }) =>
   }
 });
 
+for (const [key, back] of [
+  ["Tab", "Shift+Tab"],
+  ["Enter", "Shift+Enter"],
+] as const) {
+  test(`${key} doesn't type twice into a cell of two areas`, async ({ page }) => {
+    await openStory(page);
+    const other = key === "Tab" ? "B5" : "A6";
+    await drag(page, placeOf("A5"), placeOf(other));
+    await pressCell(page, "A5", ["ControlOrMeta"]);
+    for (const way of [key, back]) {
+      await page.keyboard.type(`one ${way}`);
+      await page.keyboard.press(way);
+      await page.keyboard.type(`two ${way}`);
+      await page.keyboard.press(way);
+      await expect.poll(() => cellText(page, other)).toBe(`two ${way}`);
+      expect(await cellText(page, "A5")).toBe(`one ${way}`);
+    }
+  });
+}
+
+for (const isPressedElsewhere of [false, true]) {
+  test(`a refused text opens in the cell that was selected at the press: ${isPressedElsewhere}`, async ({
+    page,
+  }) => {
+    await openStory(page);
+    await pressCell(page, "D5");
+    await page.keyboard.type("lost");
+    await insertAbove(page);
+    await page.keyboard.press("Enter");
+    const button = page.getByRole("button", { name: "Enter in the selected cell" });
+    await expect(button).toBeVisible();
+
+    await pressCell(page, "E8");
+    await page.evaluate(() => firstLook!.workbook.holdAnswers());
+    await page.keyboard.type("draft");
+    await button.click();
+    if (isPressedElsewhere) await pressCell(page, "F10");
+    await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+    await expect(page.locator(`${first} textarea`)).toHaveValue("lost");
+    expect(await selected(page)).toEqual(["E8", "E8"]);
+    expect(await cellText(page, "E8")).toBe("draft");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => cellText(page, "E8")).toBe("lost");
+    expect(await cellText(page, "E9")).toBe("804");
+  });
+}
+
+test("a refused formula ends a drag that began while it waited", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "D5");
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+)");
+  await page.keyboard.press("Enter");
+  const box = (await page.locator(first).boundingBox())!;
+  const moveTo = ({ x, y }: { x: number; y: number }) => page.mouse.move(box.x + x, box.y + y);
+  await moveTo(placeOf("F7"));
+  await page.mouse.down();
+  await moveTo(placeOf("G8"));
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  await expect(page.locator(`${first} textarea`)).toHaveValue("=1+)");
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("=2");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "D5")).toBe("2");
+  await moveTo(placeOf("H9"));
+  expect(await selected(page)).toEqual(["D6", "D6"]);
+  await page.mouse.up();
+});
+
 test("rows that cross a column become bold in one step", async ({ page }) => {
   await openStory(page);
   await page.locator(first).click({ position: title(2) });

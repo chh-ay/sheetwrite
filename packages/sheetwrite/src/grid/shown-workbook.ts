@@ -64,8 +64,15 @@ export class ShownWorkbook {
       pasteOthers: (id) => void clipboard.pasteOthers(id),
     });
     this.#edits = new Edits(this.notices);
-    const shownAt = (): number => this.shownAt;
-    this.editor = new Editor(field, this.state, workbook, this.#edits, this.notices, shownAt);
+    this.editor = new Editor(
+      field,
+      this.state,
+      workbook,
+      this.#edits,
+      this.notices,
+      () => this.shownAt,
+      () => this.pointer.release(),
+    );
     const clipboard = new Clipboard(this.state, workbook, this.#edits, this.notices, this.editor);
     this.pointer = new Pointer(element, viewport, this.editor);
     const keyboard = new Keyboard(

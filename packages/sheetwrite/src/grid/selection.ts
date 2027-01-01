@@ -154,28 +154,38 @@ export function areaBetween(one: Cell, other: Cell, whole: Whole): Area {
   };
 }
 
-/** Goes through all selected cells, down the columns or along the rows, and begins again. */
+/**
+ * Goes through all selected cells, down the columns or along the rows, and begins again. A cell
+ * in several areas belongs to the first of them, so that nobody types into it twice.
+ */
 function walk(
   selection: Selection,
   sheet: Sheet,
   along: "rows" | "columns",
   direction: 1 | -1,
 ): Selection {
-  const area = withWholeLines(activeAreaOf(selection), sheet);
-  const next = placeIn(area, selection.activeCell, along) + direction;
-  if (next >= 0 && next < cellCount(area)) {
-    return { ...selection, activeCell: cellAt(area, next, along) };
-  }
+  const areas = selection.areas.map((area) => withWholeLines(area, sheet));
+  const firstWith = (...cells: Cell[]): number =>
+    areas.findIndex((area) => cells.every((cell) => contains(area, cell)));
 
-  const count = selection.areas.length;
-  const activeArea = (selection.activeArea + direction + count) % count;
-  const other = withWholeLines(activeAreaOf({ ...selection, activeArea }), sheet);
-  return {
-    ...selection,
-    activeArea,
-    activeCell: cellAt(other, direction === 1 ? 0 : cellCount(other) - 1, along),
-    corner: activeArea === selection.activeArea ? selection.corner : other.last,
-  };
+  let { activeCell } = selection;
+  let activeArea = firstWith(activeCell);
+  do {
+    const area = areas[activeArea]!;
+    const next = placeIn(area, activeCell, along) + direction;
+    if (next >= 0 && next < cellCount(area)) {
+      activeCell = cellAt(area, next, along);
+      continue;
+    }
+    // An area that lies in an earlier one has no cell of its own.
+    do activeArea = (activeArea + direction + areas.length) % areas.length;
+    while (firstWith(areas[activeArea]!.first, areas[activeArea]!.last) < activeArea);
+    const other = areas[activeArea]!;
+    activeCell = cellAt(other, direction === 1 ? 0 : cellCount(other) - 1, along);
+  } while (firstWith(activeCell) !== activeArea);
+
+  const corner = activeArea === selection.activeArea ? selection.corner : areas[activeArea]!.last;
+  return { ...selection, activeArea, activeCell, corner };
 }
 
 function placeIn({ first, last }: Area, cell: Cell, along: "rows" | "columns"): number {
