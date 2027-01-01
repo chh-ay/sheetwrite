@@ -157,6 +157,10 @@ pub enum AffectedFormulas {
 }
 
 impl ProblemCode {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table with a severity for each code"
+    )]
     #[must_use]
     pub const fn severity(self) -> ProblemSeverity {
         match self {
