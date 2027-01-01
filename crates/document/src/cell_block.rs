@@ -3,14 +3,14 @@ pub(crate) mod bytes;
 mod selected;
 mod texts;
 
+use self::builder::BlockParts;
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use sheetwrite_base::number_conversion::{fits, u32_from_usize, usize_from_u32};
 use sheetwrite_base::{CellError, CellKind};
 
-use self::builder::BlockParts;
-use self::texts::Texts;
+use texts::Texts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BlockKind {
@@ -189,21 +189,6 @@ impl Content {
         self.texts.get(formula.text).is_some() && is_valid_result
     }
 
-    /// No formula is shared, and none is left over. Else one would vanish without a word.
-    pub(crate) fn has_one_cell_for_each_formula(&self) -> bool {
-        let mut has_cell = vec![false; self.formulas.len()];
-        let cells = self.kinds.iter().zip(&self.payloads);
-        let mut formula_cells =
-            cells.filter(|(kind, _)| **kind == BlockKind::Loaded(CellKind::Formula));
-        let all_are_new = formula_cells.all(|(_, &payload)| {
-            let index = usize::try_from(payload).ok();
-            let formula = index.and_then(|place| has_cell.get_mut(place));
-            formula.is_some_and(|known| !std::mem::replace(known, true))
-        });
-
-        all_are_new && !has_cell.contains(&false)
-    }
-
     /// Whether [`Self::decode`] accepts every cell, without decoding them.
     ///
     /// What a cell holds is valid when it is below a limit that only its kind
@@ -243,6 +228,20 @@ impl Content {
         });
 
         is_above_a_limit == 0
+    }
+
+    /// No formula is shared, and none is left over: it would vanish without a word.
+    pub(crate) fn has_one_cell_for_each_formula(&self) -> bool {
+        let mut has_cell = vec![false; self.formulas.len()];
+        let cells = self.kinds.iter().zip(&self.payloads);
+        let mut formulas = cells.filter(|cell| *cell.0 == BlockKind::Loaded(CellKind::Formula));
+        let are_single = formulas.all(|(_, &index)| {
+            let formula = usize::try_from(index).ok();
+            let known = formula.and_then(|place| has_cell.get_mut(place));
+            known.is_some_and(|is_named| !std::mem::replace(is_named, true))
+        });
+
+        are_single && !has_cell.contains(&false)
     }
 
     fn byte_length(&self) -> usize {

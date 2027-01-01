@@ -158,7 +158,7 @@ fn a_block_that_does_not_fit_is_refused_by_name() {
         (
             "A1",
             with_shared_formula(),
-            "The block of cells at Orders!A1 is damaged, or holds something that no cell can hold.",
+            "The block of cells at Orders!A1 is damaged, or holds a number that no cell can hold, or a formula without a cell of its own.",
         ),
         (
             "A3",

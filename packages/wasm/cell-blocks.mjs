@@ -122,9 +122,6 @@ export function packCellBlock(cells) {
   if (kinds.some((kind) => kind > KIND_BOOLEAN)) {
     throw misfit("a kind is above 3; a formula is named in formulaOffsets only");
   }
-  if ((numbers ?? kinds).length < kinds.length || (texts ?? kinds).length < kinds.length) {
-    throw misfit("numbers and texts need an entry for each cell");
-  }
   if (styles !== undefined && styles.length !== kinds.length) {
     throw misfit("styles needs exactly one entry for each cell");
   }
@@ -149,14 +146,21 @@ export function packCellBlock(cells) {
   let index_count = 0;
   for (let cell = 0; cell < kinds.length; cell++) {
     const kind = kinds[cell];
-    if (kind === KIND_NUMBER) packed_numbers[number_count++] = numbers?.[cell] ?? 0;
-    else if (kind === KIND_STRING) {
-      indexes[index_count++] = strings.push(texts?.[cell] ?? "") - 1;
+    if (kind === KIND_NUMBER) {
+      const value = numbers?.[cell];
+      if (value === undefined) throw misfit(`the number at ${cell} isn't in numbers`);
+      packed_numbers[number_count++] = value;
+    } else if (kind === KIND_STRING) {
+      const text = texts?.[cell];
+      if (typeof text !== "string") throw misfit(`the text at ${cell} isn't in texts`);
+      indexes[index_count++] = strings.push(text) - 1;
     } else if (kind === KIND_FORMULA) {
       indexes[index_count++] = formula_at.get(cell) ?? 0;
     } else if (kind === KIND_BOOLEAN) {
-      const value = numbers?.[cell] ?? 0;
-      if (value !== 0 && value !== 1) throw misfit(`the boolean at ${cell} is neither 0 nor 1`);
+      const value = numbers?.[cell];
+      if (value !== 0 && value !== 1) {
+        throw misfit(`the boolean at ${cell} isn't 0 or 1 in numbers`);
+      }
       indexes[index_count++] = value;
     }
   }
