@@ -1,13 +1,79 @@
 import { expect, it } from "bun:test";
 
 import { areasName } from "#grid/address";
-import { type Area, areaBetween, contains, withoutOverlaps } from "#grid/selection";
+import {
+  type Area,
+  areaBetween,
+  contains,
+  enter,
+  type Selection,
+  tab,
+  withoutOverlaps,
+} from "#grid/selection";
 
 const area = (row: number, column: number, lastRow: number, lastColumn: number): Area =>
   areaBetween({ row, column }, { row: lastRow, column: lastColumn }, null);
 
 const columns = (first: number, last: number): Area =>
   areaBetween({ row: 0, column: first }, { row: 0, column: last }, "columns");
+
+const selectionOf = (areas: readonly Area[]): Selection => ({
+  areas,
+  activeArea: areas.length - 1,
+  activeCell: areas.at(-1)!.first,
+  corner: areas.at(-1)!.last,
+  enterColumn: null,
+  chosenAt: 0,
+});
+
+const sets: readonly (readonly Area[])[] = [
+  [area(1, 1, 3, 3), area(2, 2, 2, 2)],
+  [area(1, 1, 3, 3), area(0, 0, 4, 4), area(2, 2, 6, 3)],
+  [area(0, 0, 5, 1), area(0, 2, 5, 3), area(0, 0, 5, 3), area(5, 3, 7, 5)],
+  [columns(2, 3), area(1, 1, 4, 4), columns(1, 2)],
+];
+
+it("walks through each selected cell once in a round, line by line in each area", () => {
+  const sheet = { id: "s", name: "S", rowCount: 9, columnCount: 9 };
+  for (const areas of sets) {
+    for (const along of ["rows", "columns"] as const) {
+      const expected: string[] = [];
+      for (const whole of areas) {
+        for (let line = 0; line < 9; line++) {
+          for (let place = 0; place < 9; place++) {
+            const cell =
+              along === "rows" ? { row: line, column: place } : { row: place, column: line };
+            const isIn = whole.whole
+              ? cell.column >= whole.first.column && cell.column <= whole.last.column
+              : contains(whole, cell);
+            const name = `${cell.row},${cell.column}`;
+            if (isIn && !expected.includes(name)) expected.push(name);
+          }
+        }
+      }
+
+      for (const direction of [1, -1] as const) {
+        const step = along === "rows" ? tab(direction) : enter(direction);
+        const walked: string[] = [];
+        let selection = selectionOf(areas);
+        for (let count = 0; count < expected.length; count++) {
+          selection = step(selection, sheet, 0);
+          walked.push(`${selection.activeCell.row},${selection.activeCell.column}`);
+        }
+        const inOrder = direction === 1 ? expected : expected.toReversed();
+        const start = inOrder.indexOf(walked[0]!);
+        expect(walked).toEqual([...inOrder.slice(start), ...inOrder.slice(0, start)]);
+      }
+    }
+  }
+});
+
+it("walks at once over millions of cells that an earlier area has had", () => {
+  const sheet = { id: "s", name: "S", rowCount: 1_048_576, columnCount: 16_384 };
+  const selection = { ...selectionOf([columns(1, 16_383), columns(0, 16_383)]), activeArea: 0 };
+  const start = { ...selection, activeCell: { row: 0, column: 1 } };
+  expect(enter(-1)(start, sheet, 0).activeCell).toEqual({ row: 1_048_575, column: 0 });
+});
 
 it("names each selected cell once, and the active one first", () => {
   const areas = [area(1, 1, 4, 4), area(3, 3, 6, 6), area(2, 2, 3, 3), area(1, 1, 4, 4)];

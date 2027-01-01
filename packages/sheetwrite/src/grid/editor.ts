@@ -235,10 +235,10 @@ export class Editor {
     if (!draft) return;
 
     // Noted now, because the selection goes on while the open text is entered.
-    const { activeCell, chosenAt } = typingIn(this.#state.current).selection;
+    const { activeCell } = typingIn(this.#state.current).selection;
     const place = this.isSameCell(draft)
       ? { sheetId: draft.sheetId, selection: oneCell(draft.cell, draft.revision) }
-      : { sheetId, selection: oneCell(activeCell, chosenAt) };
+      : { sheetId, selection: oneCell(activeCell, this.#shownAt()) };
     while (this.#state.current.draft || this.#word) {
       await this.#word?.promise;
       if (!(await this.#enterOpen()) && this.#state.current.draft) return;
