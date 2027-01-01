@@ -12,6 +12,7 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
+use crate::objects::cells_of_object;
 use crate::sheet_area::SheetArea;
 
 pub(crate) enum WithoutCells {
@@ -29,6 +30,17 @@ pub(crate) struct RuledCells {
 }
 
 impl DocumentChanges {
+    /// Where the object is afterwards, if these changes decide it. Empty when they remove it.
+    pub(crate) fn place_of(&self, key: &ObjectKey) -> Option<Vec<SheetArea>> {
+        let mut patches = self.patches.iter();
+        if let Some(patch) = patches.find(|patch| patch.key() == *key && patch.has_its_place()) {
+            return Some(cells_of_object(key, patch.whole()));
+        }
+        let after = self.objects.get(key)?;
+        let cells = after.as_ref().map(|object| cells_of_object(key, object));
+        Some(cells.unwrap_or_default())
+    }
+
     /// Leaves cells out of the validation rules that it puts somewhere, because others have set
     /// another one there: a cell has at most one. Returns the cells.
     pub(crate) fn leave_out_ruled_cells(

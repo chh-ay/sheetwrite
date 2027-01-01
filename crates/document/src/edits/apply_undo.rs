@@ -587,7 +587,7 @@ fn cells_ruled_by(theirs: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec
 }
 
 /// A validation rule of the part comes back without the cells that somebody else's rule has
-/// now. Returns them.
+/// afterwards: the part can take some of them from that rule itself. Returns them.
 #[inline(never)]
 fn leave_out_ruled_cells(
     part: &mut EditPart,
@@ -607,10 +607,17 @@ fn leave_out_ruled_cells(
         rules.collect()
     });
     let mut left_out = Vec::new();
-    for (changes, ruled) in part
+    for (changes, mut ruled) in part
         .in_place_lists()
         .zip([ruled, after_move.unwrap_or_default()])
     {
+        for own in &mut ruled {
+            let objects = changes.iter().filter_map(InPlaceChange::as_objects);
+            let places = objects.filter_map(|change| change.place_of(&own.rule));
+            if let Some(place) = places.last() {
+                own.cells = place;
+            }
+        }
         for change in changes.iter_mut() {
             if let InPlaceChange::Objects(own) | InPlaceChange::FollowedObjects(own) = change {
                 let cells = own
