@@ -335,20 +335,29 @@ fn the_layout_of_arrays_in_version_1_stays() {
 #[test]
 fn each_formula_belongs_to_exactly_one_cell() {
     let size = BlockSize::new(2, 1).unwrap();
-    let with_cells = |is_in_cell: [bool; 2]| {
+    let after = |change: fn(&mut Content)| {
         let mut builder = CellBlockBuilder::new(size, BlockParts::Content).unwrap();
-        let formula = CellSource::Formula(add_formula(&mut builder, "=A1"));
-        for (at, is_in) in offsets(size).zip(is_in_cell) {
-            let source = if is_in { formula } else { CellSource::Blank };
-            builder.set_content(at, source).unwrap();
+        for at in offsets(size) {
+            let formula = add_formula(&mut builder, "=A1");
+            builder
+                .set_content(at, CellSource::Formula(formula))
+                .unwrap();
         }
-        read_error(&builder.finish().to_bytes(), 2)
+        let mut block = builder.finish();
+        if let BlockData::Content(content) = &mut block.data {
+            change(content);
+        }
+        read_error(&block.to_bytes(), 2)
     };
 
-    assert_eq!(with_cells([true, false]), None);
-    for damaged in [[true, true], [false, false]] {
-        assert_eq!(with_cells(damaged), Some(ReadError::Damaged));
-    }
+    assert_eq!(after(|_| ()), None);
+    let shared = after(|content| {
+        content.payloads[1] = 0;
+        content.formulas.truncate(1);
+    });
+    assert_eq!(shared, Some(ReadError::Damaged));
+    let without_cell = after(|content| content.formulas.push(content.formulas[0]));
+    assert_eq!(without_cell, Some(ReadError::Damaged));
 }
 
 #[test]

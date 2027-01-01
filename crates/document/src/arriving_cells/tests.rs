@@ -38,24 +38,6 @@ fn numbers(size: [u32; 2], number: f64) -> Vec<u8> {
     block(size, 0, |_| CellSource::Number(number))
 }
 
-/// A1 and A2 of it have one formula together.
-fn with_shared_formula() -> Vec<u8> {
-    let size = BlockSize::new(2, 1).unwrap();
-    let mut builder = CellBlockBuilder::new(size, BlockParts::Content).unwrap();
-    let text = builder.add_text("=B1").unwrap();
-    let formula = NewFormula {
-        text,
-        held_spill: None,
-        saved: None,
-    };
-    let content = CellSource::Formula(builder.add_formula(formula).unwrap());
-    for row in 0..2 {
-        let at = CellOffset { row, column: 0 };
-        builder.set_content(at, content).unwrap();
-    }
-    builder.finish().to_bytes()
-}
-
 /// One cell with a formula that fills this area, and these results of it. `is_array` is for
 /// Ctrl+Shift+Enter.
 fn filling([rows, columns]: [u32; 2], is_array: bool, results: &[&str]) -> Vec<u8> {
@@ -154,11 +136,6 @@ fn a_block_that_does_not_fit_is_refused_by_name() {
             "A1",
             b"no block".to_vec(),
             "The block of cells at Orders!A1 isn't a packed block of cells.",
-        ),
-        (
-            "A1",
-            with_shared_formula(),
-            "The block of cells at Orders!A1 is damaged, or holds a number that no cell can hold, or a formula without a cell of its own.",
         ),
         (
             "A3",

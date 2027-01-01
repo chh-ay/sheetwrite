@@ -213,6 +213,15 @@ impl CellBlockBuilder {
 
     #[must_use]
     pub fn finish(self) -> CellBlock {
+        debug_assert!(
+            match &self.block.data {
+                BlockData::Content(content) | BlockData::Both(content, _) => {
+                    content.has_one_cell_for_each_formula()
+                }
+                BlockData::Styles(_) => true,
+            },
+            "each formula belongs to one cell, or nobody can read the block"
+        );
         self.block
     }
 }
