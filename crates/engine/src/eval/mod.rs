@@ -469,7 +469,9 @@ impl CellStore {
         self.eval_entry(id, key, entry, pass)
     }
 
-    /// As [`Self::eval_formula_body`], for a caller that has already found the formula.
+    /// As [`Self::eval_formula_body`], for a caller that has already found the formula. Its own
+    /// call would cost each formula more than it saves.
+    #[inline(always)]
     fn eval_entry(
         &self,
         id: FormulaId,

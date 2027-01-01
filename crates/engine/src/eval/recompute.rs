@@ -453,6 +453,8 @@ impl CellStore {
         }
     }
 
+    /// Inlined for the same reason as `eval_entry`.
+    #[inline(always)]
     fn store_result_at(&mut self, key: AbsCellKey, result: EvalResult) {
         let interned = match &result {
             Value::Text(text) => Some(self.intern(text)),
