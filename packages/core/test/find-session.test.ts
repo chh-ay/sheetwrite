@@ -240,11 +240,12 @@ describe("Find session texts", () => {
       style_patch(8, 2, "0.000%"),
       style_patch(10, 0, "0.0%"),
     ];
-    const reference = make_store();
+    // The edits are in the first rows, so a small sheet tells as much as a large one.
+    const reference = make_store(undefined, 1_000);
     reference.applyTransaction({ patches: edits });
     const cold = every_search(controller_of(reference, false).controller, "values");
 
-    const store = make_store();
+    const store = make_store(undefined, 1_000);
     const { controller, prefill } = controller_of(store);
     controller.search("", { lookIn: "values" });
     controller.openSession();
