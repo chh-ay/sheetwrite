@@ -31,7 +31,7 @@ use crate::problem::{
 use crate::rich_errors::RichErrors;
 use crate::rows::RowSettings;
 use crate::shared_strings::SharedStrings;
-use crate::sheet_settings::{read_sheet_protection, stricter_protection};
+use crate::sheet_settings::add_sheet_protection;
 use crate::skipped;
 use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
 use crate::subjects::WORKSHEETS;
@@ -214,6 +214,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     let format_count = self.shared.cell_format_count;
                     read_columns(&mut self.xml, format_count, &mut self.columns)?;
                 }
+                // It belongs after the cells, but a damaged file can have it here.
+                Token::Start(tag) if tag.local_name() == b"sheetProtection" => {
+                    add_sheet_protection(&mut self.protection, tag, &mut self.problems);
+                    self.xml.skip_element()?;
+                }
                 Token::Start(tag) => {
                     let rest = skipped::add_sheet_element(&mut self.problems, tag);
                     skipped::skip(&mut self.problems, rest, &mut self.xml)?;
@@ -261,11 +266,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     self.read_filter(area)?;
                 }
                 Token::Start(tag) if tag.local_name() == b"sheetProtection" => {
-                    let read = read_sheet_protection(tag, &mut self.problems);
-                    self.protection = match (self.protection.take(), read) {
-                        (Some(first), Some(second)) => Some(stricter_protection(first, second)),
-                        (first, second) => first.or(second),
-                    };
+                    add_sheet_protection(&mut self.protection, tag, &mut self.problems);
                     self.xml.skip_element()?;
                 }
                 Token::Start(tag) => {

@@ -121,8 +121,20 @@ impl PasswordWords {
     }
 }
 
+/// A damaged file can have more than one.
+pub(crate) fn add_sheet_protection(
+    held: &mut Option<SheetProtection>,
+    tag: StartTag<'_>,
+    problems: &mut FileProblems,
+) {
+    *held = match (held.take(), read_sheet_protection(tag, problems)) {
+        (Some(first), Some(second)) => Some(stricter_protection(first, second)),
+        (first, second) => first.or(second),
+    };
+}
+
 /// `None` if the element stands there without protecting anything.
-pub(crate) fn read_sheet_protection(
+fn read_sheet_protection(
     tag: StartTag<'_>,
     problems: &mut FileProblems,
 ) -> Option<SheetProtection> {
@@ -148,11 +160,8 @@ pub(crate) fn read_sheet_protection(
     Some(protection)
 }
 
-/// Of a damaged sheet that has two: what one of them refuses stays refused.
-pub(crate) fn stricter_protection(
-    mut first: SheetProtection,
-    mut second: SheetProtection,
-) -> SheetProtection {
+/// What one of them refuses stays refused.
+fn stricter_protection(mut first: SheetProtection, mut second: SheetProtection) -> SheetProtection {
     for Permission { allowed, .. } in &PERMISSIONS {
         *allowed(&mut first) &= *allowed(&mut second);
     }

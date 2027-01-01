@@ -244,6 +244,11 @@ fn a_damaged_lock_opens_no_cell() {
             format!("{value}{protection}<sheetProtection sheet=\"0\"/>"),
         ),
         (
+            "protection-before-the-cells",
+            format("<protection locked=\"1\"/>"),
+            format!("{protection}{value}"),
+        ),
+        (
             "flag-of-a-row",
             format!("{}{unlocked}", format("<protection locked=\"1\"/>")),
             format!(

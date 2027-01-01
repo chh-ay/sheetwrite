@@ -2,4 +2,4 @@
 
 mod protection;
 
-pub(crate) use self::protection::{read_sheet_protection, stricter_protection};
+pub(crate) use self::protection::add_sheet_protection;
