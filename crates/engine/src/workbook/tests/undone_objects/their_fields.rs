@@ -20,7 +20,7 @@ fn start(object_type: &str, object: &str) -> Workbook {
 }
 
 /// What the others hear when somebody makes `theirs` in a workbook that has `mine`.
-fn sent_after(mut author: Workbook, mine: &str, theirs: &str) -> Vec<Change> {
+pub(super) fn sent_after(mut author: Workbook, mine: &str, theirs: &str) -> Vec<Change> {
     make(&mut author, mine);
     let mut store = author.into_store();
     let (result, made) = apply(&mut store, &format!("[{theirs}]"));
