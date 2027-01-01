@@ -184,6 +184,16 @@ export class CellLoads {
     this.awaits_pages = awaitsPages;
   }
 
+  /** No cell counts as known any more. */
+  forgetAll(): void {
+    this.takeKnown({
+      complete: new Set(),
+      blanks: new Map(),
+      unformatted: new Map(),
+      awaitsPages: this.awaits_pages,
+    });
+  }
+
   /** Whether a grid asks its data source for the rows that aren't here. */
   get awaitsPages(): boolean {
     return this.awaits_pages;
