@@ -517,6 +517,49 @@ fn zz_whole_table_of_others() {
     }
 }
 
+/// Every formula beside a renamed table, after each step.
+#[test]
+fn zz_renamed_beside_a_deletion() {
+    let told = |workbook: &Workbook| {
+        let store = workbook.store();
+        let mut all = Vec::new();
+        for row in 0..ROWS {
+            for column in 0..COLUMNS {
+                let formula = formula_text(store, 0, row, column);
+                if !formula.is_empty() {
+                    all.push(format!("{formula} -> {}", value(store, 0, row, column)));
+                }
+            }
+        }
+        all.join("  ;  ")
+    };
+    for theirs in [
+        r#"{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{"name":"Orders"}}"#,
+        r#"{"action":"writeCells","target":"Data!HEAD","values":"Count"}"#,
+        r#"{"action":"renameSheet","sheetName":"Data","name":"Facts"}"#,
+    ] {
+    for mine in ["Data!A:A", "Data!B:B", "Data!C:C", "Data!D:D", "Data!5:5", "Data!7:7", "Data!1:1"] {
+        // The header of `Units`, where my deletion has left it.
+        let head = match mine { "Data!A:A" => "A3", "Data!1:1" => "B2", _ => "B3" };
+        if mine == "Data!B:B" && theirs.contains("HEAD") { continue; }
+        let theirs = theirs.replace("HEAD", head);
+        let mine = format!(r#"{{"action":"deleteCells","target":"{mine}"}}"#);
+        let mut own = start(&[]);
+        edit(&mut own, &mine, false);
+        let both = { let mut copy = start(&[]); edit(&mut copy, &mine, false); copy };
+        let (_, Some(reply)) = sent(both, &theirs, false) else { println!("REFUSED {theirs}"); continue };
+        own.make_confirmed(reply).unwrap();
+        println!("CASE {mine} | {theirs}\n  theirs {}", told(&own));
+        for turn in 1..3 {
+            let undone = own.undo(&UndoOptions::default());
+            println!("  undo {turn} {:?} {:?} {}", undone.status, codes(&undone), told(&own));
+            let redone = own.redo(&UndoOptions::default());
+            println!("  redo {turn} {:?} {:?} {}", redone.status, codes(&redone), told(&own));
+        }
+    }
+    }
+}
+
 const MARKS: &[&str] = &["Theirs", "theirMessage", "priority\\\":77", "Orders"];
 
 /// Somebody changes one field of an object and leaves its cells alone.
