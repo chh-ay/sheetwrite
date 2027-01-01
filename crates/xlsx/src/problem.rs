@@ -54,6 +54,10 @@ pub(crate) const SORT_SETTING: Loss<'static> = (
     ProblemCode::ContentNotRead,
     "How a table was sorted can't be read here. Its rows were kept in their order.",
 );
+pub(crate) const SHARED_TABLE: Loss<'static> = (
+    ProblemCode::TableNotLoaded,
+    "A table is in the file twice. The cells of the second were kept.",
+);
 pub(crate) const TABLE_SETTING: Loss<'static> = (
     ProblemCode::ContentNotRead,
     "A setting of a table can't be read here, such as its alternative text.",

@@ -225,51 +225,88 @@ fn a_shown_totals_row_leaves_its_totals_to_the_cells() {
     assert_eq!(found.formulas, vec![ColumnFormulas::default(); 2]);
 }
 
-/// Excel opens none of these.
+/// Excel opens none of these files. Here only the table is lost.
 #[test]
-fn refuses_tables_that_do_not_fit() {
-    let two = "<tableColumn name=\"a\"/><tableColumn name=\"b\"/>";
+fn a_table_that_cannot_be_used_does_not_stop_the_file() {
+    let column = |name: &str| format!("<tableColumn name=\"{name}\"/>");
+    let two = column("a") + &column("b");
+    let taken = names("<definedName name=\"RATE\">5</definedName>");
+    let unusable = "The table T can't be used here. Its cells were kept.";
+    let empty = "The table T had no row for data, so its cells are an ordinary range now.";
 
-    for (attributes, columns) in [
-        ("ref=\"A1:B3\"", "<tableColumn name=\"a\"/>"),
+    for (attributes, columns, message) in [
+        ("displayName=\"T\" ref=\"A1:B3\"", column("a"), unusable),
+        ("displayName=\"T\" ref=\"A1:B3\"", String::new(), unusable),
+        (
+            "displayName=\"T\" ref=\"A1:B3\"",
+            column("a") + &column("A"),
+            unusable,
+        ),
+        (
+            "displayName=\"T\" ref=\"A1:B3\"",
+            column("Æ") + &column("ae"),
+            unusable,
+        ),
+        (
+            "displayName=\"T\" ref=\"A1:B3\"",
+            column("a") + &column(""),
+            unusable,
+        ),
+        (
+            "displayName=\"T\" ref=\"A1:B3\"",
+            column("a") + "<tableColumn/>",
+            unusable,
+        ),
+        (
+            "displayName=\"T\" ref=\"A1:B3\"",
+            column("a") + &column(&"x".repeat(256)),
+            unusable,
+        ),
+        (
+            "displayName=\"T\" ref=\"A1:B3\" headerRowCount=\"2\"",
+            two.clone(),
+            unusable,
+        ),
+        (
+            "displayName=\"T\" ref=\"A1:B3\" totalsRowCount=\"x\"",
+            two.clone(),
+            unusable,
+        ),
+        ("displayName=\"T\" ref=\"?\"", two.clone(), unusable),
+        ("displayName=\"T\"", two.clone(), unusable),
+        ("displayName=\"T\" ref=\"A1:B1\"", two.clone(), empty),
+        (
+            "displayName=\"T\" ref=\"A1:B2\" totalsRowCount=\"1\"",
+            two.clone(),
+            empty,
+        ),
+        (
+            "displayName=\"Rate\" ref=\"A1:B3\"",
+            two.clone(),
+            "The table Rate can't be used here. Its cells were kept.",
+        ),
         (
             "ref=\"A1:B3\"",
-            "<tableColumn name=\"a\"/><tableColumn name=\"A\"/>",
+            two,
+            "The table without a name can't be used here. Its cells were kept.",
         ),
-        ("ref=\"A1:B3\" headerRowCount=\"2\"", two),
-        ("ref=\"A1:B1\"", two),
-        ("ref=\"?\"", two),
-        ("", two),
     ] {
-        let table =
-            format!("displayName=\"T\" {attributes}><tableColumns>{columns}</tableColumns>");
-        let parts = Parts {
+        let table = format!("{attributes}><tableColumns>{columns}</tableColumns>");
+        let workbook = Parts {
+            after_sheets: &taken,
             table: &table,
             ..Parts::default()
-        };
-        assert_eq!(
-            parts.fault(),
-            ErrorKind::Sheet(SheetFault::Table),
-            "{table}"
-        );
-    }
-}
+        }
+        .open()
+        .unwrap();
 
-/// Excel opens none of these. Case makes no difference.
-#[test]
-fn refuses_a_table_without_a_name_of_its_own() {
-    let taken = names("<definedName name=\"RATE\">5</definedName>");
-
-    for (name, after_sheets) in [("", ""), ("Rate", taken.as_str())] {
-        let table = format!(
-            "displayName=\"{name}\" ref=\"A1:A3\"><tableColumns><tableColumn name=\"a\"/></tableColumns>"
-        );
-        let parts = Parts {
-            after_sheets,
-            table: &table,
-            ..Parts::default()
-        };
-        assert_eq!(parts.fault(), ErrorKind::Sheet(SheetFault::Table), "{name}");
+        assert!(workbook.tables().is_empty(), "{table}");
+        let messages: Vec<_> = workbook
+            .problems()
+            .filter(|problem| problem.code == ProblemCode::TableNotLoaded)
+            .map(|problem| problem.message.as_str())
+            .collect();
+        assert_eq!(messages, [message], "{table}");
     }
 }
 
