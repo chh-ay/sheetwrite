@@ -165,6 +165,23 @@ fn scattered_rows_from_a_source_leave_what_waits_to_be_saved() {
     assert_eq!(unsaved(&store), [(1, 0)].into());
 }
 
+/// Somebody formats a cell while its row is on the way.
+#[test]
+fn rows_without_formats_keep_the_format_of_their_cells() {
+    let mut store = loaded();
+    store.make_confirmed(&[cells((1, 1), colour(7))]).unwrap();
+
+    let row = block(1, 1, &[Content::Number(8.0)], None);
+    arrive(
+        &mut store,
+        WrittenCells::Block(area((1, 1), (1, 1)).area, &row),
+    );
+
+    assert_eq!(store.get_cell(0, 1, 1).num(), 8.0);
+    assert_eq!(store.cell_style_id(0, 1, 1), 7);
+    assert!(unsaved(&store).is_empty());
+}
+
 #[test]
 fn a_source_has_to_know_its_own_cells() {
     let size = BlockSize::new(1, 1).unwrap();
