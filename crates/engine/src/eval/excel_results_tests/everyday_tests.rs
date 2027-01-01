@@ -111,6 +111,7 @@ fn an_array_expression_may_end_in_one_value_or_fail() {
             ("=EXPAND(LET(p,A1:A3,B1),1,2,0)", "#N/A"),
             ("=EXPAND(B1,1,2,0)", "#N/A"),
             ("=SORT(A1:A3,9)^{1,2,3}", "#VALUE!"),
+            ("=SORT(A1:A3,9)&{1,2,3}&1", "#VALUE!"),
             ("=COUNT(SORT(A1:A3,9)&{1,2}+1)", "0"),
             ("=INDEX(EXPAND(LAMBDA(x,x),2,2,0),2,2)", "0"),
             ("=LAMBDA(x,IFERROR(x,0))(FILTER(A1:A3,A1:A3>99))", "0"),
@@ -155,6 +156,11 @@ fn a_let_name_is_calculated_once_and_its_cells_stay_cells() {
             ("=LET(x,IF(TRUE,A1:A3,RAND()),ROWS(x)+SUM(x))", "9"),
             ("=LET(x,IF(TRUE,B2,A1:A3),COUNTA(x)+COUNTA(x))", "0"),
             ("=LET(x,IF(TRUE,A2:A3,1),ROW(x))", "2"),
+            // Forty draws: a cell that is chosen anew for each use would show.
+            (
+                "=SUM(MAP(SEQUENCE(40),LAMBDA(n,LET(x,IF(RAND()>0.5,A1,A2),ABS(SUM(x)-x)))))",
+                "0",
+            ),
         ],
     );
 }
