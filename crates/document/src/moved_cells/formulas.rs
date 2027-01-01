@@ -72,7 +72,7 @@ impl MovedCells<'_> {
             MadeBy::ThisPerson | MadeBy::Peer if follower.is_touched() => {
                 Err(MoveRefusal::PartsCellsFromLock)
             }
-            MadeBy::ThisPerson | MadeBy::Undo | MadeBy::Peer => {
+            MadeBy::ThisPerson | MadeBy::Undo | MadeBy::TakingBack | MadeBy::Peer => {
                 let unchanged: Vec<_> = references.iter().flatten().cloned().collect();
                 Ok(ReadByLock {
                     on_own_sheet: unchanged.clone(),
@@ -307,7 +307,7 @@ impl Follower<'_> {
                 let grown = match self.moved.made_by {
                     MadeBy::ThisPerson | MadeBy::Peer => with_inserted_after(*shift, piece),
                     // The cells only come back, with the rules that they had.
-                    MadeBy::Undo => None,
+                    MadeBy::Undo | MadeBy::TakingBack => None,
                 };
                 let area = grown.unwrap_or(after);
                 Some((false, self.moved.on_the_sheet(area)?))

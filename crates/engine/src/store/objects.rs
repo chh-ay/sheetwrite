@@ -346,7 +346,7 @@ impl CellStore {
             let taken_back = self.objects.document.change_tabs_and_objects(
                 Vec::new(),
                 undo.objects,
-                MadeBy::Undo,
+                MadeBy::TakingBack,
             );
             assert!(taken_back.is_ok(), "the document was like this before");
             return Err(refusal);
@@ -383,7 +383,8 @@ impl CellStore {
         self.check_names(&changes.objects)?;
         let mut undo = self.objects.document.change_made_by(changes, made_by)?;
         if let Err(refusal) = self.write_object_formulas(&mut undo, without) {
-            let taken_back = self.objects.document.change_made_by(undo, MadeBy::Undo);
+            let document = &mut self.objects.document;
+            let taken_back = document.change_made_by(undo, MadeBy::TakingBack);
             assert!(taken_back.is_ok(), "the document was like this before");
             return Err(refusal);
         }
@@ -625,7 +626,8 @@ impl WorkbookObjects {
                 .document
                 .move_objects(moved, changes.clone(), &formulas)?;
             // Where an undo puts a merge, it was before.
-            if made_by == MadeBy::Undo || matches!(cells, ObjectMove::Shift(_)) {
+            let goes_back = matches!(made_by, MadeBy::Undo | MadeBy::TakingBack);
+            if goes_back || matches!(cells, ObjectMove::Shift(_)) {
                 return Ok(outcome);
             }
 
@@ -639,7 +641,7 @@ impl WorkbookObjects {
                 MadeBy::ThisPerson => {
                     return Err(DocumentRefusal::Object(ObjectRefusal::TearsMerge(merge)));
                 }
-                MadeBy::Undo | MadeBy::Peer => {}
+                MadeBy::Undo | MadeBy::TakingBack | MadeBy::Peer => {}
             }
 
             across.push(merge);
