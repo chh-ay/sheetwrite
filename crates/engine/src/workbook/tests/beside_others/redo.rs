@@ -1,5 +1,6 @@
 //! A redo makes its moves again, and they take formulas and objects along by themselves.
 
+use super::older_merges::push_down_as_other;
 use super::*;
 
 const DELETE_ROWS_3_AND_4: &str = r#"{"action":"deleteCells","target":"Data!3:4"}"#;
@@ -161,6 +162,28 @@ fn an_object_at_the_edge_of_my_rows_has_its_cells_again_after_a_redo() {
             assert!(redone.contains(&format!("\"{area}\"")), "{area}: {redone}");
         }
     }
+}
+
+/// My edit had extended the rule over its new rows. Somebody has pushed it since, so it stays
+/// there, and my rows move it on.
+#[test]
+fn a_redo_leaves_a_rule_where_somebody_has_pushed_it() {
+    let mut workbook = empty();
+    let rule = r#"{"id":"c1","areas":["B3:B4"],"priority":1,"condition":{"formula":"=TRUE"}}"#;
+    put_as_other(&mut workbook, "conditionalFormat", rule);
+    make(
+        &mut workbook,
+        r#"{"action":"insertCells","target":"Data!5:6"}"#,
+    );
+    workbook.undo(&UndoOptions::default());
+    push_down_as_other(&mut workbook, 2, 1);
+    let rules = objects(&workbook, "conditionalFormat");
+    assert!(rules.contains("B5:B6"), "{rules}");
+
+    workbook.redo(&UndoOptions::default());
+
+    let rules = objects(&workbook, "conditionalFormat");
+    assert!(rules.contains("B7:B8"), "{rules}");
 }
 
 /// The new rows belong to the rule above them, wherever somebody has pushed it.

@@ -775,6 +775,6 @@ fn part_in_columns(block: &CellBlock, first: usize, count: usize) -> Result<Cell
     let part = area.with_lines(lines);
     let places: Vec<_> = cells_of(part).map(|at| offset_in(area, at)).collect();
     block
-        .selected(size_of(part), &places, &mut str::to_owned)
+        .selected(size_of(part), &places, &mut |_, text| text.to_owned())
         .map_err(no_block)
 }

@@ -609,10 +609,13 @@ export class EditController {
     this.textarea?.focus();
   }
 
-  /** The text, the caret where the next typed character goes, and whether a pick changed it last. */
-  get draft(): { readonly text: string; readonly caret: number; readonly isPointing: boolean } {
-    const caret = this.textarea?.selectionEnd ?? 0;
-    return { text: this.value, caret, isPointing: this.isPointing };
+  /**
+   * The text, where its selected part begins, such as what AutoComplete added, the caret where
+   * the next typed character goes, and whether a pick changed it last.
+   */
+  get draft() {
+    const { selectionStart: start = 0, selectionEnd: caret = 0 } = this.textarea ?? {};
+    return { text: this.value, start, caret, isPointing: this.isPointing };
   }
 
   /**

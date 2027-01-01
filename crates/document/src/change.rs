@@ -341,22 +341,42 @@ impl MoveChange {
         }
     }
 
-    /// Where one cell is afterwards. `None` when it's gone or something was pasted over it.
-    pub(crate) fn cell_after(&self, sheet: &SheetId, cell: CellPos) -> Option<(SheetId, CellPos)> {
+    /// Where each of these cells of a sheet is afterwards. `None` for one that is gone or under
+    /// something that was pasted.
+    pub(crate) fn cells_after(
+        &self,
+        sheet: &SheetId,
+        cells: &[CellPos],
+    ) -> Vec<Option<(SheetId, CellPos)>> {
+        let Self::Permute(sort) = self else {
+            let after = cells.iter().map(|&cell| self.cell_after(sheet, cell));
+            return after.collect();
+        };
+
+        let areas = sort.areas();
+        let order = sort.order().reversed();
+        let first = sort.rows().first();
+        let row_after = |cell: CellPos| {
+            let own = Area::new(cell, cell);
+            if sort.sheet_id() != sheet || !areas.iter().any(|area| area.covers(own)) {
+                return Some(cell.row);
+            }
+            let place = usize_from_u32(cell.row.index() - first);
+            Row::new(first + order.as_slice().get(place)?)
+        };
+        let after = cells.iter().map(|&cell| {
+            let row = row_after(cell)?;
+            Some((sheet.clone(), CellPos { row, ..cell }))
+        });
+        after.collect()
+    }
+
+    /// For any move but a sort.
+    fn cell_after(&self, sheet: &SheetId, cell: CellPos) -> Option<(SheetId, CellPos)> {
         let own = Area::new(cell, cell);
         let stays = || Some((sheet.clone(), cell));
         let (source, target, cut) = match self {
-            Self::Permute(sort) => {
-                let mut areas = sort.areas().into_iter();
-                if sort.sheet_id() != sheet || !areas.any(|area| area.covers(own)) {
-                    return stays();
-                }
-                let first = sort.rows().first();
-                let order = sort.order().reversed();
-                let place = usize_from_u32(cell.row.index() - first);
-                let row = Row::new(first + order.as_slice().get(place)?)?;
-                return Some((sheet.clone(), CellPos { row, ..cell }));
-            }
+            Self::Permute(_) => return stays(),
             Self::Shift {
                 sheet: on,
                 shift: Shift::Cut(cut),

@@ -473,18 +473,31 @@ impl UndoOfEdit {
         }
     }
 
+    fn has_repairs_in(&self, theirs: &MarkedAreas) -> bool {
+        let mut moves: Vec<&MoveChange> = Vec::new();
+        let mut lists = self.undo.parts().iter().flat_map(|own| {
+            let [before, after] = own.part.around_move();
+            [(None, before), (own.part.moved(), after)]
+        });
+        lists.any(|(passed, changes)| {
+            moves.extend(passed);
+            let repairs = changes.iter().filter(|change| change.is_repair());
+            let places = repairs.filter_map(InPlaceChange::as_cells).map(places_of);
+            let mut now = places.flat_map(|own| places_before(&moves, own));
+            now.any(|own| theirs.has_any_in(&own.sheet_id, own.area))
+        })
+    }
+
     /// Without the formulas in these cells that had only followed my moves. Returns where they
     /// are, before anything of this edit is undone.
     fn leave_out_repairs(&mut self, cells: &OthersCells) -> Result<Vec<SheetArea>, BlockError> {
-        let is_repair = |change: &InPlaceChange| {
-            matches!(change.as_cells(), Some(CellChange::FollowedFormulas { .. }))
-        };
-        let mut own_parts = self.undo.parts().iter();
-        if !own_parts.any(|own| own.part.in_place().any(is_repair)) {
+        if !self.undo.has_repairs() {
             return Ok(Vec::new());
         }
-
         let theirs = MarkedAreas::of(&[cells]);
+        if !self.has_repairs_in(&theirs) {
+            return Ok(Vec::new());
+        }
         let mut left_out = Vec::new();
         let mut parts = std::mem::take(&mut self.undo).into_parts();
         let mut moves: Vec<MoveChange> = Vec::new();
