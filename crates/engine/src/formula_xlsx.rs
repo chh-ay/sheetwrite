@@ -463,9 +463,18 @@ fn spelled_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<String>
     changed_names_from_xlsx(text, tables).or(singles)
 }
 
+/// Takes the `[]` off whole tables. Where a variable has the table's name, it stays: the name
+/// alone would mean the variable.
 fn bare_tables(tokens: &[Spanned<'_>]) -> Vec<Edit<'static>> {
+    let mut locals = None;
+    let mut is_variable = |index: usize| {
+        identifier(&tokens[index]).is_some_and(|name| {
+            is_local(locals.get_or_insert_with(|| bindings(tokens)), index, name)
+        })
+    };
+
     (0..tokens.len())
-        .filter_map(|index| bare_table_at(tokens, index))
+        .filter_map(|index| bare_table_at(tokens, index).filter(|_| !is_variable(index)))
         .map(|(start, end)| (start, end, ""))
         .collect()
 }
