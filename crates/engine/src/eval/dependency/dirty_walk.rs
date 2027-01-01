@@ -192,14 +192,17 @@ impl<'a> DirtyWalk<'a> {
         self.readers_of_cells_in(formula.sheet, filled);
     }
 
-    /// Selects the readers of the cells in `rect`, cell by cell or through all that is
-    /// read, whichever is less.
+    /// Selects the readers of the cells in `rect`, cell by cell or through all ranges that
+    /// are read, whichever is less.
     fn readers_of_cells_in(&mut self, sheet: SheetHandle, rect: DirtyRect) {
-        let sources = self.index.exact_sources + self.index.range_groups.len();
+        let index = self.index;
         let rows = u64::from(rect.row_end - rect.row_start) + 1;
         let columns = u64::from(rect.col_end - rect.col_start) + 1;
-        if rows * columns > sources as u64 {
-            self.readers_in(sheet, &|area| rect.intersects(area));
+        if rows * columns > index.range_groups.len() as u64 {
+            for (_, readers) in index.exact_sources_in(sheet, rect) {
+                self.select_readers(readers);
+            }
+            self.readers_of_ranges_in(sheet, &|area| rect.intersects(area));
             return;
         }
         let in_row = rect.col_start..=rect.col_end;
@@ -225,7 +228,11 @@ impl<'a> DirtyWalk<'a> {
                 self.select_readers(readers);
             }
         }
-        for (group, entry) in index.range_groups.iter().enumerate() {
+        self.readers_of_ranges_in(sheet, is_in);
+    }
+
+    fn readers_of_ranges_in(&mut self, sheet: SheetHandle, is_in: &dyn Fn(DirtyRect) -> bool) {
+        for (group, entry) in self.index.range_groups.iter().enumerate() {
             let range = entry.range;
             if range.sheet == sheet
                 && is_in(DirtyRect {

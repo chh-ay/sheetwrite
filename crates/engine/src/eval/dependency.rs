@@ -364,6 +364,34 @@ impl DepIndex {
         .map_or(&[], |source| band.readers_at(source))
     }
 
+    /// The cells in `rect` that formulas name one by one, each with its readers.
+    fn exact_sources_in(
+        &self,
+        sheet: SheetHandle,
+        rect: DirtyRect,
+    ) -> impl Iterator<Item = (AbsCellKey, &[FormulaId])> + '_ {
+        let start = (sheet, rect.col_start);
+        let first = self
+            .exact
+            .partition_point(|column| (column.sheet, column.column) < start);
+        let columns = self.exact[first..]
+            .iter()
+            .take_while(move |column| column.sheet == sheet && column.column <= rect.col_end);
+        let band_of = |row: u32| row.div_euclid(FORMULA_INDEX_PAGE_ROWS);
+        columns.flat_map(move |column| {
+            let bands = &column.bands;
+            let from = bands.partition_point(|stored| stored.band < band_of(rect.row_start));
+            bands[from..]
+                .iter()
+                .take_while(move |stored| stored.band <= band_of(rect.row_end))
+                .flat_map(ExactBand::edges)
+                .filter(move |&(row, _)| (rect.row_start..=rect.row_end).contains(&row))
+                .map(move |(row, readers)| {
+                    (AbsCellKey::from_local(sheet, (row, column.column)), readers)
+                })
+        })
+    }
+
     fn exact_sources_of(
         &self,
         sheet: SheetHandle,
