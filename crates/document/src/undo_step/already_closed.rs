@@ -67,6 +67,17 @@ impl AlreadyClosed {
         }
     }
 
+    /// Without the cells that others have written or moved since. Those can be closed for
+    /// another reason by now.
+    pub(super) fn forget_by_locks(&mut self, by_others: impl Fn(&SheetArea) -> Vec<Area>) {
+        let own = self.by_locks();
+        self.0.retain(|(closer, _)| *closer != Closer::OwnMove);
+        for cells in own {
+            let left = cells.area.without_all(&by_others(&cells));
+            self.add(&Closer::OwnMove, &cells.sheet_id, &left);
+        }
+    }
+
     /// Those of [`Self::add_closed_by_locks`].
     pub(crate) fn by_locks(&self) -> Vec<SheetArea> {
         let own = self.0.iter().find(|(closer, _)| *closer == Closer::OwnMove);

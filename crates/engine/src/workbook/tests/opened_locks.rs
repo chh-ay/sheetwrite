@@ -272,6 +272,59 @@ fn an_undo_opens_the_rows_that_its_own_edit_closed_on_another_sheet() {
     }
 }
 
+/// Undone, the sort of the states is made again only while it opens no row of Data.
+#[test]
+fn a_redo_opens_no_row_that_somebody_else_has_closed_since() {
+    let mut workbook = with_status();
+    let by_number = SORT_STATUS.replace(r#""A""#, r#""B""#);
+    let down = by_number.replace(r#""isDescending":false"#, r#""isDescending":true"#);
+    make(&mut workbook, &down);
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    // "Done" is in row 1 again.
+    protect(
+        &mut workbook,
+        r#"{"id":"r1","areas":["A1:D12"],"lockedWhen":"=Status!$A1=\"Done\""}"#,
+    );
+
+    let redone = workbook.redo(&UndoOptions::default());
+
+    assert_eq!(redone.status, EditStatus::Refused, "{redone:?}");
+    assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Refused);
+}
+
+/// Without the blank column G, row 2 is closed. So the person's own undo may open it, but not
+/// once somebody else has written the states.
+#[test]
+fn an_undo_leaves_a_row_closed_that_somebody_else_has_written_to() {
+    for is_written_by_other in [false, true] {
+        let mut workbook = empty();
+        write(&mut workbook, "Data!F2", "1");
+        write(&mut workbook, "Data!H2", "3");
+        let range = r#"{"id":"r1","areas":["A2:H2"],"lockedWhen":"=COUNTBLANK($F2:$H2)=0"}"#;
+        protect(&mut workbook, range);
+        let row_2 = WRITE_ROW_1.replace("A1", "A2");
+        make(
+            &mut workbook,
+            r#"{"action":"deleteCells","target":"Data!G:G"}"#,
+        );
+        assert_eq!(status_of(&mut workbook, &row_2), EditStatus::Refused);
+        if is_written_by_other {
+            write_as_other(&mut workbook, (1, 5), Content::Number(5.0));
+        }
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        let expected = if is_written_by_other {
+            EditStatus::Refused
+        } else {
+            EditStatus::Changed
+        };
+        assert_eq!(undone.status, expected, "{undone:?}");
+        assert_eq!(status_of(&mut workbook, &row_2), expected);
+    }
+}
+
 /// The states are calculated, so the locks are compared. The new row has no state.
 #[test]
 fn a_row_can_be_inserted_between_locked_ones() {

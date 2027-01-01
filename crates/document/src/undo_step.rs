@@ -364,11 +364,13 @@ impl UndoOfEdit {
             if let Some(held) = own.part.moved().and_then(|moved| theirs.held_by(moved)) {
                 return Ok(LeftOfStep::HeldBy(held));
             }
+            let mut already_closed = own.already_closed.clone();
+            already_closed.forget_by_locks(|cells| theirs.cells.among(cells).collect());
             let part = theirs.left_of(&own.part, &mut left_out)?;
             if !part.is_empty() {
                 left.push(UndoPart {
                     part,
-                    already_closed: own.already_closed.clone(),
+                    already_closed,
                 });
             }
         }
