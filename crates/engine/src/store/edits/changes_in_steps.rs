@@ -269,7 +269,7 @@ impl ChangesInSteps<'_> {
                 back.moved = Some(made.back);
                 let left_to_do = back.moved.iter().flat_map(|own| &own.after);
                 for objects in left_to_do.filter_map(InPlaceChange::as_objects) {
-                    let lost = self.store.write_lost_references(&objects.objects);
+                    let lost = self.store.write_lost_references(&objects.objects, made_by);
                     let undo = lost.map_err(ChangeRefusal::Document)?;
                     let step = undo.map(InPlaceChange::FollowedObjects);
                     back.after.extend(step.map(BackStep::OfUndo));

@@ -1,7 +1,7 @@
 use sheetwrite_base::Area;
 use sheetwrite_document::{
-    Change, DocumentObject, EditStatus, ObjectScope, ObjectType, ProblemCode, SheetId,
-    TableColumns, UndoOptions,
+    from_json, Change, DocumentChanges, DocumentObject, EditStatus, ObjectChanges, ObjectScope,
+    ObjectType, ProblemCode, SheetId, TableColumns, UndoOptions,
 };
 
 use super::undo::protect_sheet;
@@ -673,6 +673,74 @@ fn a_name_and_a_rule_say_what_a_cell_says_about_a_lost_column() {
         let rules = store.sheet_objects(0, "conditionalFormat").unwrap();
         assert!(rules.contains(rule), "{edit}: {rules}");
     }
+}
+
+/// The column that arrives is another one, whatever its name is.
+#[test]
+fn a_name_does_not_read_a_new_column_with_the_name_of_a_lost_one() {
+    let mut workbook = with_readers_of_sales();
+    write(&mut workbook, "Data!D1:D3", r#"[["Units"],[500],[500]]"#);
+
+    make(
+        &mut workbook,
+        r#"{"action":"resizeTable","name":"Sales","target":"Data!C1:D3"}"#,
+    );
+
+    assert_eq!(formula_text(workbook.store(), 0, 1, 4), "=SUM(#REF!)");
+    let names = workbook.store().sheet_objects(0, "name").unwrap();
+    assert!(!names.contains("Sales[Units]"), "{names}");
+}
+
+/// Beside other people's edits, a redo writes nothing behind its move, so the move alone has
+/// to do all of it. Later steps name the column that it inserts by its id.
+#[test]
+fn redos_beside_others_read_the_same_columns() {
+    let insert = r#"{"action":"insertCells","target":"Data!B:B"}"#;
+    let read_it = r#"{"action":"writeCells","target":"Data!F9","values":[[{"formula":"=COUNTA(Sales[Column1])"}]]}"#;
+    let show_totals = r#"{"action":"setTableRows","name":"Sales","totals":true}"#;
+    for edits in [
+        vec![delete("B:B")],
+        vec![delete("1:3")],
+        vec![insert.to_owned()],
+        vec![insert.to_owned(), read_it.to_owned()],
+        vec![
+            insert.to_owned(),
+            read_it.to_owned(),
+            show_totals.to_owned(),
+        ],
+    ] {
+        let mut workbook = with_readers_of_sales();
+        for edit in &edits {
+            make(&mut workbook, edit);
+        }
+        let edited = but_for_ids(seen(&workbook));
+        for _ in &edits {
+            workbook.undo(&UndoOptions::default());
+        }
+        let note =
+            r#"[{"type":"note","sheetId":"s1","put":{"id":"o9","cell":"F15","text":"Theirs"}}]"#;
+        let theirs: ObjectChanges = from_json(note).unwrap();
+        let change = Change::Document(DocumentChanges::from(theirs));
+        workbook.make_confirmed(vec![change]).unwrap();
+
+        for edit in &edits {
+            let redone = workbook.redo(&UndoOptions::default());
+            assert_eq!(redone.status, EditStatus::Changed, "{edit}: {redone:?}");
+        }
+
+        assert_eq!(but_for_ids(seen(&workbook)), edited, "{edits:?}");
+    }
+}
+
+/// Cells and texts as they are, and each table with its area and the names of its columns. An
+/// inserted column has another number each time.
+fn but_for_ids((cells, texts, tables): Seen) -> impl PartialEq + std::fmt::Debug {
+    let tables = tables.into_iter().map(|(area, columns)| {
+        let all = columns.as_slice().iter();
+        let names: Vec<_> = all.map(|column| column.name.clone()).collect();
+        (area, names)
+    });
+    (cells, texts, tables.collect::<Vec<_>>())
 }
 
 fn with_readers_of_sales() -> Workbook {

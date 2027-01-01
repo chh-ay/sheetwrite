@@ -4,6 +4,7 @@ use super::{CellChange, Change, MoveChange};
 use crate::document::DocumentChanges;
 use crate::object::change::ObjectKey;
 use crate::object::patch::ObjectPatch;
+use crate::object_type::ObjectType;
 use crate::record::ChangedFields;
 
 /// What takes a part back is a part again.
@@ -203,10 +204,19 @@ impl EditPart {
     }
 
     /// Objects as the move had left them, such as a rule that it had extended over new lines.
+    /// Tables stay: the move gives a new column another number each time, and later steps know
+    /// it by the one that it had.
     pub(crate) fn leave_out_objects_behind_move(&mut self) {
         if let Self::Move(own) = self {
-            own.after
-                .retain(|change| !matches!(change, InPlaceChange::FollowedObjects(_)));
+            own.after.retain_mut(|change| match change {
+                InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => true,
+                InPlaceChange::FollowedObjects(changes) => {
+                    let is_table = |key: &ObjectKey| key.object_type == ObjectType::Table;
+                    changes.objects.retain(|key, _| is_table(key));
+                    changes.patches.retain(|patch| is_table(&patch.key()));
+                    !changes.is_empty()
+                }
+            });
         }
     }
 
