@@ -13,7 +13,6 @@ use sheetwrite_base::{Area, LineShift, Shift};
 use self::marks::{cells_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
 use self::undo::{Undo, UndoPart};
 use crate::area_index::AreaIndex;
-use crate::block_area::cells_of_lines;
 use crate::cell_block::builder::{BlockError, BlockParts};
 use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
 use crate::change::passed_edits::{lines_of, moves_cells_out_of_lines, Passing};
@@ -957,24 +956,15 @@ fn without_readers(
 /// What is in these cells before a move is gone after it. Each kind of move has to say here
 /// what it removes or pastes over.
 fn cells_wiped_by(moved: &MoveChange) -> Option<SheetArea> {
-    let (sheet, area) = match moved {
-        MoveChange::Shift { sheet, shift } => match shift {
-            Shift::Lines(LineShift::Remove(lines)) => (sheet, cells_of_lines(*lines)?),
-            Shift::Part(part) => match part.shift() {
-                LineShift::Remove(lines) => {
-                    let across = cells_of_lines(part.across())?;
-                    (sheet, cells_of_lines(lines)?.intersection(across)?)
-                }
-                LineShift::Insert(_) | LineShift::Move(_) => return None,
-            },
-            Shift::Cut(cut) => (sheet, cut.target()),
-            Shift::Lines(LineShift::Insert(_) | LineShift::Move(_)) => return None,
-        },
-        MoveChange::CutToSheet { target, cut, .. } => (target, cut.target()),
-        MoveChange::Permute(_) => return None,
-    };
-
-    Some(on_sheet(sheet, area))
+    match moved {
+        MoveChange::Shift {
+            sheet,
+            shift: Shift::Cut(cut),
+        } => Some(on_sheet(sheet, cut.target())),
+        MoveChange::CutToSheet { target, cut, .. } => Some(on_sheet(target, cut.target())),
+        MoveChange::Shift { .. } => moved.deleted_cells(),
+        MoveChange::Permute(_) => None,
+    }
 }
 
 /// What is left of the part once `passing` was made before it. More than one when somebody has
@@ -1055,12 +1045,16 @@ fn in_place_after(
         let parts = passing.pass(change.clone().into(), formulas)?;
         // Nobody wrote a formula that only follows a move.
         let is_followed = matches!(change.as_cells(), Some(CellChange::FollowedFormulas { .. }));
+        let are_followed_objects = matches!(change, InPlaceChange::FollowedObjects(_));
         *has_gone |= passing.is_shortened && !is_followed;
         passing.is_shortened |= was_shortened;
 
         for part in parts {
             match part {
                 Change::Cells(cells) => left.push(cells.into()),
+                Change::Document(changes) if are_followed_objects => {
+                    left.push(InPlaceChange::FollowedObjects(changes));
+                }
                 Change::Document(changes) => left.push(changes.into()),
                 Change::Move(_) => unreachable!("a change in place stays in place"),
             }

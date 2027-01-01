@@ -7,7 +7,7 @@ pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, CellPos, Cut, Shift};
+use sheetwrite_base::{Area, CellPos, Cut, LineShift, Shift};
 
 use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
@@ -296,6 +296,24 @@ impl MoveChange {
             },
             Self::Permute(sort) => Self::Permute(sort.reversed()),
         }
+    }
+
+    /// What goes with its lines. A cut deletes nothing, it pastes over its target.
+    pub(crate) fn deleted_cells(&self) -> Option<SheetArea> {
+        let Self::Shift { sheet, shift } = self else {
+            return None;
+        };
+        let area = match shift {
+            Shift::Lines(LineShift::Remove(lines)) => cells_of_lines(*lines)?,
+            Shift::Part(part) => {
+                let LineShift::Remove(lines) = part.shift() else {
+                    return None;
+                };
+                cells_of_lines(lines)?.intersection(cells_of_lines(part.across())?)?
+            }
+            Shift::Lines(LineShift::Insert(_) | LineShift::Move(_)) | Shift::Cut(_) => return None,
+        };
+        Some(on_sheet(sheet, area))
     }
 
     /// What a cut, a sort or a shift of cells puts in another place. Empty for whole lines,

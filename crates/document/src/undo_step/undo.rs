@@ -53,7 +53,9 @@ impl ChangedCells {
                     area,
                 }));
             }
-            InPlaceChange::Objects(changes) => self.has_more |= !is_marks_of_spills(changes),
+            InPlaceChange::Objects(changes) | InPlaceChange::FollowedObjects(changes) => {
+                self.has_more |= !is_marks_of_spills(changes);
+            }
         }
     }
 }
@@ -147,6 +149,17 @@ impl Undo {
 
     pub(crate) fn into_parts(self) -> Vec<UndoPart> {
         self.parts
+    }
+
+    /// What takes an undo back. Somebody can have changed since what its moves take along, so
+    /// it never writes that as it was.
+    #[must_use]
+    pub fn for_redo(mut self) -> Self {
+        for own in &mut self.parts {
+            own.part.leave_out_what_its_move_does();
+        }
+        self.count_bytes();
+        self
     }
 
     /// Whether every cell ends as it is now: only its last write counts. `is_there` says it of

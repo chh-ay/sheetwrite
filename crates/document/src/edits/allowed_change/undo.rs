@@ -119,7 +119,7 @@ fn stops(
         EditPart::InPlace(changes) => {
             let of_changes = changes.iter().map(|change| match change {
                 InPlaceChange::Cells(cells) => stops_of_cells(cells, workbook, asked),
-                InPlaceChange::Objects(objects) => {
+                InPlaceChange::Objects(objects) | InPlaceChange::FollowedObjects(objects) => {
                     check_objects(objects)?;
                     Ok(Vec::new())
                 }

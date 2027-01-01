@@ -380,7 +380,8 @@ fn list_made(
         EditPart::InPlace(changes) => {
             let cells = changes.iter().filter_map(|change| match change {
                 InPlaceChange::Cells(CellChange::FollowedFormulas { .. })
-                | InPlaceChange::Objects(_) => None,
+                | InPlaceChange::Objects(_)
+                | InPlaceChange::FollowedObjects(_) => None,
                 InPlaceChange::Cells(cells) => Some(cells),
             });
 
@@ -390,10 +391,7 @@ fn list_made(
                 }
             }
 
-            if changes
-                .iter()
-                .any(|change| matches!(change, InPlaceChange::Objects(_)))
-            {
+            if changes.iter().any(|change| change.as_objects().is_some()) {
                 list.add_unnamed_change();
             }
         }

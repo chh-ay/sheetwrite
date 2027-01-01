@@ -8,6 +8,7 @@ use sheetwrite_document::{
 use super::*;
 
 mod each_change;
+mod redo;
 
 const BOLD: &str = r#"{"font":{"bold":true}}"#;
 

@@ -228,12 +228,17 @@ impl ChangesInSteps<'_> {
                 back.push(self.store.make_document_change(objects, made_by)?.into());
                 continue;
             }
+            if let [InPlaceChange::FollowedObjects(objects)] = alike {
+                let before = self.store.make_document_change(objects, made_by)?;
+                back.push(InPlaceChange::FollowedObjects(before));
+                continue;
+            }
 
             let side_by_side: Vec<_> = alike
                 .iter()
                 .filter_map(|change| match change {
                     InPlaceChange::Cells(cells) => Some(cells),
-                    InPlaceChange::Objects(_) => None,
+                    InPlaceChange::Objects(_) | InPlaceChange::FollowedObjects(_) => None,
                 })
                 .collect();
             let checked = self
