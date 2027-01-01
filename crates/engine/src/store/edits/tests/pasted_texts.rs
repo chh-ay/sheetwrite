@@ -5,8 +5,8 @@ use sheetwrite_base::{Area, CellError};
 use sheetwrite_document::{
     apply_edits, blocks_from_bytes, edits_from_json, edits_with_blocks, from_json, BlockParts,
     BlockSize, CellBlockBuilder, CellInput, CellOffset, Change, DocumentChanges, EditOptions,
-    EditResult, EditStatus, OnRefusedCell, ProblemCode, ProblemSeverity, SettingsChange, SheetArea,
-    SheetId,
+    EditResult, EditStatus, NewIds, OnRefusedCell, ProblemCode, ProblemSeverity, SettingsChange,
+    SheetArea, SheetId,
 };
 
 use super::locks::protect;
@@ -388,7 +388,9 @@ fn a_text_beside_a_skipped_cell_brings_its_format() {
         on_refused_cell: OnRefusedCell::Skip,
         ..EditOptions::default()
     };
-    let (result, _) = open(&mut store, |workbook| apply_edits(list, workbook, &options));
+    let (result, _) = open(&mut store, &NewIds::new(1), |workbook| {
+        apply_edits(list, workbook, &options)
+    });
     assert_eq!(result.status, EditStatus::Changed);
     assert_eq!(content(&store, "A1"), CellInput::Number(46_037.0));
     assert_eq!(format_code(&store), DATE);
@@ -481,7 +483,9 @@ fn lost_digits_are_named_as_areas_of_the_cells_that_were_written() {
         on_refused_cell: OnRefusedCell::Skip,
         ..EditOptions::default()
     };
-    let (result, _) = open(&mut store, |workbook| apply_edits(list, workbook, &options));
+    let (result, _) = open(&mut store, &NewIds::new(1), |workbook| {
+        apply_edits(list, workbook, &options)
+    });
     assert_eq!(digits_lost(&result), ["Data!A1"]);
 
     // B2 is in both areas.

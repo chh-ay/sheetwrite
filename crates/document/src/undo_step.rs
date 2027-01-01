@@ -2,6 +2,7 @@
 
 pub(crate) mod already_closed;
 mod marks;
+pub(crate) mod table_names;
 pub(crate) mod undo;
 pub(crate) mod when_made;
 
@@ -12,6 +13,7 @@ use std::rc::Rc;
 use sheetwrite_base::{Area, LineShift, Shift};
 
 use self::marks::{cells_after, each_cell_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
+use self::table_names::{SavedTables, TablesAround, WriteNewNames};
 use self::undo::{Undo, UndoPart};
 use crate::area_index::AreaIndex;
 use crate::block_area::cells_of_lines;
@@ -27,7 +29,8 @@ use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::{for_each_area, references_of, Objects};
+use crate::objects::{cells_of_object, for_each_area, references_of, Objects};
+use crate::record::ChangedFields;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -48,9 +51,13 @@ pub struct UndoStep {
 #[derive(Debug, Default)]
 struct UndoOfEdit {
     undo: Undo,
+    /// Its formulas have the names of the tables before the edit.
+    tables: TablesAround,
     others: Marks,
     /// Such as a note that somebody else has put into a row of the edit.
     others_objects: Vec<ObjectKey>,
+    /// Objects in which somebody else has changed something, but not where they are.
+    objects_with_their_fields: Vec<ObjectKey>,
     /// Those of them that the edit had changed as well.
     changed_by_both: Vec<ObjectKey>,
     /// Cells of the edit that don't come back although nobody wrote there: somebody has cut
@@ -79,7 +86,13 @@ pub enum OthersChange {
         cells: Rc<OthersCells>,
         written: BlockParts,
     },
-    Object(ObjectKey),
+    Object {
+        key: ObjectKey,
+        /// `None` when it was added, replaced or removed.
+        fields: Option<ChangedFields>,
+        /// Whether it can be on other cells now.
+        has_new_place: bool,
+    },
     /// No step knows yet what to do about them.
     TabsOrSettings,
 }
@@ -107,6 +120,9 @@ pub(crate) struct PartsLeft {
     pub held_by: Vec<SheetArea>,
     /// Those of others. A part that would move one of them can't be made.
     pub others_objects: Vec<ObjectKey>,
+    /// With something that others changed in them. A part may move one of them, but not take
+    /// it away.
+    pub objects_with_their_fields: Vec<ObjectKey>,
     /// Cells that don't come back. Each area once, sheet by sheet.
     pub cells: Vec<SheetArea>,
     /// Objects that don't come back, because others changed them, too.
@@ -167,9 +183,19 @@ impl OthersChange {
             tabs,
             settings,
             objects,
+            patches,
         } = changes;
-        let own = objects.iter().map(|(key, _)| Self::Object(key.clone()));
-        let mut parts: Vec<_> = own.collect();
+        let whole = objects.iter().map(|(key, _)| Self::Object {
+            key: key.clone(),
+            fields: None,
+            has_new_place: true,
+        });
+        let changed = patches.iter().map(|patch| Self::Object {
+            key: patch.key(),
+            fields: Some(patch.fields().clone()),
+            has_new_place: patch.has_its_place(),
+        });
+        let mut parts: Vec<_> = whole.chain(changed).collect();
         if !tabs.is_empty() || !settings.is_empty() {
             parts.push(Self::TabsOrSettings);
         }
@@ -208,6 +234,15 @@ impl UndoStep {
     pub(crate) fn is_outdated_redo(&self) -> bool {
         let mut moves = self.edits.iter().flat_map(UndoOfEdit::moves);
         self.is_redo && self.has_met_others && moves.next().is_some()
+    }
+
+    /// For a step of one edit.
+    #[must_use]
+    pub fn between(mut self, tables: TablesAround) -> Self {
+        for edit in &mut self.edits {
+            edit.tables = tables.clone();
+        }
+        self
     }
 
     #[must_use]
@@ -276,17 +311,27 @@ impl UndoStep {
         OthersChange::cells(left_behind)
     }
 
-    pub(crate) fn left(&self) -> Result<LeftOfStep, BlockError> {
+    /// Its formulas are written with the names that the tables have now.
+    pub(crate) fn left(
+        &self,
+        tables_now: &SavedTables,
+        write: &WriteNewNames<'_>,
+    ) -> Result<LeftOfStep, BlockError> {
+        let mut names = tables_now.names();
         let mut all = PartsLeft {
             has_met_others: self.has_met_others,
             ..PartsLeft::default()
         };
         for edit in &self.edits {
             match edit.left()? {
-                LeftOfStep::Parts(own) => {
+                LeftOfStep::Parts(mut own) => {
+                    edit.tables.write_new_names(&mut own.parts, &names, write)?;
+                    names = edit.tables.names_once_undone(&names);
                     all.parts.extend(own.parts);
                     all.held_by.extend(own.held_by);
                     all.others_objects.extend(own.others_objects);
+                    all.objects_with_their_fields
+                        .extend(own.objects_with_their_fields);
                     all.cells.extend(own.cells);
                     all.objects.extend(own.objects);
                     all.has_gone |= own.has_gone;
@@ -340,7 +385,7 @@ impl UndoOfEdit {
             OthersChange::Moved(moved) => OthersChange::Moved(moved.reversed()),
             OthersChange::Untraced(_)
             | OthersChange::Cells { .. }
-            | OthersChange::Object(_)
+            | OthersChange::Object { .. }
             | OthersChange::TabsOrSettings => part,
         });
         // Others have moved these, so they aren't in the parts any more.
@@ -413,12 +458,21 @@ impl UndoOfEdit {
                     })
                     .collect()
             }
-            OthersChange::Object(key) => {
-                if self.undo.leave_out(key) {
+            OthersChange::Object {
+                key,
+                fields,
+                has_new_place,
+            } => {
+                if self.undo.leave_out(key, fields.as_ref()) {
                     self.changed_by_both.push(key.clone());
                 }
-                if !self.others_objects.contains(key) {
-                    self.others_objects.push(key.clone());
+                let known = if *has_new_place {
+                    &mut self.others_objects
+                } else {
+                    &mut self.objects_with_their_fields
+                };
+                if !known.contains(key) {
+                    known.push(key.clone());
                 }
                 vec![change.clone()]
             }
@@ -672,6 +726,7 @@ impl UndoOfEdit {
         let mut theirs = self.others.all();
         let mut left = PartsLeft {
             others_objects: self.others_objects.clone(),
+            objects_with_their_fields: self.objects_with_their_fields.clone(),
             cells: self.left_behind.areas(),
             objects: self.changed_by_both.clone(),
             has_gone: self.has_gone,
@@ -679,6 +734,9 @@ impl UndoOfEdit {
         };
         let mut moves = Vec::new();
         for own in self.undo.parts() {
+            let [before, after] = own.part.around_move();
+            let hidden = hidden_by_merges(before, &theirs);
+            left.held_by.extend(places_before(&moves, hidden));
             if let Some(moved) = own.part.moved() {
                 let held = held_by(&theirs, moved);
                 left.held_by.extend(places_before(&moves, held));
@@ -692,6 +750,8 @@ impl UndoOfEdit {
             let mut when_made = own.when_made.clone();
             when_made.forget_own_move(by_others);
             let part = left_of(&own.part, &mut theirs, &mut left.cells)?;
+            let hidden = hidden_by_merges(after, &theirs);
+            left.held_by.extend(places_before(&moves, hidden));
             if !part.is_empty() {
                 left.parts.push(UndoPart { part, when_made });
             }
@@ -731,6 +791,7 @@ pub(crate) fn places_after(
 
 /// The part without content in cells that somebody's merge hides, or that are the header of
 /// their table. `before` and `after` are those cells on each side of its move.
+#[inline(never)]
 pub(crate) fn without_covered(
     part: EditPart,
     before: Vec<SheetArea>,
@@ -901,6 +962,28 @@ fn without(
     Ok(left)
 }
 
+/// What others wrote under a merge that comes back. Nobody would see it there any more, and
+/// formulas would still count it.
+fn hidden_by_merges(changes: &[InPlaceChange], theirs: &MarkedCells) -> Vec<SheetArea> {
+    let mut hidden = Vec::new();
+    for own in changes.iter().filter_map(InPlaceChange::as_objects) {
+        for (key, object) in own.objects_before().iter() {
+            let (ObjectScope::Sheet(sheet), Some(DocumentObject::Merge(merge))) =
+                (&key.scope, object)
+            else {
+                continue;
+            };
+            let area = merge.area.area();
+            for covered in area.without(Area::new(area.first(), area.first())) {
+                let cells = on_sheet(sheet, covered);
+                let written = theirs.content.among(&cells);
+                hidden.extend(written.map(|area| on_sheet(sheet, area)));
+            }
+        }
+    }
+    hidden
+}
+
 /// What others wrote isn't removed, and in cut or pushed cells it isn't moved either: it would
 /// land where they never put it. A sort takes it along with the rows that they put it on.
 fn held_by(theirs: &MarkedCells, moved: &MoveChange) -> Vec<SheetArea> {
@@ -922,6 +1005,7 @@ fn held_by(theirs: &MarkedCells, moved: &MoveChange) -> Vec<SheetArea> {
 
 /// Their objects that a part of an undo would remove, tear apart or move, with their areas now.
 /// Whole lines may shorten one. A sort takes them along with their rows.
+#[inline(never)]
 #[must_use]
 pub fn objects_that_hold(
     objects: &Objects,
@@ -1315,15 +1399,6 @@ fn have_same_cells(left: &DocumentObject, right: &DocumentObject) -> bool {
     };
 
     own == other || (covers(&own, &other) && covers(&other, &own))
-}
-
-#[must_use]
-pub fn cells_of_object(key: &ObjectKey, object: &DocumentObject) -> Vec<SheetArea> {
-    let mut cells = Vec::new();
-    if let ObjectScope::Sheet(sheet_id) = &key.scope {
-        for_each_area(object, &mut |area| cells.push(on_sheet(sheet_id, area)));
-    }
-    cells
 }
 
 #[cfg(test)]

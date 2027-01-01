@@ -1,5 +1,7 @@
 //! What a typed text and a new format make of cells, by what each of them shows.
 
+use std::borrow::Cow;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellPos, Col};
 use sheetwrite_document::{
@@ -17,6 +19,7 @@ struct PastedInto<'s> {
     sheet_id: &'s SheetId,
     at: CellPos,
     shown: StyleId,
+    is_header: bool,
     brought: Option<StyleId>,
     /// The style that came along is written. Otherwise it says only how the text is read.
     is_written: bool,
@@ -58,6 +61,20 @@ fn unread_text<'c>(cell: &'c CellInput<'_>, is_kept: bool) -> Option<&'c str> {
     (!is_kept).then_some(text)
 }
 
+/// The header of a table column keeps what the person wrote, also when it is a number.
+fn read_header(text: &str, read: TypedInput) -> TypedInput {
+    let input = if matches!(read.input, CellInput::Number(_)) {
+        CellInput::Text(Cow::Owned(text.trim().to_owned()))
+    } else {
+        read.input
+    };
+    TypedInput {
+        input,
+        entry_code: Cow::Borrowed(""),
+        note: None,
+    }
+}
+
 /// Gives the reader of texts in a number locale.
 pub(crate) type ReadTyping<'r> = dyn Fn(&str) -> Box<ReadText<'r>> + 'r;
 
@@ -72,11 +89,11 @@ impl CellStore {
         for column in columns_of(cells.area) {
             let locale = self.number_locale(cells, column);
             let reader = read_typing(&locale);
-            let mut known: FxHashMap<StyleId, Option<TypedCells>> = FxHashMap::default();
+            let mut known: FxHashMap<_, Option<TypedCells>> = FxHashMap::default();
 
             for alike in self.looks(cells, column) {
                 let first = known
-                    .entry(alike.look.shown)
+                    .entry((alike.look.shown, alike.look.is_header))
                     .or_insert_with(|| self.typed_into(&cells.sheet_id, &alike, text, &*reader))
                     .as_ref()
                     .ok_or_else(|| NoTyping::UnknownLocale(locale.clone()))?;
@@ -90,8 +107,8 @@ impl CellStore {
         Ok(typed)
     }
 
-    /// A text that the number reader left as one can be a formula behind its sign. The sign is
-    /// asked for first, because nearly every text has none.
+    /// A text that the number reader left as one can be a formula behind its sign, but not in the
+    /// header of a table. The sign is asked for first, because nearly every text has none.
     fn take_sign(
         &self,
         read: &mut TypedInput,
@@ -119,14 +136,19 @@ impl CellStore {
     ) -> Option<TypedCells> {
         let shown = cells.look.shown;
         let mut read = reader(text, self.format_code(shown), TextSource::Typed)?;
-        let cell = PastedInto {
-            sheet_id,
-            at: cells.area.first(),
-            shown,
-            brought: None,
-            is_written: false,
-        };
-        self.take_sign(&mut read, text, &cell, true);
+        if cells.look.is_header {
+            read = read_header(text, read);
+        } else {
+            let cell = PastedInto {
+                sheet_id,
+                at: cells.area.first(),
+                shown,
+                is_header: false,
+                brought: None,
+                is_written: false,
+            };
+            self.take_sign(&mut read, text, &cell, true);
+        }
         let TypedInput {
             input,
             entry_code,
@@ -173,7 +195,11 @@ impl CellStore {
             runs_formulas,
         };
         let mut read = reader(text, code, source)?;
-        self.take_sign(&mut read, text, cell, runs_formulas);
+        if cell.is_header {
+            read = read_header(text, read);
+        } else {
+            self.take_sign(&mut read, text, cell, runs_formulas);
+        }
 
         // A format that came along shows the text as it was written.
         let style = if brings_format {
@@ -213,10 +239,13 @@ impl CellStore {
             let locale = self.number_locale(cells, own_column);
             let reader = read_typing(&locale);
             let looks = self.looks(cells, own_column).into_iter();
-            let shown =
-                looks.flat_map(|alike| (0..alike.cell_count()).map(move |_| alike.look.shown));
+            let look_of_each = looks.flat_map(|alike| {
+                let look = (alike.look.shown, alike.look.is_header);
+                (0..alike.cell_count()).map(move |_| look)
+            });
 
-            for ((row, own_row), shown) in (0..).zip(cells.area.rows()).zip(shown) {
+            for ((row, own_row), look) in (0..).zip(cells.area.rows()).zip(look_of_each) {
+                let (shown, is_header) = look;
                 let along = brought_styles.as_mut().and_then(Iterator::next).flatten();
                 let own_cell = CellPos {
                     row: own_row,
@@ -226,6 +255,7 @@ impl CellStore {
                     sheet_id: &cells.sheet_id,
                     at: own_cell,
                     shown,
+                    is_header,
                     brought: along.map(StyleId::from_number),
                     is_written,
                 };

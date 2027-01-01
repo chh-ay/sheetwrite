@@ -316,6 +316,58 @@ test("cells deleted above a blank protected cell leave it in place, and undo nee
   expect(refusals).toEqual([]);
 });
 
+test("redone edits find the columns that a redone insert gave a table", () => {
+  const column = (key: string): DocumentOp => ({
+    op: "addColumns",
+    sheet: "c",
+    at: 1,
+    columns: [{ key, header: key, width: 80 }],
+  });
+  const { store, controller, edit, text } = openDocument();
+  expect(edit(...AROUND_THE_CELLS)).toBe("applied");
+  const sales = () =>
+    store
+      .getWorkbook()
+      .sheets.find(({ id }) => id === "c")!
+      .tables!.find(({ id }) => id === "sales")!;
+  const edits: (() => DocumentOp)[] = [
+    () => column("n1"),
+    () => column("n2"),
+    () => formula(at("a", 0, 5), "=SUM(Sales[Column1])"),
+    () => formula(at("a", 0, 4), "=SUM(Sales[Column2])"),
+    () => ({
+      op: "updateTable",
+      sheet: "c",
+      tableId: "sales",
+      patch: {
+        columns: sales().columns.map((own) =>
+          own.name === "Column1" ? { ...own, name: "Price" } : own,
+        ),
+      },
+    }),
+  ];
+  const states = [documentState(store)];
+  for (const make of edits) {
+    expect(edit(make())).toBe("applied");
+    states.push(documentState(store));
+  }
+  expect(text(at("a", 0, 5))).toBe("=SUM(Sales[Price])");
+
+  for (let round = 0; round < 2; round++) {
+    for (const state of states.slice(0, -1).reverse()) {
+      controller.undo();
+      expect(documentState(store)).toEqual(state);
+    }
+    for (const state of states.slice(1)) {
+      controller.redo();
+      expect(documentState(store)).toEqual(state);
+    }
+  }
+
+  controller.destroy();
+  store.dispose();
+});
+
 test("random edits: undo gives the document before, redo the one after", () => {
   for (let run = 1; run <= RUNS; run++) {
     const random = random_from(run);

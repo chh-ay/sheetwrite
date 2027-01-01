@@ -12,7 +12,9 @@ use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::edits::room::corners;
-use crate::store::objects::ObjectMove;
+use crate::store::lost_formulas::CellBefore;
+use crate::store::objects::{status_of_move, NotMoved, ObjectMove};
+use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 
 impl CellStore {
@@ -45,7 +47,7 @@ impl CellStore {
             objects.splice(0..0, self.objects_back());
         }
 
-        back.after.append(&mut objects);
+        back.after.splice(0..0, objects);
         Ok(back)
     }
 
@@ -59,11 +61,11 @@ impl CellStore {
     ) {
         let back = sort.order().reversed();
         for &(sheet, area) in sorted {
-            let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::Undo);
+            let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::TakingBack);
             assert_eq!(status, BLOCK_OK, "a sort that was made goes back");
-            _ = self.objects_back();
+            _ = self.take_moved_objects();
         }
-        self.write_in_place_back(objects);
+        self.write_in_place_back(objects, WithoutTable::Nothing);
     }
 
     /// The formulas that the order back would leave different, where they are now.
@@ -123,8 +125,19 @@ impl CellStore {
         let losses = self.losses_of(&edit);
         back.after.extend(self.formulas_before(&losses)?);
 
-        let status = self.make_cell_move(&edit, ObjectMove::Cut(cut, objects), made_by);
-        self.finish_move(status, back)
+        let moved = self.make_cell_move(&edit, ObjectMove::Cut(cut, objects), made_by);
+        self.finish_with_lost(moved, back)
+    }
+
+    /// `moved` has the formulas that the move back doesn't restore.
+    pub(super) fn finish_with_lost(
+        &mut self,
+        moved: Result<Vec<CellBefore>, NotMoved>,
+        mut back: MovePart,
+    ) -> Result<MovePart, ChangeRefusal> {
+        let lost = moved.map_err(|reason| self.why_not_moved(status_of_move(Err(reason))))?;
+        back.after.extend(self.formulas_back(lost)?);
+        self.finish_move(BLOCK_OK, back)
     }
 
     pub(super) fn area_before(
@@ -169,8 +182,10 @@ impl CellStore {
             return Err(self.why_not_moved(status));
         }
 
-        // First, so that the move back can be made together with them.
-        back.after.splice(0..0, self.objects_back());
+        // First, so that the move back can be made together with them, and because formulas name
+        // a table's columns as they were.
+        let objects = self.objects_back();
+        back.after.splice(0..0, objects);
         Ok(back)
     }
 }

@@ -27,7 +27,10 @@ export type TableChange = { readonly type: "table"; readonly sheetId: SheetId } 
 function table_after(sheet: SheetId, object: TableObject, before?: WorkbookTable): WorkbookTable {
   const range = rangeOf(sheet, object.area);
   const own = new Map(before?.columns.map((column) => [column.id, column]));
-  const columns = object.columns.map(({ id, name }) => own.get(id) ?? { id, name });
+  const columns = object.columns.map(({ id, name }) => {
+    const column = own.get(id);
+    return column?.name === name ? column : { ...column, id, name };
+  });
   const flags = { headerRow: object.hideHeader !== true, totalsRow: object.totals === true };
   if (!before) return { id: object.id, name: object.name, range, columns, ...flags };
 
@@ -36,8 +39,8 @@ function table_after(sheet: SheetId, object: TableObject, before?: WorkbookTable
   const keeps_its_columns =
     start === first &&
     columns.length === before.columns.length &&
-    columns.every((column, place) => column === before.columns[place]);
-  if (keeps_its_columns) return { ...before, range, ...flags };
+    columns.every((column, place) => column.id === before.columns[place]?.id);
+  if (keeps_its_columns) return { ...before, range, columns, ...flags };
 
   const places = new Map(columns.map(({ id }, place) => [id, start + place]));
   const remap = (col: number): number | null =>

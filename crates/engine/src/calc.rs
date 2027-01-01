@@ -61,7 +61,9 @@ use crate::float_text::NumberText;
 use crate::sheet_handle::SheetHandle;
 use crate::tables::TableSlots;
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
-use std::{borrow::Cow, cmp::Ordering, rc::Rc};
+use std::borrow::Cow;
+use std::cmp::Ordering;
+use std::rc::Rc;
 
 /// Bounds syntax recursion below the evaluator limit because each parenthesized
 /// expression traverses the complete precedence stack.
@@ -90,6 +92,7 @@ mod write;
 pub(crate) use sheetwrite_base::a1_notation::{
     excel_quotes_sheet_name, sheet_name_needs_quotes, write_column_letters, write_sheet_name,
 };
+pub(crate) use sheetwrite_base::{name_key, sheet_name_key, NameKey, SheetNameKey};
 
 pub(crate) use address::*;
 pub(crate) use ast::*;

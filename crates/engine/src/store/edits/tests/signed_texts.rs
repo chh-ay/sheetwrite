@@ -5,7 +5,7 @@ use sheetwrite_document::{
 };
 
 use super::pasted_texts::{content, format_code, give_format, paste, type_text};
-use super::{apply, store};
+use super::{apply, put, store};
 use crate::store::CellStore;
 
 const TEXT: &str = r#"{"numberFormat":{"code":"@"}}"#;
@@ -17,7 +17,8 @@ fn store_with_words() -> CellStore {
     let mut store = store();
     assert!(store.set_named_range("Total", -1, 0, 1, 1, 1, 1));
     assert!(store.set_named_formula("Twice", -1, "=LAMBDA(x,x*2)"));
-    assert!(store.set_named_formula("[Budget.xlsx]!Rate", -1, "=5"));
+    // As an opened XLSX file spells it.
+    assert!(store.set_named_range("'[Budget.xlsx]'!Rate", -1, 0, 1, 1, 1, 1));
     let (ids, names) = (vec!["c1".to_owned()], vec!["Price".to_owned()]);
     let is_set = store.set_table(
         "t1",
@@ -203,6 +204,52 @@ fn a_text_cell_and_a_kept_text_take_no_formula_behind_a_sign() {
         assert_eq!(after(&kept).0, as_written(given));
         assert_eq!(after(&type_text(&format!("'{given}"))).0, as_written(given));
     }
+}
+
+/// The header of a table column keeps what the person wrote.
+#[test]
+fn a_header_of_a_table_keeps_its_sign() {
+    for given in ["+12+15", "+49-170-1234567"] {
+        for edit in [
+            type_text(given),
+            paste(&format!(r#"[["{given}"]]"#), ""),
+            paste_as_formulas(given),
+        ] {
+            let mut store = store();
+            let table = r#"[{"action":"createTable","target":"Data!A1:A3","hasHeaderRow":true}]"#;
+            assert_eq!(apply(&mut store, table).0.status, EditStatus::Changed);
+
+            let (result, _) = apply(&mut store, &edit);
+
+            assert_eq!(content(&store, "A1"), as_written(given), "{edit}");
+            assert!(result.problems.is_empty(), "{edit}: {result:?}");
+        }
+    }
+}
+
+/// A2 is covered, so nothing is written there and nothing is said about it.
+#[test]
+fn a_cell_under_a_merge_takes_no_text_with_a_sign() {
+    let mut store = store();
+    put(&mut store, &[("merge", r#"{"id":"m","area":"A1:A2"}"#)]);
+    let covered = content(&store, "A2");
+    let phone = "+49-170-1234567";
+
+    let edit = type_text(phone).replace("Data!A1", "Data!A1:A3");
+    let (result, _) = apply(&mut store, &edit);
+
+    let calculated = formula(&format!("={phone}"));
+    assert_eq!(content(&store, "A1"), calculated);
+    assert_eq!(content(&store, "A2"), covered);
+    assert_eq!(content(&store, "A3"), calculated);
+    let [note] = result.problems.as_slice() else {
+        panic!("one note: {result:?}");
+    };
+    // A1 and A3, not A1:A3.
+    assert_eq!(
+        (note.code, note.count),
+        (ProblemCode::CalculatedLikeASum, 2)
+    );
 }
 
 #[test]

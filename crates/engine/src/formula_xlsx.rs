@@ -7,6 +7,8 @@
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
+use sheetwrite_base::{is_in_name, same_local_name, sheet_name_key};
+
 use crate::calc::{parse, parse_a1, Tok};
 use crate::eval::{gives_several, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
@@ -107,7 +109,7 @@ fn ends_range_from(tokens: &[Spanned<'_>], from: usize, to: usize) -> bool {
     let Some(to_sheet) = sheet(to) else {
         return true;
     };
-    sheet(from).is_some_and(|from_sheet| from_sheet.eq_ignore_ascii_case(to_sheet))
+    sheet(from).is_some_and(|from_sheet| sheet_name_key(from_sheet) == sheet_name_key(to_sheet))
 }
 
 /// The reference inside an `_xlfn.ANCHORARRAY(...)` call, as byte offsets.
@@ -461,9 +463,18 @@ fn spelled_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<String>
     changed_names_from_xlsx(text, tables).or(singles)
 }
 
+/// Takes the `[]` off whole tables. Where a variable has the table's name, it stays: the name
+/// alone would mean the variable.
 fn bare_tables(tokens: &[Spanned<'_>]) -> Vec<Edit<'static>> {
+    let mut locals = None;
+    let mut is_variable = |index: usize| {
+        identifier(&tokens[index]).is_some_and(|name| {
+            is_local(locals.get_or_insert_with(|| bindings(tokens)), index, name)
+        })
+    };
+
     (0..tokens.len())
-        .filter_map(|index| bare_table_at(tokens, index))
+        .filter_map(|index| bare_table_at(tokens, index).filter(|_| !is_variable(index)))
         .map(|(start, end)| (start, end, ""))
         .collect()
 }
@@ -717,14 +728,14 @@ fn optional_parameter<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
     };
     let name = text.strip_prefix('[')?.strip_suffix(']')?.trim();
     name.chars()
-        .all(|character| character.is_alphanumeric() || character == '_')
+        .all(|character| character == '_' || is_in_name(character))
         .then_some(name)
 }
 
 /// Whether token `index` is the LET or LAMBDA name `name`.
 fn is_local(bindings: &[Binding<'_>], index: usize, name: &str) -> bool {
     bindings.iter().any(|binding| {
-        binding.name.eq_ignore_ascii_case(name)
+        same_local_name(binding.name, name)
             && (binding.declaration == index || binding.covers(index))
     })
 }
@@ -1342,6 +1353,15 @@ mod tests {
                 "=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(1)",
                 "=_xlfn.LAMBDA(_xlpm.a,_xlop.b,IF(_xlfn.ISOMITTED(_xlpm.b),_xlpm.a,_xlpm.a+_xlpm.b))(1)",
             ),
+            // These names differ, though `=` calls their texts equal.
+            (
+                "=LET(Maße,1,MASSE+Maße)",
+                "=_xlfn.LET(_xlpm.Maße,1,MASSE+_xlpm.Maße)",
+            ),
+            (
+                "=LAMBDA(a,[e\u{301}],e\u{301}+a)",
+                "=_xlfn.LAMBDA(_xlpm.a,_xlop.e\u{301},_xlpm.e\u{301}+_xlpm.a)",
+            ),
             (
                 "=SUM(A1)+FILTER(A1:A3,A1:A3>0)",
                 "=SUM(A1)+_xlfn._xlws.FILTER(A1:A3,A1:A3>0)",
@@ -1460,6 +1480,9 @@ mod tests {
                 let from = changed_formula_from_xlsx(xlsx, &tables);
                 assert_eq!(from.as_deref().unwrap_or(xlsx), shown, "{xlsx}");
             }
+            // As Sheetwrite 0.8.1 wrote it.
+            let in_sales = FormulaTables::new(&[], "Sales");
+            assert_eq!(changed_formula_from_xlsx("=[@h]*2", &in_sales), None);
             for (xlsx, shown) in [
                 ("=SUM(Sales[])", "=SUM(Sales)"),
                 ("=Sales[]", "=@Sales"),

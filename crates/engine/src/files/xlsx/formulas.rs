@@ -1,6 +1,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellPos};
-use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText};
+use sheetwrite_document::Formula;
+use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText, ObjectFormula};
 
 use super::called_functions::called_functions;
 use super::linked_workbooks::LinkedWorkbooks;
@@ -13,7 +14,7 @@ use crate::formula_xlsx::{
 };
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
-use crate::store::names::NamesOnSheet;
+use crate::store::names::{NamesByValues, NamesOnSheet};
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
@@ -71,7 +72,74 @@ enum Calculation {
     WholeRanges,
 }
 
+/// Reads the formulas of objects, such as a table's column. The names and tables of the workbook
+/// are in the store.
+pub(super) struct ObjectFormulaReader<'a> {
+    links: &'a LinkedWorkbooks,
+    store: &'a CellStore,
+    names: NamesByValues,
+}
+
+impl<'a> ObjectFormulaReader<'a> {
+    pub(super) fn new(links: &'a LinkedWorkbooks, store: &'a CellStore) -> Self {
+        Self {
+            links,
+            store,
+            names: store.names_by_values(),
+        }
+    }
+
+    /// The formula as the document has it. `at` is the cell it is written for, and `table` the one
+    /// that `[@Price]` means. `None` for one that Sheetwrite can't calculate.
+    pub(super) fn read(
+        &self,
+        formula: &ObjectFormula,
+        table: &str,
+        sheet: SheetHandle,
+        at: CellPos,
+    ) -> Option<Formula> {
+        let calculation = if formula.is_array {
+            Calculation::WholeRanges
+        } else {
+            Calculation::OldStyle
+        };
+        let mut written = Written::from_file(&formula.text, table, calculation, self.links);
+        let place = (at.row.index(), at.col.index());
+        let names = self.names.on_sheet(sheet);
+        let entry = written.intersect_and_parse(self.store, names, place)?;
+        entry.ast.as_ref()?;
+
+        Formula::new(&written.text)
+    }
+}
+
 impl Written {
+    fn from_file(
+        formula: &str,
+        table: &str,
+        calculation: Calculation,
+        links: &LinkedWorkbooks,
+    ) -> Self {
+        let linked = links.spell(formula);
+        let is_outside = linked.has_unread_link || reads_outside_data(formula);
+        let found = if is_outside {
+            Calculation::Outside
+        } else {
+            calculation
+        };
+        let changed = match found {
+            Calculation::OldStyle => old_formula_from_file(&linked.text, table),
+            Calculation::Outside | Calculation::WholeRanges => {
+                formula_from_file(&linked.text, table)
+            }
+        };
+
+        Self {
+            text: format!("={}", changed.as_deref().unwrap_or(&linked.text)),
+            calculation: found,
+        }
+    }
+
     /// `None` for a formula that Sheetwrite can't calculate. Only here are the names and tables of
     /// the workbook known, so an old-style formula gets its `@` and `[@Price]` now, in its text too.
     fn intersect_and_parse(
@@ -128,25 +196,8 @@ impl FormulaText for FormulaReader<'_> {
         } else {
             ""
         };
-        let spelled = |calculation| {
-            let linked = self.links.spell(formula.text);
-            let is_outside = linked.has_unread_link || reads_outside_data(formula.text);
-            let found = if is_outside {
-                Calculation::Outside
-            } else {
-                calculation
-            };
-            let changed = match found {
-                Calculation::OldStyle => old_formula_from_file(&linked.text, table),
-                Calculation::Outside | Calculation::WholeRanges => {
-                    formula_from_file(&linked.text, table)
-                }
-            };
-            Written {
-                text: format!("={}", changed.as_deref().unwrap_or(&linked.text)),
-                calculation: found,
-            }
-        };
+        let spelled =
+            |calculation| Written::from_file(formula.text, table, calculation, self.links);
 
         let source = match formula.kind {
             FormulaKind::Normal => Source::Own(spelled(Calculation::OldStyle)),

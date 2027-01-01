@@ -4,7 +4,7 @@
 // Callers: the store, codec, rebase, sheet copy, paste and the rules dialog.
 
 import { shiftA1Refs } from "./a1.js";
-import { conditionalFormulas, conditionalPaint } from "./conditional-paint-loader.js";
+import { conditionalPaint } from "./conditional-paint-loader.js";
 import type {
   ConditionalFormatPredicate,
   ConditionalFormatRule,
@@ -157,26 +157,6 @@ export function mapPredicateFormulas(
     default:
       return when;
   }
-}
-
-/**
- * Whether the engine evaluates `when` as the formula Excel defines it by,
- * which `conditionalFormulas` writes.
- */
-export function isFormulaPredicate(
-  when: ConditionalFormatPredicate,
-): when is Extract<
-  ConditionalFormatPredicate,
-  { kind: "compare" | "text" | "noBlanks" | "errors" | "noErrors" | "date" }
-> {
-  return (
-    when.kind === "compare" ||
-    when.kind === "text" ||
-    when.kind === "noBlanks" ||
-    when.kind === "errors" ||
-    when.kind === "noErrors" ||
-    when.kind === "date"
-  );
 }
 
 function valid_formula(value: unknown): boolean {
@@ -356,19 +336,12 @@ export function validConditionalRules(
   });
 }
 
-/**
- * Starts loading what `rules` need beyond the rule model: the painter of
- * colour scales, data bars and icon sets, and the formulas of cell-value,
- * text, blank, error and date rules.
- */
+/** Starts loading the painter of colour scales, data bars and icon sets, if `rules` have any. */
 export function preloadConditionalModules(
   rules: readonly ConditionalFormatRule[] | undefined,
 ): void {
   if (!rules) return;
   if (conditionalPaint.loaded === null && rules.some((rule) => isVisualPredicate(rule.when))) {
     void conditionalPaint.load();
-  }
-  if (conditionalFormulas.loaded === null && rules.some((rule) => isFormulaPredicate(rule.when))) {
-    void conditionalFormulas.load();
   }
 }

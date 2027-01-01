@@ -19,7 +19,12 @@ fn key(id: &str) -> ObjectKey {
 fn query_with(id: &str, name: &str, joins: &[&str], output: &str) -> ObjectChange {
     let steps: Vec<String> = joins
         .iter()
-        .map(|joined| format!(r#"{{"join":{{"queryId":"{joined}","kind":"inner","keys":[]}}}}"#))
+        .enumerate()
+        .map(|(index, joined)| {
+            format!(
+                r#"{{"id":"{index}","order":{index},"step":{{"join":{{"queryId":"{joined}","kind":"inner","keys":[]}}}}}}"#
+            )
+        })
         .collect();
     let json = format!(
         r#"{{"id":"{id}","name":"{name}","source":{{"host":{{"sourceId":"s","columns":[{{"id":"a","name":"A","type":"text"}}]}}}},"steps":[{}]{output}}}"#,
@@ -122,8 +127,6 @@ fn a_name_and_an_output_table_belong_to_one_query() {
     ]);
 
     let same_name = document.refusal_of(vec![query_with("c", "GRÖSSE", &[], "")]);
-    assert_eq!(same_name, None);
-    let same_name = document.refusal_of(vec![query_with("d", "GRÖßE", &[], "")]);
     assert_eq!(same_name, Some(ObjectRefusal::NameTaken(key("a"))));
 
     let same_table = document.refusal_of(vec![query_into("e", "t1")]);

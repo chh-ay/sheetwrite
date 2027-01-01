@@ -67,6 +67,7 @@ fn a_second_undo_gives_what_the_first_one_gave() {
         r#"{"action":"moveCells","source":"Data!D3","startCell":"Data!D5"}"#,
     ] {
         let mut workbook = with_table();
+        write(&mut workbook, "Data!A1:B1", r#"[["Item","Count"]]"#);
         write(&mut workbook, "Data!D1:D6", "[[1],[2],[7],[4],[5],[6]]");
         write(&mut workbook, "Data!B2:B3", "[[8],[9]]");
         write(
