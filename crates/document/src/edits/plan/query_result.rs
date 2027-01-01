@@ -18,6 +18,7 @@ use crate::column_id::{ColumnId, ColumnName};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{DeleteShift, EditAction, InsertShift};
 use crate::edits::locks::allowed_change::EditedObject;
+use crate::edits::new_table_plan::given_table_name;
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::received_block::ReceivedBlocks;
 use crate::edits::target::{Refusal, Target};
@@ -30,7 +31,7 @@ use crate::on_demand_object::OnDemandObject;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{Fields, Input};
 use crate::saved_query::{QueryOutput, QueryOutputColumn, QueryOutputColumns, SavedQuery};
-use crate::table::{Table, TableName};
+use crate::table::Table;
 
 /// More than a workbook has queries.
 const DEFINITION_COUNT_MAX: usize = 1_024;
@@ -317,8 +318,9 @@ impl Planner<'_> {
         }
 
         let headers: Vec<_> = names.iter().map(ColumnName::as_str).collect();
-        let table = TableName::new(output.table_name.as_str())
-            .and_then(|name| Table::plain(output.table_id.clone(), name, area, &headers))
+        let name = given_table_name(output.table_name.as_str())
+            .map_err(|problem| Box::new(problem.at(target.reference(area))))?;
+        let table = Table::plain(output.table_id.clone(), name, area, &headers)
             .ok_or_else(|| invalid("The result has no columns for a table.", "Name them."))?;
         // Before they are headers, so that an undo finds them as plain cells again.
         self.write_headers(&sheet, &table, area.lines(Axis::Column))?;
