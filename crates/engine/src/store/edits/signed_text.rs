@@ -30,6 +30,11 @@ fn looks_like_phone_number(text: &str) -> bool {
     number.bytes().all(is_allowed) && number.matches('-').count() >= 2
 }
 
+/// True for `- milk`, false for `-1.5E3`: the only letter in a number is its exponent's.
+fn has_word(text: &str) -> bool {
+    text.contains(|sign: char| sign.is_alphabetic() && !matches!(sign, 'e' | 'E'))
+}
+
 fn has_node(ast: &Ast, is_wanted: &dyn Fn(&Ast) -> bool) -> bool {
     is_wanted(ast) || ast.any_child(&mut |child| has_node(child, is_wanted))
 }
@@ -85,6 +90,11 @@ impl CellStore {
             b'@' => text.strip_prefix('@').filter(|own| begins_with_call(own))?,
             _ => return None,
         };
+
+        // A pasted list with dashes is long, and reading it as formulas costs most of the edit.
+        if !runs_words && has_word(body) {
+            return None;
+        }
 
         let source = format!("={}", body.trim_end());
         Formula::new(&source)?;

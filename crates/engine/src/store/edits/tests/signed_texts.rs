@@ -68,6 +68,7 @@ fn numbers_and_operators_behind_a_sign_calculate() {
         "--1",
         "-1/2",
         "+2^3*50%",
+        "+2E3*2",
         "+49-170-1234567",
     ] {
         let expected = formula(&format!("={given}"));
