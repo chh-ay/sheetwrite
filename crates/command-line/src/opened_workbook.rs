@@ -2,7 +2,7 @@
 //! locked by its format, and the lock counts while its sheet is protected.
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::{Area, Axis, Lines};
+use sheetwrite_base::{Axis, Lines};
 use sheetwrite_document::{
     change_problem, ChangeRefusal, ColumnPatch, DocumentChanges, LineRuns, PasswordCheck,
     PasswordCheckFault, PasswordStep, Problem, ProblemCode, SettingsChange, SheetId,
@@ -11,22 +11,23 @@ use sheetwrite_engine::{OpeningWorkbook, Workbook};
 
 use crate::calculation::{store_with_formats, Start};
 use crate::report::{ExitStatus, Failure};
+use crate::sheet_size::SheetRoom;
 use crate::workbook_file::{id_of_sheet, FileSheet, FormatNumber, WorkbookFile};
 
 /// More than any password needs at once; the check goes on until it is done.
 const ROUNDS_AT_ONCE: u32 = 1_000_000;
 
-/// `typed` names the cells into which an edit types text, by the place of their sheet.
+/// `rooms` has one entry for each sheet.
 ///
 /// # Errors
 ///
 /// Why the engine can't hold the workbook.
 pub(crate) fn open(
     workbook: &WorkbookFile,
-    typed: &[(usize, Area)],
+    rooms: &[SheetRoom],
     start: &Start,
 ) -> Result<Workbook, Vec<Problem>> {
-    let opening = OpeningWorkbook::new(store_with_formats(workbook, typed, start)?);
+    let opening = OpeningWorkbook::new(store_with_formats(workbook, rooms, start)?);
     let mut settings = Vec::new();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         // Without them the sheet would be open.

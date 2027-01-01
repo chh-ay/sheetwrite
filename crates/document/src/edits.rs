@@ -10,7 +10,7 @@ pub(crate) mod copied_parts;
 pub(crate) mod edit;
 pub(crate) mod locks;
 mod open_cells;
-mod plan;
+pub(crate) mod plan;
 pub(crate) mod problems;
 pub(crate) mod received_block;
 pub(crate) mod result;

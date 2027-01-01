@@ -16,6 +16,7 @@ use crate::opened_workbook::{open, unlock};
 use crate::recalculate::ChangedResults;
 use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, ProblemList, Report};
 use crate::saved_workbook::SaveTarget;
+use crate::sheet_size::{has_whole_lines, rooms_for_formats, ReachedCells, SheetRoom};
 use crate::workbook_file::{id_of_sheet, FileSheet, WorkbookFile};
 
 const PROBLEMS_LISTED_MAX: usize = 1_000;
@@ -64,8 +65,9 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     }
 
     let start = Start::of(&asked.calculation);
-    let typed = typed_cells(&workbook, &edits);
-    let mut cells = open(&workbook, &typed, &start).map_err(refused)?;
+    let reached = reached_cells(&workbook, &edits);
+    let rooms = rooms_for_formats(&workbook, &reached);
+    let mut cells = open(&workbook, &rooms, &start).map_err(refused)?;
     let (result, changed) = cells.edit_cells(edits, &EditOptions::default());
     let problems = result.problems.into_iter().map(with_own_hint);
     let mut list = listed(problems.collect());
@@ -73,6 +75,10 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         return Err(Failure::new(ExitStatus::Refused, list));
     }
 
+    let unprepared = typed_past_the_end(&workbook, &reached, &rooms, &changed.areas);
+    if !unprepared.is_empty() {
+        return Err(refused(unprepared));
+    }
     let fixed = fixed_cells(&workbook, &changed.areas);
     if !fixed.is_empty() {
         return Err(refused(fixed));
@@ -145,19 +151,71 @@ fn read_input(asked: &EditArguments) -> Result<(Vec<Edit>, Option<String>), Fail
     Ok((edits, password))
 }
 
-/// What a typed text means depends on the format of its cell. A sheet that isn't there is refused
-/// with its edit.
-fn typed_cells(workbook: &WorkbookFile, edits: &[Edit]) -> Vec<(usize, Area)> {
-    let targets = edits.iter().filter_map(|edit| {
-        let Edit::EnterText { target, .. } = edit else {
-            return None;
+/// What the edits reach on each sheet. A sheet that isn't there is refused with its edit.
+fn reached_cells(workbook: &WorkbookFile, edits: &[Edit]) -> Vec<ReachedCells> {
+    let mut reached = vec![ReachedCells::default(); workbook.sheets.len()];
+    for edit in edits {
+        let (target, is_typed) = match edit {
+            Edit::EnterText { target, .. } => (target, true),
+            Edit::WriteCells { target, .. }
+            | Edit::CopyCells { target, .. }
+            | Edit::FillCells { target, .. }
+            | Edit::ClearCells { target, .. }
+            | Edit::SetCellStyle { target, .. }
+            | Edit::InsertCells { target, .. }
+            | Edit::DeleteCells { target, .. }
+            | Edit::SortRows { target, .. } => (target, false),
+            // These can write to several sheets.
+            Edit::MoveCells { .. } | Edit::NotSupported(_) => {
+                for cells in &mut reached {
+                    cells.is_written = true;
+                }
+                continue;
+            }
         };
-        let place = workbook.place_of_sheet(target.sheet_name()?).ok()?;
-        Some((place, target.areas()))
+        let sheet = target
+            .sheet_name()
+            .map(|name| workbook.place_of_sheet(name));
+        let Some(Ok(place)) = sheet else {
+            continue;
+        };
+
+        reached[place].is_written = true;
+        if is_typed {
+            reached[place].typed.extend(target.areas());
+        }
+    }
+    reached
+}
+
+/// Whole rows and columns go as far as the sheet does, and an edit before them can make it longer.
+/// What a text means in the rows that it adds depends on their formats, which the engine doesn't
+/// have then.
+fn typed_past_the_end(
+    workbook: &WorkbookFile,
+    reached: &[ReachedCells],
+    rooms: &[SheetRoom],
+    changed: &[SheetArea],
+) -> Vec<Problem> {
+    let sheets = workbook.sheets.iter().zip(reached).zip(rooms).enumerate();
+    let found = sheets.filter_map(|(index, ((sheet, cells), room))| {
+        if !cells.typed.iter().copied().any(has_whole_lines) {
+            return None;
+        }
+
+        let id = id_of_sheet(index);
+        let on_sheet = changed.iter().filter(|cells| cells.sheet_id.as_str() == id);
+        let areas: Vec<_> = on_sheet.map(|cells| cells.area).collect();
+        let mut in_rows = sheet.row_formats_in(&areas);
+        let (past, _) = in_rows.find(|(area, _)| !room.size.holds(area.last()))?;
+        let place = A1Reference::new(Some(&sheet.name), past);
+        let message = format!(
+            "Text typed into whole rows or columns reaches {place}, whose rows have formats."
+        );
+        let problem = Problem::new(ProblemCode::EditNotSupported, message).at(place);
+        Some(problem.with_hint("Name the cells instead of whole rows or columns."))
     });
-    targets
-        .flat_map(|(place, areas)| areas.iter().map(move |area| (place, *area)))
-        .collect()
+    found.collect()
 }
 
 /// The engine can't know how this program opens a protected sheet.
@@ -317,13 +375,13 @@ fn changed_headers(workbook: &WorkbookFile) -> Vec<Problem> {
         .collect()
 }
 
-/// A cell without a format of its own is locked by that of its row, which isn't read yet. This is
-/// the only lock that the workbook can't judge itself. It closes a sheet and never opens one, and it
-/// goes as soon as the formats of rows are read.
+/// A cell without a format of its own is locked by that of its row, which the workbook doesn't know
+/// yet. This is the only lock that it can't judge itself. It closes a sheet and never opens one, and
+/// it goes as soon as the workbook has formats of rows.
 fn unknown_locks(workbook: &WorkbookFile) -> Vec<Problem> {
     let sheets = workbook.sheets.iter();
     let unknown = sheets.filter(|sheet| {
-        let is_unknown = sheet.protection.is_some() && sheet.has_row_formats;
+        let is_unknown = sheet.protection.is_some() && !sheet.row_formats.is_empty();
         is_unknown && sheet.changed_cells().next().is_some()
     });
     unknown

@@ -8,7 +8,7 @@ use crate::arguments::CalculationArguments;
 use crate::cell_content::CellContent;
 use crate::formula_tokens::FormulaTokens;
 use crate::moment::{stop_clock_at, MissingZone, Moment};
-use crate::sheet_size::{sizes_of_sheets, sizes_with_formats, SheetSize};
+use crate::sheet_size::{sizes_of_sheets, SheetRoom, SheetSize};
 use crate::uncalculable::check_formulas;
 use crate::workbook_file::{id_of_sheet, last_filled_by, FileSheet, SheetCell, WorkbookFile};
 
@@ -498,13 +498,14 @@ pub(crate) fn store_before_edits(
 }
 
 /// The same with what the cells look like, on which locks and typed text depend. No edit has
-/// changed a cell yet. Formats that count for neither can be missing.
+/// changed a cell yet. Formats that count for neither can be missing. `rooms` has one entry for
+/// each sheet.
 pub(crate) fn store_with_formats(
     workbook: &WorkbookFile,
-    typed: &[(usize, Area)],
+    rooms: &[SheetRoom],
     start: &Start,
 ) -> Result<CellStore, Vec<Problem>> {
-    let sizes = sizes_with_formats(workbook, typed);
+    let sizes: Vec<SheetSize> = rooms.iter().map(|room| room.size).collect();
     let mut store = empty_store(workbook, &sizes, start)?;
     if let Some(plain) = workbook.formats.first() {
         store.set_plain(plain.clone());
@@ -514,10 +515,20 @@ pub(crate) fn store_with_formats(
     let style_of = |format| styles.get(usize_from_u32(format));
 
     fill_store(&mut store, workbook, |index, sheet| {
-        let size = sizes[index];
+        let SheetRoom { size, typed } = &rooms[index];
         let cells = sheet.formatted_cells();
         let held = cells.filter(move |(at, _, _)| size.holds(*at));
-        held.map(|(at, cell, format)| {
+        // First those of the rows, because the file's own cells go over them.
+        let in_rows = sheet.row_formats_in(typed);
+        let blanks = in_rows.flat_map(|(area, format)| {
+            let rows = area.rows();
+            let cells = rows.flat_map(move |row| {
+                let columns = area.columns();
+                columns.map(move |column| CellPos { row, col: column })
+            });
+            cells.map(move |at| (at, BlockCell::Blank, format))
+        });
+        blanks.chain(held).map(|(at, cell, format)| {
             let style = style_of(format);
             (at, cell, style.copied().unwrap_or(NO_STYLE))
         })

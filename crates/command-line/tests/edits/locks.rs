@@ -467,7 +467,7 @@ fn a_file_that_lacks_a_format_is_not_opened() {
     }
 }
 
-/// The format of a row can lock its blank cells, and it isn't read yet.
+/// The format of a row can lock its blank cells, and the workbook doesn't know it yet.
 #[test]
 fn a_protected_sheet_with_formatted_rows_stays_closed() {
     let rows = "<sheetData><row r=\"1\"><c r=\"A1\" s=\"1\"><v>1</v></c></row>\
@@ -513,12 +513,27 @@ fn formats_of_far_blank_cells_stop_only_an_edit_that_needs_them() {
     assert_eq!(edit_book(&open, "far-formats", &both, &[]), too_large);
     // Any of its formats can lock a cell.
     assert_eq!(write_five(&locked, "far-formats", "A1", &[]), too_large);
+
+    // They don't count for an edit of another sheet.
+    let path = write_workbook(&Written {
+        file_name: "far-formats-elsewhere.xlsx",
+        after_sheets: "",
+        sheets: &[("Data", "<sheetData/>"), ("Far", &protected)],
+        table: None,
+        pivot: None,
+        formats: Some(FORMATS),
+    });
+    let elsewhere = path.to_str().unwrap();
+    assert_eq!(write_five(elsewhere, "far-formats", "A1", &[]), (0, vec![]));
 }
 
 #[test]
 fn typed_text_stays_as_it_is_in_a_cell_for_text() {
     let inside = "<cols><col min=\"2\" max=\"2\" style=\"2\"/></cols>\
-                  <sheetData><row r=\"1\"><c r=\"A1\" s=\"2\"/><c r=\"C1\"><v>1</v></c></row></sheetData>";
+                  <sheetData><row r=\"1\"><c r=\"A1\" s=\"2\"/><c r=\"C1\"><v>1</v></c></row>\
+                  <row r=\"3\" s=\"2\" customFormat=\"1\"><c r=\"D3\"><v>1</v></c><c r=\"E3\"/><c r=\"F3\" s=\"0\"/></row>\
+                  <row r=\"4\" s=\"2\" customFormat=\"1\"/>\
+                  <row r=\"5\" s=\"0\" customFormat=\"1\"><c r=\"C5\" s=\"2\"/></row></sheetData>";
     let book = book("typed-text.xlsx", FORMATS, inside);
     let typed = |cell: &str, text: &str| {
         let edit = json!([{"action": "enterText", "target": format!("Data!{cell}"), "text": text}]);
@@ -527,20 +542,90 @@ fn typed_text_stays_as_it_is_in_a_cell_for_text() {
     };
 
     for text in ["0012", "2026-01-02", "1/2", "TRUE", "=A1", "5%"] {
-        // By its own format, and by that of its column.
-        for cell in ["A1", "B1", "B9"] {
+        // By its own format, by that of its column, and by that of its row.
+        for cell in ["A1", "B1", "B9", "C5", "A3", "H4"] {
             let (exit_code, report) = typed(cell, text);
             assert_eq!(exit_code, 0, "{cell} {text} {report}");
             assert_eq!(report["written"][0]["after"], text, "{cell} {report}");
         }
     }
 
-    let (_, of_number) = typed("C1", "0012");
-    assert_eq!(of_number["written"][0]["after"], 12);
+    // Its own format counts before that of its row, and that before the one of its column.
+    for cell in ["C1", "D3", "E3", "F3", "B5", "C6"] {
+        let (_, of_number) = typed(cell, "0012");
+        assert_eq!(of_number["written"][0]["after"], 12, "{cell}");
+    }
+    let (_, of_rows) = typed("H2:H5", "0012");
+    let written = of_rows["written"].as_array().unwrap().iter();
+    let after: Vec<_> = written.map(|cell| cell["after"].clone()).collect();
+    assert_eq!(after, [json!(12), json!("0012"), json!("0012"), json!(12)]);
     let (exit_code, refusal) = typed("C1", "5%");
     assert_eq!(
         (exit_code, &refusal["problems"][0]["code"]),
         (4, &json!("edit-not-supported"))
+    );
+}
+
+/// Whole rows and columns end with the sheet, also where rows have a format.
+#[test]
+fn text_typed_into_whole_lines_fills_no_more_cells_because_of_formats() {
+    let formatted: String = (3..=300)
+        .map(|row| format!("<row r=\"{row}\" s=\"2\" customFormat=\"1\"/>"))
+        .collect();
+    let inside = |rows: &str| {
+        format!("<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"C1\"><v>1</v></c></row>{rows}</sheetData>")
+    };
+    let plain = book("whole-lines.xlsx", FORMATS, &inside(""));
+    let with_formats = book("whole-lines-formats.xlsx", FORMATS, &inside(&formatted));
+    let typed = |target: &str| json!({"action": "enterText", "target": format!("Data!{target}"), "text": "0012"});
+    let edit = |book: &str, edits: Value| {
+        let list = write_edits("whole-lines.json", &edits);
+        run_for_json(&["edit", book, "--edits", &list, "--limit", "1000"])
+    };
+
+    for (target, count, last) in [("1:300", 900, "0012"), ("A:C", 3, "")] {
+        let (_, before) = edit(&plain, json!([typed(target)]));
+        let (exit_code, after) = edit(&with_formats, json!([typed(target)]));
+        assert_eq!(exit_code, 0, "{after}");
+        assert_eq!(
+            before["written"].as_array().unwrap().len(),
+            count,
+            "{target}"
+        );
+        let written = after["written"].as_array().unwrap();
+        assert_eq!(written.len(), count, "{target}");
+        assert_eq!(written[0]["after"], 12, "{target}");
+        if !last.is_empty() {
+            assert_eq!(written[count - 1]["after"], last, "{target}");
+        }
+    }
+
+    // A cell with a format of its row makes the sheet longer, and then a whole column goes there.
+    let (exit_code, longer) = edit(&with_formats, json!([typed("B5"), typed("A:A")]));
+    assert_eq!(exit_code, 0, "{longer}");
+    let written = longer["written"].as_array().unwrap().iter();
+    let after: Vec<_> = written.map(|cell| cell["after"].clone()).collect();
+    let text = json!("0012");
+    assert_eq!(
+        after,
+        [
+            json!(12),
+            json!(12),
+            text.clone(),
+            text.clone(),
+            text.clone(),
+            text
+        ]
+    );
+
+    // Nobody knows before the first edit that the column will go to row 9.
+    let value = json!({"action": "writeCells", "target": "Data!B9", "values": 5});
+    let edits = json!([value, typed("A:A")]);
+    assert_eq!(edit_book(&plain, "whole-lines-longer", &edits, &[]).0, 0);
+    let refused = (4, vec!["edit-not-supported".to_owned()]);
+    assert_eq!(
+        edit_book(&with_formats, "whole-lines-longer", &edits, &[]),
+        refused
     );
 }
 
