@@ -7,6 +7,8 @@ import { unsavedCellsIssue } from "./unsaved-cells-plan.js";
 /** The cells that a data source hasn't saved yet. A store without one has none. */
 export class UnsavedCells {
   private is_kept = false;
+  /** Stored edits that can still be taken back: all of them or none, the last one first. */
+  private replay_count = 0;
 
   constructor(
     private wasm: CellStore,
@@ -41,5 +43,21 @@ export class UnsavedCells {
   restore(): void {
     if (this.is_kept) this.wasm.restoreUnsavedCells();
     this.is_kept = false;
+  }
+
+  /** Before a stored edit. Each call needs an {@link endReplay}. */
+  beginReplay(): void {
+    if (this.limit === null) return;
+    if (this.replay_count === 0) this.wasm.keepUnsavedCells();
+    this.replay_count += 1;
+  }
+
+  /** Once the first of them is taken back, exactly the cells from before it are unsaved. */
+  endReplay(is_taken_back: boolean): void {
+    if (this.limit === null) return;
+    this.replay_count -= 1;
+    if (this.replay_count > 0) return;
+    if (is_taken_back) this.wasm.restoreUnsavedCells();
+    else this.wasm.forgetUnsavedCells();
   }
 }

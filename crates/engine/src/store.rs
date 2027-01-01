@@ -138,7 +138,8 @@ pub struct CellStore {
     /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     pub(crate) edit: EditState,
-    unsaved_before: unsaved_before::UnsavedBefore,
+    /// One inside the other.
+    unsaved_before: Vec<unsaved_before::UnsavedBefore>,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
     _formula_templates: crate::calc::FormulaTemplatesHold,

@@ -470,7 +470,6 @@ impl CellStore {
         })
     }
 
-    /// A local edit needs its cells loaded; one another client made moves unread cells unread.
     fn block_fits(&self, sheet: SheetHandle, block: Area) -> bool {
         let Some(data) = self
             .sheets
@@ -479,18 +478,11 @@ impl CellStore {
         else {
             return false;
         };
-        let [(row, column), (last_row, last_column)] = [block.first(), block.last()].map(|cell| {
-            (
-                usize_from_u32(cell.row.index()),
-                usize_from_u32(cell.col.index()),
-            )
-        });
-        last_row < data.cells.row_count()
-            && last_column < data.cells.n_cols()
-            && (self.edit.writes_saved_cells()
-                || data
-                    .cells
-                    .range_fully_loaded(row, column, last_row, last_column))
+        let last = block.last();
+        data.cells.contains_cell(
+            usize_from_u32(last.row.index()),
+            usize_from_u32(last.col.index()),
+        )
     }
 
     /// Both blocks count together, so that the move changes every cell or none.
@@ -580,18 +572,16 @@ impl CellStore {
     fn read_cell_to_move(&self, edit: &CellMove, cell: CellKey, moved_column: &mut MovedColumn) {
         let data = &self.sheets[edit.from];
         let (row, column) = (usize_from_u32(cell.0), usize_from_u32(cell.1));
-        if !data.cells.is_loaded(row, column) {
+        let Some((kind, payload)) = data.cells.loaded_source_at(row, column) else {
             moved_column.push_unread();
             return;
-        }
+        };
         let MovedColumn { slots, sources, .. } = moved_column;
-        let index = data.cells.index(row, column);
-        let kind = data.cells.source_kind_at(index);
-        let style = data.cells.style_at(index);
+        let style = data.cells.style_at(data.cells.index(row, column));
         if kind != KIND_FORMULA {
             slots.push(StyledCell {
                 kind,
-                payload: data.cells.source_payload_at(index),
+                payload,
                 style,
             });
             return;
