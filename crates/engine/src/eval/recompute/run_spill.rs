@@ -80,10 +80,6 @@ impl CellStore {
         } = anchor;
         let local = key.local();
         let spill_pass = results.spill_pass();
-        // One that met a loop did not get to tell its size.
-        if !matches!(result, Err(FormulaError::Circular)) {
-            spill_pass.waits.set_latest(id, CellRange::of_cell(key));
-        }
         let data = &mut self.sheets[key.sheet];
         data.spill
             .vacate(local, &mut data.cells, &mut spill_pass.vacated_spill);
@@ -412,11 +408,8 @@ impl CellStore {
         let others = SpillState::collision(range, &data.cells, &data.formulas);
         let wanted = spill_cells(key.sheet, range);
         let spill_pass = results.spill_pass();
-        if others.is_ok() {
-            spill_pass.waits.set_latest(anchor.id, wanted);
-            if spill_pass.waits.group_of(anchor.id).is_some() {
-                spill_pass.waits.want(anchor.id, wanted);
-            }
+        if others.is_ok() && spill_pass.waits.group_of(anchor.id).is_some() {
+            spill_pass.waits.want(anchor.id, wanted);
         }
         let obstacle = if self.spill_meets_table(key.sheet, range)
             || self.spill_meets_merge(key.sheet, range)

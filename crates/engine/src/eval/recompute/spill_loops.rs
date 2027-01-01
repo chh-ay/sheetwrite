@@ -334,12 +334,6 @@ impl CellStore {
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
-        if self.forget_untrue_waits(chain, results) {
-            for &id in chain {
-                self.take_back(id, affected, results);
-            }
-            return;
-        }
         if self.join_group(chain, affected, results) {
             return;
         }
@@ -350,6 +344,14 @@ impl CellStore {
         if !beside.is_empty() {
             for &id in chain {
                 self.take_back(id, affected, results);
+            }
+            // What the group did without them doesn't count. One in the group itself is no
+            // reason: it starts again with the group, and would be found anew each time.
+            let waits = &results.spill_pass().waits;
+            let is_outside = |&id: &FormulaId| !waits.are_together(chain[0], id);
+            let group = waits.group_of(chain[0]);
+            if let Some(known) = group.filter(|_| beside.iter().all(is_outside)) {
+                self.run_group_again(known, affected, results);
             }
             results.run_first(chain[0], beside);
             return;
@@ -375,34 +377,6 @@ impl CellStore {
         }
         self.show_loop(&open, results);
         self.end_spill_loop(open, affected, results);
-    }
-
-    /// Forgets each wait on the circle `chain` that the latest sizes no longer make true.
-    /// Whether there was one.
-    fn forget_untrue_waits(&self, chain: &[FormulaId], results: &mut FormulaResults) -> bool {
-        let next = chain.iter().skip(1).chain(chain.first());
-        let mut has_forgotten = false;
-        for (&id, &other) in chain.iter().zip(next) {
-            let spill_pass = results.spill_pass();
-            if !spill_pass.waits.can_forget(id, other) || self.is_true_wait(id, other, spill_pass) {
-                continue;
-            }
-            spill_pass.waits.forget(id, other);
-            has_forgotten = true;
-        }
-        has_forgotten
-    }
-
-    /// Whether the latest size of `other` covers a cell that `id` reads or wants.
-    fn is_true_wait(&self, id: FormulaId, other: FormulaId, spill_pass: &SpillPass) -> bool {
-        let Some(filled) = spill_pass.waits.counting(other) else {
-            return true;
-        };
-        let chosen = spill_pass.chosen.get(id);
-        let mut read = self.named_areas(id);
-        read.extend(chosen.into_iter().flat_map(|reads| &reads.ranges));
-        read.extend(spill_pass.waits.counting(id));
-        read.into_iter().any(|area| area.meets(filled))
     }
 
     /// Lists the loop `open`, which shows its values now, and has its readers run.
@@ -435,11 +409,21 @@ impl CellStore {
         if !is_new || !has_array {
             return false;
         }
+        self.run_group_again(group, affected, results);
+        true
+    }
+
+    /// Has all formulas of `group` run again from empty cells, and all that used them.
+    fn run_group_again(
+        &mut self,
+        group: usize,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) {
         let members = self.start_group_again(group, affected, results);
         let users = self.users_of(&members, results.spill_pass());
         self.send_all_back(users, affected, results);
         self.send_readers_back(affected, results);
-        true
     }
 
     /// `formulas` and the loops that one of them was in before, row by row. One of those
