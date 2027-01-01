@@ -150,17 +150,6 @@ impl UnfinishedFormulas {
         self.search = Some(start);
     }
 
-    /// What a formula gets that reads a cell of a settled loop: it shows the loop too,
-    /// but a search goes on with 0 to find what else the formula reads.
-    #[cold]
-    const fn loop_value(&mut self) -> EvalResult {
-        if self.is_search() {
-            return PLACEHOLDER;
-        }
-        self.met_loop = true;
-        Value::Error(FormulaError::Circular)
-    }
-
     pub(super) const fn is_search(&self) -> bool {
         self.search.is_some()
     }
@@ -312,6 +301,21 @@ impl UnfinishedFormulas {
 }
 
 impl FormulaResults {
+    /// What a formula gets that reads a cell of a settled loop: it shows the loop too.
+    /// While spills run, it goes on with 0 to find what else it reads. Otherwise which
+    /// of two loops ended first would decide whether the other one is found.
+    #[cold]
+    fn loop_value(&mut self) -> EvalResult {
+        if self.unfinished.is_search() {
+            return PLACEHOLDER;
+        }
+        self.unfinished.met_loop = true;
+        if self.spill_pass.is_some() {
+            return PLACEHOLDER;
+        }
+        Value::Error(FormulaError::Circular)
+    }
+
     /// Whether `id` can run before a loop that reads it ends: it doesn't wait for the
     /// loop, or only on a guess.
     pub(super) fn can_go_first(&self, id: FormulaId) -> bool {
@@ -464,7 +468,7 @@ impl CellStore {
 
             let value = cached_formula_value(data, &self.strings, i, error);
             if value == Value::Error(FormulaError::Circular) {
-                return pass.results.unfinished.loop_value();
+                return pass.results.loop_value();
             }
             return value;
         }
@@ -495,7 +499,7 @@ impl CellStore {
         if kind == KIND_ERROR {
             let error = FormulaError::from_calculated_or_value_error(payload);
             if error == FormulaError::Circular {
-                return pass.results.unfinished.loop_value();
+                return pass.results.loop_value();
             }
             not_loaded::read_error(error);
         }
