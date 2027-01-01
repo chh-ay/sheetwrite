@@ -149,9 +149,11 @@
     "requires": ["xlsx"]
   },
   "dataModel": {
-    "paths": ["sheetwrite_xlsx::data_model::", "files::xlsx::data_model::save::"],
+    "paths": ["sheetwrite_xlsx::data_model::", "files::xlsx::data_model::"],
     "entries": [
-      "^(__wbg_)?(excelmodel|excelmodeltable|excelmodelcolumn|storedtableimport|excelmodelrows|newexcelmodel)_",
+      "^(__wbg_)?(excelmodel|excelmodeltables?|excelmodelcolumn|storedtableimport|excelmodelrows|newexcelmodel)_",
+      "^<+(sheetwrite_xlsx|files::xlsx)::data_model::.* as core::ops::function::Fn",
+      "^<files::xlsx::data_model::save::PlannedModel>::build::\\{closure#\\d+\\}$",
       "data_model_save::Rows as sheetwrite_wasm::cell_store::Reader>::before_change",
       "^core::ptr::drop_glue::<sheetwrite_wasm::data_model_save::Rows>"
     ],
