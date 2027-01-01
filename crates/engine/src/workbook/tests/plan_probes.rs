@@ -1,9 +1,10 @@
 //! Probes of a reader for the plan of a refresh. They print what happens.
 
-use sheetwrite_document::from_json;
+use sheetwrite_document::{blocks_from_bytes, edits_with_blocks, from_json};
 
 use super::query_probes::*;
 use super::*;
+use crate::store::edits::confirmed_changes::changes_of;
 use crate::tests::support::shown as cell_text;
 
 fn table_json(workbook: &Workbook) -> String {
@@ -213,6 +214,85 @@ fn p33_formats_beside_others() {
             }
         }
     }
+}
+
+/// As `p33`, but somebody else changes a single field, so that only the patch arrives.
+#[test]
+fn p34_formats_beside_a_single_field_of_others() {
+    const OLD: &str = r#"{"id":"f1","areas":["B3:B8"],"priority":5,"condition":{"is":"duplicate"},"style":{"font":{"bold":true}}}"#;
+    let set = |fields: &str| format!(r#"{{"action":"setObject","sheetName":"Data","type":"conditionalFormat","id":"f1","object":{fields}}}"#);
+    let put = |workbook: &mut Workbook, json: &str| {
+        let objects: ObjectChanges = from_json(&format!(r#"[{{"type":"conditionalFormat","sheetId":"s1","put":{json}}}]"#)).unwrap();
+        workbook.make_confirmed(vec![Change::Document(DocumentChanges::from(objects))]).unwrap();
+    };
+    for (what, mine) in [
+        ("priority", r#"{"priority":9}"#),
+        ("condition", r#"{"condition":{"formula":"=B3>1"}}"#),
+        ("areas", r#"{"areas":["B3:C10"]}"#),
+        ("style", r#"{"style":{"font":{"italic":true}}}"#),
+    ] {
+        for (theirs, new, old) in [
+            ("priority", OLD.replace(":5,", ":7,"), r#"{"priority":5}"#),
+            ("condition", OLD.replace("duplicate", "blank"), r#"{"condition":{"is":"duplicate"}}"#),
+            ("areas", OLD.replace("B3:B8", "B3:B6"), r#"{"areas":["B3:B8"]}"#),
+        ] {
+            // The way back to what they have is the patch that others hear of.
+            let mut peer = new_sheet();
+            put(&mut peer, &new);
+            let mut patch = Vec::new();
+            let list = edits_from_json(&format!("[{}]", set(old))).unwrap();
+            peer.edit_and_see(list, &EditOptions::default(), |undo| patch = changes_of(undo));
+
+            let mut workbook = new_sheet();
+            put(&mut workbook, OLD);
+            make(&mut workbook, &set(mine));
+            println!("== mine {what}, theirs {theirs}, {} changes", patch.len());
+            println!("   mine   {}", formats_shown(&workbook));
+            workbook.make_confirmed(patch).unwrap();
+            println!("   theirs {}", formats_shown(&workbook));
+            for name in ["undo", "redo", "undo"] {
+                let result = if name == "undo" { workbook.undo(&UndoOptions::default()) } else { workbook.redo(&UndoOptions::default()) };
+                println!("   {name}   {:?} {:?} {}", result.status, codes(&result), formats_shown(&workbook));
+            }
+        }
+    }
+}
+
+fn new_sheet() -> Workbook {
+    new(6, 20)
+}
+
+/// The rows of a result as a block beside the text, and the same ones as JSON.
+#[test]
+fn p35_rows_as_a_block() {
+    let edit_with = |workbook: &mut Workbook, names: &[&str], contents: &[Content]| {
+        let bytes = block(contents.len() / names.len(), names.len(), contents, None).to_bytes();
+        let blocks = blocks_from_bytes([bytes]).unwrap();
+        match edits_with_blocks(&format!("[{}]", refresh(names, r#"{"block":0}"#)), blocks) {
+            Ok(list) => {
+                let result = workbook.edit(list, &EditOptions::default());
+                format!("{:?} {:?}", result.status, result.problems.iter().map(|own| &own.message).collect::<Vec<_>>())
+            }
+            Err(problems) => format!("not read: {}", problems[0].message),
+        }
+    };
+    let text = Content::Text;
+    let mut workbook = new(11, 14);
+    println!("== first: {}", edit_with(&mut workbook, &THREE, &[text("Ana"), text("=1+1"), Content::Blank, text("Ben"), Content::Number(2.5), Content::Bool(true)]));
+    say("a block", &workbook);
+    println!("   C3 as a formula: {:?}", formula_text(workbook.store(), 0, 2, 2));
+    let by_block = columns(&workbook);
+    let mut other = new(11, 14);
+    make(&mut other, &refresh(&THREE, r#"[["Ana","=1+1",null],["Ben",2.5,true]]"#));
+    println!("   same as JSON: {}", by_block == columns(&other));
+    println!("== another order: {}", edit_with(&mut workbook, &["Meal", "New", "Name"], &[text("m1"), text("n1"), text("a1"), text("m2"), text("n2"), text("a2")]));
+    say("another order", &workbook);
+    println!("== a formula: {}", edit_with(&mut workbook, &["Name"], &[Content::Formula("=1+1")]));
+    println!("== two names, three columns: {}", {
+        let bytes = block(1, 3, &[text("a"), text("b"), text("c")], None).to_bytes();
+        let list = edits_with_blocks(&format!("[{}]", refresh(&["A", "B"], r#"{"block":0}"#)), blocks_from_bytes([bytes]).unwrap()).unwrap();
+        format!("{:?}", workbook.edit(list, &EditOptions::default()).status)
+    });
 }
 
 /// A person fills a column of the query with a formula; then more rows come.

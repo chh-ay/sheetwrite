@@ -281,6 +281,34 @@ fn f10_a_formula_that_is_still_loading() {
     println!("   B8 is a: unique {:?}, A3 shows {}", colored(&mut store, sheet, 3, "A1:A3", "unique"), shown(&store, sheet, 2, 0));
 }
 
+/// Around and far past the styles that are found by looking through them.
+#[test]
+fn f11_many_styles_in_one_window() {
+    for count in [14_usize, 15, 16, 17, 40, 300] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(3, count);
+        let style = |row: usize, column: usize| u32::try_from((row * 7 + column * 3) % count + 1).unwrap();
+        for row in 0..count {
+            for column in 0..3 {
+                store.set_number(sheet, row, column, 1.0, style(row, column));
+            }
+        }
+        let rows: Vec<u32> = (0..count).map(|row| u32::try_from(row).unwrap()).collect();
+        for window in [store.get_window(sheet, 0, count, &[0, 1, 2]), store.get_window_rows(sheet, &rows, &[0, 1, 2])] {
+            let decoded = decode_window(window);
+            let mut expected: Vec<_> = (0..count).flat_map(|row| (0..3).map(move |column| (row, column))).map(|(row, column)| style(row, column)).collect();
+            let mut found: Vec<_> = decoded.style_index.iter().map(|&place| decoded.style_dict[place as usize]).collect();
+            let same_order = found == expected;
+            expected.sort_unstable();
+            found.sort_unstable();
+            let mut all = decoded.style_dict.clone();
+            all.sort_unstable();
+            all.dedup();
+            println!("== {count} styles: same cells {same_order}, same counts {}, {} entries, {} different", found == expected, decoded.style_dict.len(), all.len());
+        }
+    }
+}
+
 /// A sheet of which only the first rows are loaded.
 #[test]
 fn f8_cells_that_are_not_loaded() {
