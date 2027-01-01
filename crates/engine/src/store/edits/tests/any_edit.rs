@@ -7,7 +7,7 @@ use sheetwrite_document::{
     SheetId, UndoOptions,
 };
 
-use super::locks::protect;
+use super::locks::{protect, protect_as};
 use super::{apply, put, size, store, write};
 use crate::convert::usize_from_u32;
 use crate::store::edits::held_cells::cells_of;
@@ -16,6 +16,7 @@ use crate::store::CellStore;
 use crate::workbook::Workbook;
 
 const ROUNDS: u32 = 150;
+const COLUMNS: [&str; 8] = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
 struct Random(u32);
 
@@ -46,6 +47,33 @@ impl Random {
             0 => format!("Data!{}", self.one_of(&cells)),
             1 => format!("Data!A{row}:C{last}"),
             _ => format!("Data!{row}:{last}"),
+        }
+    }
+
+    /// The name of a row or a column.
+    fn line(&mut self) -> String {
+        if self.below(2) == 0 {
+            self.one_of(&COLUMNS).to_owned()
+        } else {
+            (self.below(10) + 1).to_string()
+        }
+    }
+
+    fn cells_or_lines(&mut self, cell: &str, shift: &str) -> String {
+        let first = self.below(6) + 1;
+        let last = first + self.below(2);
+        match self.below(6) {
+            0 => format!(r#""target":"Data!{first}:{last}""#),
+            1 => format!(
+                r#""target":"Data!{first}:{first},{}:{}""#,
+                last + 2,
+                last + 2
+            ),
+            2 => {
+                let column = self.one_of(&COLUMNS);
+                format!(r#""target":"Data!{column}:{column}""#)
+            }
+            _ => format!(r#""target":"{cell}","shift":"{shift}""#),
         }
     }
 
@@ -90,19 +118,19 @@ impl Random {
             }
             "insertCells" => {
                 let shift = self.one_of(&["down", "right"]);
-                format!(r#""target":"{cell}","shift":"{shift}""#)
+                self.cells_or_lines(&cell, shift)
             }
             "deleteCells" => {
                 let shift = self.one_of(&["up", "left"]);
-                format!(r#""target":"{cell}","shift":"{shift}""#)
+                self.cells_or_lines(&cell, shift)
             }
             "moveCells" => {
                 if self.below(2) == 0 {
                     format!(r#""source":"{area}","startCell":"{cell}""#)
                 } else {
-                    let row = self.below(10) + 1;
+                    let line = self.line();
                     let mode = r#""destinationMode":"insert""#;
-                    format!(r#""source":"Data!{row}:{row}","startCell":"{cell}",{mode}"#)
+                    format!(r#""source":"Data!{line}:{line}","startCell":"{cell}",{mode}"#)
                 }
             }
             "sortRows" => {
@@ -166,11 +194,53 @@ fn locked_workbook(kind: &str) -> CellStore {
                 &[("protectedRange", &own), ("protectedRange", of_status)],
             );
         }
+        // Closed while none of the states is blank, so one that comes between them opens it.
+        "states in three columns" | "states in three rows" => {
+            let states = r#"[[1,2,3],[4,5,""],[6,7,8]]"#;
+            let written = apply(&mut store, &write("Data!F1:H3", states)).0;
+            assert_eq!(written.status, EditStatus::Changed);
+            let own = if kind == "states in three rows" {
+                range(r#","lockedWhen":"=COUNTBLANK($F$1:$F$3)=0""#)
+            } else {
+                range(r#","lockedWhen":"=COUNTBLANK($F1:$H1)=0""#)
+            };
+            let of_states = r#"{"id":"r2","permission":"boss","areas":["F1:H12"]}"#;
+            put(
+                &mut store,
+                &[("protectedRange", &own), ("protectedRange", of_states)],
+            );
+        }
+        // Each cell says itself whether it is closed. In column B, the other sheet does.
+        "formula for each cell" => {
+            lock_states(&mut store);
+            let own = range(r#","lockedWhen":"=OR(A1>1025,A1=\"Done\")""#);
+            let states = (1..=6).map(|row| format!(r#"[{{"formula":"=Status!$A{row}"}}]"#));
+            let column = format!("[{}]", states.collect::<Vec<_>>().join(","));
+            let repeated = apply(&mut store, &write("Data!B1:B6", &column)).0;
+            assert_eq!(repeated.status, EditStatus::Changed);
+            put(&mut store, &[("protectedRange", &own)]);
+        }
+        // Rows may come and go above the locked cells of the other sheet.
+        "formula with a place on a protected sheet" => {
+            let states =
+                (1..=12).map(|row| format!(r#"[{{"formula":"=INDEX(Status!$A:$A,{row})"}}]"#));
+            let column = format!("[{}]", states.collect::<Vec<_>>().join(","));
+            let repeated = apply(&mut store, &write("Data!H1:H12", &column)).0;
+            assert_eq!(repeated.status, EditStatus::Changed);
+            let own = range(r#","lockedWhen":"=$H1=\"Done\"""#);
+            put(
+                &mut store,
+                &[("protectedRange", &own), ("protectedRange", of_status)],
+            );
+            protect_as(
+                &mut store,
+                "s2",
+                r#"{"allowsInsertingRows":true,"allowsDeletingRows":true,"allowsSorting":true}"#,
+            );
+        }
         // Whoever may write a state can open its row, so the rows of the states are locked, too.
         _ => {
-            let on_status = r#"[{"type":"protectedRange","sheetId":"s2","put":{"id":"r3","permission":"boss","areas":["A1:B12"],"lockedWhen":"=$A1=\"Done\""}}]"#;
-            let answer = store.change_objects(on_status);
-            assert!(!answer.contains("\"code\""), "{answer}");
+            lock_states(&mut store);
 
             if kind == "formula on another sheet" {
                 let own = range(r#","lockedWhen":"=Status!$A1=\"Done\"""#);
@@ -189,6 +259,13 @@ fn locked_workbook(kind: &str) -> CellStore {
         }
     }
     store
+}
+
+/// Closes the rows of the other sheet that are done.
+fn lock_states(store: &mut CellStore) {
+    let on_status = r#"[{"type":"protectedRange","sheetId":"s2","put":{"id":"r3","permission":"boss","areas":["A1:B12"],"lockedWhen":"=$A1=\"Done\""}}]"#;
+    let answer = store.change_objects(on_status);
+    assert!(!answer.contains("\"code\""), "{answer}");
 }
 
 /// Its kind, the bits of its number, its text or formula, and its style.
@@ -289,6 +366,11 @@ fn faults(kind: &str, action: &str, edit: &str) -> Option<Vec<String>> {
         let numbers: Vec<f64> = opened.into_iter().map(f64::from_bits).collect();
         faults.push(format!("loses or opens {numbers:?}"));
     }
+    // Then no cell of Data moves, also none without a number.
+    let mut states = before.is_closed.iter().zip(&after.is_closed);
+    if edit.contains("Status!") && states.any(|(was_closed, is_closed)| *was_closed && !is_closed) {
+        faults.push("opens a cell of the other sheet".to_owned());
+    }
     if IN_PLACE.contains(&action) {
         let mut cells = before.cells.iter().zip(&after.cells).zip(&before.is_closed);
         // The protected sheet allows new formats, but none that opens a cell.
@@ -309,7 +391,14 @@ fn faults(kind: &str, action: &str, edit: &str) -> Option<Vec<String>> {
         faults.push(format!("isn't made again: {:?}", redone.problems));
     }
 
-    if kind.starts_with("formula") {
+    // Other columns take the states along, deleted rows take their cells along, and cells that
+    // lock themselves have other places.
+    let has_columns = COLUMNS.map(|column| edit.contains(&format!("!{column}:{column}\"")));
+    if kind.starts_with("formula")
+        && kind != "formula for each cell"
+        && action != "deleteCells"
+        && !has_columns.contains(&true)
+    {
         lock_all_rows(&mut workbook, kind);
         let own = State::of(&mut workbook).is_closed;
         let closed = own.chunks(8).flat_map(|row| &row[..4]);
@@ -330,9 +419,16 @@ fn try_edits(action: &str, random: &mut Random, wrong: &mut Vec<String>) -> usiz
         "formula",
         "formula on another sheet",
         "formula through another sheet",
+        "formula for each cell",
+        "formula with a place on a protected sheet",
+        "states in three columns",
+        "states in three rows",
     ] {
         for _ in 0..ROUNDS {
             let mut edit = random.edit(action);
+            if random.below(3) == 0 {
+                edit = format!("{edit},{}", random.edit(action));
+            }
             if random.below(4) == 0 {
                 edit = edit.replace("Data!", "Status!");
             }
