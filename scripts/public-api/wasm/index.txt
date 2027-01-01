@@ -157,7 +157,6 @@ class CellStore
     setIterativeCalculation: (enabled: boolean, max_iterations: number, max_change: number) => boolean;
     setNames: (strings: string[], numbers: Int32Array | number[]) => Uint32Array;
     setNumber: (sheet: number, row: number, column: number, value: number, style: number) => void;
-    setPermissions: (permissions: string[]) => void;
     setPivots: (sheet: number, numbers: Float64Array | number[], strings: string[]) => boolean;
     setPlainStyle: (format: string) => void;
     setRecalculationTracking: (enabled: boolean) => void;
@@ -583,8 +582,6 @@ interface InitOutput
     readonly cellstore_setNames: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_setNumber: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly cellstore_setPermissions: (a: number, b: number, c: number) => [number,
-      number];
     readonly cellstore_setPivots: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setPlainStyle: (a: number, b: number, c: number) => [number,
       number];

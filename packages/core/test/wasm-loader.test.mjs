@@ -287,6 +287,37 @@ describe("plain-value engine functions", () => {
     }
   });
 
+  it("refuses an edit that was planned for another version or another opening", async () => {
+    const { engine } = await loaded();
+    const type = (store, text, expectedVersion) => {
+      const edits = [{ action: "enterText", target: "Data!A1", text }];
+      return JSON.parse(store.edit(JSON.stringify(edits), JSON.stringify({ expectedVersion }), []));
+    };
+    const seen = (store) => sheet_cells(store, 0, 1, 1)[0].num;
+
+    const before = new engine.CellStore();
+    before.setSheetName(before.addSheet(4, 8), "s", "Data");
+    const after = engine.CellStore.importMemoryState(before.exportMemoryState());
+    try {
+      // Two grids have seen the same version, and the first one edits.
+      const both_saw = type(before, "1").version;
+      const newest = type(before, "2", both_saw).version;
+      const late = type(before, "3", both_saw);
+      expect([late.status, late.problems[0].code]).toEqual(["refused", "workbook-changed"]);
+      expect([late.version, seen(before)]).toEqual([newest, 2]);
+
+      // As many edits after a restart, so only the opening is another one.
+      const restarted = [type(after, "1"), type(after, "2")][1].version;
+      const from_before = type(after, "3", newest);
+      expect(from_before.status).toBe("refused");
+      expect([from_before.version, seen(after)]).toEqual([restarted, 2]);
+      expect(type(after, "3", restarted).status).toBe("changed");
+    } finally {
+      before.free();
+      after.free();
+    }
+  });
+
   for (const write of BLOCK_WRITES) {
     it(`${write.helper} writes the cells its raw method writes`, async () => {
       const { loader, engine } = await loaded();

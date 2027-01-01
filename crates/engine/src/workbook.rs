@@ -43,12 +43,6 @@ impl Workbook {
         }
     }
 
-    /// What the person may do from now on, in place of what was set before. An undo asks it
-    /// too. What an edit brings along in its options is the app's: the person can't undo it.
-    pub fn set_permissions(&mut self, permissions: Permissions) {
-        self.permissions = permissions;
-    }
-
     /// Makes all the edits, or none of them when one is refused.
     pub fn edit(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
         self.edit_and_see(edits, options, |_| ())
