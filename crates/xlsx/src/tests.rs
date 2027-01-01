@@ -17,7 +17,7 @@ const HOSTILE: [(&str, ErrorKind); 4] = [
     ("corrupt-deflate.xlsx", ErrorKind::Zip(ZipFault::Checksum)),
     ("deep-xml.xlsx", ErrorKind::Xml(XmlFault::Depth)),
     ("doctype.xlsx", ErrorKind::Xml(XmlFault::Doctype)),
-    ("traversal.xlsx", ErrorKind::Zip(ZipFault::Name)),
+    ("traversal.xlsx", ErrorKind::Package(PackageFault::PartName)),
 ];
 
 type MemoryPackage<'a> = PackageReader<Cursor<&'a [u8]>>;
@@ -292,7 +292,10 @@ fn damaged_files_never_panic() {
 fn names_what_an_unreadable_file_is() {
     let compound = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1 and the rest of an .xls file";
     let zip_fault = |file: &[u8]| open(file).unwrap_err().kind();
-    assert_eq!(zip_fault(compound), ErrorKind::Zip(ZipFault::CompoundFile));
+    assert_eq!(
+        zip_fault(compound),
+        ErrorKind::Package(PackageFault::CompoundFile)
+    );
     assert_eq!(
         zip_fault(b"a,b\n1,2\n"),
         ErrorKind::Zip(ZipFault::NotAnArchive)
@@ -385,14 +388,18 @@ fn writes_only_part_names_that_open_again() {
         );
 
         let refused = package.start_part(name, "text/plain").unwrap_err();
-        assert_eq!(refused.kind(), ErrorKind::Zip(ZipFault::Name), "{name}");
+        let unsafe_name = ErrorKind::Package(PackageFault::PartName);
+        assert_eq!(refused.kind(), unsafe_name, "{name}");
     }
 
     let part = PackageWriter::new(Vec::new())
         .start_part("xl/a.xml", "text/plain")
         .unwrap();
     let repeated = part.finish().unwrap().start_part("XL/A.xml", "text/plain");
-    assert_eq!(repeated.unwrap_err().kind(), ErrorKind::Zip(ZipFault::Name));
+    assert_eq!(
+        repeated.unwrap_err().kind(),
+        ErrorKind::Package(PackageFault::PartName)
+    );
 }
 
 #[test]

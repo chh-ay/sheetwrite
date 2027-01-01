@@ -2,28 +2,27 @@ use std::fmt;
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 
+use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u32, usize_from_u64};
 
-use super::checksum::{Checksum, ChecksumTables};
-use super::inflater::Inflater;
-use super::{
+use crate::checksum::{Checksum, ChecksumTables};
+use crate::error::{Result, ZipFault};
+use crate::inflater::Inflater;
+use crate::limits::Limits;
+use crate::{
     read_exact, DIRECTORY_SIGNATURE, END_SIGNATURE, FLAG_DESCRIPTOR, FLAG_ENCRYPTED,
     LOCAL_SIGNATURE, METHOD_DEFLATED, METHOD_STORED,
 };
-use crate::error::{Error, Result, ZipFault};
-use crate::input::Input;
-use crate::limits::Limits;
-use crate::part_name::{compare_part_names, decode_part_name};
 
 const LOCAL_HEADER_BYTES: usize = 30;
 const END_RECORD_BYTES: usize = 22;
 const COMMENT_BYTES_MAX: usize = 65_535;
 
-const COMPOUND_FILE_SIGNATURE: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
-
-#[derive(Debug)]
+/// What the directory says about an entry. Its name and its record stay there.
+#[derive(Clone, Debug)]
 struct Entry {
-    name: String,
+    record: Range<usize>,
+    name: Range<usize>,
     flags: u16,
     method: u16,
     checksum: u32,
@@ -32,88 +31,52 @@ struct Entry {
     local_offset: u32,
 }
 
-/// An open archive: its directory, and the buffers for one entry at a time.
-pub(crate) struct Archive<F> {
+/// An open archive: its directory, and the buffers for one entry at a time. An entry goes by its
+/// number, in the order in which they lie in the file.
+pub struct Archive<F> {
     file: F,
-    /// Ordered by [`compare_part_names`].
+    directory: Vec<u8>,
+    directory_offset: u32,
     entries: Vec<Entry>,
-    directory_offset: u64,
     tables: ChecksumTables,
     inflater: Inflater,
 }
 
 impl<F: Read + Seek> Archive<F> {
-    pub(crate) fn open(mut file: F, limits: &Limits) -> Result<Self> {
+    /// # Errors
+    ///
+    /// A file that is no archive, one that is damaged or needs more of the format than this, and
+    /// one that would expand too far.
+    pub fn open(mut file: F, limits: &Limits) -> Result<Self> {
         let end = EndRecord::find(&mut file)?;
         let mut directory = vec![0; usize_from_u32(end.directory_bytes)];
         read_at(&mut file, u64::from(end.directory_offset), &mut directory)?;
 
+        let entries = parse_directory(&directory, &end, limits)?;
+
         Ok(Self {
             file,
-            entries: parse_directory(&directory, &end, limits)?,
-            directory_offset: u64::from(end.directory_offset),
+            directory,
+            directory_offset: end.directory_offset,
+            entries,
             tables: ChecksumTables::new(),
             inflater: Inflater::new(),
         })
     }
 
-    pub(crate) fn part_names(&self) -> impl Iterator<Item = &str> {
-        self.entries.iter().map(|entry| entry.name.as_str())
+    /// The name of each entry as the archive spells it. That of a folder ends with `/`.
+    pub fn names(&self) -> impl ExactSizeIterator<Item = &[u8]> {
+        let names = self.entries.iter().map(|entry| entry.name.clone());
+        names.map(|name| &self.directory[name])
     }
 
-    /// All entries with their raw bytes, in the order in which they lie in the file.
-    pub(crate) fn raw_entries(&mut self) -> Result<Vec<RawEntry>> {
-        let end = EndRecord::find(&mut self.file)?;
-        let mut directory = vec![0; usize_from_u32(end.directory_bytes)];
-        read_at(&mut self.file, self.directory_offset, &mut directory)?;
-
-        let mut raw_entries = Vec::with_capacity(usize::from(end.entry_count));
-        let mut fields = Fields(&directory);
-        for _ in 0..end.entry_count {
-            let unread = fields.0;
-            let Record { entry, raw_name } = parse_record(&mut fields)?;
-            let is_folder = raw_name.ends_with(b"/");
-
-            raw_entries.push(RawEntry {
-                name: if is_folder {
-                    None
-                } else {
-                    Some(decode_part_name(raw_name)?)
-                },
-                encoded_name: String::from_utf8_lossy(raw_name).into_owned(),
-                record: unread[..unread.len() - fields.0.len()].to_vec(),
-                header_offset: u64::from(entry.local_offset),
-                bytes: 0..self.directory_offset,
-            });
-        }
-
-        // What lies between two entries, such as a descriptor, belongs to the one before.
-        raw_entries.sort_unstable_by_key(|entry| entry.header_offset);
-        for index in 1..raw_entries.len() {
-            let start = raw_entries[index].header_offset;
-            raw_entries[index].bytes.start = start;
-            raw_entries[index - 1].bytes.end = start;
-        }
-
-        Ok(raw_entries)
-    }
-
-    pub(crate) fn file_at(&mut self, entry: &RawEntry) -> Result<&mut F> {
-        self.file.seek(SeekFrom::Start(entry.bytes.start))?;
-        Ok(&mut self.file)
-    }
-
-    pub(crate) fn part(&mut self, name: &str) -> Result<Option<PartReader<'_, F>>> {
-        let found = self
-            .entries
-            .binary_search_by(|entry| compare_part_names(&entry.name, name));
-        let Ok(index) = found else {
-            return Ok(None);
-        };
-
-        let entry = &self.entries[index];
-        let data_offset = locate_data(&mut self.file, entry, self.directory_offset)
-            .map_err(|error| error.at(&entry.name, None))?;
+    /// # Errors
+    ///
+    /// When the entry's own header contradicts the directory.
+    pub fn entry(&mut self, number: usize) -> Result<EntryReader<'_, F>> {
+        let entry = &self.entries[number];
+        let name = &self.directory[entry.name.clone()];
+        let data_offset = locate_data(&mut self.file, entry, name, self.directory_offset)?;
         self.file.seek(SeekFrom::Start(data_offset))?;
 
         let compressed_bytes = u64::from(entry.compressed_bytes);
@@ -126,29 +89,59 @@ impl<F: Read + Seek> Archive<F> {
             }
         };
 
-        Ok(Some(PartReader {
+        Ok(EntryReader {
             entry,
             file: &mut self.file,
             data,
             tables: &self.tables,
             checksum: Checksum::EMPTY,
             read_bytes: 0,
-        }))
+        })
+    }
+
+    /// The entry as it is, for another archive. What lies between two entries, such as a
+    /// descriptor, belongs to the one before.
+    pub(crate) fn raw_entry(&mut self, number: usize) -> Result<RawEntry<'_, F>> {
+        let offset_of = |entry: &Entry| u64::from(entry.local_offset);
+        let entry = &self.entries[number];
+        let header = offset_of(entry);
+        let start = if number == 0 { 0 } else { header };
+        let next = self.entries.get(number + 1).map(offset_of);
+        let end = next.unwrap_or_else(|| u64::from(self.directory_offset));
+
+        self.file.seek(SeekFrom::Start(start))?;
+        Ok(RawEntry {
+            name: &self.directory[entry.name.clone()],
+            record: &self.directory[entry.record.clone()],
+            header_offset: header - start,
+            byte_count: end - start,
+            file: &mut self.file,
+        })
     }
 }
 
-pub(crate) struct RawEntry {
-    pub(crate) name: Option<String>,
-    /// As the archive spells it, percent-encoded.
-    pub(crate) encoded_name: String,
-    pub(crate) record: Vec<u8>,
-    pub(crate) header_offset: u64,
-    pub(crate) bytes: Range<u64>,
+impl<F> fmt::Debug for Archive<F> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Archive")
+            .field("entry_count", &self.entries.len())
+            .finish_non_exhaustive()
+    }
 }
 
-/// The bytes of one part. Reading fails at the end unless size and checksum are what the archive
+pub(crate) struct RawEntry<'a, F> {
+    pub(crate) name: &'a [u8],
+    pub(crate) record: &'a [u8],
+    /// Where in its bytes the local header starts.
+    pub(crate) header_offset: u64,
+    pub(crate) byte_count: u64,
+    /// Stands at the first of its bytes.
+    pub(crate) file: &'a mut F,
+}
+
+/// The bytes of one entry. Reading fails at the end unless size and checksum are what the archive
 /// declares.
-pub struct PartReader<'a, F> {
+pub struct EntryReader<'a, F> {
     entry: &'a Entry,
     file: &'a mut F,
     data: Data<'a>,
@@ -162,15 +155,17 @@ enum Data<'a> {
     Deflated(&'a mut Inflater),
 }
 
-impl<F> PartReader<'_, F> {
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.entry.name
-    }
-}
+impl<F: Read> EntryReader<'_, F> {
+    /// Reads up to `target.len()` bytes. Gives 0 only at the end.
+    ///
+    /// # Errors
+    ///
+    /// When the data is damaged or isn't what the archive declares.
+    pub fn read(&mut self, target: &mut [u8]) -> Result<usize> {
+        if target.is_empty() {
+            return Ok(0);
+        }
 
-impl<F: Read> PartReader<'_, F> {
-    fn read_checked(&mut self, target: &mut [u8]) -> Result<usize> {
         let count = match &mut self.data {
             Data::Stored { left } => {
                 let count = usize_from_u64(*left).min(target.len());
@@ -194,24 +189,18 @@ impl<F: Read> PartReader<'_, F> {
 
         Ok(count)
     }
-}
 
-impl<F: Read> Input for PartReader<'_, F> {
-    fn read(&mut self, target: &mut [u8]) -> Result<usize> {
-        if target.is_empty() {
-            return Ok(0);
-        }
-
-        self.read_checked(target)
-            .map_err(|error| error.at(&self.entry.name, Some(self.read_bytes)))
+    /// How many bytes were read so far.
+    #[must_use]
+    pub const fn position(&self) -> u64 {
+        self.read_bytes
     }
 }
 
-impl<F> fmt::Debug for PartReader<'_, F> {
+impl<F> fmt::Debug for EntryReader<'_, F> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
-            .debug_struct("PartReader")
-            .field("name", &self.entry.name)
+            .debug_struct("EntryReader")
             .field("read_bytes", &self.read_bytes)
             .finish_non_exhaustive()
     }
@@ -235,7 +224,7 @@ impl EndRecord {
             .rev()
             .find(|index| is_end_record(&tail[*index..]));
         let Some(index) = found else {
-            return Err(unrecognized(file)?);
+            return Err(unrecognized(file)?.into());
         };
 
         let record_offset = tail_offset + u64_from_usize(index);
@@ -279,76 +268,86 @@ fn is_end_record(tail: &[u8]) -> bool {
         })
 }
 
-fn unrecognized(file: &mut (impl Read + Seek)) -> Result<Error> {
+fn unrecognized(file: &mut (impl Read + Seek)) -> Result<ZipFault> {
     let mut start = Vec::new();
     file.seek(SeekFrom::Start(0))?;
-    file.take(8).read_to_end(&mut start)?;
+    file.take(4).read_to_end(&mut start)?;
 
-    let fault = if start == COMPOUND_FILE_SIGNATURE {
-        ZipFault::CompoundFile
-    } else if start.starts_with(&LOCAL_SIGNATURE.to_le_bytes()) {
+    Ok(if start == LOCAL_SIGNATURE.to_le_bytes() {
         ZipFault::Truncated
     } else {
         ZipFault::NotAnArchive
-    };
-
-    Ok(fault.into())
+    })
 }
 
 fn parse_directory(directory: &[u8], end: &EndRecord, limits: &Limits) -> Result<Vec<Entry>> {
-    let mut entries = Vec::with_capacity(usize::from(end.entry_count));
-    let mut spans = Vec::with_capacity(usize::from(end.entry_count));
+    let mut listed = Vec::with_capacity(usize::from(end.entry_count));
+    let mut names = FxHashSet::default();
     let mut inflated_bytes = 0;
-    let mut parts_max = 0;
+    let mut entry_bytes_max = 0;
     let mut fields = Fields(directory);
 
     for _ in 0..end.entry_count {
-        let Record { entry, raw_name } = parse_record(&mut fields)?;
-        parts_max = parts_max.max(u64::from(entry.inflated_bytes));
-        inflated_bytes += u64::from(entry.inflated_bytes);
-        spans.push(entry.span(raw_name.len()));
-
-        if let Some(folder) = raw_name.strip_suffix(b"/") {
-            decode_part_name(folder)?;
-            continue;
+        let entry = parse_record(&mut fields, directory.len())?;
+        if !names.insert(&directory[entry.name.clone()]) {
+            return Err(ZipFault::Name.into());
         }
 
-        let name = decode_part_name(raw_name)?;
-        entries.push(Entry { name, ..entry });
+        entry_bytes_max = entry_bytes_max.max(u64::from(entry.inflated_bytes));
+        inflated_bytes += u64::from(entry.inflated_bytes);
+        listed.push(entry);
     }
 
     if !fields.0.is_empty() {
         return Err(ZipFault::Header.into());
     }
 
-    limits.check(parts_max, inflated_bytes - parts_max)?;
-    check_disjoint(spans, end.directory_offset)?;
-
-    entries.sort_unstable_by(|one, other| compare_part_names(&one.name, &other.name));
-    let repeated = |pair: &[Entry]| compare_part_names(&pair[0].name, &pair[1].name).is_eq();
-    if entries.windows(2).any(repeated) {
-        return Err(ZipFault::Name.into());
-    }
-
+    limits.check(entry_bytes_max, inflated_bytes - entry_bytes_max)?;
+    let entries = by_place(&listed);
+    check_disjoint(&entries, end.directory_offset)?;
     Ok(entries)
 }
 
+/// Sorts numbers, as the engine's own sorts do, so that a WebAssembly module has the code once.
+fn by_place(listed: &[Entry]) -> Vec<Entry> {
+    let numbered = (0_u64..).zip(listed);
+    let mut keys: Vec<u64> = numbered
+        .map(|(number, entry)| u64::from(entry.local_offset) << 32 | number)
+        .collect();
+    keys.sort_unstable();
+
+    let number_of = |key: u64| usize_from_u64(key & u64::from(u32::MAX));
+    keys.into_iter()
+        .map(|key| listed[number_of(key)].clone())
+        .collect()
+}
+
 /// Refuses entries that share bytes, which is how a small file declares a huge expansion.
-fn check_disjoint(mut spans: Vec<Range<u64>>, directory_offset: u32) -> Result<()> {
-    spans.sort_unstable_by_key(|span| span.start);
-    let overlapping = spans.windows(2).any(|pair| pair[0].end > pair[1].start);
-    let past_data = spans
-        .last()
-        .is_some_and(|last| last.end > u64::from(directory_offset));
-    if overlapping || past_data {
-        return Err(ZipFault::Header.into());
+fn check_disjoint(entries: &[Entry], directory_offset: u32) -> Result<()> {
+    let mut free_from = 0;
+    for entry in entries {
+        let start = u64::from(entry.local_offset);
+        if start < free_from {
+            return Err(ZipFault::Header.into());
+        }
+
+        let header_bytes = u64_from_usize(LOCAL_HEADER_BYTES + entry.name.len());
+        free_from = start + header_bytes + u64::from(entry.compressed_bytes);
     }
 
+    if free_from > u64::from(directory_offset) {
+        return Err(ZipFault::Header.into());
+    }
     Ok(())
 }
 
 /// Where the data of `entry` starts, once its local header agrees with the directory.
-fn locate_data(file: &mut (impl Read + Seek), entry: &Entry, directory_offset: u64) -> Result<u64> {
+fn locate_data(
+    file: &mut (impl Read + Seek),
+    entry: &Entry,
+    name: &[u8],
+    directory_offset: u32,
+) -> Result<u64> {
     let header_offset = u64::from(entry.local_offset);
     let mut header = [0; LOCAL_HEADER_BYTES];
     read_at(file, header_offset, &mut header)?;
@@ -362,8 +361,8 @@ fn locate_data(file: &mut (impl Read + Seek), entry: &Entry, directory_offset: u
     let name_bytes = fields.u16()?;
     let extra_bytes = fields.u16()?;
 
-    let mut name = vec![0; usize::from(name_bytes)];
-    read_exact(file, &mut name)?;
+    let mut local_name = vec![0; usize::from(name_bytes)];
+    read_exact(file, &mut local_name)?;
 
     // With a descriptor, any of them may still be zero here.
     let has_descriptor = entry.flags & FLAG_DESCRIPTOR != 0;
@@ -381,8 +380,8 @@ fn locate_data(file: &mut (impl Read + Seek), entry: &Entry, directory_offset: u
     if signature != LOCAL_SIGNATURE
         || kind != [entry.flags, entry.method]
         || !sizes_agree
-        || decode_part_name(&name)? != entry.name
-        || data_offset + u64::from(entry.compressed_bytes) > directory_offset
+        || local_name != name
+        || data_offset + u64::from(entry.compressed_bytes) > u64::from(directory_offset)
     {
         return Err(ZipFault::Header.into());
     }
@@ -393,14 +392,6 @@ fn locate_data(file: &mut (impl Read + Seek), entry: &Entry, directory_offset: u
 fn read_at(file: &mut (impl Read + Seek), offset: u64, target: &mut [u8]) -> Result<()> {
     file.seek(SeekFrom::Start(offset))?;
     read_exact(file, target)
-}
-
-impl Entry {
-    fn span(&self, name_bytes: usize) -> Range<u64> {
-        let start = u64::from(self.local_offset);
-        let header_bytes = u64_from_usize(LOCAL_HEADER_BYTES + name_bytes);
-        start..start + header_bytes + u64::from(self.compressed_bytes)
-    }
 }
 
 struct Fields<'a>(&'a [u8]);
@@ -427,12 +418,9 @@ impl<'a> Fields<'a> {
     }
 }
 
-struct Record<'a> {
-    entry: Entry,
-    raw_name: &'a [u8],
-}
-
-fn parse_record<'a>(fields: &mut Fields<'a>) -> Result<Record<'a>> {
+/// `fields` are the last bytes of a directory of `directory_bytes`.
+fn parse_record(fields: &mut Fields<'_>, directory_bytes: usize) -> Result<Entry> {
+    let record_start = directory_bytes - fields.0.len();
     if fields.u32()? != DIRECTORY_SIGNATURE {
         return Err(ZipFault::Header.into());
     }
@@ -449,7 +437,8 @@ fn parse_record<'a>(fields: &mut Fields<'a>) -> Result<Record<'a>> {
     let disk = fields.u16()?;
     let _attributes = fields.take(6)?;
     let local_offset = fields.u32()?;
-    let raw_name = fields.take(name_bytes)?;
+    let name_start = directory_bytes - fields.0.len();
+    fields.take(name_bytes)?;
     fields.take(trailing_bytes)?;
 
     if flags & FLAG_ENCRYPTED != 0 || !matches!(method, METHOD_STORED | METHOD_DEFLATED) {
@@ -464,16 +453,14 @@ fn parse_record<'a>(fields: &mut Fields<'a>) -> Result<Record<'a>> {
         return Err(ZipFault::Header.into());
     }
 
-    Ok(Record {
-        entry: Entry {
-            name: String::new(),
-            flags,
-            method,
-            checksum,
-            compressed_bytes,
-            inflated_bytes,
-            local_offset,
-        },
-        raw_name,
+    Ok(Entry {
+        record: record_start..directory_bytes - fields.0.len(),
+        name: name_start..name_start + name_bytes,
+        flags,
+        method,
+        checksum,
+        compressed_bytes,
+        inflated_bytes,
+        local_offset,
     })
 }

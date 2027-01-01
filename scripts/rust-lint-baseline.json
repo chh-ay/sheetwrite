@@ -17,5 +17,6 @@
   "queries": {},
   "delimited": {},
   "wasm": {},
-  "xlsx": {}
+  "xlsx": {},
+  "zip": {}
 }
