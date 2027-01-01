@@ -1,4 +1,5 @@
 mod beside_others;
+mod challenge_let_edits;
 mod copies;
 mod locked_by_status;
 mod opened_locks;
