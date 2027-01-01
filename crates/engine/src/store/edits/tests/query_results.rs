@@ -307,6 +307,8 @@ fn new_columns_anywhere_leave_the_cells_beside_alone() {
         (&["Name", "Class", "Meal", "No"], "1"),
         (&["No", "Name", "Class", "Age", "Meal"], "1"),
         (&["Class", "Meal"], "1"),
+        // Two go that aren't neighbors.
+        (&["Class"], "#REF!"),
         (&["X", "Class"], "#REF!"),
         (&["X", "Y"], "#REF!"),
         (&["X"], "#REF!"),
