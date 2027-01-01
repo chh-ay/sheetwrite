@@ -87,8 +87,8 @@ impl<'a> ForExcel<'a> {
         subject: Subject<'_>,
         written: Result<T, impl AsRef<str>>,
     ) -> Option<T> {
-        let refuse = |reason: &dyn AsRef<str>| {
-            let (name, reason) = (subject.name, reason.as_ref());
+        let refuse = |reason: &str| {
+            let name = subject.name;
             let message = format!("{name} {reason}, so Excel's data model can't hold it.");
             Problem::new(ProblemCode::ModelNotWritten, message).about(ProblemObject {
                 object_type: subject.object_type,
@@ -97,7 +97,7 @@ impl<'a> ForExcel<'a> {
             })
         };
         written
-            .map_err(|reason| self.problems.push(refuse(&reason)))
+            .map_err(|reason| self.problems.push(refuse(reason.as_ref())))
             .ok()
     }
 
@@ -159,8 +159,8 @@ impl<'a> ForExcel<'a> {
         let subject = Subject::new(ObjectType::Hierarchy, &one.id, name);
         self.check_name(subject);
         // A level whose column is gone is skipped, as everywhere.
-        let levels = one.levels.as_slice().iter();
-        let levels: Vec<String> = levels
+        let level_ids = one.levels.as_slice().iter();
+        let levels: Vec<String> = level_ids
             .filter_map(|level| self.column_name(table, level))
             .collect();
         // Excel lists the levels between dollar signs.
@@ -211,8 +211,8 @@ impl<'a> ForExcel<'a> {
         self.refuse_if(is_column, subject, "is also the name of a column");
 
         let found = self.table(&one.table_id);
-        let found = found.ok_or("belongs to a table that isn't there");
-        if let Some((_, table)) = self.allowed(subject, found) {
+        let home = found.ok_or("belongs to a table that isn't there");
+        if let Some((_, table)) = self.allowed(subject, home) {
             let formula = self.formula(table, subject, &one.formula);
             self.written.measures.extend(formula);
         }

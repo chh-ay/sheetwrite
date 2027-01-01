@@ -137,10 +137,8 @@ impl GroupWriter<'_> {
         let name = placed.name;
         let folder = format!(r"{}\{name}.0.dim", self.database_folder);
         let data = TableFiles::pack(self.model, rows_of, table, &folder)?;
-        let names: Vec<&str> = data
-            .iter()
-            .map(|file| &file.path[folder.len() + 1..])
-            .collect();
+        let paths = data.iter().map(|file| &file.path[folder.len() + 1..]);
+        let names = paths.collect::<Vec<_>>().join(";");
         let size = data.iter().map(|file| file.content.len()).sum();
         let info = format!(r"{folder}\info.1.xml");
         let definition = format!("{name}.1{}", file_names::TABLE);
@@ -148,7 +146,6 @@ impl GroupWriter<'_> {
             folder,
             ..self.place(&self.database_folder, &definition)
         };
-        let names = names.join(";");
         let mut dimension = table_objects::dimension(self.model, table, place, &names, size);
         let content = dimension_info_xml(placed.columns.len() + 1);
         dimension.files.push(NewFile::new(info, content));

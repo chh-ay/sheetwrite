@@ -504,8 +504,8 @@ impl PlannedModel {
         let tables = self.definitions.tables.iter().zip(&self.tables);
         let placed = tables.map(|(definition, table)| {
             let columns = table.columns.iter();
-            let columns = columns.map(|column| (column.name.as_str(), column.column_type));
-            PlacedTable::new(definition, table.query.as_ref(), columns)
+            let typed = columns.map(|column| (column.name.as_str(), column.column_type));
+            PlacedTable::new(definition, table.query.as_ref(), typed)
         });
         let model = NewModel {
             id: self.id(),

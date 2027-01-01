@@ -181,9 +181,11 @@ fn an_object_of_a_file_that_cannot_be_used_costs_only_itself() {
     // `measure-1` was saved beside the model, which doesn't have it.
     let measures: Vec<_> = ModelObject::all(&read.document)
         .into_iter()
-        .filter_map(|object| match object {
-            ModelObject::Measure(one) => Some(one.id.as_str().to_owned() + one.formula.as_str()),
-            _ => None,
+        .filter_map(|object| {
+            let ModelObject::Measure(one) = object else {
+                return None;
+            };
+            Some(one.id.as_str().to_owned() + one.formula.as_str())
         })
         .filter(|one| !one.starts_with("measure-1"))
         .collect();

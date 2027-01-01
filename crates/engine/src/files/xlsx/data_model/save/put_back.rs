@@ -8,10 +8,10 @@ use crate::files::xlsx::data_model::objects::ExcelObject;
 
 pub(super) struct PutBack<'a> {
     tables: &'a [PlannedTable],
-    definitions: &'a mut Definitions,
     /// Those that the old model hasn't. If a column got another name, one of them takes the place
     /// of an old one between the same tables. Two tables can have several.
     new_relationships: Vec<RelationshipDefinition>,
+    definitions: &'a mut Definitions,
 }
 
 impl<'a> PutBack<'a> {
@@ -21,8 +21,8 @@ impl<'a> PutBack<'a> {
         definitions: &'a mut Definitions,
     ) -> Self {
         let is_new = |one: &&RelationshipDefinition| {
-            let mut known = old.relationships.iter();
-            !known.any(|known| known.joins_columns_of(one))
+            let mut old_ones = old.relationships.iter();
+            !old_ones.any(|known| known.joins_columns_of(one))
         };
         let new_relationships = definitions.relationships.iter().filter(is_new);
         Self {
@@ -45,25 +45,28 @@ impl<'a> PutBack<'a> {
                 })
             }
             ExcelObject::Hierarchy(table, hierarchy) => {
+                let Some(known) = self.table(table) else {
+                    return true;
+                };
+                let mut now = known.hierarchies.iter();
+                if now.any(|one| same_name(&one.name, &hierarchy.name)) {
+                    return true;
+                }
                 let mut levels = hierarchy.levels.iter();
                 let can_stay = levels.all(|level| has_column(tables, table, level));
-                self.table(table).is_none_or(|known| {
-                    let mut now = known.hierarchies.iter();
-                    let is_replaced = now.any(|one| same_name(&one.name, &hierarchy.name));
-                    if can_stay && !is_replaced {
-                        known.hierarchies.push(hierarchy.clone());
-                    }
-                    can_stay || is_replaced
-                })
+                if can_stay {
+                    known.hierarchies.push(hierarchy.clone());
+                }
+                can_stay
             }
             ExcelObject::DateTable(table, column) => {
-                let can_stay = has_column(tables, table, column);
-                self.table(table).is_none_or(|known| {
-                    if can_stay && known.date_column.is_none() {
-                        known.date_column = Some(column.to_owned());
-                    }
-                    known.date_column.is_some()
-                })
+                let Some(known) = self.table(table) else {
+                    return true;
+                };
+                if known.date_column.is_none() && has_column(tables, table, column) {
+                    known.date_column = Some(column.to_owned());
+                }
+                known.date_column.is_some()
             }
             ExcelObject::Relationship(one) => self.keeps_relationship(one),
             ExcelObject::Measure(measure) => {

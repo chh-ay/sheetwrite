@@ -94,10 +94,10 @@ impl FromExcel<'_> {
 
     /// Notes why an object can't be used.
     fn put(&mut self, object: Translated<OnDemandObject>, what: &dyn fmt::Display) -> bool {
-        let put = object.and_then(|object| {
+        let put = object.and_then(|found| {
             let change = ObjectChange::Put {
                 scope: ObjectScope::Workbook,
-                object: object.into(),
+                object: found.into(),
             };
             let changes = ObjectChanges::new(vec![change]).unwrap_or_default();
             let document = &mut self.read.document;
@@ -161,8 +161,8 @@ impl FromExcel<'_> {
         }))
     }
 
-    fn date_table(&self, table: &str, column: &str) -> Translated<OnDemandObject> {
-        let table = self.table(table)?;
+    fn date_table(&self, table_name: &str, column: &str) -> Translated<OnDemandObject> {
+        let table = self.table(table_name)?;
         Ok(OnDemandObject::DateTable(DateTable {
             id: table.id.clone(),
             column_id: self.column_of(table, column)?,
@@ -171,13 +171,14 @@ impl FromExcel<'_> {
 
     fn hierarchy(
         &self,
-        table: &str,
+        table_name: &str,
         hierarchy: &HierarchyDefinition,
     ) -> Translated<OnDemandObject> {
-        let table = self.table(table)?;
+        let table = self.table(table_name)?;
         let levels = hierarchy.levels.iter();
-        let columns = levels.map(|level| self.column_of(table, level));
-        let columns = columns.collect::<Translated<Vec<_>>>()?;
+        let columns = levels
+            .map(|level| self.column_of(table, level))
+            .collect::<Translated<Vec<_>>>()?;
         let id = self.id_of(ObjectType::Hierarchy, "hierarchy", |saved| {
             matches!(saved, ModelObject::Hierarchy(one)
                 if one.table_id == table.id && one.name.as_str() == hierarchy.name)

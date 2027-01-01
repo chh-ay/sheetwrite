@@ -31,14 +31,14 @@ impl OldModel {
         } = reader.definitions()?;
         let sources = reader.table_sources(&table_ids)?;
         let known = definitions.tables.iter().zip(&table_ids).zip(sources);
-        let tables = known.map(|((table, id), source)| {
+        let read = known.map(|((table, id), source)| {
             Ok(OldTable {
                 name: table.name.clone(),
                 source,
                 layout: reader.table(id)?,
             })
         });
-        let tables = tables.collect::<Result<_, Error>>()?;
+        let tables = read.collect::<Result<_, Error>>()?;
         let left_out = left_outs
             .iter()
             .map(|(what, count)| format!("{} ({count})", kind_name(what)))

@@ -156,12 +156,13 @@ fn a_written_model_reads_back_as_it_was() {
     for (place, columns) in stored.into_iter().enumerate() {
         let layout = reader.table(&known.tables[place].name).unwrap();
         for (index, (column, _)) in layout.columns().enumerate() {
-            let place = names[place].iter().position(|known| *known == column);
-            let expected = &columns[place.unwrap()];
-            let found = reader.column(&layout, index).unwrap();
-            assert_eq!(found.column_type(), expected.column_type(), "{column}");
+            let found = names[place].iter().position(|known| *known == column);
+            let expected = &columns[found.unwrap()];
+            let read_column = reader.column(&layout, index).unwrap();
+            assert_eq!(read_column.column_type(), expected.column_type());
             for row in 0..layout.row_count() {
-                assert_eq!(found.value(row), expected.value(row), "{column} {row}");
+                let value = read_column.value(row);
+                assert_eq!(value, expected.value(row), "{column} {row}");
             }
         }
     }

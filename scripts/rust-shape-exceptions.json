@@ -1,10 +1,8 @@
 {
   "lines": {
-    "crates/engine/src/cells/paged.rs": 1957,
-    "crates/engine/src/pivot.rs": 2562,
-    "crates/engine/src/store/names.rs": 1715,
-    "crates/engine/src/store/pivot_tests.rs": 912,
-    "crates/engine/src/store/pivots.rs": 1774
+    "crates/engine/src/cells/paged.rs": 1880,
+    "crates/engine/src/pivot.rs": 2558,
+    "crates/engine/src/store/pivots.rs": 1585
   },
   "inline_tests": {
     "crates/engine/src/cells.rs": 3,
@@ -23,13 +21,11 @@
     "crates/engine/src/eval/matrix.rs": 1,
     "crates/engine/src/eval/number_format.rs": 1,
     "crates/engine/src/eval/random.rs": 1,
-    "crates/engine/src/eval/range_criteria.rs": 1,
     "crates/engine/src/eval/range_fold.rs": 1,
     "crates/engine/src/eval/range_products.rs": 1,
     "crates/engine/src/eval/range_reader.rs": 1,
     "crates/engine/src/formula_xlsx.rs": 1,
     "crates/engine/src/graph.rs": 1,
-    "crates/engine/src/memory.rs": 1,
     "crates/engine/src/pivot.rs": 1,
     "crates/engine/src/pivot/calc.rs": 1,
     "crates/engine/src/pivot/grouping.rs": 1,
@@ -38,15 +34,10 @@
     "crates/engine/src/row_visibility.rs": 1,
     "crates/engine/src/sorting.rs": 1,
     "crates/engine/src/spill.rs": 1,
-    "crates/engine/src/store/range_transfer.rs": 1,
     "crates/engine/src/store/recalculation.rs": 1,
-    "crates/engine/src/store/relationships.rs": 1,
     "crates/engine/src/store/transfer.rs": 1,
     "crates/engine/src/window.rs": 1,
-    "crates/history/src/axis.rs": 1,
-    "crates/history/src/compare.rs": 1,
-    "crates/history/src/lib.rs": 1,
-    "crates/history/src/touch.rs": 1
+    "crates/history/src/compare.rs": 1
   },
   "flat_modules": {},
   "javascript_throws": {}

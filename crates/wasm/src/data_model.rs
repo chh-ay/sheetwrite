@@ -1,7 +1,5 @@
 //! Excel's own data model: its part of a file, and the tables whose rows only it holds.
 
-use std::collections::HashSet;
-
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_document::{
     document_as_changes, refusal_answer, ColumnId, ObjectId, PackedValue, StoredColumnType,
@@ -171,7 +169,6 @@ impl ExcelModel {
     }
 
     /// The distinct values of a column in the order in which the rows have them, a blank as `null`.
-    /// A text in another case is another value.
     #[wasm_bindgen(js_name = distinctValues)]
     pub fn distinct_values(
         &mut self,
@@ -180,9 +177,7 @@ impl ExcelModel {
     ) -> Result<Vec<JsValue>, JsError> {
         let layout = self.0.table(excel_id)?;
         let packed = self.0.column(&layout, place_of(&layout, column)?)?;
-        let mut known = HashSet::new();
-        let new = packed.ids().iter().filter(|id| known.insert(**id));
-        let values = new.map(|id| match packed.value_of(*id) {
+        let values = packed.distinct_values().map(|value| match value {
             PackedValue::Blank => JsValue::NULL,
             PackedValue::Text(text) => JsValue::from_str(text),
             PackedValue::Number(number) => number.into(),

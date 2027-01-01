@@ -96,22 +96,6 @@ variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
 variable DEFAULT_XLSX_RESOURCE_LIMITS
   Readonly<XlsxResourceLimits>
 
-interface ExcelModelColumn
-  export interface ExcelModelColumn {
-    readonly ids: Int32Array;
-    readonly values: | {
-      readonly encoding: "texts";
-      readonly texts: readonly string[]
-    } | {
-      readonly encoding: "numbers";
-      readonly numbers: Float64Array
-    } | {
-      readonly encoding: "scaled";
-      readonly base: number;
-      readonly magnitude: number
-    };
-  }
-
 interface ExcelModelPlan
   export interface ExcelModelPlan {
     readonly tables: readonly {
@@ -216,8 +200,8 @@ class OpenExcelModel
     #generation: number;
     #model: ExcelModel;
     #release: () => void;
-    columns: (excelId: string, names: readonly string[]) => ExcelModelColumn[];
     dispose: () => void;
+    distinctValues: (excelId: string, column: string) => (string | number | boolean | null)[];
     files: (isWanted: (path: string) => boolean) => {
       readonly path: string;
       readonly content: Uint8Array;

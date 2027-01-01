@@ -288,7 +288,7 @@ class ExcelModel
     constructor(part: Uint8Array | number[], unpacked_bytes_max: number);
     [Symbol.dispose]: () => void;
     checkRows: (table: ExcelModelTable) => void;
-    column: (table: ExcelModelTable, index: number) => ExcelModelColumn;
+    distinctValues: (excel_id: string, column: string) => any[];
     file: (index: number) => Uint8Array;
     free: () => void;
     isFromSheetwrite: () => boolean;
@@ -296,16 +296,6 @@ class ExcelModel
     paths: () => string[];
     readTable: (excel_id: string, id: string, name: string, column_ids: string[]) => StoredTableImport;
     table: (excel_id: string) => ExcelModelTable
-  }
-
-class ExcelModelColumn
-  class ExcelModelColumn {
-    [Symbol.dispose]: () => void;
-    free: () => void;
-    ids: () => Int32Array;
-    numbers: () => Float64Array | undefined;
-    scale: () => Float64Array | undefined;
-    texts: () => string[] | undefined
   }
 
 class ExcelModelRows
@@ -371,7 +361,6 @@ interface InitOutput
     readonly __wbg_csvsheet_free: (a: number, b: number) => void;
     readonly __wbg_distinctcolumn_free: (a: number, b: number) => void;
     readonly __wbg_excelmodel_free: (a: number, b: number) => void;
-    readonly __wbg_excelmodelcolumn_free: (a: number, b: number) => void;
     readonly __wbg_excelmodelrows_free: (a: number, b: number) => void;
     readonly __wbg_excelmodeltable_free: (a: number, b: number) => void;
     readonly __wbg_excelmodeltables_free: (a: number, b: number) => void;
@@ -684,7 +673,8 @@ interface InitOutput
       number];
     readonly excelmodel_checkRows: (a: number, b: number) => [number,
       number];
-    readonly excelmodel_column: (a: number, b: number, c: number) => [number,
+    readonly excelmodel_distinctValues: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number,
       number,
       number];
     readonly excelmodel_file: (a: number, b: number) => [number,
@@ -706,12 +696,6 @@ interface InitOutput
       number];
     readonly excelmodel_table: (a: number, b: number, c: number) => [number,
       number,
-      number];
-    readonly excelmodelcolumn_ids: (a: number) => any;
-    readonly excelmodelcolumn_numbers: (a: number) => any;
-    readonly excelmodelcolumn_scale: (a: number) => [number,
-      number];
-    readonly excelmodelcolumn_texts: (a: number) => [number,
       number];
     readonly excelmodelrows_new: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly excelmodeltable_columnNames: (a: number) => [number,

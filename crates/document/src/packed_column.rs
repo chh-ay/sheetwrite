@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::usize_from_u32;
 
 use crate::data_model::StoredColumnType;
@@ -90,6 +91,13 @@ impl PackedColumn {
             Some(id) => self.value_of(*id),
             None => PackedValue::Blank,
         }
+    }
+
+    /// In the order in which the rows have them. A text in another case is another value.
+    pub fn distinct_values(&self) -> impl Iterator<Item = PackedValue<'_>> {
+        let mut known = FxHashSet::default();
+        let new = self.ids.iter().filter(move |id| known.insert(**id));
+        new.map(|id| self.value_of(*id))
     }
 
     /// What the number of a row stands for. Blank if it stands for nothing.
