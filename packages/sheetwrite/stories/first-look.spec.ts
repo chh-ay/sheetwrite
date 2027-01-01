@@ -88,16 +88,18 @@ for (const [what, move] of Object.entries(moves)) {
 test("a formula whose answer comes late is made once", async ({ page }) => {
   await openStory(page);
   await press(page, first, 5, 3);
-  const revision = await page.evaluate(() => {
-    firstLook!.workbook.holdAnswers();
-    return firstLook!.workbook.revision;
+  await page.evaluate(() => {
+    const { workbook } = firstLook!;
+    workbook.holdAnswers();
+    let changeCount = 0;
+    workbook.subscribe(() => Object.assign(globalThis, { changeCount: ++changeCount }));
   });
   await page.keyboard.type("=1+1");
   await page.keyboard.press("Enter");
   await expect.poll(() => textAt(page, 5, 3)).toBe("2");
   await page.evaluate(() => firstLook!.workbook.releaseAnswers());
   await expect.poll(() => page.evaluate(() => firstLook!.state.draft)).toBeNull();
-  expect(await page.evaluate(() => firstLook!.workbook.revision)).toBe(revision + 1);
+  expect(await page.evaluate(() => Reflect.get(globalThis, "changeCount"))).toBe(1);
 });
 
 test("what is typed in any way while a formula waits goes into the next cells", async ({
