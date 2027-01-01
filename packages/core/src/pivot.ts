@@ -1015,20 +1015,6 @@ function axis_plan(
   };
 }
 
-export function tableIds(sheets: readonly Sheet[]): ReadonlySet<string> {
-  return new Set(sheets.flatMap((sheet) => sheet.tables?.map((table) => table.id) ?? []));
-}
-
-/** The engine alone decides which tables an edit of rows or columns takes away. */
-export function withRemovedTables(
-  plan: PivotEditPlan,
-  before: ReadonlySet<string>,
-  after: ReadonlySet<string>,
-): PivotEditPlan {
-  const removed = [...before].filter((id) => !after.has(id));
-  return removed.length > 0 ? { ...plan, removedTables: new Set(removed) } : plan;
-}
-
 /** A move has three monotone segments; inspect their ends, not every source row. */
 export function pivotSpanAfterMove(
   from: number,
@@ -1435,15 +1421,6 @@ export function pivotRewrites(sheets: readonly Sheet[], plan: PivotEditPlan): Pi
     }
   }
   return rewrites;
-}
-
-/** What undoes `rewrites`. */
-export function pivotRestores(rewrites: readonly PivotRewrite[]): DocumentOp[] {
-  return rewrites.map(({ owner, before }) => ({
-    op: "setPivot",
-    sheet: owner,
-    pivot: clonePivot(before),
-  }));
 }
 
 /** Store each rewrite's `after` definition in place of its pivot. */

@@ -282,12 +282,16 @@ impl StructuredRef {
     const fn covered_rows(&self) -> Result<RowSpan, FormulaError> {
         match self.section {
             _ if self.rows.count > 0 => Ok(self.rows),
-            _ if self.section.has_data() => Ok(RowSpan {
+            TableRows::ThisRow => Err(FormulaError::Value),
+            TableRows::Headers | TableRows::Totals => Err(FormulaError::Ref),
+            TableRows::Unwritten
+            | TableRows::Data
+            | TableRows::All
+            | TableRows::HeadersAndData
+            | TableRows::DataAndTotals => Ok(RowSpan {
                 first: Axis::Row.length(),
                 count: 1,
             }),
-            TableRows::ThisRow => Err(FormulaError::Value),
-            _ => Err(FormulaError::Ref),
         }
     }
 

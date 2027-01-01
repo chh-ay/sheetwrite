@@ -217,7 +217,9 @@ describe("native XLSX workbook tables", () => {
           expect(told[0]).toContain("Sales");
           const again = await backend.fromXlsxWorkbook(withoutSidecar(bytes));
           const texts = valuesOf(again).map((cell) => ("value" in cell ? cell.value : null));
-          expect(texts).toEqual(expect.arrayContaining(rows.flat().filter((cell) => cell !== null)));
+          expect(texts).toEqual(
+            expect.arrayContaining(rows.flat().filter((cell) => cell !== null)),
+          );
         }
       },
     );

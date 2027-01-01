@@ -298,8 +298,8 @@ fn carried_table_ref(shift: LineShift, mut reference: StructuredRef) -> Option<S
         Axis::Row if reference.rows.count == 0 => {}
         Axis::Row => {
             let RowSpan { first, count } = reference.rows;
-            let rows = shift.carry(Lines::new(Axis::Row, first, count)?);
-            reference.rows = match (rows, reference.section) {
+            let carried = shift.carry(Lines::new(Axis::Row, first, count)?);
+            reference.rows = match (carried, reference.section) {
                 (Some(rows), _) => RowSpan::through(rows.first(), rows.last()),
                 (None, section) if section.has_data() => RowSpan::NONE,
                 (None, _) => return None,

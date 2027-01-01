@@ -751,6 +751,12 @@ function shownNumberFormat
   (own: Style | null, column: Column | undefined): string
     | undefined
 
+function snapshotWithoutTables
+  (snapshot: WorkbookSnapshot, tables: readonly {
+    readonly sheet: string;
+    readonly tableId: string;
+  }[], limits: SnapshotValidationOptions["resourceLimits"]): Promise<WorkbookSnapshot>
+
 function sortScalars
   (values: Iterable<CellScalar>): CellScalar[]
 

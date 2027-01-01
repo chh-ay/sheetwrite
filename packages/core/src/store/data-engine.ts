@@ -146,6 +146,7 @@ import {
   pivotLabelIndent,
 } from "../pivot-buttons.js";
 import { automaticDateGroups } from "../pivot-calculations.js";
+import { pivotRestores, tableIds, withRemovedTables } from "../pivot-follows-tables.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
 import { sheetPivotScope, validatePivotReferences } from "../pivot-references.js";
 import {
@@ -158,11 +159,8 @@ import {
   type PivotRewrite,
   pivotOwner,
   pivotRewrites,
-  pivotRestores,
   planPivotEdit,
-  tableIds,
   uncomputedPivotResult,
-  withRemovedTables,
 } from "../pivot.js";
 import { cloneColumnFilter, cloneJsonValue } from "../plain-data.js";
 import { consumeSourceSnapshot, type RangeSourceProjection } from "../reference.js";

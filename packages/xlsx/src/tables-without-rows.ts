@@ -37,9 +37,12 @@ function are_free(area: Area, sheet: SheetSnapshot): boolean {
   if (has_cell) return false;
 
   const tables = (sheet.tables ?? []).map(({ range }) => area_of(range));
-  const merges = (sheet.merges ?? []).map(
-    ({ r0, c0, r1, c1 }): Area => ({ row: r0, endRow: r1, col: c0, endCol: c1 }),
-  );
+  const merges = (sheet.merges ?? []).map(({ r0, c0, r1, c1 }): Area => ({
+    row: r0,
+    endRow: r1,
+    col: c0,
+    endCol: c1,
+  }));
   const pivots = (sheet.pivots ?? []).map(
     ({ anchor: { row, col }, savedOutput: output }): Area => ({
       row,
