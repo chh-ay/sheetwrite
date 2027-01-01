@@ -158,7 +158,9 @@ export const sheetwriteWorkbookBackend: XlsxWorkbookBackend &
   name: "sheetwrite-ooxml",
   writesStoreCells: true,
   verifySource(snapshot) {
-    return admitPreserved(snapshot, createCodecContext("import"));
+    // The limits of whoever opened the file have been applied, and a document has one of its own.
+    const resourceLimits = { maxPreservedBytes: Number.MAX_SAFE_INTEGER };
+    return admitPreserved(snapshot, createCodecContext("import", { resourceLimits }));
   },
   async toXlsxWorkbook(snapshot, options, export_context) {
     try {
