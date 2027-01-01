@@ -199,6 +199,19 @@ fn an_own_column_stays_and_its_formula_fills_the_new_rows() {
     assert_eq!(shown(&store, 0, 0, 0), "#REF!");
 }
 
+/// An opened file doesn't say which columns came from the query, so their headers do.
+#[test]
+fn the_first_refresh_after_opening_a_file_finds_the_columns_by_their_headers() {
+    let mut store = store_with_own_column();
+    let answer = store.change_objects(&format!("[{}]", save("a")));
+    assert!(!answer.contains("\"code\""), "{answer}");
+
+    made(&mut store, &refresh(&NAMES, FOUR_ROWS));
+    assert_eq!(grid(&store)[0], " Name Class Meal Len");
+    assert_eq!(grid(&store)[3..], [" Cem 2a Soup 3", " Dea 2b Rice 3"]);
+    assert_eq!(shown(&store, 0, 0, 0), "2");
+}
+
 #[test]
 fn definition_result_and_formulas_change_together_and_come_back_together() {
     let mut store = store_with_result();
@@ -716,22 +729,25 @@ fn a_renamed_column_gets_its_name_back_and_stays_the_same_one() {
 /// Each takes a name that another column of the table has until then.
 #[test]
 fn columns_can_take_each_others_names_there_and_back() {
-    let mut store = store_with_query();
-    made(&mut store, &refresh(&["Q1"], "[[1]]"));
-    made(&mut store, &write("Data!B2", r#"[["Column1"]]"#));
-    let before = whole_store(&store);
+    for names in [["Column1", "Name2", "Q1"], ["Q1", "Name2", "Column1"]] {
+        let mut store = store_with_query();
+        made(&mut store, &refresh(&["Q1"], "[[1]]"));
+        made(&mut store, &write("Data!B2", r#"[["Column1"]]"#));
+        let before = whole_store(&store);
 
-    let edits = refresh(&["Column1", "Name2", "Q1"], "[[7,8,9]]");
-    let (result, made_edit) = apply(&mut store, &edits);
+        let edits = refresh(&names, "[[7,8,9]]");
+        let (result, made_edit) = apply(&mut store, &edits);
 
-    assert_eq!(codes(&result), []);
-    assert_eq!(grid(&store), [" Column1 Name2 Q1", " 7 8 9"]);
-    check_way_back(
-        &mut store,
-        &before,
-        &made_edit.unwrap().changes.undo,
-        &edits,
-    );
+        assert_eq!(codes(&result), []);
+        let headers = format!(" {}", names.join(" "));
+        assert_eq!(grid(&store), [headers.as_str(), " 7 8 9"]);
+        check_way_back(
+            &mut store,
+            &before,
+            &made_edit.unwrap().changes.undo,
+            &edits,
+        );
+    }
 }
 
 /// Each got the other's name from a person. A header that looks like a number stays a text.
@@ -876,16 +892,21 @@ fn a_table_beside_the_result_moves_whole_or_nothing_does() {
 /// Only the number is left of it, so the next column gets a new one.
 #[test]
 fn a_column_that_comes_and_goes_in_one_list_leaves_its_number() {
-    let mut store = store_with_result();
     let both = r#"[{"action":"insertCells","target":"Data!C:C"},{"action":"deleteCells","target":"Data!C:C"}]"#;
-    let (result, made_edit) = apply(&mut store, both);
-    assert_eq!(
-        (result.status, codes(&result)),
-        (EditStatus::Changed, Vec::new())
-    );
-    assert!(made_edit.is_some());
-    assert_eq!(column_numbers(&store), [2, 3, 4]);
+    // Other code moves a table that has formulas.
+    for (mut store, wider) in [
+        (store_with_result(), "B2:E4"),
+        (store_with_own_column(), "B2:F4"),
+    ] {
+        let (result, made_edit) = apply(&mut store, both);
+        assert_eq!(
+            (result.status, codes(&result)),
+            (EditStatus::Changed, Vec::new())
+        );
+        assert!(made_edit.is_some());
+        assert_eq!(column_numbers(&store), [2, 3, 4]);
 
-    made(&mut store, &resize("B2:E4"));
-    assert_eq!(column_numbers(&store), [2, 3, 4, 6]);
+        made(&mut store, &resize(wider));
+        assert_eq!(column_numbers(&store), [2, 3, 4, 6]);
+    }
 }
