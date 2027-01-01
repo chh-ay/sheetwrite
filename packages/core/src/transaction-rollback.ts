@@ -62,15 +62,13 @@ export function takeBackApplied(
   controller.rollBack(inverses, applied, (patches, unread) => {
     const effects = engine.applyPatches(patches, {
       remoteLoad,
-      isRollback: true,
       captureChanges: false,
       origin: "undo",
+      unread,
     });
     if (effects.refused || effects.appliedPatches.length !== patches.length) {
       throw new Error("Transaction rollback failed");
     }
-
-    engine.forgetCells(unread);
   });
   engine.unsaved.restore();
 }

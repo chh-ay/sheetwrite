@@ -42,6 +42,34 @@ fn an_edit_taken_back_leaves_the_same_cells_unsaved() {
 }
 
 #[test]
+fn edits_taken_back_together_leave_what_was_unsaved_before_the_first() {
+    let mut store = CellStore::new();
+    let sheet = store.new_paged_sheet(1, 4, 0, 1 << 20, 4).unwrap();
+    store.set_sheet_name(sheet, "s1", "Data");
+    let handle = SheetHandle::from_raw(sheet);
+    let write = |store: &mut CellStore, row| {
+        store.begin_mutation();
+        store.set_number(sheet, row, 0, 1.0, 0);
+        store.commit_sources();
+    };
+    write(&mut store, 0);
+    let before = store.unsaved_cells(handle);
+
+    store.keep_unsaved_cells();
+    store.keep_unsaved_cells();
+    write(&mut store, 1);
+    store.forget_unsaved_cells();
+    let after_first = store.unsaved_cells(handle);
+    store.keep_unsaved_cells();
+    write(&mut store, 2);
+    store.restore_unsaved_cells();
+    assert_eq!(store.unsaved_cells(handle), after_first);
+    store.restore_unsaved_cells();
+
+    assert_eq!(store.unsaved_cells(handle), before);
+}
+
+#[test]
 fn the_limit_holds_after_many_rollbacks() {
     let mut store = CellStore::new();
     let sheet = store.new_paged_sheet(1, 40, 0, 1 << 20, 4).unwrap();
