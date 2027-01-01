@@ -518,6 +518,34 @@ fn a_value_is_unique_only_once_its_whole_range_is_loaded() {
     }
 }
 
+/// The range itself is loaded, but not the cell that its formula reads.
+#[test]
+fn a_value_is_not_unique_beside_a_formula_that_still_loads() {
+    let mut store = CellStore::new();
+    let sheet = store.add_paged_sheet(2, 8, 4, 1 << 20, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+    store.begin_page_load();
+    store.set_string(sheet, 0, 0, "a", 0);
+    store.set_string(sheet, 1, 0, "b", 0);
+    store.commit_sources();
+    store.set_formula(sheet, 2, 0, "=B8", 0);
+    store.recompute(sheet);
+    put_formats(
+        &mut store,
+        sheet,
+        &[("A1:A3", r#""condition":{"is":"unique"}"#)],
+    );
+    let colored =
+        |store: &CellStore| decode_window(store.get_window(sheet, 0, 3, &[0])).cond_matches;
+    assert_eq!(colored(&store), [0, 0, 0]);
+
+    store.begin_page_load();
+    store.set_string(sheet, 7, 1, "a", 0);
+    store.commit_sources();
+    store.recompute(sheet);
+
+    assert_eq!(colored(&store), [0, 1, 0]);
+}
+
 /// On the numbers 1 to 5. Their average is 3.
 #[test]
 fn an_average_counts_as_its_rule_says() {

@@ -476,8 +476,10 @@ fn counted_values(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> R
             Shown::Number(number) => found.numbers.push(number),
             Shown::Logical(logical) => found.logicals.push(logical),
             Shown::Text(text) => found.add_text(text),
+            Shown::NotLoaded | Shown::Error(FormulaError::Loading | FormulaError::Busy) => {
+                is_loaded = false;
+            }
             Shown::Error(error) => found.add_error(error),
-            Shown::NotLoaded => is_loaded = false,
         }
     });
 
