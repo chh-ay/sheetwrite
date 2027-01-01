@@ -9,7 +9,8 @@
 //! What runs above a sweep can lead back to one of its members. Then it is in the loop
 //! too, and joins it. In a loop without a spill, it is swept along from there. A loop
 //! with a spill starts over with all its members, because there the values that it
-//! starts from count.
+//! starts from count: after the round, or at once if a whole sweep joined it. The
+//! member that runs waits for a formula of that sweep, so the round would never end.
 //!
 //! This ends: members only join, and each formula above a sweep gets its result once.
 
@@ -214,6 +215,21 @@ impl UnfinishedFormulas {
         true
     }
 
+    /// The place of the sweep through a spill that `id` joined.
+    fn spill_sweep_joined_by(&self, id: FormulaId) -> Option<usize> {
+        let took_in = |sweep: &Sweep| {
+            sweep
+                .through_spill
+                .as_ref()?
+                .joined
+                .contains(&id)
+                .then_some(())
+        };
+        self.stack
+            .iter()
+            .rposition(|entry| entry.sweep.as_deref().and_then(took_in).is_some())
+    }
+
     fn push_sweep(&mut self, sweep: Sweep) {
         let place = self.stack.len();
         for &id in &sweep.members {
@@ -317,7 +333,12 @@ impl CellStore {
         self.take_joined(results);
         if self.is_top_sweep_over(results) {
             let place = results.unfinished.stack.len() - 1;
+            let member = results.unfinished.stack[place].id;
             self.drop_from(place, results.pulled_count(), affected, results);
+            if let Some(below) = results.unfinished.spill_sweep_joined_by(member) {
+                self.drop_from(below + 1, results.pulled_count(), affected, results);
+                self.start_over(limits, results);
+            }
             return;
         }
         let Some(sweep) = results.unfinished.top_sweep() else {
@@ -414,7 +435,11 @@ impl CellStore {
         sweep.rounds_left -= 1;
         sweep.next = 0;
         let goes_on = std::mem::take(&mut sweep.has_moved) && sweep.rounds_left > 0;
-        if goes_on && joined.is_empty() {
+        if goes_on {
+            // What a formula reads can change with the values.
+            if !joined.is_empty() {
+                self.start_over(limits, results);
+            }
             return;
         }
         let Some(sweep) = results.unfinished.pop_sweep() else {
@@ -422,15 +447,6 @@ impl CellStore {
         };
         if let Some(loop_) = sweep.through_spill {
             results.spill_pass().waits.swept = loop_.enclosing;
-            if goes_on {
-                // What a formula reads can change with the values. One that joins has
-                // the loop start over with all of them.
-                let formulas = [loop_.open.formulas, joined].concat();
-                let all = self.swept_as_one(&formulas, results);
-                let open = self.open_loop(all, results);
-                self.sweep_spill_loop(open, limits, results);
-                return;
-            }
             self.note_swept(&loop_.open.formulas, results);
             self.end_spill_loop(loop_.open, affected, results);
             return;
@@ -451,6 +467,22 @@ impl CellStore {
             formulas: sweep.members,
             wanted: Some(Vec::new()),
         });
+    }
+
+    /// Sweeps the loop through a spill on top from its start again, with all that joined
+    /// it.
+    fn start_over(&mut self, limits: IterationLimits, results: &mut FormulaResults) {
+        let Some(sweep) = results.unfinished.pop_sweep() else {
+            return;
+        };
+        let Some(loop_) = sweep.through_spill else {
+            return;
+        };
+        results.spill_pass().waits.swept = loop_.enclosing;
+        let formulas = [loop_.open.formulas, loop_.joined].concat();
+        let all = self.swept_as_one(&formulas, results);
+        let open = self.open_loop(all, results);
+        self.sweep_spill_loop(open, limits, results);
     }
 
     /// Ends a sweep that left the stack before its loop had settled.
