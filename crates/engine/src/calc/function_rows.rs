@@ -62,16 +62,27 @@ pub(super) enum Argument {
     /// The place. Excel refuses a value when it is typed.
     Reference {
         areas: Areas,
+        answers: Answers,
     },
     /// What the call cuts its result from: a reference stays one.
     Source {
         areas: Areas,
     },
+    /// One value like the others, which cuts the source down to one row or column. 0 and an empty
+    /// one leave all of them.
+    Position,
     /// Calculated only if it is chosen, and passed on as it is. Left empty it gives an empty value.
     Branch,
     /// Calculated always, and passed on unless it is the error that the function catches.
     Tested,
     Function,
+}
+
+pub(super) enum Answers {
+    /// As CELL and SUBTOTAL do.
+    Once,
+    /// `TYPE(ROW(A1:A3))` is 64, and `FORMULATEXT(A1:A3)` fills three cells.
+    ForEachCell,
 }
 
 /// Only what is done before the handler runs, which makes a number or a text of the value.
@@ -152,6 +163,8 @@ pub(super) enum ChangesWith {
 /// before it, too, so an argument that nobody knows is the last one.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 pub(super) enum CanBe {
+    /// A written number, or what MATCH gives.
+    NeverZero,
     OneValue,
     Range,
     Array,
@@ -164,6 +177,8 @@ pub(super) enum OldExcel {
     AsItsArguments,
     /// Each range of SUBTOTAL as a range.
     EachRange,
+    /// It reduces the result to one value, even where the call stands for a range.
+    ToOneValue,
 }
 
 const VALUE: Argument = Argument::OneValue {
@@ -187,6 +202,24 @@ const TOOL_PAK: Argument = Argument::OneValue {
     range: Range::Refused,
 };
 
+/// Without an argument, ROW and COLUMN answer for the cell they stand in. A union is `#REF!`.
+const PLACE_OF_EACH_CELL: Arguments = Arguments::places(
+    0,
+    &[Argument::Reference {
+        areas: Areas::One,
+        answers: Answers::ForEachCell,
+    }],
+);
+
+/// Of a union, they read the first area.
+const FORMULA_OF_EACH_CELL: Arguments = Arguments::places(
+    1,
+    &[Argument::Reference {
+        areas: Areas::Union,
+        answers: Answers::ForEachCell,
+    }],
+);
+
 impl Function {
     /// Whether a call with `count` arguments can give an array. What a "yes" turns out to be, only
     /// the calculation knows. After a "no" it is one value, except for a text as a condition:
@@ -197,11 +230,12 @@ impl Function {
             return true;
         }
 
+        let source_gives_from = self.takes.source_gives_array_from(count);
         (0..count).any(|index| {
             let least = self
                 .takes
                 .at(index, count)
-                .and_then(Argument::gives_array_from);
+                .and_then(|argument| argument.gives_array_from(source_gives_from));
             least.is_some_and(|needed| can_be(index) >= needed)
         })
     }
@@ -209,20 +243,28 @@ impl Function {
 
 impl Argument {
     /// The least that makes the call give an array; `None` when nothing in this argument does.
-    const fn gives_array_from(&self) -> Option<CanBe> {
+    const fn gives_array_from(&self, source_gives_from: CanBe) -> Option<CanBe> {
         match self {
+            Self::Source { .. } => Some(source_gives_from),
+            Self::Position => Some(CanBe::OneValue),
             Self::OneValue {
                 range: Range::Lifts,
                 ..
             }
+            | Self::Reference {
+                answers: Answers::ForEachCell,
+                ..
+            }
             | Self::Branch
-            | Self::Tested
-            | Self::Source { .. } => Some(CanBe::Range),
+            | Self::Tested => Some(CanBe::Range),
             Self::OneValue {
                 range: Range::Refused,
                 ..
             } => Some(CanBe::Array),
-            Self::Reference { .. } => Some(CanBe::Places),
+            Self::Reference {
+                answers: Answers::Once,
+                ..
+            } => Some(CanBe::Places),
             Self::List { .. } | Self::Array | Self::Function => None,
         }
     }
@@ -236,6 +278,26 @@ impl Arguments {
             first,
             repeated: &[],
             last: Last::None,
+        }
+    }
+
+    /// The least that a source has to be for a call to give an array, when no position is 0. With
+    /// one position, a range has to be a single line, but a calculated block gives its whole row.
+    fn source_gives_array_from(&self, count: usize) -> CanBe {
+        let positions = |arguments: &[Argument]| {
+            let cutting = arguments
+                .iter()
+                .filter(|argument| matches!(argument, Argument::Position));
+            cutting.count()
+        };
+        let given = positions(&self.first[..count.min(self.first.len())]);
+
+        if given == 0 {
+            CanBe::Range
+        } else if given < positions(self.first) {
+            CanBe::Array
+        } else {
+            CanBe::Places
         }
     }
 
@@ -277,10 +339,19 @@ pub(super) const ROWS: &[Function] = &[
     Function {
         name: "CELL",
         spelled: Spelled::Plain,
-        takes: Arguments::places(1, &[VALUE, Argument::Reference { areas: Areas::One }]),
+        takes: Arguments::places(
+            1,
+            &[
+                VALUE,
+                Argument::Reference {
+                    areas: Areas::One,
+                    answers: Answers::Once,
+                },
+            ],
+        ),
         gives: Gives::OneValue,
         changes_with: ChangesWith::Arguments,
-        old_excel: OldExcel::AsItsArguments,
+        old_excel: OldExcel::ToOneValue,
         module: None,
     },
     Function {
@@ -295,6 +366,15 @@ pub(super) const ROWS: &[Function] = &[
         gives: Gives::Branch,
         changes_with: ChangesWith::Arguments,
         old_excel: OldExcel::AsItsArguments,
+        module: None,
+    },
+    Function {
+        name: "COLUMN",
+        spelled: Spelled::Plain,
+        takes: PLACE_OF_EACH_CELL,
+        gives: Gives::OneValue,
+        changes_with: ChangesWith::Arguments,
+        old_excel: OldExcel::ToOneValue,
         module: None,
     },
     Function {
@@ -324,6 +404,15 @@ pub(super) const ROWS: &[Function] = &[
         changes_with: ChangesWith::Arguments,
         old_excel: OldExcel::AsItsArguments,
         module: Some(Module::Dates),
+    },
+    Function {
+        name: "FORMULATEXT",
+        spelled: Spelled::Future,
+        takes: FORMULA_OF_EACH_CELL,
+        gives: Gives::OneValue,
+        changes_with: ChangesWith::Arguments,
+        old_excel: OldExcel::AsItsArguments,
+        module: None,
     },
     Function {
         name: "GCD",
@@ -359,7 +448,7 @@ pub(super) const ROWS: &[Function] = &[
         takes: Arguments::places(2, &[Argument::Tested, Argument::Branch]),
         gives: Gives::ValuesOfBranch,
         changes_with: ChangesWith::Arguments,
-        old_excel: OldExcel::AsItsArguments,
+        old_excel: OldExcel::ToOneValue,
         module: None,
     },
     Function {
@@ -368,7 +457,7 @@ pub(super) const ROWS: &[Function] = &[
         takes: Arguments::places(2, &[Argument::Tested, Argument::Branch]),
         gives: Gives::ValuesOfBranch,
         changes_with: ChangesWith::Arguments,
-        old_excel: OldExcel::AsItsArguments,
+        old_excel: OldExcel::ToOneValue,
         module: None,
     },
     Function {
@@ -394,8 +483,8 @@ pub(super) const ROWS: &[Function] = &[
                 Argument::Source {
                     areas: Areas::Union,
                 },
-                VALUE,
-                VALUE,
+                Argument::Position,
+                Argument::Position,
                 VALUE,
             ],
         ),
@@ -408,6 +497,15 @@ pub(super) const ROWS: &[Function] = &[
         name: "ISBLANK",
         spelled: Spelled::Plain,
         takes: Arguments::places(1, &[AS_IS]),
+        gives: Gives::OneValue,
+        changes_with: ChangesWith::Arguments,
+        old_excel: OldExcel::AsItsArguments,
+        module: None,
+    },
+    Function {
+        name: "ISFORMULA",
+        spelled: Spelled::Future,
+        takes: FORMULA_OF_EACH_CELL,
         gives: Gives::OneValue,
         changes_with: ChangesWith::Arguments,
         old_excel: OldExcel::AsItsArguments,
@@ -439,6 +537,15 @@ pub(super) const ROWS: &[Function] = &[
         module: Some(Module::Lambda),
     },
     Function {
+        name: "ROW",
+        spelled: Spelled::Plain,
+        takes: PLACE_OF_EACH_CELL,
+        gives: Gives::OneValue,
+        changes_with: ChangesWith::Arguments,
+        old_excel: OldExcel::ToOneValue,
+        module: None,
+    },
+    Function {
         name: "SORT",
         spelled: Spelled::FutureOfSheet,
         takes: Arguments::places(
@@ -460,6 +567,7 @@ pub(super) const ROWS: &[Function] = &[
             first: &[VALUE],
             repeated: &[Argument::Reference {
                 areas: Areas::Union,
+                answers: Answers::Once,
             }],
             last: Last::None,
         },
@@ -526,7 +634,8 @@ mod tests {
             for index in 0..count {
                 let place = format!("{} {index}", row.name);
                 let argument = row.takes.at(index, count).expect(row.name);
-                let is_one_value = matches!(argument, Argument::OneValue { .. });
+                let is_one_value =
+                    matches!(argument, Argument::OneValue { .. } | Argument::Position);
                 let is_left_out = is_left_out_when_empty(func, index);
                 let refuses_empty = needs_list_values(func);
 
@@ -542,7 +651,8 @@ mod tests {
             }
 
             let least = usize::from(row.takes.required);
-            assert!(row.takes.at(least - 1, least).is_some(), "{}", row.name);
+            let has_all = (0..least).all(|index| row.takes.at(index, least).is_some());
+            assert!(has_all, "{}", row.name);
         }
 
         assert_eq!(
@@ -613,7 +723,7 @@ mod tests {
 
     #[test]
     fn a_call_can_give_an_array_by_what_its_arguments_can_be() {
-        use CanBe::{Array, OneValue, Places, Range};
+        use CanBe::{Array, NeverZero, OneValue, Places, Range};
 
         for (name, arguments, expected) in [
             // SORT of one cell is an array of one.
@@ -633,6 +743,18 @@ mod tests {
             ("IFERROR", &[OneValue, OneValue], false),
             ("IFS", &[OneValue, OneValue, OneValue, Range], true),
             ("CHOOSE", &[OneValue, OneValue, OneValue], false),
+            ("INDEX", &[Range, NeverZero], false),
+            ("INDEX", &[Range, OneValue], true),
+            ("INDEX", &[Range, NeverZero, NeverZero], false),
+            ("INDEX", &[Range, NeverZero, OneValue], true),
+            // `INDEX({1,2;3,4},2)` is the whole row.
+            ("INDEX", &[Array, NeverZero], true),
+            ("INDEX", &[Array, NeverZero, NeverZero], false),
+            ("INDEX", &[Places, NeverZero, NeverZero], true),
+            ("ROW", &[], false),
+            ("ROW", &[OneValue], false),
+            ("ROW", &[Range], true),
+            ("FORMULATEXT", &[Range], true),
             ("XLOOKUP", &[OneValue, Range, OneValue], false),
             ("XLOOKUP", &[OneValue, Range, OneValue, Array], true),
         ] {
