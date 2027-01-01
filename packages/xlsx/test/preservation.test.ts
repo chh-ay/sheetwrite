@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
+  DEFAULT_XLSX_RESOURCE_LIMITS,
   fromXlsxWorkbook,
   initSheetwrite,
   SheetwriteStore,
@@ -10,7 +11,7 @@ import {
   type XlsxSourceSnapshot,
   type XlsxWorkbookWarning,
 } from "@sheetwrite/core";
-import { deflateSync, strFromU8, strToU8, unzipSync } from "fflate";
+import { deflateSync, strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 import { xlsxAddon } from "../src/index.js";
 import { packageProblems } from "./raw-opc.js";
@@ -467,6 +468,19 @@ describe("XLSX unmodelled-part preservation", () => {
     expect(partNames(saved)).not.toContain(IMAGE);
     expect(exported.warnings).toContainEqual(over_limit);
     expect(packageProblems(saved)).toEqual([]);
+  });
+
+  it("keeps a part over the default limit in a store, if the limit was raised to open it", async () => {
+    const file = unzipSync(await load(OPAQUE_PICTURE_SAMPLE));
+    const image = new Uint8Array(DEFAULT_XLSX_RESOURCE_LIMITS.maxPreservedBytes + 1);
+    const limit = 4 * image.length;
+    const opened = await fromXlsxWorkbook(zipSync({ ...file, [IMAGE]: image }, { level: 0 }), {
+      resourceLimits: { maxInputBytes: limit, maxPreservedBytes: limit },
+    });
+    const store = SheetwriteStore.fromSnapshot(opened);
+    const kept = store.exportSnapshot().workbook.xlsxSource?.parts.map((part) => part.name);
+    expect(kept).toContain(IMAGE);
+    store.dispose();
   });
 
   it("drops persisted graphs whose bytes or relationships were tampered with", async () => {

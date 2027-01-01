@@ -39,7 +39,6 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         keeps_spill_holders,
         spill_holder_changes,
         pivots,
-        relationships,
         stored_tables,
     } = store;
 
@@ -52,7 +51,6 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         format!("merges to look at {:?}", objects.moved_merges),
         format!("spill holders {keeps_spill_holders} {spill_holder_changes:?}"),
         format!("unsaved cells are kept {} times", unsaved_before.len()),
-        format!("relationships {relationships:?}"),
         format!("stored tables {stored_tables:?}"),
         circular.described(|id| formula_slots.location(id)),
     ];

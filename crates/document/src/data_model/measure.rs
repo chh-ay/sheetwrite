@@ -12,6 +12,8 @@ record! {
         /// Only the table that lists it: it can read every table.
         table_id: ObjectId = "tableId",
         formula: DaxFormula = "formula",
+        /// Among all measures, by the rule of a calculated column's position.
+        position: u32 = "position",
     }
 }
 

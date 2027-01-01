@@ -48,7 +48,7 @@ macro_rules! whole_numbers {
         }
     )*};
 }
-whole_numbers!(u8, i8, u32, usize);
+whole_numbers!(u8, i8, u32, i32, usize);
 
 /// An element that takes attributes. It ends by itself when it goes out of scope.
 pub(crate) struct OpenTag<'x>(Unfinished<'x>);
@@ -146,6 +146,11 @@ impl Element<'_> {
 
     pub(crate) fn child(&mut self, name: &'static str) -> OpenTag<'_> {
         OpenTag::new(self.0.content(), name)
+    }
+
+    /// A child that has only a text.
+    pub(crate) fn field(&mut self, name: &'static str, value: impl XmlValue) {
+        self.child(name).text(value);
     }
 
     pub(crate) fn fixed(&mut self, xml: &'static str) {

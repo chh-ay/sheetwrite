@@ -1,45 +1,35 @@
 /*
- * Writes a workbook's data model as Excel's own ([MS-XLSX] 2.1.6, 2.4.62,
- * 2.6.128–2.6.132; [MS-XLDM]): the `xl/model/item.data` part, a connection
- * per model table and the model connection in `connections.xml`, the hidden
- * `_xlcn.` name of each model table, and the `x15:dataModel` extension of
- * the workbook. Excel on Windows then opens the file with the relationships
- * and measures in its data model.
+ * What a workbook's data model needs beside its part `xl/model/item.data`, which the engine writes
+ * ([MS-XLSX] 2.1.6, 2.4.62, 2.6.128–2.6.132): a connection per model table and the model
+ * connection in `connections.xml`, the hidden `_xlcn.` name of each model table, the
+ * `x15:dataModel` extension of the workbook, and the pivots over the model.
  *
- * A model table whose worksheet table a saved query fills is loaded by that
- * query, as Excel loads a query "to a table and to the Data Model": the
- * model binds the table to an encrypted data source naming the query's
- * connection, and the worksheet table is filled from the model. This writer
- * then writes `connections.xml` for the queries too.
- *
- * A table only Excel's model held (a stored table) is written back as its
- * query loads it, with the rows Excel stored (stored-table-write.ts); one
- * that cannot be is reported as lost.
- *
- * A model this writer cannot represent is not written at all, and the
- * export says why: the workbook then keeps its model in Sheetwrite metadata,
- * as before, rather than risk a part Excel rejects.
+ * A table that a query loads has the query's connection. If a worksheet shows it, the worksheet
+ * table is filled from the model, as Excel loads a query "to a table and to the Data Model".
  *
  * This module loads only for workbooks with a data model.
  */
 
 import type {
-  CellScalar,
-  Style,
   DashboardItemExport,
-  DataModel,
   PivotDefinition,
-  SheetSnapshot,
-  StoredTable,
-  TableRelationship,
   WorkbookSnapshot,
   WorkbookTable,
   XlsxSourceDataModel,
   XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
-import { numberFormatDateKind, shownNumberFormat } from "@sheetwrite/core/codec";
+import {
+  type ExcelModelPlan,
+  type ExcelModelQuery,
+  isDamagedModel,
+  type NewExcelModel,
+  OpenExcelModel,
+  type SlopModelTable,
+  type XlsxStoreCells,
+} from "@sheetwrite/core/codec";
 
 import { elementXml } from "../chart-xml.js";
+import { slopModelTables } from "../data-model.js";
 import { RELATIONSHIPS_NS } from "../format.js";
 import { excelModelLost, retainedPartBytes } from "../preservation.js";
 import {
@@ -48,37 +38,28 @@ import {
   queryConnectionName,
   queryConnectionXml,
 } from "../query-connection.js";
+import { queriesDigest } from "../query-digest.js";
 import type { QueryTableBinding } from "../query-table.js";
 import { emitWarning, type XlsxCodecContext } from "../resources.js";
 import type { WorkbookWriteHook } from "../writer.js";
 import { escapeXml, type XmlElement, xmlAttribute } from "../xml.js";
-import { isOwnModel } from "./backup-read.js";
-import { DAX_FUNCTIONS } from "./dax-functions.js";
-import { DAX_PIECES, daxTable, withDaxTables } from "./dax-pieces.js";
-import {
-  AGGREGATION_FUNCTIONS,
-  type Model,
-  type ModelColumn,
-  type ModelColumnType,
-  type ModelHierarchy,
-  type ModelImplicitMeasure,
-  type ModelMeasure,
-  type ModelNames,
-  type ModelRelationship,
-  type ModelTable,
-  writeItemData,
-} from "./item-data.js";
 import { type ExcelSummary, readExcelSummaries } from "./measure-import.js";
 import { modelNamesFormula, type PivotFormulaTarget } from "./model-formula.js";
+import {
+  AGGREGATION_FUNCTIONS,
+  type ModelColumnType,
+  type ModelImplicitMeasure,
+  type ModelNameColumn,
+  type ModelNames,
+} from "./model-names.js";
 import { IMPLICIT_MEASURES, type ModelPivotPlan, planModelPivots } from "./model-pivot-plan.js";
 import { type ModelPivotParts, modelPivotParts } from "./model-pivot.js";
 import { type ExcelColumn, readExcelColumns } from "./relationship-import.js";
 import {
-  keptQueryConnections,
+  keptConnections,
   type RetainedModelConnections,
   retainedModelConnections,
 } from "./retained-connections.js";
-import type { StoredWrite, StoredWrites } from "./stored-table-write.js";
 
 const MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
@@ -97,201 +78,15 @@ const MODEL_CONTENT = "application/vnd.openxmlformats-officedocument.model+data"
 const MODEL_CONNECTION_NAME = "ThisWorkbookDataModel";
 const MODEL_CONNECTION_ID = 1;
 
-/** Why a workbook's model is not written; the export reports it. */
-class ModelRefusal {
-  constructor(readonly reason: string) {}
-}
-
-/**
- * A model the export writes as Excel's own, before the queries that load
- * its tables are known: the Power Query writer runs between the two steps.
- */
+/** A model that the engine is ready to write, before the queries that load its tables are known. */
 export interface DataModelPlan {
-  readonly built: BuiltModel;
+  readonly model: NewExcelModel;
+  readonly plan: ExcelModelPlan;
   readonly retained: RetainedModelConnections | undefined;
-  /** The model's worksheet tables that saved queries fill, by stable ID. */
+  /** The worksheet tables of the model, by stable ID. */
+  readonly worksheet: ReadonlyMap<string, WorkbookTable>;
+  /** Those of them that saved queries fill, by stable ID. */
   readonly queryTables: ReadonlySet<string>;
-}
-
-/** A worksheet table of the model and where its cells are. */
-interface SourceTable {
-  readonly table: WorkbookTable;
-  readonly sheet: SheetSnapshot;
-}
-
-/** Values of each cell of a sheet, by row and column, for the cells a table covers. */
-class SheetValues {
-  private readonly literals = new Map<string, CellScalar>();
-  private readonly styles = new Map<string, Style>();
-
-  constructor(
-    private readonly sheet: SheetSnapshot,
-    content: XlsxWorkbookExportContext,
-  ) {
-    for (const block of sheet.cells) {
-      for (const cell of block.cells) {
-        const key = `${block.startRow + cell.rowOffset}:${block.startCol + cell.colOffset}`;
-        if (cell.style) this.styles.set(key, cell.style);
-        const value = cell.value;
-        if (value.kind === "literal") this.literals.set(key, value.value);
-        else if (value.kind === "error") this.literals.set(key, value.error);
-      }
-    }
-    for (const formula of content.formulaValues?.get(sheet.id) ?? []) {
-      this.literals.set(`${formula.row}:${formula.col}`, formula.value);
-    }
-    for (const spill of content.spills?.get(sheet.id) ?? []) {
-      for (const [index, value] of spill.values.entries()) {
-        const row = spill.row + Math.floor(index / spill.cols);
-        const col = spill.col + (index % spill.cols);
-        this.literals.set(`${row}:${col}`, value);
-      }
-    }
-  }
-
-  value(row: number, col: number): CellScalar {
-    return this.literals.get(`${row}:${col}`) ?? null;
-  }
-
-  isDate(row: number, col: number): boolean {
-    const column = this.sheet.columns[col];
-    const format = shownNumberFormat(this.styles.get(`${row}:${col}`) ?? null, column);
-    return numberFormatDateKind(format) === "date";
-  }
-}
-
-const ERROR_TEXT = /^#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|SPILL!|CALC!|GETTING_DATA)$/;
-
-/** Excel's type for a worksheet column it loads into the model, from its values. */
-function column_type(values: readonly CellScalar[], dated: boolean): ModelColumnType {
-  const present = values.filter((value) => value !== null);
-  if (present.length > 0 && present.every((value) => typeof value === "boolean")) return "boolean";
-  if (present.every((value) => typeof value === "number")) {
-    if (dated && present.length > 0) return "date";
-    return present.every((value) => Number.isSafeInteger(value)) ? "wholeNumber" : "decimalNumber";
-  }
-  return "text";
-}
-
-function model_column(name: string, raw: readonly CellScalar[], dated: boolean): ModelColumn {
-  for (const value of raw) {
-    if (typeof value === "string" && ERROR_TEXT.test(value)) {
-      throw new ModelRefusal(`column ${name} holds an error value`);
-    }
-  }
-  // Excel loads an empty string as a blank.
-  const values = raw.map((value) => (value === "" ? null : value));
-  const type = column_type(values, dated);
-  return { name, type, values: typed_values(values, type) };
-}
-
-/** `values` as a column of `type` holds them: a text column has no number and no boolean. */
-function typed_values(values: readonly CellScalar[], type: ModelColumnType): readonly CellScalar[] {
-  if (type !== "text") return values;
-  return values.map((value) => {
-    if (value === null || value === "") return null;
-    if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
-    return String(value);
-  });
-}
-
-/** Characters Excel's model file names cannot hold. */
-const UNSAFE_CHARACTER = /[\\/:*?"<>|.]/;
-
-/** Whether a name has a character a model file name cannot hold. */
-function is_unsafe_name(name: string): boolean {
-  if (UNSAFE_CHARACTER.test(name)) return true;
-  for (let index = 0; index < name.length; index += 1) {
-    if (name.charCodeAt(index) < 0x20) return true;
-  }
-  return false;
-}
-
-function model_table(
-  source: SourceTable,
-  content: XlsxWorkbookExportContext,
-  model: DataModel | undefined,
-): ModelTable {
-  const { table, sheet } = source;
-  if (!table.headerRow) throw new ModelRefusal(`table ${table.name} has no header row`);
-  if (is_unsafe_name(table.name))
-    throw new ModelRefusal(`table ${table.name} has a name the model cannot store`);
-  const first = table.range.start.row + 1;
-  const last = table.range.end.row - (table.totalsRow ? 1 : 0);
-  if (last < first) throw new ModelRefusal(`table ${table.name} has no data rows`);
-  const values = new SheetValues(sheet, content);
-  const columns: ModelColumn[] = table.columns.map((column, index) => {
-    if (is_unsafe_name(column.name)) {
-      throw new ModelRefusal(
-        `column ${table.name}[${column.name}] has a name the model cannot store`,
-      );
-    }
-    const col = table.range.start.col + index;
-    const raw: CellScalar[] = [];
-    let dated = true;
-    for (let row = first; row <= last; row += 1) {
-      const value = values.value(row, col);
-      raw.push(value);
-      if (typeof value === "number" && !values.isDate(row, col)) dated = false;
-    }
-    return { ...model_column(column.name, raw, dated), id: column.id };
-  });
-  columns.push(...calculated_columns(table.id, table.name, last - first + 1, content, model));
-  return { name: table.name, columns };
-}
-
-/** The calculated columns of table `id`, each with the values the engine computed for its `rows` rows. */
-function calculated_columns(
-  id: string,
-  name: string,
-  rows: number,
-  content: XlsxWorkbookExportContext,
-  model: DataModel | undefined,
-): ModelColumn[] {
-  return (model?.calculatedColumns ?? []).flatMap((calculated) => {
-    if (calculated.table !== id) return [];
-    const described = `calculated column ${name}[${calculated.name}]`;
-    if (is_unsafe_name(calculated.name)) {
-      throw new ModelRefusal(`${described} has a name the model cannot store`);
-    }
-    const computed = content.calculatedColumns?.get(calculated.id);
-    if (computed?.length !== rows) throw new ModelRefusal(`${described} has no values`);
-    return [
-      {
-        ...model_column(calculated.name, computed, false),
-        id: calculated.id,
-        expression: calculated.formula.replace(/^=/, ""),
-      },
-    ];
-  });
-}
-
-/**
- * A stored table as the model loads it: by its query, with the columns Excel
- * stored, then its calculated columns.
- */
-function stored_model_table(
-  table: StoredTable,
-  written: StoredWrite,
-  content: XlsxWorkbookExportContext,
-  model: DataModel | undefined,
-): ModelTable {
-  for (const name of [table.name, ...table.columns.map((column) => column.name)]) {
-    if (is_unsafe_name(name)) {
-      throw new ModelRefusal(
-        `Excel data model table ${table.name} has a name the model cannot store`,
-      );
-    }
-  }
-  const { query, connection } = written.binding;
-  return {
-    name: table.name,
-    columns: [
-      ...written.columns,
-      ...calculated_columns(table.id, table.name, table.rows, content, model),
-    ],
-    query: { name: query, connection, dataSourceId: derived_guid(`data source ${query}`) },
-  };
 }
 
 /** 32-bit FNV-1a of `text` from `seed`, for identifiers derived from names. */
@@ -311,330 +106,29 @@ function derived_guid(text: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-/** Keys compare as the model compares them: text without case. */
-function key_of(value: string | number | boolean): string {
-  return typeof value === "string" ? `s${value.toLowerCase()}` : `${typeof value}${String(value)}`;
+/** A table of the new model, with the query that loads it. */
+type ModelTable = Pick<ExcelModelPlan["tables"][number], "name"> & {
+  readonly query: ExcelModelQuery | undefined;
+  readonly worksheet: WorkbookTable | undefined;
+  /** What a defined name calls its cells. No two tables share one. */
+  readonly range: string;
+};
+
+/** As Excel does, a table `Sales.2024` is called `Sales 2024` in the model, and so is a connection. */
+function name_in_model(name: string): string {
+  return name.replaceAll(/[\\/:*?"<>|.]/gu, " ").trim();
 }
 
-function check_keys(model: ModelTable, column: number, described: string): void {
-  const found = model.columns[column];
-  const encoded = found?.encoded;
-  if (encoded !== undefined) {
-    // A stored column's dictionary holds each value once, so a repeat is a repeated identifier.
-    if (encoded.hasBlanks) throw new ModelRefusal(`the key column of ${described} has blanks`);
-    const seen = new Uint8Array(encoded.values.length + 3);
-    for (const id of encoded.rowIds) {
-      if (seen[id] === 1) throw new ModelRefusal(`the key column of ${described} repeats a value`);
-      seen[id] = 1;
-    }
-    return;
-  }
-  const seen = new Set<string>();
-  for (const value of found?.values ?? []) {
-    if (value === null) throw new ModelRefusal(`the key column of ${described} has blanks`);
-    const key = key_of(value);
-    if (seen.has(key)) throw new ModelRefusal(`the key column of ${described} repeats a value`);
-    seen.add(key);
-  }
+/** The name of a table that no sheet has, as a defined name can have it. Adds it to `taken`. */
+function free_range_name(name: string, taken: Set<string>): string {
+  let range = name.replaceAll(/[^\p{L}\p{N}_.]/gu, "_");
+  while (taken.has(range.toLowerCase())) range += "_";
+  taken.add(range.toLowerCase());
+  return range;
 }
 
-/** The position of column `id` of a model table, among the columns it has before its calculated ones. */
-function column_position(table: ModelTable | undefined, id: string): number {
-  return (
-    table?.columns.findIndex((column) => column.expression === undefined && column.id === id) ?? -1
-  );
-}
-
-/**
- * `table` with the date column its date table mark names, checked as Excel's
- * Mark as Date Table checks it: a column of dates, each once, without blanks.
- */
-function marked_table(table: ModelTable, id: string, model: DataModel | undefined): ModelTable {
-  const mark = model?.dateTables?.find((candidate) => candidate.table === id);
-  if (!mark) return table;
-  const described = `date table ${table.name}`;
-  const column = column_position(table, mark.column);
-  if (column < 0) throw new ModelRefusal(`${described} names a removed column`);
-  if (table.columns[column]?.type !== "date") {
-    throw new ModelRefusal(`the date column of ${described} does not hold dates`);
-  }
-  check_keys(table, column, described);
-  return { ...table, dateColumn: column };
-}
-
-/** A relationship by table and column positions, checked as Excel's Create Relationship checks it. */
-function model_relationship(
-  relationship: TableRelationship,
-  positions: ReadonlyMap<string, number>,
-  tables: readonly ModelTable[],
-): ModelRelationship {
-  const end = (side: TableRelationship["from"]) => {
-    const table = positions.get(side.table);
-    const column = table === undefined ? -1 : column_position(tables[table], side.column);
-    if (table === undefined || column < 0)
-      throw new ModelRefusal(`relationship ${relationship.id} names a missing table or column`);
-    return { table, column };
-  };
-  const from = end(relationship.from);
-  const to = end(relationship.to);
-  const from_table = tables[from.table];
-  const to_table = tables[to.table];
-  const described = `${to_table?.name ?? ""}[${to_table?.columns[to.column]?.name ?? ""}]`;
-  if (from_table === undefined || to_table === undefined)
-    throw new ModelRefusal(`relationship ${relationship.id} names a missing table`);
-  if (from_table.columns[from.column]?.type !== to_table.columns[to.column]?.type) {
-    throw new ModelRefusal(`the key columns of the relationship to ${described} differ in type`);
-  }
-  check_keys(to_table, to.column, `the relationship to ${described}`);
-  return {
-    id: derived_guid(`relationship ${relationship.id}`),
-    fromTable: from.table,
-    fromColumn: from.column,
-    toTable: to.table,
-    toColumn: to.column,
-    active: relationship.active !== false,
-  };
-}
-
-/** What a bare bracketed name, `[Name]`, may name in a DAX formula. */
-interface BracketedNames {
-  /** The names, lower-case. */
-  readonly names: ReadonlySet<string>;
-  /** What they are, for a refusal: `a measure`. */
-  readonly described: string;
-}
-
-/**
- * The DAX text of `formula`, a measure's or a calculated column's that
- * `described` names, or a refusal when it uses something DAX lacks: a
- * function outside the shared set, or a reference that is not a model
- * table column or one of `bracketed`.
- */
-function dax_expression(
-  described: string,
-  formula: string,
-  table_names: ReadonlySet<string>,
-  bracketed: BracketedNames,
-): string {
-  const expression = formula.replace(/^=/, "");
-  let previous_table = false;
-  for (const [piece, quoted_table, name, opener] of expression.matchAll(DAX_PIECES)) {
-    if (/^\s$/.test(piece)) continue;
-    if (quoted_table !== undefined) {
-      const table = quoted_table.replaceAll("''", "'");
-      if (!table_names.has(table.toLowerCase())) {
-        throw new ModelRefusal(`${described} names ${table}, which is not a model table`);
-      }
-      previous_table = true;
-      continue;
-    }
-    if (name !== undefined) {
-      // A bare name is a whole table, as in COUNTROWS(Sales); followed by `(` it is a function.
-      const is_table = opener !== "(" && table_names.has(name.toLowerCase());
-      if (opener === "[" && !is_table) {
-        throw new ModelRefusal(`${described} names ${name}, which is not a model table`);
-      }
-      // DAX reads TRUE and FALSE without parentheses as well, and DATEADD's interval is a keyword.
-      const is_constant =
-        opener === undefined && /^(?:TRUE|FALSE|DAY|MONTH|QUARTER|YEAR)$/i.test(name);
-      if (
-        !is_table &&
-        !is_constant &&
-        (opener !== "(" || DAX_FUNCTIONS[name.toUpperCase()] !== true)
-      ) {
-        throw new ModelRefusal(`${described} uses ${name}, which DAX does not have`);
-      }
-      previous_table = opener === "[";
-      continue;
-    }
-    if (/^\[./.test(piece)) {
-      const bracketed_name = piece.slice(1, -1);
-      if (
-        !previous_table &&
-        !bracketed.names.has(bracketed_name.replaceAll("]]", "]").toLowerCase())
-      ) {
-        throw new ModelRefusal(
-          `${described} names [${bracketed_name}], which is not ${bracketed.described}`,
-        );
-      }
-    } else if (!/^(?:"[\s\S]*"|\d.*|[-+*/^&=<>(),])$/.test(piece)) {
-      // A comment, or a sign that DAX lacks.
-      throw new ModelRefusal(`${described} has a formula DAX cannot read`);
-    }
-    previous_table = false;
-  }
-  // Sheetwrite leaves `Größe` without quotes, and Excel does not.
-  return withDaxTables(expression, (table, piece) =>
-    piece === table && table_names.has(table.toLowerCase()) ? daxTable(table) : piece,
-  );
-}
-
-/**
- * The worksheet tables the model needs: related tables, measure tables, model
- * pivot tables, and the tables of the model of the file the workbook came from.
- */
-function source_tables(
-  snapshot: WorkbookSnapshot,
-  retained_tables: ReadonlySet<string>,
-): SourceTable[] {
-  const by_id = new Map<string, SourceTable>();
-  for (const sheet of snapshot.sheets) {
-    for (const table of sheet.tables ?? []) by_id.set(table.id, { table, sheet });
-  }
-  const needed = new Set<string>();
-  const model = snapshot.workbook.dataModel;
-  for (const relationship of model?.relationships ?? []) {
-    needed.add(relationship.from.table);
-    needed.add(relationship.to.table);
-  }
-  for (const measure of model?.measures ?? []) needed.add(measure.table);
-  for (const date_table of model?.dateTables ?? []) needed.add(date_table.table);
-  for (const column of model?.calculatedColumns ?? []) needed.add(column.table);
-  for (const hierarchy of model?.hierarchies ?? []) needed.add(hierarchy.table);
-  for (const sheet of snapshot.sheets) {
-    for (const pivot of sheet.pivots ?? []) {
-      if (!("model" in pivot.source)) continue;
-      needed.add(pivot.source.model.table);
-      for (const field of pivot.source.model.fields) needed.add(field.table);
-    }
-  }
-  // Tables the file's own model had stay in it, for the pivots kept from that file.
-  return [...by_id.values()].filter(
-    (source) => needed.has(source.table.id) || retained_tables.has(source.table.name.toLowerCase()),
-  );
-}
-
-/**
- * A hierarchy as the model stores it: its levels by column position, the
- * ones whose column is gone skipped; none when no level is left. A
- * hierarchy's store lists its levels between `$` signs, so neither its
- * name nor a level's may hold one.
- */
-function model_hierarchy(
-  hierarchy: { readonly name: string; readonly table: string; readonly levels: readonly string[] },
-  positions: ReadonlyMap<string, number>,
-  tables: readonly ModelTable[],
-): ModelHierarchy[] {
-  const table = positions.get(hierarchy.table);
-  const model = table === undefined ? undefined : tables[table];
-  if (table === undefined || model === undefined) return [];
-  const described = `hierarchy ${model.name}[${hierarchy.name}]`;
-  if (is_unsafe_name(hierarchy.name) || hierarchy.name.includes("$")) {
-    throw new ModelRefusal(`${described} has a name the model cannot store`);
-  }
-  const levels = hierarchy.levels.flatMap((id) => {
-    const index = model.columns.findIndex((column) => column.id === id);
-    return index < 0 ? [] : [index];
-  });
-  for (const level of levels) {
-    if (model.columns[level]?.name.includes("$")) {
-      throw new ModelRefusal(`${described} has a level whose name the model cannot store`);
-    }
-  }
-  return levels.length === 0 ? [] : [{ name: hierarchy.name, table, levels }];
-}
-
-/**
- * The model and how the workbook's tables map onto it: its worksheet tables
- * first, by position (`sources`), then the stored tables it writes back.
- */
-interface BuiltModel {
-  readonly model: Model;
-  readonly sources: readonly SourceTable[];
-  /** Each model table's position, by stable table ID. */
-  readonly positions: ReadonlyMap<string, number>;
-}
-
-/** The model to write, or the reason it cannot be written. */
-function build_model(
-  snapshot: WorkbookSnapshot,
-  content: XlsxWorkbookExportContext,
-  retained_tables: ReadonlySet<string>,
-  stored: StoredWrites,
-): BuiltModel | ModelRefusal {
-  try {
-    const sources = source_tables(snapshot, retained_tables);
-    const data_model = snapshot.workbook.dataModel;
-    const stored_tables = (data_model?.storedTables ?? []).flatMap((table) => {
-      const written = stored.get(table.id);
-      return written === undefined || typeof written === "string"
-        ? []
-        : [{ id: table.id, table: stored_model_table(table, written, content, data_model) }];
-    });
-    if (sources.length + stored_tables.length === 0)
-      return new ModelRefusal("it has no model tables");
-    const ids = [
-      ...sources.map((source) => source.table.id),
-      ...stored_tables.map((entry) => entry.id),
-    ];
-    const tables = [
-      ...sources.map((source) => model_table(source, content, data_model)),
-      ...stored_tables.map((entry) => entry.table),
-    ].map((table, index) => marked_table(table, ids[index] ?? "", data_model));
-    const positions = new Map(ids.map((id, index) => [id, index]));
-    const relationships = (data_model?.relationships ?? []).map((relationship) =>
-      model_relationship(relationship, positions, tables),
-    );
-    const table_names = new Set(tables.map((table) => table.name.toLowerCase()));
-    const column_names = new Set(
-      tables.flatMap((table) => table.columns.map((column) => column.name.toLowerCase())),
-    );
-    const measure_names = new Set(
-      (data_model?.measures ?? []).map((measure) => measure.name.toLowerCase()),
-    );
-    const measures: ModelMeasure[] = (data_model?.measures ?? []).map((measure) => {
-      const table = positions.get(measure.table);
-      if (table === undefined) throw new ModelRefusal(`measure ${measure.name} has no home table`);
-      // Excel's model refuses a measure that a column of the model already names (it opens with
-      // "An issue with the Data Model" otherwise).
-      if (column_names.has(measure.name.toLowerCase())) {
-        throw new ModelRefusal(`measure ${measure.name} has the name of a model column`);
-      }
-      return {
-        name: measure.name,
-        table,
-        expression: dax_expression(`measure ${measure.name}`, measure.formula, table_names, {
-          names: measure_names,
-          described: "a measure",
-        }),
-      };
-    });
-    // A calculated column's bare `[Name]` is a column of its table or a measure.
-    for (const table of tables) {
-      const names = new Set([
-        ...table.columns.map((column) => column.name.toLowerCase()),
-        ...measure_names,
-      ]);
-      for (const column of table.columns) {
-        if (column.expression === undefined) continue;
-        dax_expression(
-          `calculated column ${table.name}[${column.name}]`,
-          column.expression,
-          table_names,
-          { names, described: "a column of its table or a measure" },
-        );
-      }
-    }
-    const hierarchies = (data_model?.hierarchies ?? []).flatMap((hierarchy) =>
-      model_hierarchy(hierarchy, positions, tables),
-    );
-    const model: Model = {
-      databaseId: derived_guid(`database ${tables.map((table) => table.name).join("\u0000")}`),
-      tables,
-      relationships,
-      measures,
-      ...(hierarchies.length > 0 ? { hierarchies } : {}),
-    };
-    return { model, sources, positions };
-  } catch (error) {
-    if (error instanceof ModelRefusal) return error;
-    throw error;
-  }
-}
-
-/** The connection a model table is loaded through: its query's, or its worksheet table's. */
 function table_connection_name(table: ModelTable): string {
-  return table.query ? queryConnectionName(table.query.name) : `WorksheetConnection_${table.name}`;
+  return table.query ? table.query.connection : `WorksheetConnection_${table.range}`;
 }
 
 /**
@@ -647,8 +141,7 @@ function table_connection_name(table: ModelTable): string {
  * table.
  */
 function connections_xml(
-  model: Model,
-  sources: readonly SourceTable[],
+  tables: readonly ModelTable[],
   model_connection_id: number,
   sheet_queries: readonly QueryConnection[],
   kept: readonly XmlElement[],
@@ -664,24 +157,22 @@ function connections_xml(
     while (kept_ids.has(last_id));
     return last_id;
   };
-  for (const [index, table] of model.tables.entries()) {
+  for (const table of tables) {
+    const { query, worksheet } = table;
     const name = escapeXml(table.name);
-    const query = table.query;
     if (!query) {
+      const connection = escapeXml(table_connection_name(table));
       connections.push(
-        `<connection id="${new_id()}" name="WorksheetConnection_${name}" type="102" refreshedVersion="8" minRefreshableVersion="5">${extension(`<x15:connection id="${name}"><x15:rangePr sourceName="_xlcn.WorksheetConnection_${name}"/></x15:connection>`)}</connection>`,
+        `<connection id="${new_id()}" name="${connection}" type="102" refreshedVersion="8" minRefreshableVersion="5">${extension(`<x15:connection id="${name}"><x15:rangePr sourceName="_xlcn.${connection}"/></x15:connection>`)}</connection>`,
       );
       continue;
     }
-    const query_connection = queryConnectionName(query.name);
     connections.push(
-      `<connection id="${new_id()}" name="${escapeXml(query_connection)}" description="${escapeXml(queryConnectionDescription(query.name))}" type="100" refreshedVersion="8" minRefreshableVersion="5">${extension(`<x15:connection id="${query.dataSourceId}"/>`)}</connection>`,
+      `<connection id="${new_id()}" name="${escapeXml(query.connection)}" description="${escapeXml(queryConnectionDescription(query.name))}" type="100" refreshedVersion="8" minRefreshableVersion="5">${extension(`<x15:connection id="${escapeXml(query.dataSource)}"/>`)}</connection>`,
     );
-    // A table only the model holds (a stored table) fills no worksheet table.
-    const table_id = sources[index]?.table.id;
-    if (table_id === undefined) continue;
+    if (worksheet === undefined) continue;
     const filling_id = new_id();
-    bindings.set(table_id, { connectionId: filling_id, sourceDataName: query_connection });
+    bindings.set(worksheet.id, { connectionId: filling_id, sourceDataName: query.connection });
     connections.push(
       `<connection id="${filling_id}" keepAlive="1" name="ModelConnection_${name}" description="Data Model" type="5" refreshedVersion="8" minRefreshableVersion="5" saveData="1"><dbPr connection="Data Model Connection" command="${name}" commandType="3"/>${extension('<x15:connection id="" model="1"/>')}</connection>`,
     );
@@ -702,20 +193,19 @@ function connections_xml(
   };
 }
 
-function extension_xml(model: Model): string {
-  const tables = model.tables.map(
+function extension_xml(tables: readonly ModelTable[], plan: ExcelModelPlan): string {
+  const listed = tables.map(
     (table) =>
       `<x15:modelTable id="${escapeXml(table.name)}" name="${escapeXml(table.name)}" connection="${escapeXml(table_connection_name(table))}"/>`,
   );
   // Excel lists the active relationships here; an inactive one is only in item.data.
-  const active = model.relationships.filter((relationship) => relationship.active);
-  const relationships = active.map((relationship) => {
-    const from = model.tables[relationship.fromTable];
-    const to = model.tables[relationship.toTable];
-    return `<x15:modelRelationship fromTable="${escapeXml(from?.name ?? "")}" fromColumn="${escapeXml(from?.columns[relationship.fromColumn]?.name ?? "")}" toTable="${escapeXml(to?.name ?? "")}" toColumn="${escapeXml(to?.columns[relationship.toColumn]?.name ?? "")}"/>`;
-  });
+  const active = plan.relationships.filter((relationship) => relationship.active);
+  const relationships = active.map(
+    ({ fromTable: from, fromColumn: from_column, toTable: to, toColumn: to_column }) =>
+      `<x15:modelRelationship fromTable="${escapeXml(from)}" fromColumn="${escapeXml(from_column)}" toTable="${escapeXml(to)}" toColumn="${escapeXml(to_column)}"/>`,
+  );
   return (
-    `<ext uri="${DATA_MODEL_EXTENSION}" xmlns:x15="${X15_NS}"><x15:dataModel><x15:modelTables>${tables.join("")}</x15:modelTables>` +
+    `<ext uri="${DATA_MODEL_EXTENSION}" xmlns:x15="${X15_NS}"><x15:dataModel><x15:modelTables>${listed.join("")}</x15:modelTables>` +
     (relationships.length > 0
       ? `<x15:modelRelationships>${relationships.join("")}</x15:modelRelationships>`
       : "") +
@@ -723,65 +213,158 @@ function extension_xml(model: Model): string {
   );
 }
 
-/** Report a stored table the export does not write back, and so loses. */
-function stored_loss(context: XlsxCodecContext, name: string, reason: string): void {
-  emitWarning(context, {
-    code: "model-loss",
-    message: `Excel data model table ${name} was not written because ${reason}`,
-    lost: `Data Model table from Excel: ${name}`,
-    part: "xl/model/item.data",
-  });
+function model_loss(context: XlsxCodecContext, lost: string): void {
+  emitWarning(context, { code: "model-loss", message: lost, lost, part: "xl/model/item.data" });
+}
+
+function excel_model_part(snapshot: WorkbookSnapshot): string | undefined {
+  return snapshot.workbook.xlsxSource?.graphs.find((graph) => graph.dataModel)?.target;
+}
+
+/** What a save has to know about the data model that the file came with. */
+export interface SlopExcelModel {
+  readonly isFromSheetwrite: boolean;
+  /** By table name. Absent if they can't be read. */
+  readonly columns: ReadonlyMap<string, readonly ExcelColumn[]> | undefined;
+  readonly summaries: readonly ExcelSummary[];
+}
+
+/** Undefined if the file came without a data model, or with one that can't be read. */
+// Really wanted: the XLSX writer in Rust, which reads the file's own model itself.
+export async function slopReadExcelModel(
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+): Promise<SlopExcelModel | undefined> {
+  const source = snapshot.workbook.xlsxSource;
+  const part = excel_model_part(snapshot);
+  const bytes = source && part !== undefined ? retainedPartBytes(source, part) : undefined;
+  if (bytes === undefined) return undefined;
+  try {
+    const model = await OpenExcelModel.open(bytes, context.limits.maxEntryUncompressedBytes);
+    try {
+      return {
+        isFromSheetwrite: model.isFromSheetwrite(),
+        columns: readExcelColumns(model),
+        summaries: readExcelSummaries(model),
+      };
+    } finally {
+      model.dispose();
+    }
+  } catch (error) {
+    if (isDamagedModel(error)) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * Whether the mashup that defines `query` is written: the retained Power
+ * Query part while the saved queries are as imported, or else the saved
+ * query of that name, which a Power Query codec writes anew.
+ */
+function query_written(
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+  query: string,
+): boolean {
+  const digest = queriesDigest(snapshot.workbook.queries);
+  const graphs = snapshot.workbook.xlsxSource?.graphs ?? [];
+  if (graphs.some((graph) => graph.queries === digest && graph.type.endsWith("/customXml"))) {
+    return true;
+  }
+  return (
+    context.options?.powerQuery !== undefined &&
+    (snapshot.workbook.queries ?? []).some((saved) => saved.name === query)
+  );
+}
+
+/**
+ * The tables of the new model by what Excel calls them. A table of the file's own model keeps its
+ * name there, whatever the worksheet table is called now.
+ */
+function named_tables(
+  snapshot: WorkbookSnapshot,
+  cells: XlsxStoreCells,
+): { tables: SlopModelTable[]; worksheet: Map<string, WorkbookTable> } {
+  const kept = snapshot.workbook.xlsxSource?.graphs.find((graph) => graph.dataModel)?.dataModel;
+  const excel_names = new Map(kept?.tables.map((table) => [table.worksheetTable, table.name]));
+  const on_sheets = snapshot.sheets.flatMap((sheet) => sheet.tables ?? []);
+  const worksheet = new Map(
+    on_sheets.flatMap((table) => (cells.modelTableIds.has(table.id) ? [[table.id, table]] : [])),
+  );
+  const excel_tables = new Map(
+    [...worksheet.values()].map((table) => [
+      excel_names.get(table.id) ?? name_in_model(table.name),
+      table,
+    ]),
+  );
+  const stored = snapshot.workbook.dataModel?.storedTables ?? [];
+  const columns_of = Map.groupBy(kept?.columns ?? [], (column) => column.table);
+  const tables = slopModelTables(excel_tables, stored).map((table) => ({
+    ...table,
+    namesAtOpening: columns_of.get(table.id)?.map((column) => column.name) ?? [],
+  }));
+  // The tables of deleted sheets. Excel's model keeps them, and its relationships and pivots too.
+  const present = new Set(on_sheets.map((table) => table.id));
+  for (const { worksheetTable: id, worksheetTableName: name, name: excelName } of kept?.tables ??
+    []) {
+    if (id === undefined || name === undefined || present.has(id)) continue;
+    const known = columns_of.get(id) ?? [];
+    const columns = known.map((column) => ({ id: column.column, name: column.name }));
+    tables.push({ id, name, excelName, columns, namesAtOpening: [] });
+  }
+  return { tables, worksheet };
 }
 
 /**
  * The model of `snapshot` when it can be written as Excel's own, or
- * undefined with a warning when it cannot. A workbook kept from a file with
- * connections other than the model's keeps its model in metadata. `stored`
- * holds the rows of its stored tables (`readStoredWrites`); each one that
- * is not written is reported as lost.
+ * undefined with a warning when it cannot.
  */
 export function prepareDataModel(
   snapshot: WorkbookSnapshot,
-  content: XlsxWorkbookExportContext,
   context: XlsxCodecContext,
-  stored: StoredWrites = new Map(),
+  cells: XlsxStoreCells,
 ): DataModelPlan | undefined {
-  const retained = retainedModelConnections(snapshot, context);
-  const built =
-    retained === "other" || retained?.hasOthers
-      ? new ModelRefusal("the workbook has other data connections")
-      : build_model(snapshot, content, retained?.tableNames ?? new Set(), stored);
-  for (const table of snapshot.workbook.dataModel?.storedTables ?? []) {
-    const written = stored.get(table.id) ?? "its rows were not read";
-    if (typeof written === "string") stored_loss(context, table.name, written);
-    else if (built instanceof ModelRefusal) {
-      stored_loss(context, table.name, `the data model was not written (${built.reason})`);
+  const source = snapshot.workbook.xlsxSource;
+  const part = excel_model_part(snapshot);
+  const bytes = source && part !== undefined ? retainedPartBytes(source, part) : undefined;
+  const refuse = (reason: string) => {
+    for (const table of snapshot.workbook.dataModel?.storedTables ?? []) {
+      model_loss(context, `Excel's data model loses the table ${table.name}.`);
     }
-  }
-  if (built instanceof ModelRefusal) {
+    if (part !== undefined)
+      excelModelLost(context, part, "Excel can't hold the model as it is now");
     emitWarning(context, {
       code: "unsupported-feature",
-      message: `The data model was not written as an Excel data model because ${built.reason}; Sheetwrite metadata keeps it`,
+      message: `The data model was not written as an Excel data model; Sheetwrite metadata keeps it. ${reason}`,
     });
     return undefined;
+  };
+
+  let model: NewExcelModel | undefined;
+  try {
+    model = cells.newModel(bytes, context.limits.maxEntryUncompressedBytes);
+  } catch (error) {
+    if (!isDamagedModel(error)) throw error;
+    return refuse(`The model of the opened file can't be read (${error.message}).`);
   }
-  const source = snapshot.workbook.xlsxSource;
-  const part = source?.graphs.find((graph) => graph.dataModel)?.target;
-  const excel = source && part !== undefined ? retainedPartBytes(source, part) : undefined;
-  if (part !== undefined && !(excel && isOwnModel(excel))) {
-    excelModelLost(context, part, "the data model was changed");
-  }
+  if (model === undefined) return undefined;
+  const written = model.queries().filter((query) => query_written(snapshot, context, query));
+  const { tables, worksheet } = named_tables(snapshot, cells);
+  const plan = model.plan(tables, snapshot.workbook.dataModel, written);
+  if ("refused" in plan) return refuse(plan.refused.join(" "));
+
+  for (const loss of plan.losses) model_loss(context, loss);
   const filled = new Set(
     (snapshot.workbook.queries ?? []).flatMap((query) =>
       query.output ? [query.output.table] : [],
     ),
   );
   return {
-    built,
-    retained: retained === "other" ? undefined : retained,
-    queryTables: new Set(
-      built.sources.flatMap((source) => (filled.has(source.table.id) ? [source.table.id] : [])),
-    ),
+    model,
+    plan,
+    retained: retainedModelConnections(snapshot, context),
+    worksheet,
+    queryTables: new Set([...worksheet.keys()].filter((id) => filled.has(id))),
   };
 }
 
@@ -886,12 +469,12 @@ function model_of_names(
   const data_model = snapshot.workbook.dataModel;
   const sources = new Map(
     snapshot.sheets.flatMap((sheet) =>
-      (sheet.tables ?? []).map((table): [string, SourceTable] => [table.id, { table, sheet }]),
+      (sheet.tables ?? []).map((table): [string, WorkbookTable] => [table.id, table]),
     ),
   );
   const positions = new Map<string, number>();
   const names = [...excel_columns.keys()];
-  const tables = names.map((name, position): ModelTable => {
+  const tables = names.map((name, position): ModelNames["tables"][number] => {
     const listed = kept.tables.find((table) => table.name === name);
     const stored_table = data_model?.storedTables?.find(
       (table) => table.source.table === (listed?.id ?? name),
@@ -899,16 +482,20 @@ function model_of_names(
     const id = listed?.worksheetTable ?? stored_table?.id;
     if (id !== undefined) positions.set(id, position);
     const source = sources.get(id ?? "");
+    // The table of a deleted sheet: its pivots name its columns as they were at import.
+    const needed = kept.needs.flatMap((need) =>
+      need.table === id && need.name !== undefined ? [{ id: need.column, name: need.name }] : [],
+    );
     const ids = new Map(
       [
-        ...(source?.table.columns ?? stored_table?.columns ?? []),
+        ...(source?.columns ?? stored_table?.columns ?? needed),
         ...(data_model?.calculatedColumns ?? []).filter((column) => column.table === id),
       ].map((column) => [column.name.toLowerCase(), column.id]),
     );
-    const columns = (excel_columns.get(name) ?? []).map((column): ModelColumn => {
+    const columns = (excel_columns.get(name) ?? []).map((column): ModelNameColumn => {
       const column_id = ids.get(column.name.toLowerCase());
       const named = id === undefined || column_id === undefined ? {} : { id: column_id };
-      return { ...column, ...named, values: [] };
+      return { ...column, ...named };
     });
     return { name, columns };
   });
@@ -949,17 +536,14 @@ export function slopPivotsOverKeptModel(
   snapshot: WorkbookSnapshot,
   content: XlsxWorkbookExportContext,
   context: XlsxCodecContext,
+  excel?: SlopExcelModel,
 ): WorkbookWriteHook {
   const retained = retainedModelConnections(snapshot, context);
-  if (retained === undefined || retained === "other") return preserved;
-  const part = snapshot.workbook.xlsxSource?.graphs.find((graph) => graph.dataModel)?.target;
-  const bytes =
-    snapshot.workbook.xlsxSource && retainedPartBytes(snapshot.workbook.xlsxSource, part ?? "");
-  const columns = bytes && readExcelColumns(bytes, context.limits.maxEntryUncompressedBytes);
-  if (!bytes || !columns) {
+  if (retained?.modelConnectionId === undefined) return preserved;
+  if (!excel?.columns) {
     return { ...preserved, modelPivot: () => "the tables in Excel's data model can't be read" };
   }
-  const summaries = readExcelSummaries(bytes, context.limits.maxEntryUncompressedBytes);
+  const { columns, summaries } = excel;
   const { model: names, positions } = model_of_names(kept, columns, summaries, snapshot);
   const { model: _model, ...pivots } = written_pivots(
     snapshot,
@@ -971,6 +555,40 @@ export function slopPivotsOverKeptModel(
   return { ...preserved, ...pivots };
 }
 
+const COLUMN_TYPES = {
+  text: "text",
+  whole: "wholeNumber",
+  decimal: "decimalNumber",
+  currency: "decimalNumber",
+  date: "date",
+  boolean: "boolean",
+} as const satisfies Record<string, ModelColumnType>;
+
+/** The new model as pivots name it, and each table's position by its stable ID. */
+function names_of_plan(plan: ExcelModelPlan): {
+  readonly names: ModelNames;
+  readonly positions: ReadonlyMap<string, number>;
+} {
+  const position = (name: string) => plan.tables.findIndex((table) => table.name === name);
+  return {
+    names: {
+      tables: plan.tables.map(({ name, columns }) => ({
+        name,
+        columns: columns.map((column) => ({ ...column, type: COLUMN_TYPES[column.type] })),
+      })),
+      relationships: plan.relationships.map(({ fromTable: from, toTable: to, active }) => ({
+        fromTable: position(from),
+        toTable: position(to),
+        active,
+      })),
+      measures: plan.measures.map(({ name, table }) => ({ name, table: position(table) })),
+    },
+    positions: new Map(
+      plan.tables.flatMap(({ id }, index) => (id === undefined ? [] : [[id, index]])),
+    ),
+  };
+}
+
 /**
  * `preserved` plus the parts of the model `plan` describes. The saved
  * queries that `preserved` lists load the model tables they fill; the
@@ -980,57 +598,76 @@ export function slopPivotsOverKeptModel(
  */
 export function withDataModel(
   preserved: WorkbookWriteHook | undefined,
-  plan: DataModelPlan,
+  { model, plan, retained, worksheet }: DataModelPlan,
   snapshot: WorkbookSnapshot,
   content: XlsxWorkbookExportContext,
   context: XlsxCodecContext,
 ): WorkbookWriteHook {
-  const { built, retained } = plan;
   const queries = new Map((preserved?.queryConnections ?? []).map((entry) => [entry.table, entry]));
-  const tables = built.model.tables.map((table, index) => {
-    const id = built.sources[index]?.table.id;
-    const query = id === undefined ? undefined : queries.get(id);
-    if (!query?.inModel) return table;
-    return {
-      ...table,
-      query: {
-        name: query.member,
-        connection: queryConnectionName(query.member),
-        dataSourceId: derived_guid(`data source ${query.member}`),
-      },
+  const new_queries = new Map<string, ExcelModelQuery>();
+  const ranges = new Set([...worksheet.values()].map((table) => table.name.toLowerCase()));
+  const tables = plan.tables.map(({ id = "", name, query: before }): ModelTable => {
+    const saved = queries.get(id);
+    let query = before && {
+      ...before,
+      connection: retained?.queryNames.get(before.dataSource.toLowerCase()) || before.connection,
     };
+    if (saved?.inModel && saved.member !== before?.name) {
+      query = {
+        name: saved.member,
+        connection: queryConnectionName(saved.member),
+        dataSource: derived_guid(`data source ${saved.member}`),
+      };
+      new_queries.set(name, { ...query, connection: name_in_model(query.connection) });
+    }
+    const on_sheet = worksheet.get(id);
+    const range = on_sheet?.name ?? free_range_name(name, ranges);
+    return { name, query, worksheet: on_sheet, range };
   });
-  const loaded: Model = { ...built.model, tables };
-  const connection_id = retained?.modelConnectionId ?? MODEL_CONNECTION_ID;
-  const { model, ...pivots } = written_pivots(
-    snapshot,
-    content,
-    loaded,
-    built.positions,
-    connection_id,
-  );
   // Replacing a kept connections part keeps its relationship and content type; a retained one
   // the save drops (its queries changed) needs both again.
   const own = (preserved?.workbookRelationships ?? []).some((relationship) =>
     relationship.type.endsWith("/connections"),
   );
-  const kept =
-    own && retained ? keptQueryConnections(retained, preserved?.queryConnections ?? []) : [];
+  const kept = own && retained ? keptConnections(retained, preserved?.queryConnections ?? []) : [];
+  const taken = new Set(kept.map((connection) => Number(xmlAttribute(connection, "id"))));
+  let connection_id = retained?.modelConnectionId ?? MODEL_CONNECTION_ID;
+  while (taken.has(connection_id)) connection_id += 1;
+
+  const { names, positions } = names_of_plan(plan);
+  const { model: written, ...pivots } = written_pivots(
+    snapshot,
+    content,
+    names,
+    positions,
+    connection_id,
+  );
+  model.build(
+    (written.implicitMeasures ?? []).map(({ name, table, column, aggregation: summary }) => ({
+      name,
+      table: plan.tables[table]?.name ?? "",
+      column: plan.tables[table]?.columns[column]?.name ?? "",
+      summary,
+    })),
+    new_queries,
+  );
   const connections = connections_xml(
-    model,
-    built.sources,
+    tables,
     connection_id,
     (preserved?.queryConnections ?? []).filter((query) => !query.inModel),
     kept,
   );
-  const item_data = writeItemData(model);
-  // A name the kept parts' hook writes already, from Excel's model of the same file, is written once.
-  const named = (preserved?.definedNames ?? []).join("");
-  const defined_names = model.tables.flatMap((table) => {
-    const name = `_xlcn.WorksheetConnection_${escapeXml(table.name)}`;
-    return table.query || named.includes(`name="${name}"`)
-      ? []
-      : [`<definedName name="${name}" hidden="1">${escapeXml(table.name)}[]</definedName>`];
+  // Only the old model's connections used its hidden names, and none of those is kept.
+  const other_names = (preserved?.definedNames ?? []).filter(
+    (element) => !element.startsWith('<definedName name="_xlcn.'),
+  );
+  const defined_names = tables.flatMap((table) => {
+    if (table.query) return [];
+    const name = escapeXml(`_xlcn.${table_connection_name(table)}`);
+
+    // As Excel does for a deleted table: the name stays and names nothing.
+    const source = escapeXml(table.range) + (table.worksheet ? "[]" : "");
+    return [`<definedName name="${name}" hidden="1">${source}</definedName>`];
   });
   const workbook_xml = preserved?.workbookXml;
   const own_count = preserved?.workbookRelationships?.length ?? 0;
@@ -1049,12 +686,12 @@ export function withDataModel(
       ...(preserved?.contentTypeDefaults ?? []),
       { extension: "data", contentType: MODEL_CONTENT },
     ],
-    definedNames: [...(preserved?.definedNames ?? []), ...defined_names],
+    definedNames: [...other_names, ...defined_names],
     ...pivots,
-    workbookExtensions: [...(preserved?.workbookExtensions ?? []), extension_xml(model)],
+    workbookExtensions: [...(preserved?.workbookExtensions ?? []), extension_xml(tables, plan)],
     queryTable(table) {
-      const written = connections.bindings.get(table.id);
-      if (written) return written;
+      const binding = connections.bindings.get(table.id);
+      if (binding) return binding;
       const kept_binding = preserved?.queryTable?.(table);
       if (!kept_binding || connections.keptIds.has(kept_binding.connectionId)) return kept_binding;
       emitWarning(context, {
@@ -1072,7 +709,7 @@ export function withDataModel(
         if (part.name !== "xl/connections.xml") yield part;
       }
       yield { name: "xl/connections.xml", data: new TextEncoder().encode(connections.xml) };
-      yield { name: "xl/model/item.data", data: item_data };
+      yield { name: "xl/model/item.data", written: model };
     },
   };
 }
