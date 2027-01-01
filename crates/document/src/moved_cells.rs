@@ -109,14 +109,12 @@ impl<T: FollowsCells> FollowsCells for Box<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MadeBy {
     ThisPerson,
-    /// What it leads to was there before, so it may do what the person's own edit may not.
+    /// An undo or a redo. What it leads to was there before, so it may do what the
+    /// person's own edit may not.
     Undo,
     /// Takes back what was only tried, or what is refused after all. Nobody has heard of it,
     /// so everything is exactly as it was, also what an undo leaves changed.
     TakingBack,
-    /// It may do what an undo may, but its moves are those of the edit: they extend rules over
-    /// new lines.
-    Redo,
     Peer,
 }
 
@@ -351,7 +349,7 @@ impl<'a> MovedCells<'a> {
         let from = moved.from();
         match self.made_by {
             MadeBy::ThisPerson => !from.meets(area.lines(from.axis())),
-            MadeBy::Undo | MadeBy::Redo | MadeBy::TakingBack | MadeBy::Peer => true,
+            MadeBy::Undo | MadeBy::TakingBack | MadeBy::Peer => true,
         }
     }
 

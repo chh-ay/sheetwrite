@@ -134,6 +134,35 @@ fn equal_rules_keep_all_of_their_cells_in_a_redo() {
     }
 }
 
+/// They make it while my rows 5 and 6 are in, so it can begin or end there.
+#[test]
+fn an_object_at_the_edge_of_my_rows_has_its_cells_again_after_a_redo() {
+    let rule = r#""priority":1,"condition":{"formula":"=TRUE"}"#;
+    for area in ["B3:B4", "B3:B5", "B3:B6", "B5:B8", "B6:B8"] {
+        for (object_type, object) in [
+            ("merge", format!(r#"{{"id":"m9","area":"{area}"}}"#)),
+            (
+                "conditionalFormat",
+                format!(r#"{{"id":"c9","areas":["{area}"],{rule}}}"#),
+            ),
+        ] {
+            let mut workbook = empty();
+            make(
+                &mut workbook,
+                r#"{"action":"insertCells","target":"Data!5:6"}"#,
+            );
+            put_as_other(&mut workbook, object_type, &object);
+
+            workbook.undo(&UndoOptions::default());
+            write_as_other(&mut workbook, (7, 3), Content::Number(1.0));
+            workbook.redo(&UndoOptions::default());
+
+            let redone = objects(&workbook, object_type);
+            assert!(redone.contains(&format!("\"{area}\"")), "{area}: {redone}");
+        }
+    }
+}
+
 /// The new rows belong to the rule above them, wherever somebody has pushed it.
 #[test]
 fn a_redo_extends_a_rule_where_it_is_by_now() {

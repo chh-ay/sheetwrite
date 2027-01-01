@@ -41,7 +41,6 @@ pub struct UndoStep {
     /// The last one first. Others can write between two edits, so each has its own marks.
     edits: Vec<UndoOfEdit>,
     has_met_others: bool,
-    is_redo: bool,
 }
 
 /// The marks say where cells are when the turn of this edit comes: before its first part is
@@ -49,6 +48,7 @@ pub struct UndoStep {
 #[derive(Debug, Default)]
 struct UndoOfEdit {
     undo: Undo,
+    is_redo: bool,
     others: Marks,
     /// Such as a note that somebody else has put into a row of the edit.
     others_objects: Vec<ObjectKey>,
@@ -200,7 +200,6 @@ impl UndoStep {
             revision,
             edits: vec![edit],
             has_met_others: false,
-            is_redo: false,
         }
     }
 
@@ -208,18 +207,11 @@ impl UndoStep {
     #[must_use]
     pub fn redo(mut undo_of_undo: Undo, revision: u32) -> Self {
         undo_of_undo.leave_out_what_its_moves_do();
-        Self {
-            is_redo: true,
-            ..Self::new(undo_of_undo, revision)
+        let mut step = Self::new(undo_of_undo, revision);
+        for edit in &mut step.edits {
+            edit.is_redo = true;
         }
-    }
-
-    pub(crate) const fn made_by(&self) -> MadeBy {
-        if self.is_redo {
-            MadeBy::Redo
-        } else {
-            MadeBy::Undo
-        }
+        step
     }
 
     #[must_use]
@@ -259,11 +251,6 @@ impl UndoStep {
         theirs: &mut PassingChanges,
         formulas: &dyn FormulaReferences,
     ) -> Result<(), ChangeRefusal> {
-        if self.is_redo && !self.has_met_others {
-            for edit in &mut self.edits {
-                edit.undo.leave_out_objects_behind_moves();
-            }
-        }
         self.has_met_others = true;
         for edit in &mut self.edits {
             edit.go_past(theirs, formulas)?;
@@ -505,6 +492,8 @@ impl UndoOfEdit {
         Ok(())
     }
 
+    /// A redo leaves out objects on these cells as well: its move takes them along from where
+    /// they are by now.
     fn leave_out_formulas_that_read(
         &mut self,
         cells: &OthersCells,
@@ -521,10 +510,12 @@ impl UndoOfEdit {
                 EditPart::Move(own) => {
                     let before = without_readers(&own.before, &read, left_behind, formulas)?;
                     read = read.after(&own.moved);
+                    let mut after = without_readers(&own.after, &read, left_behind, formulas)?;
+                    after.retain_mut(|change| !self.is_redo || stays_off(change, &read));
                     EditPart::Move(MovePart {
                         before,
                         moved: own.moved.clone(),
-                        after: without_readers(&own.after, &read, left_behind, formulas)?,
+                        after,
                     })
                 }
             };
@@ -1042,6 +1033,30 @@ fn without_readers(
         }
     }
     Ok(left)
+}
+
+/// Leaves out objects that followed a move and are on these cells. Returns whether the rest is
+/// a change.
+fn stays_off(change: &mut InPlaceChange, cells: &MarkedAreas) -> bool {
+    let InPlaceChange::FollowedObjects(changes) = change else {
+        return true;
+    };
+    let is_on_them = |key: &ObjectKey, object: &DocumentObject| {
+        let mut own = cells_of_object(key, object).into_iter();
+        own.any(|place| cells.has_any_in(&place.sheet_id, place.area))
+    };
+    // A rule only goes together with the one that has taken its cells.
+    let keeps_removals = {
+        let mut objects = changes.objects.iter();
+        !objects.any(|(key, object)| object.is_some_and(|own| is_on_them(key, own)))
+    };
+    changes.objects.retain(|key, object| match object {
+        Some(own) => !is_on_them(key, own),
+        None => keeps_removals,
+    });
+    let patches = &mut changes.patches;
+    patches.retain(|patch| !is_on_them(&patch.key(), patch.whole()));
+    !changes.is_empty()
 }
 
 /// What is in these cells before a move is gone after it. Each kind of move has to say here

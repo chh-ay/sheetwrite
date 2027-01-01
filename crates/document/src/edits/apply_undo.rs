@@ -20,7 +20,6 @@ use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::{ObjectScope, SheetId};
 use crate::merge::MergeArea;
-use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -162,15 +161,17 @@ fn make_left_of(
         return Ok(None);
     }
 
+    let mut parts = left.parts.iter();
+    let is_whole = parts.any(|own| is_one_whole(&own.part, workbook));
+    let is_skipping = !is_whole && options.on_refused_cell == OnRefusedCell::Skip;
     let MadeParts {
-        is_whole,
         held_by,
         covered,
         left_out,
         stopped,
         written,
         has_made_any,
-    } = make_parts(left, step.made_by(), workbook, options, list)?;
+    } = make_parts(left, is_whole, workbook, options, list)?;
     if !held_by.is_empty() {
         list.forget_changes();
         not_coming_back.cells.extend(held_by);
@@ -182,7 +183,6 @@ fn make_left_of(
     let warnings = not_coming_back.problems(workbook).into_iter();
     list.problems.extend(warnings.map(Problem::as_warning));
 
-    let is_skipping = !is_whole && options.on_refused_cell == OnRefusedCell::Skip;
     let is_unknown = |problem: &Problem| problem.code == ProblemCode::NotLoaded;
     let is_unjudged = stopped.iter().any(is_unknown);
     if stopped.is_empty() || (is_skipping && !is_unjudged) {
@@ -237,8 +237,6 @@ fn is_one_whole(part: &EditPart, workbook: &impl UndoableWorkbook) -> bool {
 
 #[derive(Default)]
 struct MadeParts {
-    /// See [`is_one_whole`].
-    is_whole: bool,
     /// What others have there now. If it's anything, all has to be taken back.
     held_by: Vec<SheetArea>,
     /// Cells that a merge or a table of others hides my values from.
@@ -331,7 +329,7 @@ impl MergesOfStep {
 /// When something is refused or held, the rest is only made to ask about all of it.
 fn make_parts(
     left: PartsLeft,
-    made_by: MadeBy,
+    is_whole: bool,
     workbook: &mut impl UndoableWorkbook,
     options: &UndoOptions,
     list: &mut PlannedList,
@@ -342,8 +340,6 @@ fn make_parts(
         .filter(|key| can_cover_cells(key))
         .cloned()
         .collect();
-    let mut parts = left.parts.iter();
-    let is_whole = parts.any(|own| is_one_whole(&own.part, workbook));
     let mut merges = MergesOfStep::new(&left);
     let on_cells = |own: &_, keys: &[ObjectKey]| -> Vec<Vec<SheetArea>> {
         let places = |key| UndoableWorkbook::cells_of_object(own, key);
@@ -352,7 +348,6 @@ fn make_parts(
     let theirs_before = on_cells(&*workbook, theirs);
 
     let mut all = MadeParts {
-        is_whole,
         held_by: left.held_by,
         ..MadeParts::default()
     };
@@ -393,7 +388,7 @@ fn make_parts(
             if left.has_met_others {
                 add_merges(&mut merges.coming_back, allowed.part(), moves_before);
             }
-            match workbook.make_undo(allowed, made_by) {
+            match workbook.make_undo(allowed) {
                 Ok(()) => {
                     list.note_change();
                     all.has_made_any = true;

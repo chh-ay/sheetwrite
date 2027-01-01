@@ -644,8 +644,8 @@ impl WorkbookObjects {
             let outcome = objects
                 .document
                 .move_objects(moved, changes.clone(), &formulas)?;
-            // Where an undo or a redo puts a merge, it was before.
-            let was_there = matches!(made_by, MadeBy::Undo | MadeBy::Redo | MadeBy::TakingBack);
+            // Where an undo puts a merge, it was before.
+            let was_there = matches!(made_by, MadeBy::Undo | MadeBy::TakingBack);
             if was_there || matches!(cells, ObjectMove::Shift(_)) {
                 return Ok(outcome);
             }
@@ -660,7 +660,7 @@ impl WorkbookObjects {
                 MadeBy::ThisPerson => {
                     return Err(DocumentRefusal::Object(ObjectRefusal::TearsMerge(merge)));
                 }
-                MadeBy::Undo | MadeBy::Redo | MadeBy::TakingBack | MadeBy::Peer => {}
+                MadeBy::Undo | MadeBy::TakingBack | MadeBy::Peer => {}
             }
 
             across.push(merge);

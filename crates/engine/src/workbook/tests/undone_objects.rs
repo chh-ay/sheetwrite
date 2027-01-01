@@ -691,8 +691,7 @@ fn a_name_does_not_read_a_new_column_with_the_name_of_a_lost_one() {
     assert!(!names.contains("Sales[Units]"), "{names}");
 }
 
-/// Beside other people's edits, a redo writes nothing behind its move, so the move alone has
-/// to do all of it. Later steps name the column that it inserts by its id.
+/// Later steps name the column that a redo inserts by its id, so it has to be the same one.
 #[test]
 fn redos_beside_others_read_the_same_columns() {
     let insert = r#"{"action":"insertCells","target":"Data!B:B"}"#;

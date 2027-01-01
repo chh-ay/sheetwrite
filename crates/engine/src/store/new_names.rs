@@ -173,7 +173,7 @@ fn changed_columns(
     // can have the same name, and then a text reads the right one. In an edit, it would read a
     // column that only has the name of the lost one.
     let can_replace = match made_by {
-        MadeBy::Undo | MadeBy::Redo | MadeBy::TakingBack => true,
+        MadeBy::Undo | MadeBy::TakingBack => true,
         MadeBy::ThisPerson | MadeBy::Peer => false,
     };
     let is_replaced = |name: &HeaderText| {
