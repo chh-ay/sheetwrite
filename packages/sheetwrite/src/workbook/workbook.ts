@@ -13,6 +13,9 @@ const MOVES_CELLS: Readonly<Record<Edit["action"], boolean>> = {
   sortRows: true,
 };
 
+/** As many as Rust keeps. */
+const UNDO_STEPS_MAX = 200;
+
 export interface PlannedEdit {
   readonly edits: readonly Edit[];
   readonly options: EditOptions;
@@ -103,6 +106,7 @@ export class Workbook {
         const hasOwnStep = options.completes === undefined && options.permissions === undefined;
         if (hasOwnStep) this.#undoable.push(movesCells);
         else this.#undoable = [];
+        if (this.#undoable.length > UNDO_STEPS_MAX) this.#undoable.shift();
         this.#redoable = [];
       }
       this.#announce(result, movesCells);

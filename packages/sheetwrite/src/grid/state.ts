@@ -37,8 +37,6 @@ export interface Notice {
 /** Where somebody is, and what he types there. */
 export interface Typing {
   readonly selection: Selection;
-  /** The workbook's revision when these cells were chosen. What is done to them goes by it. */
-  readonly selectedAt: number;
   readonly draft: Draft | null;
 }
 

@@ -111,6 +111,7 @@ export class Grid implements FramePart {
     const typing = typingIn(this.state);
     this.#reveal(typing);
     this.#painter.read(this.#shown, this.state);
+    this.#shown.shownAt = this.workbook.revision;
     this.#lastSelection = typing.selection;
     this.#lastDraftId = typing.draft?.id ?? null;
   }
