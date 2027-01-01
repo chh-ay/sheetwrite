@@ -196,8 +196,8 @@ fn whoever_may_write_what_a_lock_reads_can_open_it() {
     assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Changed);
 }
 
-/// Rows 3 to 5 are closed while the first rows of the sheet are 12. The place further down goes
-/// first, and alone it may open them: then the other one would find them open.
+/// Row 4 is closed while the first rows of the sheet are 12. The place further down goes first,
+/// and alone it may open the row: then the other one would find it open.
 #[test]
 fn an_edit_in_several_places_is_asked_as_a_whole() {
     let table = r#"[{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A7:B9","columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}}]"#;
@@ -207,7 +207,7 @@ fn an_edit_in_several_places_is_asked_as_a_whole() {
         (r#"{"action":"insertCells","target":"Data!2:2,8:8"}"#, false),
         (r#"{"action":"deleteCells","target":"Data!1:1"}"#, false),
         (r#"{"action":"deleteCells","target":"Data!1:1,7:7"}"#, false),
-        // A closed row itself.
+        // The closed row itself.
         (r#"{"action":"deleteCells","target":"Data!4:4,7:7"}"#, false),
         // The table keeps its last row, so row 8 is only cleared.
         (r#"{"action":"deleteCells","target":"Data!1:1,8:9"}"#, true),
@@ -226,14 +226,14 @@ fn an_edit_in_several_places_is_asked_as_a_whole() {
         }
         protect(
             &mut workbook,
-            r#"{"id":"r1","areas":["A3:D5"],"lockedWhen":"=Status!$B$1"}"#,
+            r#"{"id":"r1","areas":["A4:D4"],"lockedWhen":"=Status!$B$1"}"#,
         );
 
         let list = edits_from_json(&format!("[{edit}]")).unwrap();
         let refused = workbook.edit(list, &EditOptions::default());
         assert_eq!(codes(&refused), [ProblemCode::Locked], "{edit}");
         assert_eq!(refused.status, EditStatus::Refused, "{edit}");
-        let still = status_of(&mut workbook, &WRITE_ROW_1.replace("A1", "A3"));
+        let still = status_of(&mut workbook, &WRITE_ROW_1.replace("A1", "A4"));
         assert_eq!(still, EditStatus::Refused, "{edit}");
     }
 }

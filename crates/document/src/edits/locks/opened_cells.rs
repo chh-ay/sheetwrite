@@ -12,7 +12,7 @@ use crate::change::{on_sheet, Change, ChangeRefusal, MoveChange};
 use crate::edits::apply::Permissions;
 use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::locks::closed_cells::{
-    closed_cells, closed_ranges, lock_references, reads_other_lines, Asked,
+    closed_cells, closed_ranges, lock_of_each_cell, Asked, LockOfEachCell,
 };
 use crate::edits::problems::{change_problem, opened_cells_problem};
 use crate::edits::workbook::{EditableWorkbook, EditedSheet, ProtectedWorkbook, UndoableWorkbook};
@@ -302,19 +302,17 @@ fn read_along(
     moves: &[&MoveChange],
     workbook: &dyn ProtectedWorkbook,
 ) -> Option<Vec<SheetArea>> {
-    let Some(lock) = &range.locked_when else {
+    let Ok(LockOfEachCell { references, .. }) = lock_of_each_cell(workbook, range) else {
+        // The whole range is closed, before and after.
         return Some(Vec::new());
     };
-    if !workbook.names_all_it_reads(lock) {
-        return None;
-    }
 
     let own = range.areas.as_slice();
     let mut read = Vec::new();
-    for reference in lock_references(workbook, range, lock) {
+    for reference in references {
         let is_elsewhere = reference.sheet_id.as_ref().is_some_and(|id| id != sheet_id);
         let is_beside = reference.rows.map(EndFromCell::distance) == [Some(0); 2];
-        if is_elsewhere || !is_beside || reads_other_lines(&reference) {
+        if is_elsewhere || !is_beside {
             return None;
         }
         for area in own {
