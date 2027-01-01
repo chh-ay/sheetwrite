@@ -59,7 +59,8 @@ fn put(workbook: &mut Workbook, change: &str) {
 /// Each new column gets a number that no other one had, so a second try has another one.
 fn without_column_numbers(objects: &str) -> String {
     let mut out = objects.to_owned();
-    for (start, instead) in [(r#","lastRemovedNumber":"#, ""), (r#""column-"#, r#""column"#)] {
+    // The text is inside another JSON text, so its quotes have a backslash.
+    for (start, instead) in [(r#",\"lastRemovedNumber\":"#, ""), (r#"\"column-"#, r#"\"column"#)] {
         let mut pieces = out.split(start);
         let mut clean = pieces.next().unwrap().to_owned();
         for piece in pieces {
