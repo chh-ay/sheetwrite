@@ -73,7 +73,7 @@ impl LocksOfEdit {
         self.make(changes, workbook)?;
         if let Some(kept) = self.0 {
             let closed = kept.closed_since(workbook, &asked)?;
-            workbook.note_closed_by_locks(&closed);
+            workbook.note_closed_by_own_move(&closed);
         }
         Ok(())
     }
@@ -114,7 +114,7 @@ pub(in crate::edits) struct LocksOfUndo {
 impl LocksOfUndo {
     /// To be called for each part, before it is made.
     pub(in crate::edits) fn reach(&mut self, already: &AlreadyClosed) {
-        let closed = already.by_locks();
+        let closed = already.closed_by_own_move();
         if let Some(kept) = &mut self.kept {
             kept.forget(&closed);
         }
@@ -161,7 +161,7 @@ impl LocksOfUndo {
         let kept = self.kept.take()?;
         match kept.closed_since(workbook, &Asked::for_edit(given)) {
             Ok(closed) => {
-                workbook.note_closed_by_locks(&closed);
+                workbook.note_closed_by_own_move(&closed);
                 None
             }
             Err(problem) => Some(*problem),
@@ -177,6 +177,8 @@ struct ClosedCellsKept {
     in_ranges: Vec<SheetArea>,
     /// Locked by a protected sheet. They stay locked wherever they go.
     on_sheets: Vec<SheetArea>,
+    /// Whether a closed cell has another place. If none has, the moves changed only cells that
+    /// this person may write, and whoever may write what a lock reads may open it.
     has_moved: bool,
 }
 
@@ -218,9 +220,8 @@ impl ClosedCellsKept {
         }
     }
 
-    /// The cells that closed meanwhile, or the problem when one has opened. When no closed cell
-    /// has moved, all that the moves changed is open to whoever made them, and that person may
-    /// also open what a lock reads there. Everything is calculated again by now.
+    /// The cells that closed meanwhile, or the problem when one has opened. Everything is
+    /// calculated again by now.
     fn closed_since(
         &self,
         workbook: &dyn ProtectedWorkbook,

@@ -409,8 +409,9 @@ pub trait EditableWorkbook: EditedWorkbook {
     /// Why none of these was made. Those of earlier calls stay.
     fn make(&mut self, changes: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal>;
 
-    /// Keeps for the undo which cells the changes so far have closed through locks.
-    fn note_closed_by_locks(&mut self, cells: &[SheetArea]);
+    /// Keeps for the undo which cells the changes so far have closed, because they moved what
+    /// a lock reads.
+    fn note_closed_by_own_move(&mut self, cells: &[SheetArea]);
 
     /// Keeps all changes with one new revision, which it returns, and as one entry
     /// of the undo list if they go there.

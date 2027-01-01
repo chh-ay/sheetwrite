@@ -447,9 +447,9 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 }
 
 impl EditableWorkbook for OpenWorkbook<'_> {
-    fn note_closed_by_locks(&mut self, cells: &[SheetArea]) {
+    fn note_closed_by_own_move(&mut self, cells: &[SheetArea]) {
         if let Some(newest) = self.steps.get_mut().newest_undo() {
-            newest.already_closed.add_closed_by_locks(cells);
+            newest.already_closed.add_closed_by_own_move(cells);
         }
     }
 
