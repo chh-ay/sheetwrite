@@ -144,27 +144,22 @@ impl CellStore {
 
         let mut sum = MixedFold::new(Func::Sum)?;
         for argument in arguments {
-            // The walk above let only a call pass that is no array, and this one stays none.
-            if matches!(argument, Ast::Func(.., shape) if shape.get() == Shape::Scalar) {
-                if let Err(error) =
-                    self.sum_argument(argument, &mut sum, EvalAt::new(sheet, depth), pass)
-                {
-                    return Some(Value::Error(error));
-                }
-                continue;
-            }
-
-            let result = match sum_scalar_or_range(argument, names, || pass.shapes(names))? {
-                SumArg::Range(range) => self
-                    .fold_range(range, &mut sum.fold, pass, depth)
-                    .map(|_| ()),
-                SumArg::Scalar { reference: true } => sum.push(
-                    &self.eval_ast(argument, sheet, pass, depth),
+            let at = EvalAt::new(sheet, depth);
+            let result = match argument {
+                Ast::Cell(..) | Ast::AbsCell(..) => sum.push(
+                    &self.eval_operand(argument, sheet, pass, depth),
                     ValueSource::Cell,
                 ),
-                SumArg::Scalar { reference: false } => {
-                    self.sum_argument(argument, &mut sum, EvalAt::new(sheet, depth), pass)
+                // The walk above let only a call pass that is no array, and this one stays none.
+                Ast::Func(.., shape) if shape.get() == Shape::Scalar => {
+                    self.sum_argument(argument, &mut sum, at, pass)
                 }
+                _ => match sum_scalar_or_range(argument, names, || pass.shapes(names))? {
+                    SumArg::Range(range) => self
+                        .fold_range(range, &mut sum.fold, pass, depth)
+                        .map(|_| ()),
+                    SumArg::Scalar => self.sum_argument(argument, &mut sum, at, pass),
+                },
             };
             if let Err(error) = result {
                 return Some(Value::Error(error));
@@ -560,11 +555,7 @@ fn fold_paged_number_column(
 )]
 enum SumArg {
     Range(CellRange),
-    /// A value; `reference` marks a one-cell reference, whose text and
-    /// logical values are skipped as a range's are.
-    Scalar {
-        reference: bool,
-    },
+    Scalar,
 }
 
 /// The accumulator's reading of `arg`, its defined names read through
@@ -584,11 +575,9 @@ fn sum_scalar_or_range<'s>(
         Ast::DefinedName(used, _) => match names.range_family(*used) {
             Some(range) => Some(SumArg::Range(range)),
             None if produces_array_with(argument, &shapes) || has_areas(argument, names) => None,
-            None => Some(SumArg::Scalar { reference: false }),
+            None => Some(SumArg::Scalar),
         },
-        Ast::Cell(..) | Ast::AbsCell(..) => Some(SumArg::Scalar {
-            reference: treats_cell_as_reference(Func::Sum),
-        }),
+        Ast::Cell(..) | Ast::AbsCell(..) => Some(SumArg::Scalar),
         Ast::Missing | Ast::Func(Func::Union | Func::Intersect, ..) | Ast::SheetSpan(_) => None,
         _ if produces_array_with(argument, &shapes) => None,
         Ast::Num(_)
@@ -609,10 +598,10 @@ fn sum_scalar_or_range<'s>(
         | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
-        | Ast::Array { .. } => Some(SumArg::Scalar { reference: false }),
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
-            Some(SumArg::Scalar { reference: false })
-        }
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::Lambda(_)
+        | Ast::RegexPattern(_) => Some(SumArg::Scalar),
     }
 }
 
