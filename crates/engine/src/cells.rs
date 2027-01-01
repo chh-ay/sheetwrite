@@ -685,6 +685,7 @@ impl CellStorage {
         }
     }
 
+    #[inline]
     fn write_calculated(&mut self, index: usize, kind: u8, payload: u64) -> bool {
         self.changed();
         let column_room = self.column_room;

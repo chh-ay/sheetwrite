@@ -19,7 +19,7 @@ use super::{EvalPass, Unfinished, UnfinishedFormulas};
 use crate::eval::iteration::IterationLimits;
 use crate::eval::recompute::{OpenLoop, SpilledValues};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
-use crate::sorting::sort_cells_row_major;
+use crate::sorting::{sort_by_key96, sort_cells_row_major};
 use crate::store::circular::SpillLoop;
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, EvalResult};
@@ -438,7 +438,10 @@ impl CellStore {
 
         // From the last one that waits on, so that none has to move up.
         let mut members = sweep.members.clone();
-        members.sort_unstable_by_key(|&id| std::cmp::Reverse(results.pulled_place(id)));
+        sort_by_key96(&mut members, |&id| {
+            let place = results.pulled_place(id);
+            u128::from(place.map_or(u32::MAX, |place| u32::MAX - place))
+        });
         for id in members {
             if let Some(value) = results.take_pulled(id) {
                 self.settle_result(id, value, results);

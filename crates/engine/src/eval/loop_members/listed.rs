@@ -14,6 +14,7 @@ use crate::eval::recompute::spill_cells;
 use crate::eval::unfinished::LoopStart;
 use crate::eval::EvalPass;
 use crate::formula_slots::{FormulaId, FormulaMap, FormulaResults, FormulaWork};
+use crate::sorting::{key96, sort_by_key96};
 use crate::store::edits::rule_formulas::names_all;
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, CellRange};
@@ -46,7 +47,9 @@ impl AreaTree {
             }
         });
         let mut leaves: Vec<(SortedCell, usize)> = sorted.zip(0..).collect();
-        leaves.sort_unstable();
+        sort_by_key96(&mut leaves, |&([sheet, line, place], _)| {
+            key96(sheet, line, place)
+        });
         let mut places = vec![0; leaves.len()];
         for (place, &(_, node)) in leaves.iter().enumerate() {
             places[node] = place;

@@ -128,13 +128,17 @@ impl EvalPass<'_> {
     #[inline]
     pub(super) fn spilled_value(&self, filled: Option<(u8, u64)>) -> (u8, u64) {
         let value = match filled {
-            Some((KIND_FORMULA, place)) => {
-                let covered = &self.results.unfinished.covered;
-                covered.get(place as usize).and_then(|&(_, value)| value)
-            }
+            Some((KIND_FORMULA, place)) => self.covered_value(place),
             shown => shown,
         };
         value.unwrap_or((KIND_EMPTY, 0))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn covered_value(&self, place: u64) -> Option<(u8, u64)> {
+        let covered = &self.results.unfinished.covered;
+        covered.get(place as usize).and_then(|&(_, value)| value)
     }
 }
 
