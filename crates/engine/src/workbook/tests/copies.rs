@@ -95,6 +95,40 @@ fn copies_and_fills_are_undone_and_redone_with_their_formats() {
 }
 
 #[test]
+fn a_repeated_format_ends_where_the_target_does() {
+    // Three rows are repeated over eight, so the last time only two of them fit.
+    for (source, first, target, others) in
+        [("A1:A3", 0, "A4:A11", 3..11), ("A10:A12", 9, "A2:A9", 1..9)]
+    {
+        let mut workbook = filled();
+        let [bold, italic] = [first + 1, first + 2].map(|row| format!("Data!A{row}"));
+        set_style(&mut workbook, "Data!A1:A12", r#"{"font":{"size":14}}"#);
+        set_style(&mut workbook, &bold, r#"{"font":{"bold":true,"size":9}}"#);
+        set_style(
+            &mut workbook,
+            &italic,
+            r#"{"font":{"italic":true,"size":8}}"#,
+        );
+        let style = |book: &Workbook, row| book.store().get_cell(0, row, 0).style();
+        let of_source = [first, first + 1, first + 2].map(|row| style(&workbook, row));
+
+        make(
+            &mut workbook,
+            &format!(
+                r#"{{"action":"fillCells","source":"Data!{source}","target":"Data!{target}"}}"#
+            ),
+        );
+        for row in others {
+            assert_eq!(
+                style(&workbook, row),
+                of_source[row % 3],
+                "{target}, row {row}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_fill_is_undone_around_what_somebody_else_wrote() {
     let mut workbook = filled();
     let before = cells(&workbook);
