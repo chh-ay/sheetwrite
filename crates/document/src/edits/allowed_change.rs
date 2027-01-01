@@ -135,16 +135,22 @@ impl EditedObject {
 
     /// The cells that it is on before or after the edit.
     fn areas(&self) -> Vec<Area> {
-        let (mut areas, mut after) = (Vec::new(), Vec::new());
+        let mut areas = Vec::new();
         if let Some(object) = self.before() {
             for_each_area(object, &mut |area| areas.push(area));
         }
-        if let Some(object) = self.after() {
-            for_each_area(object, &mut |area| after.push(area));
-        }
 
+        let mut after = self.areas_after();
         after.retain(|area| !areas.contains(area));
         areas.append(&mut after);
+        areas
+    }
+
+    fn areas_after(&self) -> Vec<Area> {
+        let mut areas = Vec::new();
+        if let Some(object) = self.after() {
+            for_each_area(object, &mut |area| areas.push(area));
+        }
         areas
     }
 
@@ -216,7 +222,7 @@ impl EditedObject {
 
 pub(super) struct AllowedObject {
     pub(super) change: AllowedChange,
-    /// The cells of the object whose content may change.
+    /// The cells that the object is on after the edit, if their content may change.
     pub(super) open: Vec<OpenCells>,
 }
 
@@ -327,7 +333,7 @@ impl AllowedChange {
                 Some(own),
             ) => {
                 let cells = |area| Target { sheet: own, area }.sheet_area(area);
-                let areas = object.areas().into_iter();
+                let areas = object.areas_after().into_iter();
                 areas.map(|area| OpenCells(cells(area))).collect()
             }
             _ => Vec::new(),

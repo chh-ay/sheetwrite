@@ -99,7 +99,7 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// Returns the cells of the object whose locks were asked, none when they refuse it.
+    /// Returns the cells that the object is on afterwards, none when their locks refuse it.
     pub(super) fn keep_object(
         &mut self,
         place: &ObjectPlace,
