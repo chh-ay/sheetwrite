@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::record::{write_string, Input, Record};
 use crate::text_rules::is_within;
+use crate::version::Opening;
 
 /// Of an id that is made here.
 const ID_UNITS_MAX: usize = 255;
@@ -102,12 +103,10 @@ pub struct NewIds {
 }
 
 impl NewIds {
-    /// `random` is another number each time that a workbook is opened, also when it is opened
-    /// from the same bytes again. So it can't come from them.
     #[must_use]
-    pub fn new(random: u64) -> Self {
+    pub fn new(opening: Opening) -> Self {
         Self {
-            start: format!("n{random:016x}"),
+            start: format!("n{opening}"),
             given_count: Cell::new(0),
         }
     }

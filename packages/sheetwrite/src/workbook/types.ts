@@ -4,8 +4,8 @@ export interface EditOptions {
   readonly onRefusedCell?: OnRefusedCell;
   readonly permissions?: readonly string[];
   readonly ignoreValidation?: boolean;
-  readonly expectedLocalRevision?: number;
-  readonly completes?: number;
+  readonly expectedVersion?: string;
+  readonly completes?: string;
 }
 
 export type OnRefusedCell = "rejectBatch" | "skip";
@@ -13,7 +13,7 @@ export type OnRefusedCell = "rejectBatch" | "skip";
 export interface UndoOptions {
   readonly onRefusedCell?: OnRefusedCell;
   readonly permissions?: readonly string[];
-  readonly expectedLocalRevision?: number;
+  readonly expectedVersion?: string;
 }
 
 export interface Style {
@@ -197,7 +197,7 @@ export interface CellProtection {
 
 export interface EditResult {
   readonly status: EditStatus;
-  readonly localRevision: number;
+  readonly version: string;
   readonly writtenCells: readonly string[];
   readonly movedCells: readonly NewPlace[];
   readonly problems: readonly Problem[];

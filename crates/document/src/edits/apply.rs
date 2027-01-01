@@ -6,6 +6,7 @@ use crate::edits::workbook::{EditableWorkbook, EditedWorkbook, UndoList};
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{checked_list, choice, options};
 use crate::short_text::KeptText;
+use crate::version::Version;
 
 choice! {
     /// What to do about a cell that a permission or a validation rule refuses.
@@ -32,13 +33,13 @@ options! {
         /// Writes values without asking the validation rules, as Excel does when
         /// it pastes and fills. Protected cells stay closed.
         ignores_validation: bool = "ignoreValidation",
-        /// Refuses the list when the workbook has changed since this revision.
+        /// Refuses the list when the workbook has changed since this version.
         /// Without it, the list is planned on the workbook as it is now.
-        expected_local_revision: Option<u32> = "expectedLocalRevision",
-        /// The `localRevision` of an edit that changed something and needs this one, too:
+        expected_version: Option<Version> = "expectedVersion",
+        /// The `version` of an edit that changed something and needs this one, too:
         /// the page can measure the column widths of a pivot only once it's drawn. Both are
         /// one step for the user.
-        completes: Option<u32> = "completes",
+        completes: Option<Version> = "completes",
     }
 }
 
@@ -48,7 +49,7 @@ impl Default for EditOptions {
             on_refused_cell: OnRefusedCell::RejectBatch,
             permissions: Permissions::default(),
             ignores_validation: false,
-            expected_local_revision: None,
+            expected_version: None,
             completes: None,
         }
     }
@@ -70,7 +71,7 @@ pub fn check_edits(
     mut workbook: impl EditableWorkbook,
     options: &EditOptions,
 ) -> EditResult {
-    let local_revision = workbook.local_revision();
+    let version = workbook.version();
     let mut list = plan_edits(edits, &mut workbook, options);
     let left = list.take_changes();
     if !list.is_refused {
@@ -93,7 +94,7 @@ pub fn check_edits(
     }
 
     workbook.take_back();
-    EditResult::new(list, local_revision)
+    EditResult::new(list, version)
 }
 
 /// Makes all the edits, or none of them when one is refused.
@@ -102,7 +103,7 @@ pub fn apply_edits(
     mut workbook: impl EditableWorkbook,
     options: &EditOptions,
 ) -> EditResult {
-    let revision_before = workbook.local_revision();
+    let version_before = workbook.version();
     let mut list = plan_edits(edits, &mut workbook, options);
     let left = list.take_changes();
     if !list.is_refused {
@@ -130,7 +131,7 @@ pub fn apply_edits(
 
     match finished {
         Some(edit) => EditResult::finished(list, edit),
-        None => EditResult::new(list, revision_before),
+        None => EditResult::new(list, version_before),
     }
 }
 
@@ -143,7 +144,7 @@ fn plan_edits(
     options: &EditOptions,
 ) -> PlannedList {
     let mut list = PlannedList::default();
-    if let Some(problem) = changed_since(options.expected_local_revision, workbook) {
+    if let Some(problem) = changed_since(options.expected_version, workbook) {
         list.refuse(problem);
         return list;
     }
@@ -167,12 +168,12 @@ fn plan_edits(
 }
 
 pub(super) fn changed_since(
-    expected: Option<u32>,
+    expected: Option<Version>,
     workbook: &impl EditedWorkbook,
 ) -> Option<Problem> {
-    let current = workbook.local_revision();
-    let earlier = expected.filter(|revision| *revision != current)?;
+    let current = workbook.version();
+    let earlier = expected.filter(|version| *version != current)?;
 
-    let message = format!("The workbook is at revision {current}, not {earlier}.");
+    let message = format!("The workbook is at version {current}, not {earlier}.");
     Some(Problem::new(ProblemCode::WorkbookChanged, message))
 }
