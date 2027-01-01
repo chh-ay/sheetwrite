@@ -163,7 +163,7 @@ fn changed_columns(old: &Table, new: &Table) -> Vec<(HeaderText, Option<HeaderTe
     // can have the same name, and then a text reads the right one.
     let is_replaced = |name: &HeaderText| {
         let mut arrived = new_names.iter().filter(|(id, _)| !old_ids.contains(*id));
-        arrived.any(|(_, arrived)| same_name(arrived.as_str(), name.as_str()))
+        arrived.any(|(_, other)| same_name(other.as_str(), name.as_str()))
     };
 
     let columns = old_columns.iter();

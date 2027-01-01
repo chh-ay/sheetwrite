@@ -267,10 +267,8 @@ impl ChangesInSteps<'_> {
                 let made = self.store.make_move_of(own, made_by)?;
                 self.store.mark_sheets_saved(&saved);
                 back.moved = Some(made.back);
-                for left in back.moved.iter().flat_map(|own| &own.after) {
-                    let InPlaceChange::FollowedObjects(objects) = left else {
-                        continue;
-                    };
+                let left_to_do = back.moved.iter().flat_map(|own| &own.after);
+                for objects in left_to_do.filter_map(InPlaceChange::as_objects) {
                     let lost = self.store.write_lost_references(&objects.objects);
                     let undo = lost.map_err(ChangeRefusal::Document)?;
                     let step = undo.map(InPlaceChange::FollowedObjects);

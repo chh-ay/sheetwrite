@@ -66,7 +66,8 @@ impl InPlaceChange {
         }
     }
 
-    pub(crate) const fn as_objects(&self) -> Option<&DocumentChanges> {
+    #[must_use]
+    pub const fn as_objects(&self) -> Option<&DocumentChanges> {
         match self {
             Self::Cells(_) => None,
             Self::Objects(changes) | Self::FollowedObjects(changes) => Some(changes),
