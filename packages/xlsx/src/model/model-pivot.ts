@@ -15,7 +15,7 @@
 import type { PivotDefinition } from "@sheetwrite/core";
 
 import { escapeXml, encodeXstring } from "../xml.js";
-import type { ModelColumnType, ModelNames } from "./item-data.js";
+import type { ModelColumnType, ModelNames } from "./model-names.js";
 
 const MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const RELATIONSHIPS_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

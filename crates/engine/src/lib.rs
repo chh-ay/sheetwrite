@@ -104,7 +104,8 @@ mod transfer_tests;
 use sheetwrite_base::number_conversion as convert;
 
 pub use clock::{ChosenClock, Clock, ClockConflict};
-pub use dax::{check_dax_syntax, rename_dax_reference};
+pub use data_model::KeyProblem;
+pub use dax::{check_dax_syntax, rename_dax_reference, DaxFault};
 pub use eval::custom::{CustomArgument, CustomCallOrigin, CustomFunction, CustomImplementation};
 pub use eval::needed_code::request_code_of;
 pub use eval::SpillHolderChange;
@@ -132,6 +133,8 @@ pub use store::objects::object_changes_after_edit;
 pub use store::pivots::{PivotFields, PivotOutput};
 pub use store::planned_unsaved_cells::PlannedRoom;
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
+pub use store::relationships::{relationship_answer, RelationshipError};
+pub use store::stored_tables::{StoredColumn, StoredTable};
 pub use store::view::{View, ViewMemory, ViewedCell, ViewedMerge, ViewedPart, ViewedValue};
 pub use store::{CellOut, CellSnapshot, CellStore};
 pub use transfer::TransferSource;

@@ -99,6 +99,12 @@ choice! {
         UnknownTotal = "unknown-total",
         NameNotLoaded = "name-not-loaded",
         TableNotLoaded = "table-not-loaded",
+        /// A relationship, a measure or another object of Excel's data model.
+        ModelObjectNotLoaded = "model-object-not-loaded",
+        /// Excel can't hold the data model as it is, so a file has only this program's own copy.
+        ModelNotWritten = "model-not-written",
+        /// The data model in a file is written anew and doesn't have something that the old one had.
+        ModelPartLost = "model-part-lost",
         /// Another workbook with the same file name as one before it.
         LinkedWorkbookNotLoaded = "linked-workbook-not-loaded",
         /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
@@ -151,6 +157,10 @@ pub enum AffectedFormulas {
 }
 
 impl ProblemCode {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table with a severity for each code"
+    )]
     #[must_use]
     pub const fn severity(self) -> ProblemSeverity {
         match self {
@@ -211,6 +221,9 @@ impl ProblemCode {
             | Self::UnknownTotal
             | Self::NameNotLoaded
             | Self::TableNotLoaded
+            | Self::ModelObjectNotLoaded
+            | Self::ModelNotWritten
+            | Self::ModelPartLost
             | Self::LinkedWorkbookNotLoaded
             | Self::LinkedValuesNotLoaded
             | Self::SpillNeedsRoom
@@ -262,6 +275,7 @@ impl ProblemCode {
         })
     }
 
+    #[expect(clippy::too_many_lines, reason = "one table with a hint for each code")]
     #[must_use]
     pub const fn hint(self) -> &'static str {
         match self {
@@ -327,6 +341,9 @@ impl ProblemCode {
             Self::UnknownTotal => "Choose the total again.",
             Self::NameNotLoaded => "Check what the name refers to in Excel.",
             Self::TableNotLoaded => "Make the table again from its cells.",
+            Self::ModelObjectNotLoaded => "Make it again in the data model.",
+            Self::ModelNotWritten => "Change it in the data model, and save again.",
+            Self::ModelPartLost => "Keep a copy of the old file, or make it again in Excel.",
             Self::LinkedWorkbookNotLoaded => "Rename one of the files, and link it again in Excel.",
             Self::LinkedValuesNotLoaded => "Copy the values you need into this workbook.",
             Self::SpillNeedsRoom => "Make the formula return fewer rows or columns.",

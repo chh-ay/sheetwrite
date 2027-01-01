@@ -6,12 +6,14 @@
 mod active_filter;
 mod address;
 mod columns;
+mod data_model;
 mod date_system;
 mod date_text;
 mod defined_names;
 mod distinct_texts;
 mod error;
 mod escaped_text;
+mod fields;
 mod file_words;
 mod formats;
 mod input;
@@ -45,10 +47,21 @@ mod xml;
 mod zip;
 
 pub use columns::{ColumnSettings, ColumnWidth};
+pub use data_model::definitions::{
+    ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, LeftOut, LeftOuts,
+    ReadDefinitions, RelationshipDefinition, TableDefinition,
+};
+pub use data_model::model_writer::BuiltModel;
+pub use data_model::new_model::{
+    ColumnPlace, NewModel, PivotMeasure, PlacedTable, RowsOf, Summary, TableQuery,
+};
+pub use data_model::table_sources::TableSource;
+pub use data_model::{ModelReader, TableLayout};
 pub use date_system::DateSystem;
 pub use defined_names::DefinedName;
 pub use error::{
-    ChangeFault, Error, ErrorKind, Excess, PackageFault, Result, SheetFault, XmlFault, ZipFault,
+    ChangeFault, Error, ErrorKind, Excess, ModelFault, PackageFault, Result, SheetFault, XmlFault,
+    ZipFault,
 };
 pub use formats::NewFormats;
 pub use input::Input;

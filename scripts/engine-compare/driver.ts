@@ -1,6 +1,6 @@
 import { installExternalLinks } from "../../packages/core/src/external-link.js";
 import { encodePivotPayload, pivotRewrites, planPivotEdit } from "../../packages/core/src/pivot.js";
-import { modelRecords } from "../../packages/core/src/store/model-records.js";
+import { SlopDataModel } from "../../packages/core/src/store/data-model.slop.js";
 import {
   CELL_STATE_UNLOADED,
   KIND_BOOL,
@@ -1120,10 +1120,52 @@ export class CaseDriver {
     return this.store.setPivots(handle, payload.numbers, payload.strings);
   }
 
+  private readonly slop_data_model = new SlopDataModel();
+
   private send_model(): boolean {
     const model = this.definitions.model;
-    const records = modelRecords(model, []);
-    return this.store.setRelationships(records.strings, records.inactive);
+    // An engine before 0.9.0 takes five strings for each relationship, measure and column.
+    if ("setRelationships" in this.store) {
+      const engine = this.store as {
+        setRelationships(strings: string[], inactive: Uint32Array): boolean;
+      };
+      const relationships = model?.relationships ?? [];
+      const inactive = relationships.flatMap((one, at) => (one.active === false ? [at] : []));
+      return engine.setRelationships(
+        [
+          ...relationships.flatMap(({ id, from, to }) => [
+            id,
+            from.table,
+            from.column,
+            to.table,
+            to.column,
+          ]),
+          ...(model?.measures ?? []).flatMap((one) => [
+            one.id,
+            one.table,
+            one.formula,
+            "",
+            one.name,
+          ]),
+          ...(model?.calculatedColumns ?? []).flatMap((one) => [
+            one.id,
+            one.table,
+            one.formula,
+            "\0",
+            one.name,
+          ]),
+          ...(model?.dateTables ?? []).flatMap((one) => [
+            one.table,
+            one.table,
+            one.column,
+            "\u0001",
+            "",
+          ]),
+        ],
+        new Uint32Array(inactive),
+      );
+    }
+    return this.slop_data_model.send(this.store, model, []);
   }
 
   /** The definitions a host sends again after a move: its ranges, which the engine does not move. */

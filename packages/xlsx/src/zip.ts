@@ -1,4 +1,4 @@
-import type { XlsxPart } from "@sheetwrite/core/codec";
+import type { XlsxPart, XlsxWrittenPart } from "@sheetwrite/core/codec";
 import { Inflate, inflateSync } from "fflate";
 
 import {
@@ -123,6 +123,7 @@ export function partBytes(part: ZipPart, context: XlsxCodecContext): Uint8Array 
     if (stored.method === 0) return stored.data;
     return inflateSync(stored.data, { out: new Uint8Array(stored.uncompressedSize) });
   }
+  if ("written" in part) fail(`${part.name} has no bytes here`);
   if (part.data instanceof Uint8Array) return part.data;
   const chunks = [...part.data];
   return concat(
@@ -133,6 +134,7 @@ export function partBytes(part: ZipPart, context: XlsxCodecContext): Uint8Array 
 
 /** The bytes of a part as they go into a file: a kept part stays compressed. */
 export function writtenBytes(part: ZipPart, context: XlsxCodecContext): XlsxPart["data"] {
+  if ("written" in part) return part.written;
   if (!("stored" in part) || part.stored.method === 0) return partBytes(part, context);
   const { data, crc32: checksum, uncompressedSize: size } = part.stored;
   validateStoredEntry(part.stored, context);
@@ -625,7 +627,9 @@ export class ZipReader {
 /** Each part's iterator is fully consumed before advancing to the next part. */
 export type ZipPart =
   | { readonly name: string; readonly data: Uint8Array | Iterable<Uint8Array> }
-  | { readonly name: string; readonly stored: StoredZipEntry };
+  | { readonly name: string; readonly stored: StoredZipEntry }
+  /** A part that the engine writes. */
+  | { readonly name: string; readonly written: XlsxWrittenPart };
 
 export function concat(chunks: readonly Uint8Array[], size: number): Uint8Array {
   const output = new Uint8Array(size);
