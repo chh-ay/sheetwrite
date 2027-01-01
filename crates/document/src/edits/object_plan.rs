@@ -85,7 +85,8 @@ impl Planner<'_> {
         let open = self.keep_object(place, object);
         if is_rule {
             let cells: Vec<_> = open.iter().map(AskedCells::Content).collect();
-            self.take_cells(&cells, ObjectType::ValidationRule, |other| other.id() == id)?;
+            let is_other = |other: &DocumentObject, _: &crate::SheetArea| other.id() != id;
+            self.take_cells(&cells, ObjectType::ValidationRule, is_other)?;
         }
 
         Ok(())

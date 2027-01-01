@@ -415,7 +415,7 @@ impl Planner<'_> {
 
         // As in Excel: a link goes with the content, and its look stays.
         let open: Vec<_> = pieces.iter().map(AskedCells::Content).collect();
-        is_all_there &= !self.take_cells(&open, ObjectType::Link, |_| false)?;
+        is_all_there &= !self.take_cells(&open, ObjectType::Link, |_, _| true)?;
 
         // Behind the stored cells there is no content.
         let stored = pieces.into_iter();
@@ -459,7 +459,7 @@ impl Planner<'_> {
         }
 
         let open: Vec<_> = pieces.iter().map(AskedCells::Content).collect();
-        self.take_cells(&open, object_type, |_| false)
+        self.take_cells(&open, object_type, |_, _| true)
     }
 
     /// Returns whether one was on these cells. What closes them is reported with their styles.
@@ -484,7 +484,7 @@ impl Planner<'_> {
         let open: Vec<_> = pieces.iter().map(AskedCells::Format).collect();
         let mut has_taken = false;
         for object_type in [ObjectType::ConditionalFormat, ObjectType::Merge] {
-            has_taken |= self.take_cells(&open, object_type, |_| false)?;
+            has_taken |= self.take_cells(&open, object_type, |_, _| true)?;
         }
         Ok(has_taken)
     }
@@ -520,24 +520,31 @@ impl Planner<'_> {
         let sheet = sheet_of(self.workbook, address)?;
         let written_at = address.areas().first().map(|area| area.first());
         let mut is_all_there = true;
+        let mut is_all_covered = !text.is_empty();
 
         for &named in address.areas() {
             let target = Target {
                 sheet: &sheet,
                 area: self.used_part(&sheet, named, sheet.stored),
             };
-            is_all_there &= self.type_into(&target, text, written_at)?;
+            let shown = self.by_merges(&target, Brought::Typed)?.shown;
+            is_all_covered &= shown.is_empty();
+            is_all_there &= self.type_into(&target, &shown, text, written_at)?;
         }
 
+        if is_all_covered {
+            self.report_all_covered(&sheet, address);
+        }
         self.report_lost_digits(&sheet);
         self.report_unchanged(address, is_all_there);
         Ok(())
     }
 
-    /// As [`Self::write_one`].
+    /// As [`Self::write_one`]. `shown` are the cells of the target that no merge covers.
     fn type_into(
         &mut self,
         target: &Target<'_>,
+        shown: &[Area],
         text: &str,
         written_at: Option<CellPos>,
     ) -> Result<bool, Refusal> {
@@ -558,8 +565,7 @@ impl Planner<'_> {
             let cells = typed.get(typed.partition_point(is_before))?;
             Some(cells.input.borrowed())
         };
-        let shown = self.by_merges(target, Brought::Typed)?.shown;
-        let pieces = self.open_parts(target.sheet, &shown, NewContent::Values(&value_at));
+        let pieces = self.open_parts(target.sheet, shown, NewContent::Values(&value_at));
         let mut is_all_there = is_whole(&pieces, target.area);
         for writable in self.writable(target, pieces)? {
             for cells in self.typed_cells(target, writable.open().area(), text)? {
