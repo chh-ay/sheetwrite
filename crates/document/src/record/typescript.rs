@@ -22,6 +22,11 @@ impl Field {
             type_text: T::typescript(types),
         }
     }
+
+    fn line(&self) -> String {
+        let mark = if self.can_be_left_out { "?" } else { "" };
+        format!("  readonly {}{mark}: {};\n", self.name, self.type_text)
+    }
 }
 
 impl TypeScript {
@@ -32,14 +37,8 @@ impl TypeScript {
         fields: impl FnOnce(&mut Self) -> Vec<Field>,
     ) -> String {
         self.declare(name, |types| {
-            let lines = fields(types).into_iter().map(|field| {
-                let mark = if field.can_be_left_out { "?" } else { "" };
-                format!("  readonly {}{mark}: {};\n", field.name, field.type_text)
-            });
-            format!(
-                "export interface {name} {{\n{}}}\n",
-                lines.collect::<String>()
-            )
+            let lines: String = fields(types).iter().map(Field::line).collect();
+            format!("export interface {name} {{\n{lines}}}\n")
         })
     }
 
