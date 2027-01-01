@@ -1,3 +1,4 @@
+use std::collections::TryReserveError;
 use std::fmt;
 
 use sheetwrite_document::{BlockError, Problem, ProblemCode};
@@ -32,6 +33,8 @@ pub enum ErrorKind {
     Xml(XmlFault),
     Package(PackageFault),
     Sheet(SheetFault),
+    /// Only Excel's data model is damaged; the rest of the workbook can be read.
+    Model(ModelFault),
     /// The file is fine, but the change can't be made in it.
     Change(ChangeFault),
     /// More inflated bytes than [`crate::Limits`] allows.
@@ -92,10 +95,23 @@ pub enum SheetFault {
     FilledTable,
     Name,
     Table,
+    /// The writer lacks a part of the table, which would be lost without a word.
+    UnwrittenTable,
     Link,
     LostCells,
     /// A change needs the cells that aren't written yet to be kept, and there is no room.
     TooLittleMemory,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelFault {
+    Archive,
+    Compression,
+    MissingFile,
+    Layout,
+    Packing,
+    Rows,
+    Dictionary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,7 +155,7 @@ impl Error {
 
     #[cold]
     #[must_use]
-    pub(crate) fn about(mut self, subject: String) -> Self {
+    pub fn about(mut self, subject: String) -> Self {
         self.0.subject.get_or_insert(subject);
         self
     }
@@ -171,6 +187,7 @@ impl ErrorKind {
             Self::Xml(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Package(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Sheet(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
+            Self::Model(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Change(fault) => fault.description(),
             Self::TooLarge(_) => (
                 "The file is too large once it is unpacked",
@@ -285,9 +302,24 @@ impl SheetFault {
             Self::FilledTable => "A formula fills several cells of a table, which Excel refuses",
             Self::Name => "A name has no formula or belongs to a sheet that doesn't exist",
             Self::Table => "A table is incomplete, its columns don't fit, or its name is taken",
+            Self::UnwrittenTable => "A table has something that can't be written yet",
             Self::Link => "A link to another workbook is incomplete",
             Self::TooLittleMemory => "There is too little memory to finish the file, because the workbook changed meanwhile",
             Self::LostCells => "The file would lack cells of a sheet, so it isn't finished",
+        }
+    }
+}
+
+impl ModelFault {
+    const fn description(self) -> &'static str {
+        match self {
+            Self::Archive => "The data model's list of files is damaged",
+            Self::Compression => "A compressed file of the data model is corrupt",
+            Self::MissingFile => "The data model lacks a table, a column or a file",
+            Self::Layout => "The data model describes a column in an impossible way",
+            Self::Packing => "The data model packs a column in an unknown way",
+            Self::Rows => "The packed rows of a column don't fit their description",
+            Self::Dictionary => "The values of a column are damaged or lack one that a row names",
         }
     }
 }
@@ -306,6 +338,7 @@ impl fmt::Display for Error {
             | ErrorKind::Xml(_)
             | ErrorKind::Package(_)
             | ErrorKind::Sheet(_)
+            | ErrorKind::Model(_)
             | ErrorKind::Change(_) => {}
         }
 
@@ -370,6 +403,18 @@ impl From<ChangeFault> for Error {
 impl From<SheetFault> for Error {
     fn from(fault: SheetFault) -> Self {
         ErrorKind::Sheet(fault).into()
+    }
+}
+
+impl From<ModelFault> for Error {
+    fn from(fault: ModelFault) -> Self {
+        ErrorKind::Model(fault).into()
+    }
+}
+
+impl From<TryReserveError> for Error {
+    fn from(_: TryReserveError) -> Self {
+        ErrorKind::Io(std::io::ErrorKind::OutOfMemory).into()
     }
 }
 

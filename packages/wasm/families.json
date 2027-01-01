@@ -76,13 +76,12 @@
       "pivot::",
       "store::pivots::",
       "data_model::",
-      "store::relationships::",
       "store::model_source::",
       "store::stored_tables::"
     ],
     "entries": [
-      "(settle_pivots|pivot_status|pivot_fields|pivot_output|pivot_row_depths|pivot_query|relationship_status|relationship_key_status)_family$",
-      "^cellstore_(setPivots|setRelationships|pivotQuery|setStoredTable|setStoredTextColumn|setStoredNumberColumn|setStoredArithmeticColumn)\\b"
+      "(settle_pivots|pivot_status|pivot_fields|pivot_output|pivot_row_depths|pivot_query|check_relationship)_family$",
+      "^cellstore_(setPivots|pivotQuery)\\b"
     ],
     "requires": ["lambda"],
     "copies": [
@@ -148,5 +147,16 @@
     "paths": ["files::xlsx::", "sheetwrite_xlsx::"],
     "entries": ["^(__wbg_)?xlsx(import|values)_"],
     "requires": ["xlsx"]
+  },
+  "dataModel": {
+    "paths": ["sheetwrite_xlsx::data_model::", "files::xlsx::data_model::"],
+    "entries": [
+      "^(__wbg_)?(excelmodel|excelmodeltables?|storedtableimport|excelmodelrows|newexcelmodel)_",
+      "^<+(sheetwrite_xlsx|files::xlsx)::data_model::.* as core::ops::function::Fn",
+      "^<files::xlsx::data_model::save::PlannedModel>::build::\\{closure#\\d+\\}$",
+      "data_model_save::Rows as sheetwrite_wasm::cell_store::Reader>::before_change",
+      "^core::ptr::drop_glue::<sheetwrite_wasm::data_model_save::Rows>"
+    ],
+    "requires": ["pivot", "lambda", "xlsx"]
   }
 }

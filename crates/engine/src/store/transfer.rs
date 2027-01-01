@@ -338,7 +338,6 @@ impl CellStore {
             conditional_rules: _,
             custom_functions: _,
             pivots: _,
-            relationships: _,
             stored_tables: _,
         } = self;
 

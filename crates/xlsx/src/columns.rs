@@ -19,7 +19,7 @@ pub(crate) const OUTLINE_LEVEL_MAX: u32 = 7;
 pub(crate) const USUAL_WIDTH: f64 = 9.140_625;
 
 /// What a sheet says about its columns. A sheet can have several `<cols>`, and where two of their
-/// entries overlap, the later one counts.
+/// entries overlap, the later one counts, but it unlocks no cells.
 #[derive(Debug, Default)]
 pub(crate) struct Columns(Vec<Entry>);
 
@@ -63,6 +63,10 @@ impl Columns {
         self.0.iter().map(|entry| entry.columns.last()).max()
     }
 
+    pub(crate) fn formats(&self) -> impl Iterator<Item = (Lines, u32)> + '_ {
+        self.0.iter().map(|entry| (entry.columns, entry.style))
+    }
+
     pub(crate) fn style_of(&self, column: u32) -> u32 {
         let mut entries = self.0.iter().rev();
         let holder =
@@ -86,20 +90,34 @@ impl Columns {
 /// For entries that Excel doesn't write: they overlap or aren't in order.
 #[expect(clippy::expect_used, reason = "each column comes once and in order")]
 fn overlapped(entries: &[Entry]) -> LineRuns<ColumnSettings> {
-    let mut settled = vec![None; RUNS_MAX];
+    let mut settled: Vec<Option<ColumnSettings>> = vec![None; RUNS_MAX];
     for Entry {
         columns, settings, ..
     } in entries
     {
-        settled[usize_from_u32(columns.first())..=usize_from_u32(columns.last())]
-            .fill(Some(settings));
+        let places = usize_from_u32(columns.first())..=usize_from_u32(columns.last());
+        for place in &mut settled[places] {
+            let before = place.take();
+            let mut own = settings.clone();
+            if let Some(locked) = before.filter(|before| is_locked(before) && !is_locked(&own)) {
+                own.format = locked.format;
+            }
+            *place = Some(own);
+        }
     }
 
     let each = (0..).zip(settled).filter_map(|(column, own)| {
         let one = Lines::between(Axis::Column, column, column)?;
-        Some((one, own?.clone()))
+        Some((one, own?))
     });
     LineRuns::new(each).expect("each column comes once and in order")
+}
+
+/// Whether cells without a format of their own are locked there. They are, unless a format says
+/// otherwise.
+fn is_locked(settings: &ColumnSettings) -> bool {
+    let format = settings.format.as_ref();
+    format.is_none_or(|own| own.protection.locked != Some(false))
 }
 
 fn parse_entry(

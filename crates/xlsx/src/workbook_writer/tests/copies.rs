@@ -139,7 +139,7 @@ fn is_something(cell: &Cell) -> bool {
 }
 
 /// The tables with new ids, because a new file counts them anew, and without their style, filter
-/// and sort keys, which aren't written.
+/// and sort keys, with which the writer refuses them.
 fn written_part(workbook: &OpenWorkbook<'_>) -> Vec<FileTable> {
     let tables = workbook.tables().iter().map(|own| {
         let columns = (0..).zip(own.table.columns.as_slice());
@@ -261,7 +261,7 @@ fn copy(workbook: &OpenWorkbook<'_>, sheets: &[ReadSheet], formats: NewFormats) 
         formats,
         date_system: workbook.date_system(),
         names: workbook.names().to_vec(),
-        tables: workbook.tables().to_vec(),
+        tables: written_part(workbook),
         linked_workbooks: workbook.linked_workbooks().to_vec(),
         ..NewWorkbook::default()
     };

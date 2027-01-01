@@ -8,6 +8,7 @@ use super::Document;
 use crate::areas::Areas;
 use crate::formula::FormulaReferences;
 use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
@@ -73,6 +74,7 @@ impl Document {
     pub(super) fn join_equal_rules(
         &self,
         changes: &mut ObjectChanges,
+        made_by: MadeBy,
         formulas: &dyn FormulaReferences,
     ) {
         let changed_rules = changes
@@ -84,7 +86,7 @@ impl Document {
         lists.dedup();
 
         for (scope, object_type) in lists {
-            self.join_equal_rules_on(changes, &scope, object_type, formulas);
+            self.join_equal_rules_on(changes, &scope, object_type, made_by, formulas);
         }
     }
 
@@ -93,6 +95,7 @@ impl Document {
         changes: &mut ObjectChanges,
         scope: &ObjectScope,
         object_type: ObjectType,
+        made_by: MadeBy,
         formulas: &dyn FormulaReferences,
     ) {
         let rules: Vec<_> = self
@@ -117,13 +120,25 @@ impl Document {
             .filter_map(|position| rules.get(position))
         {
             match first.filter(|equal| equal.text == rule.text) {
-                Some(equal) => self.join(changes, &equal.key, &rule.key, formulas),
+                Some(equal) if self.may_join(changes, [&equal.key, &rule.key], made_by) => {
+                    self.join(changes, &equal.key, &rule.key, formulas);
+                }
+                Some(_) => {}
                 None => first = Some(rule),
             }
         }
     }
 
-    /// Does nothing when neither rule changed, or when both are on one cell.
+    /// Whoever goes back writes the rules as they were, so none of those may have the cells of
+    /// another one. A piece that splits off on the way was joined by the edit, too.
+    fn may_join(&self, changes: &ObjectChanges, keys: [&ObjectKey; 2], made_by: MadeBy) -> bool {
+        keys.into_iter().any(|key| match made_by {
+            MadeBy::ThisPerson | MadeBy::Peer => changes.get(key).is_some(),
+            MadeBy::Undo | MadeBy::TakingBack => self.objects.object(key).is_none(),
+        })
+    }
+
+    /// Does nothing when both are on one cell.
     fn join(
         &self,
         changes: &mut ObjectChanges,
@@ -131,10 +146,6 @@ impl Document {
         other_key: &ObjectKey,
         formulas: &dyn FormulaReferences,
     ) {
-        if changes.get(key).is_none() && changes.get(other_key).is_none() {
-            return;
-        }
-
         let rules = self
             .object_after(changes, key)
             .zip(self.object_after(changes, other_key));

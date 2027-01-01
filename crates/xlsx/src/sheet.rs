@@ -5,8 +5,10 @@ mod written_cell;
 
 use std::fmt;
 
-use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
-use sheetwrite_document::{BlockSize, Color, FileProblems, Problem, SheetSettings};
+use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_document::{
+    BlockSize, Color, FileProblems, Problem, SheetProtection, SheetSettings,
+};
 
 pub use self::changed_cells::{CellChange, NewContent};
 use self::filled_columns::FilledColumns;
@@ -82,8 +84,6 @@ pub struct SheetReader<'a, I> {
     shared: Shared<'a>,
     phase: Phase,
     next_row: u32,
-    /// The format of the current row, or 0.
-    row_style: u32,
     tiles: Tiles,
     filled: FilledColumns,
     value: String,
@@ -160,7 +160,6 @@ impl<'a, I: Input> SheetReader<'a, I> {
             shared,
             phase: Phase::BeforeCells,
             next_row: 0,
-            row_style: 0,
             tiles: Tiles::default(),
             filled: FilledColumns::default(),
             value: String::new(),
@@ -215,6 +214,12 @@ impl<'a, I: Input> SheetReader<'a, I> {
         self.settings.tab_color
     }
 
+    /// The number of each run's format, in the order of the file. Where two runs of a damaged file
+    /// overlap, both are here.
+    pub fn column_formats(&self) -> impl Iterator<Item = (Lines, u32)> + '_ {
+        self.columns.formats()
+    }
+
     pub fn rows(&self) -> &[RowSettings] {
         &self.rows
     }
@@ -223,6 +228,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
     /// gave `None`. Tables have filters of their own.
     pub const fn filtered_area(&self) -> Option<Area> {
         self.filtered_area
+    }
+
+    /// `None` for a sheet that isn't protected. It is known once [`Self::next_block`] gave `None`.
+    pub const fn protection(&self) -> Option<&SheetProtection> {
+        self.settings.settings.protection.as_ref()
     }
 
     /// The part as the file has it, but without its rows, once [`Self::next_block`] gave `None`.
@@ -255,6 +265,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                         &mut self.problems,
                     )?;
                 }
+                // A damaged file can have elements here that belong after the cells.
                 Token::Start(tag) => {
                     let element = Element::open(tag, &mut self.settings, &mut self.problems);
                     self.finish_element(element)?;
@@ -277,7 +288,6 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     Ok((row, settings))
                 });
                 let (row, settings) = parsed.map_err(|fault| self.xml.locate(fault))?;
-                self.row_style = settings.style.unwrap_or(0);
                 settings.add_to(&mut self.rows);
 
                 self.read_row(row, formulas)
@@ -360,14 +370,20 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
     }
 
+    /// `row` is the one that is read now.
+    fn row_style(&self, row: u32) -> u32 {
+        let last = self.rows.last().filter(|run| run.rows.contains(row));
+        last.and_then(|run| run.style).unwrap_or_default()
+    }
+
     fn set_blank(&mut self, cell: CellTag, is_filled: bool) -> Result<()> {
         if cell.style != 0 {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
         }
 
         // Without it, the format of the row or the column would show here.
-        let column_style = self.columns.style_of(cell.at.col.index());
-        if is_filled || self.row_style != 0 || column_style != 0 {
+        let [row, column] = [cell.at.row.index(), cell.at.col.index()];
+        if is_filled || self.row_style(row) != 0 || self.columns.style_of(column) != 0 {
             return self.tiles.set_plain_blank(cell.at);
         }
         Ok(())

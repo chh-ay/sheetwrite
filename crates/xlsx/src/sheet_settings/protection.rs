@@ -1,16 +1,15 @@
 use sheetwrite_document::{
-    AlgorithmName, Base64Text, FileProblems, LegacyHash, PasswordCheck, PasswordHash, RoundCount,
-    SheetProtection, WorkbookProtection,
+    AlgorithmName, Base64Text, DamagedPassword, FileProblems, LegacyHash, Loss, PasswordCheck,
+    PasswordCheckFault, PasswordHash, ProblemCode, RoundCount, SheetProtection, ShortText,
+    WorkbookProtection,
 };
 
 use super::write::if_on;
 use super::FoundSettings;
-use crate::number::{parse_flag, parse_index};
+use crate::number::{is_flag_off, parse_index};
 use crate::spreadsheet::has_flag;
 use crate::xml::tag::StartTag;
 use crate::xml::writer::{Element, OpenTag};
-
-use crate::problem::UNKNOWN_SETTING;
 
 /// What a protected sheet can allow. A file says for each whether it is refused.
 struct Permission {
@@ -58,6 +57,7 @@ struct PasswordWords {
     hash: &'static str,
     salt: &'static str,
     rounds: &'static str,
+    damaged: Loss<'static>,
 }
 
 const OF_SHEET: PasswordWords = PasswordWords {
@@ -66,6 +66,10 @@ const OF_SHEET: PasswordWords = PasswordWords {
     hash: "hashValue",
     salt: "saltValue",
     rounds: "spinCount",
+    damaged: (
+        ProblemCode::DamagedPassword,
+        "The password of the protection is damaged, so the sheet stays locked.",
+    ),
 };
 
 const OF_WORKBOOK: PasswordWords = PasswordWords {
@@ -74,24 +78,32 @@ const OF_WORKBOOK: PasswordWords = PasswordWords {
     hash: "workbookHashValue",
     salt: "workbookSaltValue",
     rounds: "workbookSpinCount",
+    damaged: (
+        ProblemCode::DamagedPassword,
+        "The password of the workbook is damaged, so its sheets stay as they are.",
+    ),
 };
 
 impl PasswordWords {
-    /// Without one, everybody can take the protection off. One that can't be read must not look
-    /// like none.
+    /// `None` only if the file names no password: then everybody can take the protection off.
     fn read(&self, tag: StartTag<'_>, problems: &mut FileProblems) -> Option<PasswordCheck> {
-        let is_written = [self.hash, self.legacy]
-            .iter()
-            .any(|word| tag.attribute(word.as_bytes()).is_some());
-        let password = self
-            .hash_of(tag)
-            .map(PasswordCheck::Hash)
-            .or_else(|| self.legacy_hash_of(tag).map(PasswordCheck::LegacyHash));
-        if is_written && password.is_none() {
-            problems.report(UNKNOWN_SETTING, None);
-        }
+        let is_written = |word: &str| tag.attribute(word.as_bytes()).is_some();
+        let hash_words = [self.algorithm, self.hash, self.salt, self.rounds];
+        let password = if hash_words.into_iter().any(is_written) {
+            self.hash_of(tag).map(PasswordCheck::Hash)
+        } else if is_written(self.legacy) {
+            self.legacy_hash_of(tag).map(PasswordCheck::LegacyHash)
+        } else {
+            return None;
+        };
 
-        password
+        Some(password.unwrap_or_else(|| {
+            let kept = PasswordCheck::Damaged(self.as_written(tag));
+            if kept.attempt("").err() == Some(PasswordCheckFault::Damaged) {
+                problems.report(self.damaged, None);
+            }
+            kept
+        }))
     }
 
     fn write<'x>(&self, tag: OpenTag<'x>, password: Option<&PasswordCheck>) -> OpenTag<'x> {
@@ -105,25 +117,74 @@ impl PasswordWords {
                 .attribute(self.hash, own.hash.as_str())
                 .attribute(self.salt, own.salt.as_str())
                 .attribute(self.rounds, own.round_count.get()),
+            Some(PasswordCheck::Damaged(own)) => self.write_damaged(tag, own),
         }
     }
 
+    /// As it was. Without any attribute, everybody could take the protection off, so a password of
+    /// which nothing was kept gets an empty one, which is damaged, too.
+    fn write_damaged<'x>(&self, tag: OpenTag<'x>, password: &DamagedPassword) -> OpenTag<'x> {
+        let DamagedPassword {
+            algorithm,
+            salt,
+            hash,
+            round_count,
+            legacy_hash,
+        } = password;
+        let words = [
+            self.algorithm,
+            self.hash,
+            self.salt,
+            self.rounds,
+            self.legacy,
+        ];
+        let kept = [algorithm, hash, salt, round_count, legacy_hash];
+        if kept.iter().all(|text| text.is_none()) {
+            return tag.attribute(self.legacy, "");
+        }
+
+        let written = words.into_iter().zip(kept);
+        written.fold(tag, |tag, (word, text)| {
+            tag.optional_attribute(word, text.as_ref().map(ShortText::as_str))
+        })
+    }
+
     fn hash_of(&self, tag: StartTag<'_>) -> Option<PasswordHash> {
-        let text = |name: &str| Some(tag.attribute(name.as_bytes())?.decode());
+        let text = |name: &str| {
+            let written = tag.attribute(name.as_bytes())?.decode();
+            (!written.is_empty()).then_some(written)
+        };
         Some(PasswordHash {
             algorithm: AlgorithmName::new(&text(self.algorithm)?)?,
             salt: Base64Text::new(&text(self.salt)?)?,
             hash: Base64Text::new(&text(self.hash)?)?,
-            round_count: RoundCount::new(parse_index(
-                tag.attribute(self.rounds.as_bytes())?.bytes(),
-            )?)?,
+            round_count: RoundCount::new(parse_index(text(self.rounds)?.as_bytes())?)?,
         })
     }
 
     fn legacy_hash_of(&self, tag: StartTag<'_>) -> Option<LegacyHash> {
         let digits = tag.attribute(self.legacy.as_bytes())?.decode();
-        LegacyHash::new(u16::from_str_radix(&digits, 16).ok()?)
+        let is_hex = digits.bytes().all(|digit| digit.is_ascii_hexdigit());
+        let hash = is_hex.then(|| u16::from_str_radix(&digits, 16).ok())??;
+        LegacyHash::new(hash)
     }
+
+    fn as_written(&self, tag: StartTag<'_>) -> DamagedPassword {
+        let text = |name: &str| ShortText::new(&tag.attribute(name.as_bytes())?.decode());
+        DamagedPassword {
+            algorithm: text(self.algorithm),
+            salt: text(self.salt),
+            hash: text(self.hash),
+            round_count: text(self.rounds),
+            legacy_hash: text(self.legacy),
+        }
+    }
+}
+
+/// Also on for a word that isn't a flag: a damaged file must not open what it closed.
+fn closes(tag: StartTag<'_>, name: &str) -> bool {
+    let flag = tag.attribute(name.as_bytes());
+    flag.is_some_and(|written| !is_flag_off(written.bytes()))
 }
 
 /// The element can stand there without locking anything.
@@ -131,8 +192,8 @@ pub(crate) fn read_workbook_protection(
     tag: StartTag<'_>,
     problems: &mut FileProblems,
 ) -> Option<WorkbookProtection> {
-    let locks_sheets = has_flag(tag, b"lockStructure");
-    let locks_windows = has_flag(tag, b"lockWindows");
+    let locks_sheets = closes(tag, "lockStructure");
+    let locks_windows = closes(tag, "lockWindows");
     (locks_sheets || locks_windows).then(|| WorkbookProtection {
         password: OF_WORKBOOK.read(tag, problems),
         locks_sheets,
@@ -141,27 +202,55 @@ pub(crate) fn read_workbook_protection(
 }
 
 impl FoundSettings {
-    /// The element can stand there without protecting anything.
-    pub(super) fn read_protection(&mut self, tag: StartTag<'_>, problems: &mut FileProblems) {
-        if !has_flag(tag, b"sheet") {
-            return;
-        }
-
-        let mut protection = SheetProtection {
-            password: OF_SHEET.read(tag, problems),
-            refuses_selecting_locked_cells: has_flag(tag, b"selectLockedCells"),
-            refuses_selecting_unlocked_cells: has_flag(tag, b"selectUnlockedCells"),
-            ..SheetProtection::default()
+    /// A damaged file can have more than one.
+    pub(super) fn add_protection(&mut self, tag: StartTag<'_>, problems: &mut FileProblems) {
+        let held = &mut self.settings.protection;
+        *held = match (held.take(), read_sheet_protection(tag, problems)) {
+            (Some(first), Some(second)) => Some(stricter_protection(first, second)),
+            (first, second) => first.or(second),
         };
-        for permission in &PERMISSIONS {
-            let written = tag.attribute(permission.word.as_bytes());
-            let is_refused = written.map_or(permission.is_refused_unless_said, |flag| {
-                parse_flag(flag.bytes())
-            });
-            *(permission.allowed)(&mut protection) = !is_refused;
-        }
+    }
+}
 
-        self.settings.protection = Some(protection);
+/// `None` if the element stands there without protecting anything.
+fn read_sheet_protection(
+    tag: StartTag<'_>,
+    problems: &mut FileProblems,
+) -> Option<SheetProtection> {
+    if !closes(tag, "sheet") {
+        return None;
+    }
+
+    let mut protection = SheetProtection {
+        password: OF_SHEET.read(tag, problems),
+        refuses_selecting_locked_cells: has_flag(tag, b"selectLockedCells"),
+        refuses_selecting_unlocked_cells: has_flag(tag, b"selectUnlockedCells"),
+        ..SheetProtection::default()
+    };
+    for permission in &PERMISSIONS {
+        let written = tag.attribute(permission.word.as_bytes());
+        let is_refused = written.map_or(permission.is_refused_unless_said, |flag| {
+            !is_flag_off(flag.bytes())
+        });
+        *(permission.allowed)(&mut protection) = !is_refused;
+    }
+
+    Some(protection)
+}
+
+/// What one of them refuses stays refused.
+fn stricter_protection(mut first: SheetProtection, mut second: SheetProtection) -> SheetProtection {
+    for Permission { allowed, .. } in &PERMISSIONS {
+        *allowed(&mut first) &= *allowed(&mut second);
+    }
+
+    SheetProtection {
+        password: first.password.take().or(second.password),
+        refuses_selecting_locked_cells: first.refuses_selecting_locked_cells
+            || second.refuses_selecting_locked_cells,
+        refuses_selecting_unlocked_cells: first.refuses_selecting_unlocked_cells
+            || second.refuses_selecting_unlocked_cells,
+        ..first
     }
 }
 
@@ -196,3 +285,6 @@ pub(crate) fn write_workbook_protection(
         .optional_attribute("lockStructure", if_on(protection.locks_sheets))
         .optional_attribute("lockWindows", if_on(protection.locks_windows));
 }
+
+#[cfg(test)]
+mod tests;

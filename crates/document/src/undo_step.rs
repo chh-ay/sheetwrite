@@ -73,6 +73,8 @@ struct UndoOfEdit {
     others: Marks,
     /// Such as a note that somebody else has put into a row of the edit.
     others_objects: Vec<ObjectKey>,
+    /// Objects in which somebody else has changed something, but not where they are.
+    objects_with_their_fields: Vec<ObjectKey>,
     /// Those of them that the edit had changed as well.
     changed_by_both: Vec<ObjectKey>,
     /// Cells of the edit that don't come back although nobody wrote there: somebody has cut
@@ -129,6 +131,9 @@ pub(crate) struct PartsLeft {
     pub held_by: Vec<SheetArea>,
     /// Those of others. A part that would move one of them can't be made.
     pub others_objects: Vec<ObjectKey>,
+    /// With something that others changed in them. A part may move one of them, but not take
+    /// it away.
+    pub objects_with_their_fields: Vec<ObjectKey>,
     /// Cells that don't come back. Each area once, sheet by sheet.
     pub cells: Vec<SheetArea>,
     /// Objects that don't come back, because others changed them, too.
@@ -302,6 +307,8 @@ impl UndoStep {
                     all.parts.extend(own.parts);
                     all.held_by.extend(own.held_by);
                     all.others_objects.extend(own.others_objects);
+                    all.objects_with_their_fields
+                        .extend(own.objects_with_their_fields);
                     all.cells.extend(own.cells);
                     all.objects.extend(own.objects);
                     all.has_gone |= own.has_gone;
@@ -472,8 +479,13 @@ impl UndoOfEdit {
                 if self.undo.leave_out(key, fields.as_ref()) {
                     self.changed_by_both.push(key.clone());
                 }
-                if *has_new_place && !self.others_objects.contains(key) {
-                    self.others_objects.push(key.clone());
+                let known = if *has_new_place {
+                    &mut self.others_objects
+                } else {
+                    &mut self.objects_with_their_fields
+                };
+                if !known.contains(key) {
+                    known.push(key.clone());
                 }
                 if let ObjectScope::Sheet(sheet_id) = &key.scope {
                     self.note_sheet(sheet_id);
@@ -762,6 +774,7 @@ impl UndoOfEdit {
         let mut theirs = self.others.all();
         let mut left = PartsLeft {
             others_objects: self.others_objects.clone(),
+            objects_with_their_fields: self.objects_with_their_fields.clone(),
             cells: self.left_behind.areas(),
             objects: self.changed_by_both.clone(),
             has_gone: self.has_gone,

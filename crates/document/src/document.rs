@@ -109,9 +109,7 @@ impl DocumentChanges {
     pub(crate) fn changes_what_formulas_read(&self) -> bool {
         let whole = self.objects.iter().map(|(key, _)| key.object_type);
         let in_fields = self.patches.iter().map(|patch| patch.key().object_type);
-        whole
-            .chain(in_fields)
-            .any(|object_type| matches!(object_type, ObjectType::DefinedName | ObjectType::Table))
+        whole.chain(in_fields).any(ObjectType::is_read_by_formulas)
     }
 
     /// Whatever it makes of this object, or only of the `fields` that somebody else has changed.

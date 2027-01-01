@@ -1,11 +1,11 @@
 use std::io::Cursor;
 
 use sheetwrite_document::{
-    from_json, to_json, ColumnSettings, LineRuns, Problem, RowSettings, SheetSettings, Style,
-    WorkbookSettings,
+    from_json, to_json, ColumnSettings, LineRuns, Problem, ProblemCode, RowSettings, SheetSettings,
+    Style, WorkbookSettings,
 };
 
-use crate::workbook_tests::{write_workbook, Spelled};
+use crate::workbook_tests::{write_styled_workbook, write_workbook, Spelled, ONE_SHEET};
 use crate::workbook_writer::tests::{inside, part, plain_sheet, shown, write_sheet};
 use crate::{Limits, NewSheet, NewWorkbook, WorkbookReader};
 
@@ -14,6 +14,7 @@ struct Read {
     of_workbook: WorkbookSettings,
     tab_color: String,
     messages: Vec<String>,
+    codes_of_workbook: Vec<ProblemCode>,
 }
 
 fn read(workbook_elements: &str, before_rows: &str, after_rows: &str) -> Read {
@@ -27,6 +28,7 @@ fn read(workbook_elements: &str, before_rows: &str, after_rows: &str) -> Read {
 fn read_file(file: Vec<u8>) -> Read {
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let of_workbook = workbook.settings();
+    let codes_of_workbook = workbook.problems().map(|problem| problem.code).collect();
 
     let mut reader = workbook.sheet(0).unwrap().unwrap();
     while reader.next_block(&mut Spelled).unwrap().is_some() {}
@@ -35,6 +37,7 @@ fn read_file(file: Vec<u8>) -> Read {
         of_workbook,
         tab_color: to_json(&reader.tab_color()),
         messages: reader.problems().iter().map(message).collect(),
+        codes_of_workbook,
     }
 }
 
@@ -108,11 +111,51 @@ fn a_sheet_that_says_nothing_has_the_default_settings() {
 
 #[test]
 fn reads_the_protection_of_a_workbook() {
-    let read = read(PROTECTION, "", "");
+    let found = read(PROTECTION, "", "");
 
     let expected = r#"{"protection":{"locksSheets":true,"password":{"hash":{"algorithm":"SHA-512",
         "salt":"c2FsdA==","hash":"aGFzaA==","roundCount":100000}}}}"#;
-    assert_eq!(read.of_workbook, from_json(expected).unwrap());
+    assert_eq!(found.of_workbook, from_json(expected).unwrap());
+
+    for damaged in ["yes", "", " true "] {
+        let flag = format!("<workbookProtection lockStructure=\"{damaged}\"/>");
+        let own = read(&flag, "", "").of_workbook;
+        let locked = own
+            .protection
+            .is_some_and(|protection| protection.locks_sheets);
+        assert!(locked, "{damaged}");
+    }
+
+    let password = "<workbookProtection lockStructure=\"1\" workbookPassword=\"none\"/>";
+    let codes = read(password, "", "").codes_of_workbook;
+    assert!(codes.contains(&ProblemCode::DamagedPassword), "{codes:?}");
+}
+
+/// A damaged file can name a column twice.
+#[test]
+fn of_two_formats_for_a_column_the_later_one_counts_but_unlocks_nothing() {
+    let styles = "<cellXfs><xf/><xf><protection locked=\"0\"/></xf>\
+        <xf><alignment horizontal=\"center\"/></xf></cellXfs>";
+    let locks_of = |cols: &str| {
+        let sheet = format!("<cols>{cols}</cols><sheetData/>");
+        let read = read_file(write_styled_workbook(ONE_SHEET, "", styles, &sheet));
+        let column = read.settings.columns.get(1).cloned().unwrap_or_default();
+        let format = column.format.unwrap_or_default();
+        (
+            format.protection.locked,
+            format.alignment.horizontal.is_some(),
+        )
+    };
+    let [plain, open, centered] = [0, 1, 2].map(|style| {
+        format!("<col min=\"2\" max=\"2\" width=\"9\" customWidth=\"1\" style=\"{style}\"/>")
+    });
+
+    assert_eq!(locks_of(&open).0, Some(false));
+    for locked in [&plain, &centered] {
+        assert_ne!(locks_of(&format!("{locked}{open}")).0, Some(false));
+        assert_ne!(locks_of(&format!("{open}{locked}")).0, Some(false));
+    }
+    assert!(locks_of(&format!("{plain}{centered}")).1);
 }
 
 #[test]
@@ -125,7 +168,7 @@ fn names_what_it_cannot_read() {
         ("", "<sheetFormatPr defaultRowHeight=\"15\" zeroHeight=\"1\"/>", "", "The sheet hides all rows that it doesn't name"),
         ("", "", "<pageSetup paperHeight=\"297mm\"/>", "A paper size of the user's own"),
         ("", "", "<pageSetup scale=\"5\"/>", "A setting of the sheet can't be read"),
-        ("", "", "<sheetProtection sheet=\"1\" password=\"none\"/>", "A setting of the sheet can't be read"),
+        ("", "", "<sheetProtection sheet=\"1\" password=\"none\"/>", "The password of the protection is damaged"),
     ] {
         let read = read(names, before, after);
         assert_eq!(read.messages.len(), 1, "{expected}");
@@ -246,6 +289,29 @@ fn what_is_written_is_read_again() {
         assert_eq!(to_json(&read.settings), to_json(&expected));
         assert_eq!(read.of_workbook, of_workbook);
         assert_eq!(read.tab_color, "\"#ff0000\"");
+    }
+}
+
+/// Without an attribute for it, everybody could take the protection off.
+#[test]
+fn a_damaged_password_is_written_as_it_was_and_still_locks() {
+    for damaged in [
+        r#"{"algorithm":"SHA-512","salt":"c2FsdA==","hash":"not base64!","roundCount":"1"}"#,
+        r#"{"legacyHash":"+CBE"}"#,
+        "{}",
+    ] {
+        let protection = format!(r#"{{"protection":{{"password":{{"damaged":{damaged}}}"#);
+        let sheet: SheetSettings = from_json(&format!("{protection}}}}}")).unwrap();
+        let workbook: WorkbookSettings =
+            from_json(&format!(r#"{protection},"locksSheets":true}}}}"#)).unwrap();
+
+        let read = written_and_read(&sheet, &workbook);
+
+        assert_eq!(
+            to_json(&read.settings.protection),
+            to_json(&sheet.protection)
+        );
+        assert_eq!(read.of_workbook, workbook);
     }
 }
 

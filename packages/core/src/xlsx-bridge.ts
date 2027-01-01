@@ -9,6 +9,7 @@ import {
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
+import { MODEL_SAVE_FAMILIES, slopModelTableIds } from "./new-excel-model.js";
 import { withSheetViews } from "./saved-sheet-views.js";
 import {
   admitOpenedSnapshot,
@@ -310,7 +311,7 @@ function store_source(
     ...pivot_content(store, sheets),
   };
   if (!reads_store) return { snapshot, context };
-  return { snapshot, context: { ...context, cells: new XlsxStoreCells(engine) } };
+  return { snapshot, context: { ...context, cells: new XlsxStoreCells(engine, snapshot) } };
 }
 
 /** The source of a snapshot that no live store gave. */
@@ -331,9 +332,10 @@ async function load_dashboard_exports(): Promise<void> {
 
 /** Starts loading what the export of `store` calls and isn't there yet. */
 function missing_modules(store: SheetwriteStore, reads_store: boolean): Promise<void>[] {
-  const { sheets, dataModel: model } = store.getWorkbook();
+  const workbook = store.getWorkbook();
+  const { sheets } = workbook;
   const families: EngineFamily[] = reads_store ? ["xlsxExport", "xlsx"] : [];
-  if ((model?.calculatedColumns?.length ?? 0) > 0) families.push("pivot", "dax");
+  if (slopModelTableIds({ sheets, workbook }).size > 0) families.push(...MODEL_SAVE_FAMILIES);
   const missing = families.filter((family) => !isEngineFamilyLoaded(family));
   const loads = missing.length > 0 ? [loadEngineFamilies(missing)] : [];
   if (has_pivot_content(sheets) && dashboard_exports === undefined) {

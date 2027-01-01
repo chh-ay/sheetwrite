@@ -15,9 +15,9 @@ use crate::escaped_text::decode_escapes;
 use crate::file_words::FileWord;
 use crate::filters::{read_filter, read_sort, FileFilter, SortedColumn};
 use crate::input::Input;
-use crate::number::{parse_flag, parse_index};
+use crate::number::parse_index;
 use crate::problem::{SORT_SETTING, TABLE_SETTING, UNKNOWN_TOTAL};
-use crate::spreadsheet::{is_root, read_text};
+use crate::spreadsheet::{flag_or, has_flag, is_root, read_text};
 use crate::subjects::TABLES;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -106,7 +106,7 @@ impl Parsed {
                     self.filter = Some(read_filter(xml, changes, problems)?);
                 }
                 Token::Start(tag) if tag.local_name() == b"sortState" => {
-                    let is_case_sensitive = flag(tag, b"caseSensitive");
+                    let is_case_sensitive = has_flag(tag, b"caseSensitive");
                     match read_sort(xml, is_case_sensitive, changes)? {
                         Some(keys) => self.sorted = keys,
                         None => problems.report(SORT_SETTING, None),
@@ -142,7 +142,7 @@ impl Parsed {
             area: parse_area(tag.attribute(b"ref")?.bytes())?,
             hides_header: !has_row(b"headerRowCount", true)?,
             has_totals: has_row(b"totalsRowCount", false)?,
-            had_totals: has_row(b"totalsRowShown", true)?,
+            had_totals: flag_or(tag, b"totalsRowShown", true),
             columns: Vec::new(),
             formulas: Vec::new(),
             filter: None,
@@ -252,10 +252,10 @@ fn column(tag: StartTag<'_>, id: &str, problems: &mut FileProblems) -> Option<Ta
 fn style(tag: StartTag<'_>) -> TableStyle {
     TableStyle {
         name: text(tag, b"name").and_then(|name| ShortText::new(&name)),
-        shows_first_column: flag(tag, b"showFirstColumn"),
-        shows_last_column: flag(tag, b"showLastColumn"),
-        shows_row_stripes: flag(tag, b"showRowStripes"),
-        shows_column_stripes: flag(tag, b"showColumnStripes"),
+        shows_first_column: has_flag(tag, b"showFirstColumn"),
+        shows_last_column: has_flag(tag, b"showLastColumn"),
+        shows_row_stripes: has_flag(tag, b"showRowStripes"),
+        shows_column_stripes: has_flag(tag, b"showColumnStripes"),
     }
 }
 
@@ -265,11 +265,6 @@ fn text(tag: StartTag<'_>, name: &[u8]) -> Option<String> {
     Some(decoded)
 }
 
-fn flag(tag: StartTag<'_>, name: &[u8]) -> bool {
-    let written = tag.attribute(name);
-    written.is_some_and(|value| parse_flag(value.bytes()))
-}
-
 impl ColumnFormulas {
     /// Reads the open `<tableColumn>` up to its end tag.
     fn read(xml: &mut XmlReader<impl Input>, problems: &mut FileProblems) -> Result<Self> {
@@ -277,10 +272,10 @@ impl ColumnFormulas {
         loop {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"calculatedColumnFormula" => {
-                    found.calculated = Some(ObjectFormula::read(flag(tag, b"array"), xml)?);
+                    found.calculated = Some(ObjectFormula::read(has_flag(tag, b"array"), xml)?);
                 }
                 Token::Start(tag) if tag.local_name() == b"totalsRowFormula" => {
-                    found.total = Some(ObjectFormula::read(flag(tag, b"array"), xml)?);
+                    found.total = Some(ObjectFormula::read(has_flag(tag, b"array"), xml)?);
                 }
                 Token::Start(_) => {
                     problems.report(TABLE_SETTING, None);

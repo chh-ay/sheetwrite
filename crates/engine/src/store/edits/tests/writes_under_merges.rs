@@ -109,6 +109,41 @@ fn new_content_does_to_merged_cells_what_it_does_in_excel() {
     }
 }
 
+/// The same text beside the merge isn't missed there, and an empty one takes nothing away.
+#[test]
+fn text_for_nothing_but_covered_cells_is_reported() {
+    for (target, text, reported) in [
+        ("Data!B1", "8", Some("Data!B1")),
+        ("Data!B1,C2", "8", Some("Data!B1,C2")),
+        ("Data!B1:C1", "8", None),
+        ("Data!A1:B1", "8", None),
+        ("Data!B1,D5", "8", None),
+        ("Data!B1", "", None),
+    ] {
+        let mut store = store();
+        put(
+            &mut store,
+            &[
+                ("merge", r#"{"id":"m","area":"A1:B1"}"#),
+                ("merge", r#"{"id":"n","area":"B2:C2"}"#),
+            ],
+        );
+        let edit = format!(r#"[{{"action":"enterText","target":"{target}","text":"{text}"}}]"#);
+
+        let (result, _) = apply(&mut store, &edit);
+
+        let under_merge: Vec<_> = codes(&result)
+            .into_iter()
+            .filter(|(code, _)| *code == ProblemCode::UnderMerge)
+            .collect();
+        let expected: Vec<_> = reported
+            .map(|place| (ProblemCode::UnderMerge, place.to_owned()))
+            .into_iter()
+            .collect();
+        assert_eq!(under_merge, expected, "{target} {text:?}");
+    }
+}
+
 /// Nothing is written to a covered cell, so its lock has nothing to say. But a merge only goes
 /// as a whole.
 #[test]

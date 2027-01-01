@@ -17,7 +17,7 @@ pub fn check_dax_syntax(
     #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")]
     text: &str,
 ) -> Option<bool> {
-    sheetwrite_engine::check_dax_syntax(text)
+    sheetwrite_engine::check_dax_syntax(text).map(|checked| checked.is_ok())
 }
 
 /// Renames a table, a column or a measure in a DAX formula, as Excel

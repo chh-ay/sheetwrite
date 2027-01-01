@@ -116,7 +116,7 @@ impl FoundSettings {
                 SettingsContent::Nothing
             }
             b"sheetProtection" => {
-                self.read_protection(tag, problems);
+                self.add_protection(tag, problems);
                 SettingsContent::Nothing
             }
 

@@ -6,8 +6,7 @@ use crate::record::{from_json, to_json, RecordError};
 use crate::ObjectChanges;
 
 const NOTE: &str = r#"{"type":"note","sheetId":"s1","put":{"id":"n","cell":"A1","text":"a"}}"#;
-const MEASURE: &str =
-    r#"{"type":"measure","put":{"id":"m","name":"Total","tableId":"t","formula":"=1"}}"#;
+const MEASURE: &str = r#"{"type":"measure","put":{"id":"m","name":"Total","tableId":"t","formula":"=1","position":0}}"#;
 
 /// A note works without the code. A measure is refused with nothing changed, not
 /// even the note before it, and the same text is accepted once the code is there.

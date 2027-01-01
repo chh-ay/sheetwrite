@@ -83,6 +83,38 @@ fn every_formula_follows_a_table_and_a_header_to_the_new_name() {
     }
 }
 
+/// A formula shows the name, and typed again it would read the cell instead.
+#[test]
+fn a_table_cannot_be_renamed_to_what_reads_as_something_else() {
+    let mut store = store_with_table();
+    for name in ["A2", "R1C1", "TRUE", "My table", "1st"] {
+        let edits = change_object("table", "t1", &format!(r#"{{"name":"{name}"}}"#));
+
+        let (result, made) = apply(&mut store, &edits);
+
+        let found: Vec<_> = codes(&result).into_iter().map(|(code, _)| code).collect();
+        assert_eq!(found, [ProblemCode::InvalidEdit], "{name}");
+        assert!(made.is_none(), "{name}");
+        assert_eq!(formula_text(&store, 0, 0, 3), "=SUM(Sales[Units])");
+    }
+}
+
+/// Excel opens such a file, though its own dialog refuses the name.
+#[test]
+fn a_table_keeps_a_name_from_a_file_when_something_else_changes() {
+    let mut store = store();
+    let table =
+        r#"{"id":"t1","name":"My table","area":"A1:A3","columns":[{"id":"a","name":"Item"}]}"#;
+    put(&mut store, &[("table", table)]);
+
+    let style = r#"{"style":{"name":"TableStyleLight1"}}"#;
+    let (result, _) = apply(&mut store, &change_object("table", "t1", style));
+
+    assert_eq!(codes(&result), []);
+    let changed = store.sheet_objects(0, "table").unwrap();
+    assert!(changed.contains("My table") && changed.contains("TableStyleLight1"));
+}
+
 fn resize(name: &str, target: &str) -> String {
     format!(r#"[{{"action":"resizeTable","name":"{name}","target":"{target}"}}]"#)
 }

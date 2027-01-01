@@ -6,7 +6,7 @@ use sheetwrite_document::{
 use crate::columns::OUTLINE_LEVEL_MAX;
 use crate::error::SheetFault;
 use crate::formats::{NewFormats, Styles};
-use crate::number::parse_number;
+use crate::number::{is_flag_off, parse_number};
 use crate::problem::UNKNOWN_SETTING;
 use crate::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::tag::StartTag;
@@ -37,6 +37,12 @@ pub struct RowHeight {
     pub is_custom: bool,
 }
 
+/// Also with a damaged flag, because the format can lock the cells of the row.
+pub(crate) fn has_own_format(tag: StartTag<'_>) -> bool {
+    tag.attribute(b"customFormat")
+        .is_some_and(|flag| !is_flag_off(flag.bytes()))
+}
+
 impl RowSettings {
     pub(crate) fn parse(
         tag: StartTag<'_>,
@@ -44,7 +50,7 @@ impl RowSettings {
         cell_format_count: u32,
     ) -> Result<Self, SheetFault> {
         let is_known = |style: &u32| *style < cell_format_count;
-        let style = if has_flag(tag, b"customFormat") {
+        let style = if has_own_format(tag) {
             let written = number_or_zero(tag, b"s").filter(is_known);
             Some(written.ok_or(SheetFault::Style)?)
         } else {

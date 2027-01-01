@@ -12,12 +12,13 @@ pub(crate) mod filter;
 mod fold;
 mod lexer;
 pub(crate) mod model;
+pub(crate) mod names;
 mod parser;
-mod rename;
 mod scalar;
 mod tables;
 mod time;
 
+use self::names::DaxName;
 use crate::families::{is_resident, Module};
 use crate::types::FormulaError;
 
@@ -59,19 +60,30 @@ impl DaxError {
     }
 }
 
-/// Whether `text` is DAX syntax whose every call is a function the engine knows. Names of tables,
-/// columns and measures are not resolved.
-fn check_syntax(text: &str) -> bool {
-    parser::parse(text).is_ok_and(|syntax| {
-        syntax
-            .nodes
-            .iter()
-            .all(|node| !matches!(node, parser::Node::Call { name, .. } if !bind::is_function_name(name)))
-    })
+/// Why a text is no DAX formula for this engine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DaxFault {
+    Unreadable,
+    /// The name of the first one, as the text has it.
+    UnknownFunction(String),
 }
 
+/// Names of tables, columns and measures are not resolved.
+fn check_syntax(text: &str) -> Result<(), DaxFault> {
+    let syntax = parser::parse(text).map_err(|_error| DaxFault::Unreadable)?;
+    for node in &syntax.nodes {
+        if let parser::Node::Call { name, .. } = node {
+            if !bind::is_function_name(name) {
+                return Err(DaxFault::UnknownFunction(name.to_string()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `None` while the module isn't loaded.
 #[must_use]
-pub fn check_dax_syntax(text: &str) -> Option<bool> {
+pub fn check_dax_syntax(text: &str) -> Option<Result<(), DaxFault>> {
     is_resident(Module::Dax).then(|| dax_syntax_family(text))
 }
 
@@ -80,15 +92,38 @@ pub fn rename_dax_reference(source: &str, table: &str, column: &str, to: &str) -
     if !is_resident(Module::Dax) {
         return None;
     }
-    dax_rename_family(source, rename::Rename { table, column, to })
+    dax_rename_family(source, [table, column], to)
+}
+
+/// See [`names::with_names`]. `None` also while the module isn't loaded.
+pub(crate) fn with_dax_names(source: &str, replace: &mut names::NewName<'_>) -> Option<String> {
+    is_resident(Module::Dax).then(|| dax_names_family(source, replace))?
 }
 
 #[inline(never)]
-fn dax_syntax_family(text: &str) -> bool {
+fn dax_names_family(source: &str, replace: &mut names::NewName<'_>) -> Option<String> {
+    names::with_names(source, replace)
+}
+
+#[inline(never)]
+fn dax_syntax_family(text: &str) -> Result<(), DaxFault> {
     check_syntax(text)
 }
 
 #[inline(never)]
-fn dax_rename_family(source: &str, change: rename::Rename<'_>) -> Option<String> {
-    rename::rename_reference(source, change)
+fn dax_rename_family(source: &str, [table, column]: [&str; 2], to: &str) -> Option<String> {
+    let same = |name: &str, wanted: &str| sheetwrite_base::same_name(name, wanted);
+    names::with_names(source, &mut |name| {
+        let is_renamed = match name {
+            DaxName::Table(found) | DaxName::TableOrVariable(found) => {
+                column.is_empty() && same(found, table)
+            }
+            DaxName::Column {
+                table: owner,
+                column: found,
+            } => same(owner, table) && same(found, column),
+            DaxName::MeasureOrColumn(found) => table.is_empty() && same(found, column),
+        };
+        is_renamed.then(|| to.to_owned())
+    })
 }

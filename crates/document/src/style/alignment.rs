@@ -97,4 +97,18 @@ impl Record for TextRotation {
 
         object.close();
     }
+
+    #[cfg(test)]
+    fn typescript(types: &mut crate::record::TypeScript) -> String {
+        types.union("TextRotation", |own| {
+            vec![
+                format!(
+                    "{{ readonly degrees: {} }}",
+                    RotationDegrees::typescript(own)
+                ),
+                "{ readonly stacked: true }".to_owned(),
+                "{ readonly byContext: true }".to_owned(),
+            ]
+        })
+    }
 }

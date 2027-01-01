@@ -21,7 +21,7 @@ use self::font::read_font;
 use super::{Use, GRAY_FILL_PLACE, NO_FILL_PLACE};
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
-use crate::number::{parse_flag, parse_index};
+use crate::number::{is_flag_off, parse_flag, parse_index};
 use crate::problem::{known, APOSTROPHE, NAMED_STYLE};
 use crate::spreadsheet::{check_root, read_children};
 use crate::xml::reader::{Token, XmlReader};
@@ -279,11 +279,21 @@ impl CellFormat {
         xml: &mut XmlReader<impl Input>,
         problems: &mut FileProblems,
     ) -> Result<()> {
+        let mut protection: Option<CellProtection> = None;
         read_children(xml, |tag| match tag.local_name() {
             b"alignment" => self.alignment = parse_alignment(tag, problems),
-            b"protection" => self.protection = parse_protection(tag),
+            b"protection" => {
+                let read = parse_protection(tag);
+                protection = Some(match protection.take() {
+                    Some(first) => stricter(&first, &read),
+                    None => read,
+                });
+            }
             _ => {}
-        })
+        })?;
+
+        self.protection = protection.unwrap_or_default();
+        Ok(())
     }
 }
 
@@ -298,9 +308,19 @@ fn parse_format_code(tag: StartTag<'_>) -> Option<NumberFormat> {
 }
 
 fn parse_protection(tag: StartTag<'_>) -> CellProtection {
+    let is_on = |name: &[u8]| Some(!is_flag_off(tag.attribute(name)?.bytes()));
     CellProtection {
-        locked: flag(tag, b"locked"),
-        formula_hidden: flag(tag, b"hidden"),
+        locked: is_on(b"locked"),
+        formula_hidden: is_on(b"hidden"),
+    }
+}
+
+/// Of a damaged format that has two. Without a word about it, a cell is locked.
+fn stricter(one: &CellProtection, other: &CellProtection) -> CellProtection {
+    let both = [one, other];
+    CellProtection {
+        locked: Some(both.iter().any(|own| own.locked != Some(false))),
+        formula_hidden: Some(both.iter().any(|own| own.formula_hidden == Some(true))),
     }
 }
 

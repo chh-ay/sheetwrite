@@ -1,25 +1,30 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    change_problem, edits_from_json, A1Reference, BlockCell, ClearedPart, CopiedContent,
-    CopiedParts, Edit, EditOptions, EditStatus, NewIds, Problem, ProblemCode, ProblemSeverity,
-    SheetArea,
+    change_problem, edits_from_json, A1Reference, BlockCell, CellInputs, ClearedPart,
+    CopiedContent, CopiedParts, Edit, EditOptions, EditStatus, NewIds, Problem, ProblemCode,
+    ProblemSeverity, SheetArea,
 };
-use sheetwrite_engine::Workbook;
 
 use crate::arguments::EditArguments;
-use crate::calculation::{store_before_edits, Calculation, Spill, Start};
+use crate::calculation::{Calculation, Spill, Start};
 use crate::cell_content::CellContent;
+use crate::cell_formats::misread_cells;
+use crate::opened_workbook::{open, unlock};
 use crate::recalculate::ChangedResults;
 use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, ProblemList, Report};
 use crate::saved_workbook::SaveTarget;
-use crate::workbook_file::{id_of_sheet, FileSheet, WorkbookFile};
+use crate::sheet_size::{rooms_for_formats, ReachedCells};
+use crate::workbook_file::{area_from, id_of_sheet, FileSheet, WorkbookFile};
 
 const PROBLEMS_LISTED_MAX: usize = 1_000;
+
+const STANDARD_INPUT: &str = "-";
+const UNLOCK_HINT: &str = "Write to an unlocked cell, or use --unlock with the name of the sheet.";
 
 /// What a list of edits does to the workbook.
 #[derive(Debug, Serialize)]
@@ -48,8 +53,9 @@ struct WrittenCell {
 pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let source = &asked.calculation.source;
     let target = SaveTarget::of(source, &asked.save)?;
-    let edits = read_edits(&asked.edits)?;
+    let (edits, password) = read_input(asked)?;
     let mut workbook = WorkbookFile::open_for_edit(source)?;
+    unlock(&mut workbook, &asked.unlock, password.as_deref())?;
 
     let refused = |problems| Failure::new(ExitStatus::Refused, problems);
     let not_saved: Vec<_> = (0..)
@@ -61,12 +67,13 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     }
 
     let start = Start::of(&asked.calculation);
-    let mut cells = Workbook::new(
-        store_before_edits(&workbook, &start).map_err(refused)?,
-        NewIds::new(asked.calculation.seed),
-    );
+    let reached = reached_cells(&workbook, &edits);
+    let rooms = rooms_for_formats(&workbook, &reached);
+    let new_ids = NewIds::new(asked.calculation.seed);
+    let mut cells = open(&workbook, &rooms, &start, new_ids).map_err(refused)?;
     let (result, changed) = cells.edit_cells(edits, &EditOptions::default());
-    let mut list = listed(result.problems);
+    let problems = result.problems.into_iter().map(with_own_hint);
+    let mut list = listed(problems.collect());
     if result.status == EditStatus::Refused {
         return Err(Failure::new(ExitStatus::Refused, list));
     }
@@ -78,6 +85,10 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     if changed.has_more {
         return Err(refused(vec![more_than_content()]));
     }
+    let misread = misread_cells(&workbook, &reached, &cells, &changed.areas);
+    if !misread.is_empty() {
+        return Err(refused(misread));
+    }
     workbook
         .take_over(&cells, &changed.areas)
         .map_err(|refusal| refused(vec![change_problem(refusal)]))?;
@@ -87,9 +98,9 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         return Err(Failure::new(ExitStatus::Refused, headers));
     }
 
-    let protected = protected_sheets(&workbook);
-    if !protected.is_empty() && !asked.ignore_protection {
-        return Err(Failure::new(ExitStatus::Refused, protected));
+    let unknown = unknown_locks(&workbook);
+    if !unknown.is_empty() {
+        return Err(refused(unknown));
     }
 
     list.problems.extend(unchecked_content(&workbook));
@@ -127,20 +138,116 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     })
 }
 
-fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
-    let is_standard_input = path.as_os_str() == "-";
-    let text = if is_standard_input {
+/// The edits, and the password if a file for it is named.
+fn read_input(asked: &EditArguments) -> Result<(Vec<Edit>, Option<String>), Failure> {
+    let sources = [Some(&asked.edits), asked.password_file.as_ref()];
+    let is_typed = |path: &PathBuf| path.as_os_str() == STANDARD_INPUT;
+    if sources.iter().all(|path| path.is_some_and(is_typed)) {
+        let message = "The edits and the password can't both come from standard input.";
+        let problem = Problem::new(ProblemCode::FileAccess, message);
+        return Err(Failure::new(ExitStatus::WrongArguments, vec![problem]));
+    }
+
+    let edits = read_edits(&asked.edits)?;
+    let password_file = asked.password_file.as_deref();
+    let password = password_file.map(read_password).transpose()?;
+    Ok((edits, password))
+}
+
+/// What the edits reach on each sheet. A sheet that isn't there is refused with its edit.
+fn reached_cells(workbook: &WorkbookFile, edits: &[Edit]) -> Vec<ReachedCells> {
+    let mut reached = vec![ReachedCells::default(); workbook.sheets.len()];
+    for edit in edits {
+        let (target, typed) = match edit {
+            Edit::EnterText { target, .. } => (target, target.areas().to_vec()),
+            Edit::WriteCells {
+                target,
+                values: Some(CellInputs::Unread(texts)),
+                ..
+            } => {
+                let first = target.areas().first().map(|area| area.first());
+                let pasted = first.and_then(|at| area_from(at, texts.block.size()));
+                (target, pasted.into_iter().collect())
+            }
+            Edit::WriteCells { target, .. }
+            | Edit::CopyCells { target, .. }
+            | Edit::FillCells { target, .. }
+            | Edit::ClearCells { target, .. }
+            | Edit::SetCellStyle { target, .. }
+            | Edit::InsertCells { target, .. }
+            | Edit::DeleteCells { target, .. }
+            | Edit::SortRows { target, .. }
+            | Edit::MergeCells { target }
+            | Edit::SetRowLayout { target, .. }
+            | Edit::SetColumnLayout { target, .. }
+            | Edit::CreateTable { target, .. }
+            | Edit::ResizeTable { target, .. } => (target, Vec::new()),
+            // These can write to several sheets, or name none.
+            Edit::MoveCells { .. }
+            | Edit::SetObject(_)
+            | Edit::RemoveObject(_)
+            | Edit::SetQueryResult(_)
+            | Edit::TableToCells { .. }
+            | Edit::SetTableRows { .. }
+            | Edit::AddSheet(_)
+            | Edit::UpdateSheetSettings { .. }
+            | Edit::RemoveSheet { .. }
+            | Edit::UpdateWorkbookSettings(_) => {
+                for cells in &mut reached {
+                    cells.is_written = true;
+                }
+                continue;
+            }
+        };
+        let sheet = target
+            .sheet_name()
+            .map(|name| workbook.place_of_sheet(name));
+        let Some(Ok(place)) = sheet else {
+            continue;
+        };
+
+        reached[place].is_written = true;
+        reached[place].typed.extend(typed);
+    }
+    reached
+}
+
+/// The engine can't know how this program opens a protected sheet.
+fn with_own_hint(problem: Problem) -> Problem {
+    if problem.code == ProblemCode::ProtectedSheet {
+        problem.with_hint(UNLOCK_HINT)
+    } else {
+        problem
+    }
+}
+
+/// The text of a file, or of standard input for `-`.
+fn read_text(path: &Path) -> Result<String, Failure> {
+    let text = if path.as_os_str() == STANDARD_INPUT {
         let mut typed = String::new();
         io::stdin().read_to_string(&mut typed).map(|_| typed)
     } else {
         std::fs::read_to_string(path)
     };
 
-    let list = text.map_err(|error| {
+    text.map_err(|error| {
         let message = format!("{}: {error}", path.display());
         let problem = Problem::new(ProblemCode::FileAccess, message);
         Failure::new(ExitStatus::FileFailed, vec![problem])
-    })?;
+    })
+}
+
+/// Without the end of the line, which most programs add to a text file.
+fn read_password(path: &Path) -> Result<String, Failure> {
+    let whole = read_text(path)?;
+    // Some programs put a byte order mark before the text.
+    let text = whole.strip_prefix('\u{feff}').unwrap_or(&whole);
+    let line = text.strip_suffix('\n').unwrap_or(text);
+    Ok(line.strip_suffix('\r').unwrap_or(line).to_owned())
+}
+
+fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
+    let list = read_text(path)?;
     edits_from_json(&list).map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems))
 }
 
@@ -279,18 +386,25 @@ fn changed_headers(workbook: &WorkbookFile) -> Vec<Problem> {
         .collect()
 }
 
-fn protected_sheets(workbook: &WorkbookFile) -> Vec<Problem> {
-    let mut problems = Vec::new();
-    for sheet in &workbook.sheets {
-        let has_edits = sheet.changed_cells().next().is_some();
-        if has_edits && sheet.is_protected {
-            let message = format!("The sheet {} is protected.", sheet.name);
-            let problem = Problem::new(ProblemCode::Protected, message);
-            problems.push(problem.with_hint("Write to another sheet, or use --ignore-protection."));
-        }
-    }
-
-    problems
+/// A cell without a format of its own is locked by that of its row, which the workbook doesn't know
+/// yet. This is the only lock that it can't judge itself. It closes a sheet and never opens one, and
+/// it goes as soon as the workbook has formats of rows.
+fn unknown_locks(workbook: &WorkbookFile) -> Vec<Problem> {
+    let sheets = workbook.sheets.iter();
+    let unknown = sheets.filter(|sheet| {
+        let is_unknown = sheet.protection.is_some() && !sheet.row_formats.is_empty();
+        is_unknown && sheet.changed_cells().next().is_some()
+    });
+    unknown
+        .map(|sheet| {
+            let message = format!(
+                "The sheet {} is protected, and its rows have formats that can lock cells.",
+                sheet.name
+            );
+            let problem = Problem::new(ProblemCode::ProtectedSheet, message);
+            problem.with_hint(UNLOCK_HINT)
+        })
+        .collect()
 }
 
 /// What Excel would check or renew, and this program can't.

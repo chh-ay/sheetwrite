@@ -814,7 +814,7 @@ fn a_cell_without_a_format_takes_none_from_its_row_or_column() {
     let sheet = "<cols><col min=\"1\" max=\"3\" style=\"1\"/></cols><sheetData>\
          <row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"1\"><v>1</v></c><c r=\"C1\"/><c r=\"D1\"/></row>\
          <row r=\"2\" s=\"1\" customFormat=\"1\"><c r=\"A2\"><v>1</v></c><c r=\"E2\"/></row>\
-         <row r=\"3\"><c r=\"E3\"/></row></sheetData>";
+         <row r=\"3\" s=\"1\"><c r=\"E3\"/></row></sheetData>";
     let file = write_workbook(ONE_SHEET, "", sheet);
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let mut reader = workbook.sheet(0).unwrap().unwrap();

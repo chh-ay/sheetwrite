@@ -1,4 +1,5 @@
 use crate::record::{checked_text, one_of, record, whole_number};
+use crate::short_text::ShortText;
 
 record! {
     /// What people can't do on a sheet, besides changing locked cells. It guards
@@ -96,6 +97,20 @@ one_of! {
         Hash(PasswordHash) = "hash",
         /// Of files from before Excel 2013. Many passwords have the same one.
         LegacyHash(LegacyHash) = "legacyHash",
+        /// Of an entry that can't be read. No password opens it.
+        Damaged(DamagedPassword) = "damaged",
+    }
+}
+
+record! {
+    /// The words of the file, so that saving keeps them.
+    #[derive(Default)]
+    DamagedPassword {
+        algorithm: Option<ShortText> = "algorithm",
+        salt: Option<ShortText> = "salt",
+        hash: Option<ShortText> = "hash",
+        round_count: Option<ShortText> = "roundCount",
+        legacy_hash: Option<ShortText> = "legacyHash",
     }
 }
 
@@ -128,6 +143,37 @@ fn is_algorithm_name(text: &str) -> bool {
 
 checked_text! {
     Base64Text: is_base64
+}
+
+impl Base64Text {
+    pub(crate) fn bytes(&self) -> Vec<u8> {
+        let digits = self.as_str().trim_end_matches('=').as_bytes();
+        let mut bytes = Vec::with_capacity(digits.len() * 3 / 4);
+
+        for group in digits.chunks(4) {
+            let mut bits = 0;
+            for place in 0..4 {
+                bits = bits << 6 | group.get(place).map_or(0, |digit| base64_value(*digit));
+            }
+
+            // Four digits are three bytes; each missing digit is one byte less.
+            bytes.extend_from_slice(&bits.to_be_bytes()[1..group.len()]);
+        }
+
+        bytes
+    }
+}
+
+fn base64_value(digit: u8) -> u32 {
+    let value = match digit {
+        b'A'..=b'Z' => digit - b'A',
+        b'a'..=b'z' => digit - b'a' + 26,
+        b'0'..=b'9' => digit - b'0' + 52,
+        b'+' => 62,
+        _ => 63,
+    };
+
+    u32::from(value)
 }
 
 fn is_base64(text: &str) -> bool {

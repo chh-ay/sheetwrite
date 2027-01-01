@@ -96,6 +96,39 @@ pub(crate) use object_kinds;
 
 object_kinds!(object_types);
 
+impl ObjectType {
+    /// Whether a formula can give something else when such an object changes, although nobody
+    /// has written to a cell: `=SUM(Sales[Units])`, `GETPIVOTDATA`, `CUBEVALUE`.
+    pub(crate) const fn is_read_by_formulas(self) -> bool {
+        match self {
+            Self::Table
+            | Self::DefinedName
+            | Self::Slicer
+            | Self::Timeline
+            | Self::Relationship
+            | Self::Measure
+            | Self::CalculatedColumn
+            | Self::DateTable
+            | Self::Hierarchy
+            | Self::StoredTable
+            | Self::Pivot => true,
+            Self::Note
+            | Self::Link
+            | Self::Merge
+            | Self::ProtectedRange
+            | Self::SpillHolder
+            | Self::ValidationRule
+            | Self::ConditionalFormat
+            | Self::NamedView
+            | Self::Picture
+            | Self::SparklineGroup
+            | Self::Chart
+            | Self::DashboardItem
+            | Self::SavedQuery => false,
+        }
+    }
+}
+
 /// A misspelled name would quietly stand for no field.
 macro_rules! kinds_with_known_fields {
     (

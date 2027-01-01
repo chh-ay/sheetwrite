@@ -139,11 +139,14 @@ pub(super) fn locked_by_format_problem(
 pub(super) fn opened_cells_problem(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
     let reference = A1Reference::new(Some(&sheet.name), *areas.first()?);
     let message = format!(
-        "This would open {reference}: a lock reads cells that are closed themselves, and they \
-         would move."
+        "This would open {reference}: a lock reads cells that are closed themselves, and it would \
+         find something else there."
     );
     let mut problem = Problem::new(ProblemCode::Locked, message)
-        .with_hint("Leave the closed cells in their places, or ask who protected them.")
+        .with_hint(
+            "Leave the closed cells, names and tables that it reads as they are, or ask who \
+             protected them.",
+        )
         .at(reference);
 
     count_places(&mut problem, sheet, areas);
