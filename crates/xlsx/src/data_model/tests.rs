@@ -21,6 +21,8 @@ const ROW_COUNT: u32 = 1500;
 /// 2024-01-01.
 const FIRST_DAY: u32 = 45_292;
 
+mod probes;
+
 type Files = Vec<(String, Vec<u8>)>;
 
 fn stored_table() -> Files {
