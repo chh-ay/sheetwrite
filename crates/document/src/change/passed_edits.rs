@@ -6,6 +6,7 @@ use sheetwrite_base::{CellPos, LineShift, Shift};
 
 use super::after_earlier_lines::{objects_after, AfterEarlier, EarlierLines};
 use super::earlier_move::formula_taken_along;
+use super::line_gap::LineGap;
 use super::line_order::{InsertedBy, LineOrder};
 use super::{CellChange, Change, MoveChange, ScatteredCells};
 use crate::cell_block::builder::BlockError;
@@ -36,7 +37,7 @@ impl PassedEdit {
         earlier: Vec<Change>,
         formulas: &dyn FormulaReferences,
     ) -> Result<Self, BlockError> {
-        let (left, passing) = Self::pass_all(changes, earlier, formulas)?;
+        let (left, passing) = Self::pass_all(changes, Passing::new(earlier), formulas)?;
         Ok(Self {
             left,
             earlier: passing.earlier,
@@ -47,12 +48,11 @@ impl PassedEdit {
     /// What is left of the changes, and what they went past.
     fn pass_all(
         changes: &[Change],
-        earlier: Vec<Change>,
+        mut passing: Passing,
         formulas: &dyn FormulaReferences,
     ) -> Result<(Vec<Change>, Passing), BlockError> {
         let must_be_whole = changes.iter().any(is_out_of_lines);
-        let earlier_without_mine = must_be_whole.then(|| earlier.clone());
-        let mut passing = Passing::new(earlier);
+        let earlier_without_mine = must_be_whole.then(|| passing.earlier.clone());
         let mut left = Vec::with_capacity(changes.len());
         for change in changes {
             left.extend(passing.pass(change.clone(), formulas)?);
@@ -87,15 +87,18 @@ pub(crate) struct Passing {
     pub has_lost_track: bool,
     /// Lines that one of the changes moves together have others between them now.
     pub is_parted: bool,
+    /// Of the lines that the next change inserts.
+    pub gap: LineGap,
 }
 
 impl Passing {
-    pub(crate) const fn new(earlier: Vec<Change>) -> Self {
+    pub(crate) fn new(earlier: Vec<Change>) -> Self {
         Self {
             earlier,
             is_shortened: false,
             has_lost_track: false,
             is_parted: false,
+            gap: LineGap::default(),
         }
     }
 
@@ -112,7 +115,7 @@ impl Passing {
             let mut others = vec![other];
             let mut left = Vec::with_capacity(mine.len());
             for part in mine {
-                let pair = one_past_all(part, others, formulas)?;
+                let pair = one_past_all(part, others, &mut self.gap, formulas)?;
                 self.is_shortened |= pair.is_shortened;
                 self.has_lost_track |= pair.has_lost_track;
                 self.is_parted |= pair.is_parted;
@@ -141,13 +144,17 @@ struct Pair {
 fn one_past_all(
     mine: Change,
     theirs: Vec<Change>,
+    gap: &mut LineGap,
     formulas: &dyn FormulaReferences,
 ) -> Result<Pair, BlockError> {
     if let [only] = theirs.as_slice() {
-        return both_ways(&mine, only, formulas);
+        return both_ways(&mine, only, gap, formulas);
     }
 
-    let (left, passing) = PassedEdit::pass_all(&[mine], theirs, formulas)?;
+    let mut before = Passing::new(theirs);
+    before.gap = std::mem::take(gap);
+    let (left, passing) = PassedEdit::pass_all(&[mine], before, formulas)?;
+    *gap = passing.gap;
     Ok(Pair {
         mine: left,
         theirs: passing.earlier,
@@ -160,6 +167,7 @@ fn one_past_all(
 fn both_ways(
     mine: &Change,
     theirs: &Change,
+    gap: &mut LineGap,
     formulas: &dyn FormulaReferences,
 ) -> Result<Pair, BlockError> {
     let Some((sheet, their_edit)) = lines_of(theirs) else {
@@ -171,7 +179,15 @@ fn both_ways(
         edit: their_edit,
         formulas,
     };
-    let after = mine.after(earlier)?;
+    let after = match lines_of(mine) {
+        Some((my_sheet, LineShift::Insert(lines)))
+            if my_sheet == sheet && lines.axis() == their_edit.axis() =>
+        {
+            let place = gap.place_after(lines.first(), their_edit);
+            earlier.insert_at(lines, place.or_else(|| earlier.start_after(lines.first())))
+        }
+        Some(_) | None => mine.after(earlier)?,
+    };
     let is_parted = matches!(after, AfterEarlier::Parted);
     let (left, is_shortened) = match after {
         AfterEarlier::Left {

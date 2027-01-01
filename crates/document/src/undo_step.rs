@@ -1251,7 +1251,9 @@ fn part_after(
 
     let before = in_place_after(&moving.before, passing, has_gone, formulas)?;
     let was_shortened = std::mem::take(&mut passing.is_shortened);
+    passing.gap = std::mem::take(&mut when_made.gap);
     let moves = passing.pass(Change::Move(moving.moved.clone()), formulas)?;
+    when_made.gap = std::mem::take(&mut passing.gap);
     *has_gone |= passing.is_shortened && moved_lines(&moving.moved).is_some();
     passing.is_shortened |= was_shortened;
     for (sheet, edit) in passing.earlier.iter().filter_map(lines_of) {

@@ -2,6 +2,7 @@ pub(crate) mod after_earlier_lines;
 pub(crate) mod earlier_move;
 pub(crate) mod edit_part;
 mod left_cells;
+pub(crate) mod line_gap;
 mod line_order;
 pub(crate) mod passed_edits;
 pub(crate) mod row_sort;

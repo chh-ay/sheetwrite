@@ -9,6 +9,7 @@ use super::*;
 mod each_change;
 mod moved_rows;
 mod older_merges;
+mod one_gap;
 mod redo;
 mod repaired_formulas;
 mod theirs_first;

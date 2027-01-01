@@ -6,6 +6,7 @@ use super::already_closed::AlreadyClosed;
 use super::marks::MarkedAreas;
 use super::places_of;
 use crate::change::edit_part::{EditPart, InPlaceChange};
+use crate::change::line_gap::LineGap;
 use crate::change::on_sheet;
 use crate::ids::SheetId;
 use crate::object::change::{ObjectChanges, ObjectKey};
@@ -27,6 +28,8 @@ pub struct WhenMade {
     /// Those that only follow moves, with what others have done to them since. They are where
     /// they are when the turn of the part comes.
     pub(super) objects: ObjectChanges,
+    /// Of the lines that the part inserts.
+    pub(super) gap: LineGap,
 }
 
 impl WhenMade {
@@ -50,6 +53,7 @@ impl WhenMade {
             closed_by_own_move: OthersCells::default(),
             hidden: hidden.collect(),
             objects,
+            gap: LineGap::default(),
         }
     }
 
@@ -107,6 +111,6 @@ impl WhenMade {
     pub(crate) fn byte_length(&self) -> usize {
         let of_objects = self.objects.iter().count() * size_of::<(ObjectKey, usize)>();
         let of_cells = self.closed_by_own_move.byte_length() + self.hidden.byte_length();
-        self.closed.byte_length() + of_cells + of_objects
+        self.closed.byte_length() + of_cells + of_objects + self.gap.byte_length()
     }
 }
