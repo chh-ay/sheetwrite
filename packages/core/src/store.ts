@@ -252,6 +252,8 @@ export class SheetwriteStore implements Store {
   private confirmation_count = 0;
   /** How often the document changed while it was copied, one time after the other. */
   private lost_copies = 0;
+  /** Whether the engine stopped and the cells aren't back yet. */
+  private is_waiting = false;
   /** The last restart, and the epoch at which the engine had stopped. */
   private restarted: {
     readonly at: number;
@@ -439,6 +441,18 @@ export class SheetwriteStore implements Store {
     return this.kept?.isOutdated === true;
   }
 
+  /**
+   * After the engine stopped, until {@link restart} has the cells again: reads answer that nothing
+   * is loaded. Edits and exports stay refused.
+   *
+   * @internal
+   */
+  answerNotLoaded(): void {
+    if (this.is_waiting || this.generation === engineGeneration()) return;
+    this.is_waiting = true;
+    this.data_engine.answerNotLoaded();
+  }
+
   /** @internal Every change since the document was kept; still there when the engine stopped. */
   get changesSinceKept(): readonly Transaction[] {
     return this.kept?.changes ?? [];
@@ -491,6 +505,7 @@ export class SheetwriteStore implements Store {
       if (reason !== undefined) reportError(reason);
       this.failure = null;
       this.unfinished = null;
+      this.is_waiting = false;
       this.exchange_with(made);
       return kept.cut(end);
     }
@@ -1632,6 +1647,7 @@ export class SheetwriteStore implements Store {
   }
 
   exportSnapshot(): WorkbookSnapshot {
+    if (this.is_waiting) throw engineFailedError();
     return this.engine.exportSnapshot(this.document_id, this.document_version);
   }
 
