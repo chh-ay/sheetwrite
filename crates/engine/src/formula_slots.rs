@@ -963,7 +963,7 @@ impl FormulaResults {
         if !self.pulled_bits.contains(id) {
             return None;
         }
-        let place = self.pulled_places[id.index()] as usize;
+        let place = usize_from_u32(self.pulled_places[id.index()]);
         self.pulled.get(place).map(|(_, value)| value)
     }
 
@@ -972,7 +972,7 @@ impl FormulaResults {
         if !self.pulled_bits.contains(id) {
             return None;
         }
-        let place = self.pulled_places[id.index()] as usize;
+        let place = usize_from_u32(self.pulled_places[id.index()]);
         self.pulled.get_mut(place).map(|(_, value)| value)
     }
 
@@ -1005,7 +1005,7 @@ impl FormulaResults {
         if !self.pulled_bits.remove(id) {
             return None;
         }
-        let place = self.pulled_places[id.index()] as usize;
+        let place = usize_from_u32(self.pulled_places[id.index()]);
         let (_, value) = self.pulled.remove(place);
         for (moved, _) in &self.pulled[place..] {
             self.pulled_places[moved.index()] -= 1;

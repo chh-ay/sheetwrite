@@ -1,7 +1,7 @@
 //! Physical source cells, calculated slots, paging and borrowed read runs.
 
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::{u32_from_usize, u64_from_usize, usize_from_u32};
 use crate::derived::{decode_cell, encode_cell};
 use crate::graph::DirtyRect;
 use crate::types::{
@@ -672,7 +672,7 @@ impl CellStorage {
     /// the read and takes the value at `place` of the pass's list. No result changes,
     /// so none is noted.
     pub(crate) fn cover_watched(&mut self, index: usize, place: usize) {
-        self.write_calculated(index, KIND_FORMULA, place as u64);
+        self.write_calculated(index, KIND_FORMULA, u64_from_usize(place));
     }
 
     /// Ends [`Self::cover_watched`].

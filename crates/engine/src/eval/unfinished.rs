@@ -16,6 +16,7 @@ use super::{
     cached_formula_value, formula_error_with_entry, literal_cell_value, not_loaded, EvalPass,
     FormulaError, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
 };
+use crate::convert::usize_from_u64;
 use crate::formula_slots::{FormulaId, FormulaMap, FormulaResults, FormulaWork};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
@@ -155,7 +156,8 @@ impl EvalPass<'_> {
     #[inline(never)]
     fn covered_value(&self, place: u64) -> Option<(u8, u64)> {
         let covered = &self.results.unfinished.covered;
-        covered.get(place as usize).and_then(|&(_, value)| value)
+        let covered_cell = covered.get(usize_from_u64(place));
+        covered_cell.and_then(|&(_, value)| value)
     }
 }
 

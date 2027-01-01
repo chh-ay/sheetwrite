@@ -2,6 +2,7 @@
 //! many links as rows.
 
 use super::*;
+use crate::convert::f64_from_usize;
 
 /// Far more links than one formula may nest, and than a test thread's stack
 /// holds.
@@ -337,7 +338,7 @@ fn every_reader_of_a_range_notices_cells_that_change_late() {
         let mut typed = CellStore::new();
         let numbers = typed.add_sheet(8, 40);
         for row in 0..size.0 {
-            typed.set_number(numbers, row, 0, (row + 1) as f64, 0);
+            typed.set_number(numbers, row, 0, f64_from_usize(row + 1), 0);
         }
         for (column, beside) in READERS_BESIDE {
             typed.set_formula(numbers, 0, column, beside, 0);

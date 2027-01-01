@@ -9,6 +9,7 @@
 use std::cmp::Reverse;
 
 use super::waits::Waits;
+use crate::convert::usize_from_u32;
 use crate::eval::dependency::visit_direct_readers;
 use crate::eval::rectangles::GrowingRectangles;
 use crate::eval::unfinished::CoveredCell;
@@ -117,7 +118,7 @@ impl CellStore {
         let ranges: Vec<_> = areas.iter().map(|&(area, _)| area).collect();
         for cell in cells_in(&ranges) {
             let cells = &mut self.sheets[cell.sheet].cells;
-            let (row, column) = (cell.row as usize, cell.column as usize);
+            let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
             if !cells.contains_cell(row, column) || own.is_some_and(|area| area.contains(cell)) {
                 continue;
             }
@@ -137,7 +138,7 @@ impl CellStore {
     pub(in crate::eval) fn uncover(&mut self, covered: Vec<CoveredCell>) {
         for (cell, value) in covered {
             let cells = &mut self.sheets[cell.sheet].cells;
-            let index = cells.index(cell.row as usize, cell.column as usize);
+            let index = cells.index(usize_from_u32(cell.row), usize_from_u32(cell.column));
             cells.uncover_watched(index, value);
         }
     }
@@ -322,7 +323,7 @@ impl CellStore {
         // A spill can't fill a cell that holds something.
         let is_free = |cell: &AbsCellKey| {
             let cells = &self.sheets[cell.sheet].cells;
-            let (row, column) = (cell.row as usize, cell.column as usize);
+            let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
             cells.contains_cell(row, column)
                 && cells
                     .loaded_source_at(row, column)

@@ -12,6 +12,7 @@ use super::rectangles::GrowingRectangles;
 use super::settled_columns::{SettledStore, INDEX_ENTRY_BYTES};
 use super::statistic_args::{OrderedRange, OrderedRanges};
 use super::SpillPass;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_slots::SLOT_PAGE_LEN;
 use crate::types::{CellRange, FormulaResult};
 use rustc_hash::FxHashSet;
@@ -239,10 +240,10 @@ struct RangeSum {
 
 impl RangeSums {
     fn get(&self, group: usize) -> Option<FormulaResult<f64>> {
-        let slot = *self.slots.get(group)? as usize;
+        let slot = usize_from_u32(*self.slots.get(group)?);
         self.sums
             .get(slot)
-            .filter(|stored| stored.group as usize == group)
+            .filter(|stored| usize_from_u32(stored.group) == group)
             .map(|stored| stored.sum)
     }
 
@@ -254,9 +255,9 @@ impl RangeSums {
         let Some(slot) = self.slots.get_mut(group) else {
             return;
         };
-        *slot = self.sums.len() as u32;
+        *slot = u32_from_usize(self.sums.len());
         self.sums.push(GroupSum {
-            group: group as u32,
+            group: u32_from_usize(group),
             sum,
         });
     }
