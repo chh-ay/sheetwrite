@@ -35,6 +35,11 @@ fn with_own_rate() -> CellStore {
     store
 }
 
+fn put(store: &mut CellStore, changes: &str) {
+    let answer = store.change_objects(changes);
+    assert!(!answer.contains("\"code\""), "{answer}");
+}
+
 fn rename(names: &[(&str, &str)]) -> String {
     let edits: Vec<_> = names
         .iter()
@@ -179,6 +184,74 @@ fn formulas_of_names_and_rules_follow_too() {
     store.make_undo(&undo).unwrap();
     assert_eq!(texts(&store), before);
     assert_eq!(first_cell(&store, 0), shown("=Twice+1", 201.0));
+}
+
+/// The same when the sheet's own name gets the name of the workbook's.
+#[test]
+fn formulas_of_names_and_rules_go_on_reading_the_name_of_the_workbook() {
+    let mut store = with_own_rate();
+    define(&mut store, "", "twice", "Twice", "=Total*2");
+    let rule = r#"[{"type":"validationRule","sheetId":"s1","put":{"id":"v1","areas":["C1"],"condition":{"formula":"=Total>Rate"},"alert":{"style":"stop"}}}]"#;
+    put(&mut store, rule);
+    type_formula(&mut store, "Data!A1", "=Twice+1");
+    let texts = |store: &CellStore| {
+        let name = store.document().own_name(&ObjectScope::Workbook, "Twice");
+        let rules = store.sheet_objects(0, "validationRule").unwrap();
+        (format!("{:?}", name.unwrap().target), rules)
+    };
+    let before = texts(&store);
+    let edit = r#"[{"action":"setObject","sheetName":"Data","type":"name","id":"own","object":{"name":"Total"}}]"#;
+
+    let undo = make(&mut store, edit);
+
+    assert_eq!(first_cell(&store, 0), shown("=Twice+1", 201.0));
+    let (name, rules) = texts(&store);
+    assert!(name.contains("=[0]!Total*2"), "{name}");
+    assert!(rules.contains("=[0]!Total>Total"), "{rules}");
+    store.make_undo(&undo).unwrap();
+    assert_eq!(texts(&store), before);
+    assert_eq!(first_cell(&store, 0), shown("=Twice+1", 201.0));
+}
+
+/// They hold the name alone, as a text that is no formula.
+#[test]
+fn charts_and_sparklines_follow_the_name_that_they_read() {
+    let chart = r#"{"id":"c1","anchor":{"span":{"from":{"cell":"E5","xOffsetInEmu":0,"yOffsetInEmu":0},"to":{"cell":"G9","xOffsetInEmu":0,"yOffsetInEmu":0}}},"layer":2,"chartType":"column","data":{"series":[{"name":{"cells":{"name":"Extra"}},"values":{"cells":{"name":"Total"}},"categories":{"cells":{"name":"Notes!Total"}}}]}}"#;
+    let sparklines = r#"{"id":"g1","sparklineType":"line","sparklines":[{"cell":"D1","source":{"name":"Total"}}],"dates":{"name":"Extra"}}"#;
+    for (new_name, alone) in [("Orders", "Orders"), ("Rate", "[0]!Rate")] {
+        let mut store = with_own_rate();
+        put(
+            &mut store,
+            &format!(
+                r#"[{{"type":"chart","sheetId":"s1","put":{chart}}},{{"type":"sparklineGroup","sheetId":"s1","put":{sparklines}}}]"#
+            ),
+        );
+        let texts = |store: &CellStore| {
+            ["chart", "sparklineGroup"].map(|kind| store.sheet_objects(0, kind).unwrap())
+        };
+        let before = texts(&store);
+
+        let undo = make(&mut store, &rename(&[("n1", new_name)]));
+
+        let after = texts(&store);
+        let on_notes = format!(r#""categories":{{"cells":{{"name":"Notes!{new_name}"}}}}"#);
+        for (text, expected) in [
+            (
+                &after[0],
+                format!(r#""values":{{"cells":{{"name":"{alone}"}}}}"#),
+            ),
+            (&after[0], on_notes),
+            (&after[0], r#""name":{"cells":{"name":"Extra"}}"#.to_owned()),
+            (&after[1], format!(r#""source":{{"name":"{alone}"}}"#)),
+            (&after[1], r#""dates":{"name":"Extra"}"#.to_owned()),
+        ] {
+            assert!(text.contains(&expected), "{expected} in {text}");
+        }
+        let redo = store.make_undo(&undo).unwrap().undo;
+        assert_eq!(texts(&store), before, "undo");
+        store.make_undo(&redo).unwrap();
+        assert_eq!(texts(&store), after, "redo");
+    }
 }
 
 #[test]

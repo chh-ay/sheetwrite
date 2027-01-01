@@ -107,6 +107,7 @@ pub use cell_block::BlockStyles;
 pub use cell_block::CellBlock;
 pub use cell_block::CellOffset;
 pub use cell_reference::CellReference;
+pub use cell_reference::ReferenceName;
 pub use cell_reference::ReferencedAreas;
 pub use change::after_earlier_lines::AfterEarlier;
 pub use change::after_earlier_lines::EarlierLines;

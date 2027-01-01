@@ -917,7 +917,7 @@ impl Document {
     ) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         for (scope, object) in self.objects.all() {
-            if object.with_formulas(None, &mut Formula::clone).is_none() {
+            if object.with_spellings(&mut Formula::clone).is_none() {
                 continue;
             }
 

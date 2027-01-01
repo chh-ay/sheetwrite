@@ -51,6 +51,7 @@ trait OnDemand {
         change: &mut FormulaChange<'_>,
     ) -> Option<BoxedOnDemandObject>;
     fn joined_with(&self, part: &OnDemandObject) -> Option<BoxedOnDemandObject>;
+    fn with_names(&self, change: &mut FormulaChange<'_>) -> Option<BoxedOnDemandObject>;
     fn write(&self, out: &mut String);
     fn write_field(&self, writer: &mut ObjectWriter<'_>, name: &str);
 }
@@ -216,6 +217,14 @@ macro_rules! on_demand_objects {
                 joined.map(BoxedOnDemandObject::new)
             }
 
+            fn with_names(&self, change: &mut FormulaChange<'_>) -> Option<BoxedOnDemandObject> {
+                let changed = match self {
+                    $(Self::$variant(object) => object.with_names(change).map(Self::$variant)),*
+                };
+
+                changed.map(BoxedOnDemandObject::new)
+            }
+
             fn write(&self, out: &mut String) {
                 match self {
                     $(Self::$variant(object) => object.write(out)),*
@@ -332,6 +341,10 @@ impl BoxedOnDemandObject {
 
     pub(crate) fn joined_with(&self, part: &Self) -> Option<Self> {
         self.0.joined_with(part.object())
+    }
+
+    pub(crate) fn with_names(&self, change: &mut FormulaChange<'_>) -> Option<Self> {
+        self.0.with_names(change)
     }
 
     pub(crate) fn write(&self, out: &mut String) {

@@ -43,6 +43,12 @@ pub(crate) trait FollowsCells: Clone {
     fn joined_with(&self, _part: &Self) -> Option<Self> {
         None
     }
+
+    /// The same object with `change` called for each defined name that it reads cells by, as a
+    /// formula with nothing else. `None` when it has none.
+    fn with_names(&self, _change: &mut FormulaChange<'_>) -> Option<Self> {
+        None
+    }
 }
 
 /// The formulas that an object has of its own. Types that are `moved by NamedSheets` in
@@ -97,6 +103,10 @@ impl<T: FollowsCells> FollowsCells for Box<T> {
 
     fn joined_with(&self, part: &Self) -> Option<Self> {
         T::joined_with(self, part).map(Self::new)
+    }
+
+    fn with_names(&self, change: &mut FormulaChange<'_>) -> Option<Self> {
+        T::with_names(self, change).map(Self::new)
     }
 
     fn anchor(&self) -> Option<&Anchor> {

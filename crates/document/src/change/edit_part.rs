@@ -196,7 +196,7 @@ fn respelled(
             None
         },
     };
-    let after = object.with_formulas(None, &mut |formula| {
+    let after = object.with_spellings(&mut |formula| {
         Formula::new(&respell(formula.as_str(), place)).unwrap_or_else(|| formula.clone())
     })?;
     (after != *object).then_some(after)

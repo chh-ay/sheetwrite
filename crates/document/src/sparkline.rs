@@ -3,6 +3,7 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 
 use crate::cell_reference::CellReference;
 use crate::finite_number::FiniteNumber;
+use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::line_width::LineWidth;
 use crate::moved_cells::{AfterMove, FollowsCells, MoveRefusal, MovedCells, WithoutMissingSheets};
@@ -217,6 +218,29 @@ impl FollowsCells for SparklineGroup {
             on_own_sheet,
             on_target_sheet: self.with(on_target, dates.as_ref()),
         }
+    }
+
+    fn with_names(&self, change: &mut FormulaChange<'_>) -> Option<Self> {
+        let own = self.sparklines.0.iter().map(|sparkline| &sparkline.source);
+        let mut references = own.chain(&self.dates);
+        if !references.any(|reference| matches!(reference, CellReference::Name(_))) {
+            return None;
+        }
+
+        let mut changed = |reference: &CellReference| {
+            let after = reference.with_name(change);
+            after.unwrap_or_else(|| reference.clone())
+        };
+        let sparklines = self.sparklines.0.iter().map(|sparkline| Sparkline {
+            cell: sparkline.cell,
+            source: changed(&sparkline.source),
+        });
+        let sparklines = Sparklines(sparklines.collect());
+        Some(Self {
+            sparklines,
+            dates: self.dates.as_ref().map(changed),
+            ..self.clone()
+        })
     }
 
     fn joined_with(&self, part: &Self) -> Option<Self> {
