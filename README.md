@@ -41,7 +41,7 @@ in the browser or headless on a server, under the MIT licence.
 
 - **503 functions** in one Rust/WASM engine, each family loaded the first time a formula needs it.
   - [Function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/)
-- **6,322 results checked in Excel desktop**: 6,145 match exactly, 63 differ only in the last
+- **6,321 results checked in Excel desktop**: 6,144 match exactly, 63 differ only in the last
   digits (at most 4 units in the last place) and 114 differ; each difference is listed in
   [Spreadsheet interoperability](https://www.sheetwrite.dev/showcases/interoperability/#vault).
 - **Excel's formula language**: the range operator between any references, trim references, unions,
