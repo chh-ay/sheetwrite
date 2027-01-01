@@ -1,8 +1,8 @@
-import type { CommandResult } from "#grid/commands";
+import type { CommandResult } from "#grid/edits";
 import { cancelFrame, type FramePart, orderFrame } from "#grid/frame";
 import { Painter } from "#grid/paint";
 import { type GridParts, ShownWorkbook } from "#grid/shown-workbook";
-import type { Cell, GridState } from "#grid/state";
+import { type Cell, type GridState, typingCell } from "#grid/state";
 import { TEXTS } from "#grid/texts";
 import { type Frozen, Viewport } from "#grid/viewport";
 import type { Workbook } from "#workbook/workbook";
@@ -70,15 +70,20 @@ export class Grid implements FramePart {
     return { status: "changed", problems: [] };
   }
 
+  /**
+   * Takes the grid off the page at once. A text that is still open is entered, but nobody is left
+   * to tell if it's refused: an app that has to know calls `show` with another workbook first.
+   */
   close(): void {
-    cancelFrame(this);
+    this.#shown.editor.takeWord();
+    void this.#shown.editor.enter();
     this.#shown.end();
+    cancelFrame(this);
     this.#parts.element.remove();
   }
 
   read(): void {
-    const { activeCell, nextCell } = this.state;
-    const cell = nextCell ?? activeCell;
+    const cell = typingCell(this.state);
     if (cell !== this.#lastActiveCell) this.#viewport.reveal(cell);
     this.#lastActiveCell = cell;
 
@@ -99,7 +104,9 @@ export class Grid implements FramePart {
       orderFrame(this);
     });
     this.#viewport.showSheet(workbook.sheetWithId(shown.state.current.sheetId));
-    shown.state.subscribe(() => orderFrame(this));
+    shown.state.subscribe(() => {
+      if (!shown.hasEnded) orderFrame(this);
+    });
     this.#lastActiveCell = null;
     orderFrame(this);
     return shown;
@@ -113,10 +120,9 @@ export class Grid implements FramePart {
 
   /** It lies over the active cell also while nobody types, so that an input method begins there. */
   #placeField(): void {
-    const { nextCell, activeCell } = this.state;
     const { editor } = this.#shown;
     const { field } = this.#parts;
-    const { x, y, width, height } = this.#viewport.boxOf(nextCell ?? activeCell);
+    const { x, y, width, height } = this.#viewport.boxOf(typingCell(this.state));
     field.style.translate = `${x}px ${y}px`;
     field.style.width = `${width}px`;
     field.style.height = `${height}px`;

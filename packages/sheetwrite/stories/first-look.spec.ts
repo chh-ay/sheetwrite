@@ -474,6 +474,52 @@ for (const search of ["", "?frozen"]) {
   });
 }
 
+for (const typed of ["", "=1+1"]) {
+  test(`a refused paste holds another workbook back${typed && ", also behind a formula"}`, async ({
+    page,
+  }) => {
+    await openStory(page);
+    await copyText(page, "1\t2\n3\t4");
+    await press(page, first, 1, 0);
+    await page.evaluate(() => firstLook!.workbook.holdAnswers());
+    if (typed) {
+      await page.keyboard.type(typed);
+      await page.keyboard.press("Enter");
+      await press(page, first, 1, 0);
+    }
+    await page.keyboard.press("ControlOrMeta+v");
+    const status = await page.evaluate(async () => {
+      const shown = firstLook!.first.show(firstLook!.other);
+      firstLook!.workbook.releaseAnswers();
+      return (await shown).status;
+    });
+    expect(status).toBe("refused");
+    await expect(page.locator(first).getByRole("status")).toContainText("protected range");
+
+    const again = page.evaluate(async () => (await firstLook!.first.show(firstLook!.other)).status);
+    expect(await again).toBe("changed");
+  });
+}
+
+test("a grid can be closed twice and after its workbook, and its open text is entered", async ({
+  page,
+}) => {
+  await openStory(page);
+  await press(page, first, 4, 1);
+  await page.keyboard.type("open");
+  await page.evaluate(() => {
+    firstLook!.first.close();
+    firstLook!.first.close();
+  });
+  await expect.poll(() => textAt(page, 4, 1)).toBe("open");
+
+  await page.evaluate(async () => {
+    await firstLook!.workbook.close();
+    firstLook!.second.close();
+  });
+  await expect(page.locator(".sheetwrite-grid")).toHaveCount(0);
+});
+
 test("another workbook is shown only when the typed text is in the old one", async ({ page }) => {
   await openStory(page);
   await press(page, first, 2, 1);

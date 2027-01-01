@@ -1,5 +1,5 @@
 import { columnName } from "#grid/address";
-import type { Cell, Draft, GridState } from "#grid/state";
+import { type Cell, type Draft, type GridState, typingCell } from "#grid/state";
 import type { Box, Region, Viewport } from "#grid/viewport";
 
 import {
@@ -207,7 +207,8 @@ export class Painter {
     this.#fill({ x, y: y + height - 1, width, height: 1 }, line);
   }
 
-  #drawOver({ sheetId, activeCell, draft, nextCell, sending }: GridState): void {
+  #drawOver(state: GridState): void {
+    const { sheetId, draft, nextCell, sending } = state;
     const paint = this.#over;
     paint.clearRect(0, 0, paint.canvas.width, paint.canvas.height);
     for (const entry of draft && nextCell ? [...sending, draft] : sending) {
@@ -215,7 +216,7 @@ export class Painter {
     }
     if (draft && !nextCell) return;
 
-    this.#drawInPaneOf(nextCell ?? activeCell, ({ x, y, width, height }) => {
+    this.#drawInPaneOf(typingCell(state), ({ x, y, width, height }) => {
       paint.strokeStyle = this.#looks.theme.selectionBorder;
       paint.lineWidth = this.#viewport.pixels(OUTLINE_WIDTH);
       paint.strokeRect(x, y, width, height);

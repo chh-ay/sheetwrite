@@ -51,6 +51,11 @@ export interface GridState {
   readonly notices: readonly Notice[];
 }
 
+/** The cell where somebody types now, also while a formula waits. Nobody reads the two apart. */
+export function typingCell({ nextCell, activeCell }: GridState): Cell {
+  return nextCell ?? activeCell;
+}
+
 /** A record that is replaced as a whole. */
 export class WatchedState<Value extends object> {
   #current: Value;

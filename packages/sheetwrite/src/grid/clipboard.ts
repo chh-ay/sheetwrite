@@ -1,10 +1,11 @@
 import { packCellBlock } from "@sheetwrite/wasm";
 
 import { cellOnSheet } from "#grid/address";
-import { answerOf } from "#grid/commands";
 import type { Editor } from "#grid/editor";
+import { type Edits, problemsOf } from "#grid/edits";
 import type { Notices } from "#grid/notices";
-import type { GridState, Notice, WatchedState } from "#grid/state";
+import { KIND_BLANK, KIND_TEXT } from "#grid/paint/shown-cells";
+import { type GridState, type Notice, typingCell, type WatchedState } from "#grid/state";
 import { TEXTS } from "#grid/texts";
 import type { EditOptions } from "#workbook/types";
 import type { Workbook } from "#workbook/workbook";
@@ -13,24 +14,23 @@ import { cellsOfText } from "./clipboard/cells-of-text.js";
 
 export type { TextBlock } from "./clipboard/cells-of-text.js";
 
-/** Kinds in a packed block. */
-const KIND_BLANK = 0;
-const KIND_TEXT = 2;
-
 export class Clipboard {
   readonly #state: WatchedState<GridState>;
   readonly #workbook: Workbook;
+  readonly #edits: Edits;
   readonly #notices: Notices;
   readonly #editor: Editor;
 
   constructor(
     state: WatchedState<GridState>,
     workbook: Workbook,
+    edits: Edits,
     notices: Notices,
     editor: Editor,
   ) {
     this.#state = state;
     this.#workbook = workbook;
+    this.#edits = edits;
     this.#notices = notices;
     this.#editor = editor;
   }
@@ -41,15 +41,17 @@ export class Clipboard {
 
     event.preventDefault();
     const block = cellsOfText(event.clipboardData?.getData("text/plain") ?? "");
-    if (!block) return this.#notices.show(TEXTS.notices.pasteTooLarge);
+    if (!block) {
+      return this.#notices.add({ message: TEXTS.notices.pasteTooLarge, problems: [] });
+    }
     if (block.texts.length === 0) return;
 
-    const { nextCell, sheetId, activeCell } = this.#state.current;
+    const { sheetId } = this.#state.current;
     const { revision } = this.#workbook;
-    const paste = { sheetId, cell: nextCell ?? activeCell, revision, block };
+    const paste = { sheetId, cell: typingCell(this.#state.current), revision, block };
     this.#editor.inOrder(
       () => void this.#write(paste, {}),
-      () => this.#notices.show(TEXTS.notices.notPasted),
+      () => this.#notices.add({ message: TEXTS.notices.notPasted, problems: [] }),
     );
   }
 
@@ -70,23 +72,22 @@ export class Clipboard {
       ...block,
       kinds: Uint8Array.from(block.texts, (text) => (text === "" ? KIND_BLANK : KIND_TEXT)),
     });
-    const { status, problems } = await answerOf(
-      this.#workbook.editPlaces(
-        revision,
-        {
-          action: "writeCells",
-          target: cellOnSheet(sheet, cell),
-          values: { block: 0 },
-          parseTexts: true,
-        },
-        options,
-        [packed],
-      ),
+    const asked = this.#workbook.editPlaces(
+      revision,
+      {
+        action: "writeCells",
+        target: cellOnSheet(sheet, cell),
+        values: { block: 0 },
+        parseTexts: true,
+      },
+      options,
+      [packed],
     );
-    if (problems.length === 0) return;
-
-    const message = problems.map((problem) => problem.message).join(" ");
-    const isLocked = status === "refused" && problems.every(({ code }) => code === "protected");
-    this.#notices.show(message, problems, isLocked ? { paste } : {});
+    await this.#edits.make(asked, (result) => {
+      const told = problemsOf(result);
+      const isLocked =
+        result.status === "refused" && result.problems.every(({ code }) => code === "protected");
+      return told && isLocked ? { ...told, paste } : told;
+    });
   }
 }

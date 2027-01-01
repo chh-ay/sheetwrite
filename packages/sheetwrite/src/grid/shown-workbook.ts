@@ -1,6 +1,7 @@
 import { Clipboard } from "#grid/clipboard";
-import { type CommandResult, runCommand } from "#grid/commands";
+import { runCommand } from "#grid/commands";
 import { Editor } from "#grid/editor";
+import { type CommandResult, Edits } from "#grid/edits";
 import { Keyboard } from "#grid/keyboard";
 import { Notices } from "#grid/notices";
 import { Pointer } from "#grid/pointer";
@@ -24,6 +25,7 @@ export class ShownWorkbook {
   readonly state: WatchedState<GridState>;
   readonly editor: Editor;
   readonly notices: Notices;
+  readonly #edits: Edits;
   readonly #reader: GridReader;
   readonly #end = new AbortController();
   readonly #stopListening: () => void;
@@ -48,13 +50,14 @@ export class ShownWorkbook {
       sending: [],
       notices: [],
     });
-    this.editor = new Editor(field, this.state, workbook);
     this.notices = new Notices(notices, this.state, {
       isSameCell: (place) => this.editor.isSameCell(place),
       editAgain: (id) => void this.editor.editAgain(id),
       pasteOthers: (id) => void clipboard.pasteOthers(id),
     });
-    const clipboard = new Clipboard(this.state, workbook, this.notices, this.editor);
+    this.#edits = new Edits(this.notices);
+    this.editor = new Editor(field, this.state, workbook, this.#edits, this.notices);
+    const clipboard = new Clipboard(this.state, workbook, this.#edits, this.notices, this.editor);
     const pointer = new Pointer(element, viewport, this.editor);
     const keyboard = new Keyboard(this.editor, () => void this.undo());
     this.#reader = workbook.openReader();
@@ -75,16 +78,22 @@ export class ShownWorkbook {
   }
 
   undo(): Promise<CommandResult> {
-    return runCommand("undo", { workbook: this.workbook, notices: this.notices });
+    return runCommand("undo", { workbook: this.workbook, edits: this.#edits });
   }
 
   view(parts: Uint32Array): Uint8Array {
     return this.workbook.view(this.#reader, this.state.current.sheetId, parts);
   }
 
+  /** Answers may still come, and nobody draws them any more. */
+  get hasEnded(): boolean {
+    return this.#end.signal.aborted;
+  }
+
   end(): void {
+    if (this.hasEnded) return;
     this.#end.abort();
     this.#stopListening();
-    this.#reader.free();
+    this.workbook.closeReader(this.#reader);
   }
 }

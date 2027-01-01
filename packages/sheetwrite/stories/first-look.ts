@@ -1,7 +1,7 @@
 import { packCellBlock } from "@sheetwrite/wasm";
 
 import { Grid } from "#grid/grid";
-import { ShownCells } from "#grid/paint/shown-cells";
+import { KIND_NUMBER, KIND_TEXT, ShownCells } from "#grid/paint/shown-cells";
 import type { GridState } from "#grid/state";
 import type { Edit } from "#workbook/edit";
 import { Engine, type GridReader } from "#workbook/engine";
@@ -12,8 +12,6 @@ const address = new URLSearchParams(location.search);
 const ROW_COUNT = Number(address.get("rows") ?? 2_000);
 const SHEET = { id: "data", name: "Data", rowCount: ROW_COUNT, columnCount: 100 };
 const FILLED_COLUMNS = 20;
-const KIND_NUMBER = 1;
-const KIND_TEXT = 2;
 const LOCKED_CELL = "B3";
 
 /** What the grids have cost since somebody set it to zero. */

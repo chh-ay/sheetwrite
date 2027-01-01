@@ -1,6 +1,14 @@
 import { cellName, cellOnSheet } from "#grid/address";
-import { answerOf, type CommandResult } from "#grid/commands";
-import type { Cell, Draft, GridState, Place, WatchedState } from "#grid/state";
+import { type CommandResult, type Edits, problemsOf } from "#grid/edits";
+import type { NoticeContent, Notices } from "#grid/notices";
+import {
+  type Cell,
+  type Draft,
+  type GridState,
+  type Place,
+  typingCell,
+  type WatchedState,
+} from "#grid/state";
 import { fillText, TEXTS } from "#grid/texts";
 import type { Problem } from "#workbook/types";
 import type { Workbook } from "#workbook/workbook";
@@ -30,8 +38,8 @@ export class Editor {
   readonly #field: HTMLTextAreaElement;
   readonly #state: WatchedState<GridState>;
   readonly #workbook: Workbook;
-  /** Entries without an answer. */
-  readonly #sent = new Set<Promise<boolean>>();
+  readonly #edits: Edits;
+  readonly #notices: Notices;
   /** A formula that waits for its answer. */
   #waiting: Promise<boolean> | null = null;
   /** Everything that came after that formula, in its order. */
@@ -42,10 +50,18 @@ export class Editor {
   #reference: { readonly start: number; readonly end: number } | null = null;
   #lastId = 0;
 
-  constructor(field: HTMLTextAreaElement, state: WatchedState<GridState>, workbook: Workbook) {
+  constructor(
+    field: HTMLTextAreaElement,
+    state: WatchedState<GridState>,
+    workbook: Workbook,
+    edits: Edits,
+    notices: Notices,
+  ) {
     this.#field = field;
     this.#state = state;
     this.#workbook = workbook;
+    this.#edits = edits;
+    this.#notices = notices;
     this.#fill("");
   }
 
@@ -74,8 +90,7 @@ export class Editor {
 
   /** What a screen reader says about the field. */
   get label(): string {
-    const { nextCell, activeCell } = this.#state.current;
-    return fillText(TEXTS.editor.label, { cell: cellName(nextCell ?? activeCell) });
+    return fillText(TEXTS.editor.label, { cell: cellName(typingCell(this.#state.current)) });
   }
 
   /** The field's text has changed, by a key, an input method, a dictation or a command. */
@@ -83,12 +98,12 @@ export class Editor {
     this.#reference = null;
     const text = this.#field.value;
     if (text === "" && !this.openDraft) return;
-    this.#state.update(({ sheetId, activeCell, nextCell }) => {
+    this.#state.update((state) => {
       const typed = this.openDraft;
       const draft = typed
         ? { ...typed, text }
-        : this.#newDraft(sheetId, nextCell ?? activeCell, text);
-      return nextCell ? { nextDraft: draft } : { draft, draftProblems: [] };
+        : this.#newDraft(state.sheetId, typingCell(state), text);
+      return state.nextCell ? { nextDraft: draft } : { draft, draftProblems: [] };
     });
   }
 
@@ -155,7 +170,7 @@ export class Editor {
     if (isFormula(draft)) {
       this.#later = [{ draft, enterColumn }];
       this.#state.update(() => ({ nextCell: after.activeCell, enterColumn: after.enterColumn }));
-      this.#waiting = this.#remember(this.#enterInOrder());
+      this.#waiting = this.#enterInOrder();
       return this.#waiting;
     }
     this.#state.update(({ sending }) => ({
@@ -164,15 +179,18 @@ export class Editor {
       draftProblems: [],
       sending: [...sending, draft],
     }));
-    return this.#remember(this.#enterText(draft));
+    return this.#enterText(draft);
   }
 
-  /** Enters what is open and waits for every answer. Tells whether no text is left over. */
+  /**
+   * Enters what is open and waits for every answer, also that of a paste or an undo. Tells
+   * whether nothing was refused meanwhile and no text is left over.
+   */
   async settle(): Promise<boolean> {
-    while (this.#state.current.draft || this.#sent.size > 0 || this.#word) {
+    while (this.#state.current.draft || this.#edits.areWaiting || this.#word) {
       await this.#word?.promise;
       await this.enter();
-      await Promise.allSettled(this.#sent);
+      if (!(await this.#edits.settle())) return false;
       if (this.#state.current.draftProblems.length > 0) return false;
     }
     return !this.#state.current.notices.some(({ draft }) => draft);
@@ -213,11 +231,11 @@ export class Editor {
   }
 
   #enterLater(move: Move): void {
-    const { nextCell, nextDraft, activeCell, enterColumn, sending } = this.#state.current;
+    const { nextDraft, enterColumn, sending } = this.#state.current;
     if (nextDraft) this.#later.push({ draft: nextDraft, enterColumn });
     this.#fill("");
 
-    const after = this.#after(nextCell ?? activeCell, move, enterColumn);
+    const after = this.#after(typingCell(this.#state.current), move, enterColumn);
     this.#state.update(() => ({
       nextCell: after.activeCell,
       enterColumn: after.enterColumn,
@@ -230,14 +248,14 @@ export class Editor {
   async #enterInOrder(): Promise<boolean> {
     for (let next = this.#later.shift(); next; next = this.#later.shift()) {
       if ("run" in next) next.run();
-      else if (!isFormula(next.draft)) void this.#remember(this.#enterText(next.draft));
+      else if (!isFormula(next.draft)) void this.#enterText(next.draft);
       else if (!(await this.#enterFormula(next))) return false;
     }
 
     this.#waiting = null;
-    this.#state.update(({ activeCell, nextCell, nextDraft }) => ({
-      activeCell: nextCell ?? activeCell,
-      draft: nextDraft,
+    this.#state.update((state) => ({
+      activeCell: typingCell(state),
+      draft: state.nextDraft,
       nextCell: null,
       nextDraft: null,
     }));
@@ -251,11 +269,11 @@ export class Editor {
       activeCell: draft.cell,
       sending: sending.filter(({ id }) => id !== draft.id),
     }));
-    const { status, problems } = await this.#send(draft);
-    if (status !== "refused") {
-      this.#warn(draft, problems);
-      return true;
-    }
+    // A refused one gets the field back, with its reasons beside it.
+    const { status, problems } = await this.#send(draft, (result) =>
+      result.status === "refused" ? null : problemsOf(result),
+    );
+    if (status !== "refused") return true;
 
     await this.#word?.promise;
     this.#openRefused(draft, problems);
@@ -269,12 +287,13 @@ export class Editor {
     this.#later = [];
     this.#waiting = null;
     const isSame = this.isSameCell(draft);
-    if (!isSame) this.#offerAgain(draft, problems);
+    if (!isSame) this.#notices.add(this.#offerOf(draft, problems));
 
     const { nextDraft } = this.#state.current;
     const texts = later.flatMap((step) => ("draft" in step ? [step.draft] : []));
     for (const text of nextDraft?.text ? [...texts, nextDraft] : texts) {
-      this.#offer(text, fillText(TEXTS.notices.afterRefused, { text: text.text }), problems);
+      const message = fillText(TEXTS.notices.afterRefused, { text: text.text });
+      this.#notices.add({ message, problems, draft: text });
     }
     for (const step of later) if ("giveUp" in step) step.giveUp();
 
@@ -289,50 +308,34 @@ export class Editor {
   }
 
   async #enterText(draft: Draft): Promise<boolean> {
-    const { status, problems } = await this.#send(draft);
-    if (status === "refused") this.#offerAgain(draft, problems);
-    else this.#warn(draft, problems);
+    const { status } = await this.#send(draft, (result) =>
+      result.status === "refused" ? this.#offerOf(draft, result.problems) : problemsOf(result),
+    );
     this.#state.update(({ sending }) => ({ sending: sending.filter(({ id }) => id !== draft.id) }));
     return status !== "refused";
   }
 
-  #send({ sheetId, cell, text, revision }: Draft): Promise<CommandResult> {
+  #send(
+    { sheetId, cell, text, revision }: Draft,
+    noticeOf: (result: CommandResult) => NoticeContent | null,
+  ): Promise<CommandResult> {
     const target = cellOnSheet(this.#workbook.sheetWithId(sheetId), cell);
-    return answerOf(this.#workbook.editPlaces(revision, { action: "enterText", target, text }));
+    const asked = this.#workbook.editPlaces(revision, { action: "enterText", target, text });
+    return this.#edits.make(asked, noticeOf);
   }
 
-  #offerAgain(draft: Draft, problems: readonly Problem[]): void {
+  /** A refused text, to be edited again. */
+  #offerOf(draft: Draft, problems: readonly Problem[]): NoticeContent {
     const { notEntered, cellsMoved } = TEXTS.notices;
     const isSame = this.isSameCell(draft);
     const sentence = fillText(isSame ? notEntered : cellsMoved, { text: draft.text });
     const reasons = isSame ? problems.map(({ message }) => message) : [];
-    this.#offer(draft, [sentence, ...reasons].join(" "), problems);
-  }
-
-  /** The text is entered, but not quite as it was typed. */
-  #warn({ id }: Draft, problems: readonly Problem[]): void {
-    if (problems.length === 0) return;
-
-    const message = problems.map((problem) => problem.message).join(" ");
-    this.#state.update(({ notices }) => ({ notices: [...notices, { id, message, problems }] }));
-  }
-
-  #offer(draft: Draft, message: string, problems: readonly Problem[]): void {
-    this.#state.update(({ notices }) => ({
-      notices: [...notices, { id: draft.id, message, problems, draft }],
-    }));
+    return { message: [sentence, ...reasons].join(" "), problems, draft };
   }
 
   #newDraft(sheetId: string, cell: Cell, text: string): Draft {
     this.#lastId += 1;
     return { id: this.#lastId, sheetId, cell, text, revision: this.#workbook.revision };
-  }
-
-  #remember(entering: Promise<boolean>): Promise<boolean> {
-    this.#sent.add(entering);
-    const forget = (): void => void this.#sent.delete(entering);
-    entering.then(forget, forget);
-    return entering;
   }
 
   #after(

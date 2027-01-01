@@ -4,8 +4,10 @@ const NUMBERS_PER_MERGE = 5;
 /** Rust counts a byte order mark, too, so it must not disappear in front of the texts. */
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
-/** Kinds of crates/wasm/src/view.rs. */
+/** Kinds of a cell, in `view`'s answer and in a packed block. */
+export const KIND_BLANK = 0;
 export const KIND_NUMBER = 1;
+export const KIND_TEXT = 2;
 export const KIND_BOOLEAN = 3;
 export const KIND_ERROR = 4;
 export const KIND_WAITING = 5;

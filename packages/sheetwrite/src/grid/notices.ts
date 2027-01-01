@@ -1,6 +1,7 @@
 import type { GridState, Notice, Place, WatchedState } from "#grid/state";
 import { TEXTS } from "#grid/texts";
-import type { Problem } from "#workbook/types";
+
+export type NoticeContent = Omit<Notice, "id">;
 
 /** What the buttons of a notice do. */
 export interface NoticeActions {
@@ -29,14 +30,9 @@ export class Notices {
     element.replaceChildren();
   }
 
-  show(
-    message: string,
-    problems: readonly Problem[] = [],
-    offer: Pick<Notice, "paste"> = {},
-  ): void {
-    // Below zero, so that it never is the id of a text.
-    this.#lastId -= 1;
-    const notice: Notice = { id: this.#lastId, message, problems, ...offer };
+  add(content: NoticeContent): void {
+    this.#lastId += 1;
+    const notice: Notice = { ...content, id: this.#lastId };
     this.#state.update(({ notices }) => ({ notices: [...notices, notice] }));
   }
 

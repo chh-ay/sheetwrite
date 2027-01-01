@@ -31,6 +31,7 @@ export class Workbook {
   readonly #engine: Engine;
   readonly #listeners = new Set<() => void>();
   #lastTurn: Promise<unknown> = Promise.resolve();
+  #isClosed = false;
   #revision: number;
   #lastMoveRevision: number;
 
@@ -114,13 +115,21 @@ export class Workbook {
     return this.#engine.openReader();
   }
 
+  /** The reader of a closed workbook has gone with its engine. */
+  closeReader(reader: GridReader): void {
+    if (!this.#isClosed) reader.free();
+  }
+
   /** What is in sight, at once, also where a value isn't there yet. */
   view(reader: GridReader, sheetId: string, parts: Uint32Array): Uint8Array {
     return this.#engine.view(reader, sheetId, parts);
   }
 
   async close(): Promise<void> {
-    await this.#inTurn(() => this.#engine.close());
+    await this.#inTurn(() => {
+      this.#isClosed = true;
+      this.#engine.close();
+    });
   }
 
   #inTurn<Answer>(call: () => Answer): Promise<Answer> {
