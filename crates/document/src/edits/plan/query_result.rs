@@ -93,9 +93,10 @@ fn read_rows(input: &mut Input<'_, '_>) -> Option<CellBlock> {
 
 /// The columns of the output table for the new result, worked out before a cell moves.
 struct ColumnPlan {
-    /// As the table will have them: the header of a person's own column, and `None` for one of
-    /// the result.
-    own_headers: Vec<Option<String>>,
+    /// Of a person's own columns.
+    own_headers: Vec<String>,
+    /// Where the table will have each column of the result.
+    places: Vec<usize>,
     /// So many new columns come before each of the table's, and behind the last one.
     new_before: Vec<usize>,
     /// Those that go, counted once the new ones are in their places.
@@ -103,63 +104,70 @@ struct ColumnPlan {
 }
 
 impl ColumnPlan {
-    /// `shown` has the table's column for each of the result. A new one comes before the next one
-    /// of the result that is there already. An own column stays right after the one to its left,
-    /// and those at the end stay at the end.
+    /// `shown` has the table's column for each of the result, which stays where it is, also when
+    /// the result has another order: what reads it goes by its id. A new one comes before the next
+    /// one of the result that is there already. An own column stays right after the one to its
+    /// left, and those at the end stay at the end.
     fn new(table: &Table, output: &QueryOutput, shown: &[Option<ColumnId>]) -> Self {
         let columns = table.columns.as_slice();
         let places: BTreeMap<_, _> = (0..).zip(columns).map(|(at, own)| (&own.id, at)).collect();
-        let in_result: BTreeSet<_> = shown.iter().flatten().collect();
+        let known = shown.iter().enumerate();
+        let in_result: BTreeMap<_, _> = known
+            .filter_map(|(index, id)| Some((id.as_ref()?, index)))
+            .collect();
         let written: BTreeSet<_> = output_columns(output)
             .iter()
             .map(|column| &column.column_id)
             .collect();
-        let is_of_query = |id: &ColumnId| in_result.contains(id) || written.contains(id);
+        let is_of_query = |id: &ColumnId| in_result.contains_key(id) || written.contains(id);
 
         let last_of_query = columns.iter().rposition(|column| is_of_query(&column.id));
         let mut next = last_of_query.map_or(0, |last| last + 1);
-        let mut new_before = vec![0; columns.len() + 1];
-        for id in shown.iter().rev() {
+        // The new ones of the result before each column of the table, the last one first.
+        let mut new_ones = vec![Vec::new(); columns.len() + 1];
+        for (index, id) in shown.iter().enumerate().rev() {
             match id {
                 Some(there) => next = places.get(there).copied().unwrap_or(next),
-                None => new_before[next] += 1,
+                None => new_ones[next].push(index),
             }
         }
 
         let mut own_headers = Vec::new();
         let mut gone: Vec<Range<usize>> = Vec::new();
-        let mut place = 0;
-        for (&new, column) in new_before.iter().zip(columns) {
-            own_headers.extend(std::iter::repeat_n(None, new));
-            place += new;
-            if !is_of_query(&column.id) {
-                own_headers.push(Some(column.name.as_str().to_owned()));
-            } else if in_result.contains(&column.id) {
-                own_headers.push(None);
-            } else {
+        let mut places_of_result = vec![0; shown.len()];
+        // With and without those that go.
+        let (mut place, mut final_place) = (0, 0);
+        for (at, new) in new_ones.iter().enumerate() {
+            for &index in new.iter().rev() {
+                places_of_result[index] = final_place;
+                final_place += 1;
+            }
+            place += new.len();
+
+            let Some(column) = columns.get(at) else {
+                break;
+            };
+            if let Some(&index) = in_result.get(&column.id) {
+                places_of_result[index] = final_place;
+                final_place += 1;
+            } else if is_of_query(&column.id) {
                 match gone.last_mut() {
                     Some(run) if run.end == place => run.end += 1,
                     Some(_) | None => gone.push(place..place + 1),
                 }
+            } else {
+                own_headers.push(column.name.as_str().to_owned());
+                final_place += 1;
             }
             place += 1;
         }
-        own_headers.extend(std::iter::repeat_n(None, new_before[columns.len()]));
 
         Self {
             own_headers,
-            new_before,
+            places: places_of_result,
+            new_before: new_ones.iter().map(Vec::len).collect(),
             gone,
         }
-    }
-
-    /// The places of the result's columns, in their order.
-    fn places_of_result(&self) -> Vec<usize> {
-        let headers = self.own_headers.iter().enumerate();
-        headers
-            .filter(|(_, own)| own.is_none())
-            .map(|(place, _)| place)
-            .collect()
     }
 }
 
@@ -330,20 +338,22 @@ impl Planner<'_> {
         let (output, names) = (refreshed.output, refreshed.names());
         let shown = shown_columns(table, output, names);
         let plan = ColumnPlan::new(table, output, &shown);
-        let places = plan.places_of_result();
         self.fit_columns(sheet, table, &plan)?;
         if self.list.is_refused {
             return Ok(FittedTable {
-                places,
+                places: plan.places,
                 new_rows: None,
             });
         }
 
         let (own_sheet, now) = self.planned_table(table)?;
-        self.name_columns(&own_sheet, &now, &places, &headers_of(&plan, names))?;
+        self.name_columns(&own_sheet, &now, &plan.places, &headers_of(&plan, names))?;
 
         let new_rows = self.fit_rows(&own_sheet, &now, refreshed.row_count())?;
-        Ok(FittedTable { places, new_rows })
+        Ok(FittedTable {
+            places: plan.places,
+            new_rows,
+        })
     }
 
     /// Gives the columns at these places their names, all at once, so that two can also swap
@@ -574,7 +584,7 @@ impl Planner<'_> {
             let Some(formula) = &column.formula else {
                 continue;
             };
-            if fitted.places.binary_search(&position).is_ok() {
+            if fitted.places.contains(&position) {
                 continue;
             }
 
@@ -698,7 +708,7 @@ fn shown_columns(
 /// The names of the result as headers. One that an own column has gets a number, and then it's
 /// neither that of another column of the result.
 fn headers_of(plan: &ColumnPlan, names: &[ColumnName]) -> Vec<String> {
-    let own_headers = plan.own_headers.iter().flatten();
+    let own_headers = plan.own_headers.iter();
     let own: BTreeSet<_> = own_headers.map(|header| name_key(header)).collect();
     let of_result = names.iter().map(|name| name_key(name.as_str()));
     let mut taken: BTreeSet<_> = of_result.chain(own.iter().cloned()).collect();

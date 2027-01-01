@@ -14,6 +14,8 @@ use crate::workbook_file::{id_of_sheet, last_filled_by, FileSheet, SheetCell, Wo
 
 /// How far the clock is moved to find results that follow it: days back to files of the nineties,
 /// and forward. Each step also draws new random numbers.
+const CLOCK_FUNCTIONS: [&str; 5] = ["NOW", "TODAY", "RAND", "RANDBETWEEN", "RANDARRAY"];
+
 const CLOCK_STEPS_IN_DAYS: [f64; 8] = [0.37, 1.5, -1.0, 40.0, -400.0, -3_000.0, -10_000.0, 4_000.0];
 
 /// Style 0 is the default; styles don't change a result.
@@ -77,6 +79,18 @@ pub(crate) enum ResultKind {
 }
 
 impl CalculatedFormula<'_> {
+    const fn place(&self) -> (u32, CellPos) {
+        (self.sheet_index, self.at)
+    }
+
+    /// Those that it fills by the file, and now.
+    fn cells(&self) -> impl Iterator<Item = (u32, CellPos)> {
+        let sheet_index = self.sheet_index;
+        let areas = [self.saved_area, self.area];
+        let cells = areas.into_iter().flat_map(cells_of_area);
+        cells.map(move |at| (sheet_index, at))
+    }
+
     pub(crate) fn location(&self) -> A1Reference {
         A1Reference::new(Some(&self.sheet.name), Area::new(self.at, self.at))
     }
@@ -119,9 +133,7 @@ impl<'a> Calculation<'a> {
             check_room(&earlier)?;
             calculation.leave_unreached(workbook, earlier);
         } else {
-            for formula in &mut calculation.formulas {
-                formula.kind = ResultKind::NotReached;
-            }
+            calculation.leave_all();
         }
         calculation.missing_zone = start.missing_zone.filter(|_| follows_zone);
 
@@ -161,8 +173,17 @@ impl<'a> Calculation<'a> {
         Ok(())
     }
 
-    /// Marks the formulas that keep the file's result: those that don't depend on the edits, and
-    /// those whose result was right in the file and is still the same.
+    /// Without a changed cell, every formula keeps the file's result.
+    fn leave_all(&mut self) {
+        let formulas = self.formulas.iter_mut();
+        for formula in formulas.filter(|formula| formula.kind != ResultKind::Circular) {
+            formula.kind = ResultKind::NotReached;
+        }
+    }
+
+    /// Marks the formulas that keep the file's result: those that depend neither on the edits nor
+    /// on the clock or random numbers, and those whose result was right in the file and is still
+    /// the same. Excel calculates the others with every edit, and a new formula may read them.
     fn leave_unreached(&mut self, workbook: &WorkbookFile, mut earlier: CellStore) {
         let spills_before = spills_of(workbook, &earlier);
         let before = spills_by_place(&spills_before);
@@ -182,33 +203,36 @@ impl<'a> Calculation<'a> {
             }
         });
         let earlier_results: Vec<_> = results.collect();
-        // Only then does it matter which formulas depend on the edits.
-        let dependent = if earlier_results.iter().any(EarlierResult::is_stale) {
-            dependent_on_edits(workbook, &self.formulas, &earlier_results, &mut earlier)
-        } else {
-            FxHashSet::default()
-        };
+        let reach = Reach::of(workbook, &self.formulas, &earlier_results, &mut earlier);
 
-        for (formula, was) in self.formulas.iter_mut().zip(earlier_results) {
+        for (formula, mut was) in self.formulas.iter_mut().zip(earlier_results) {
             let is_left_out =
                 formula.kind == ResultKind::Circular || formula.sheet.is_changed(formula.at);
             if formula.saved.is_none() || is_left_out {
                 continue;
             }
 
-            let is_renewed =
-                was.is_stale() && dependent.contains(&(formula.sheet_index, formula.at));
+            let place = formula.place();
+            let is_stale = was.is_stale();
+            let is_doubtful = reach.doubtful.contains(&place);
+            let is_reached = reach.edits.contains(&place);
+            let follows_clock = reach.clock.contains(&place);
             // The clock explains the other differences.
-            if formula.kind != ResultKind::ChangesByItself {
-                formula.doubtful_before = was.from_file;
+            if !follows_clock || is_doubtful {
+                formula.doubtful_before = was.from_file.take();
             }
-            if !was.is_changed && !is_renewed {
+
+            // Our result would come from one that differs from the file's, which stays.
+            let is_held = follows_clock && is_doubtful && !is_reached;
+            let is_renewed = is_stale && (is_reached || follows_clock);
+            if is_held || !(was.is_changed || is_renewed) {
                 formula.kind = ResultKind::NotReached;
             }
             let is_small_change = formula.kind == ResultKind::OtherLastDigits;
             let is_in_other_cells =
                 formula.kind == ResultKind::Same && (was.fills_other || is_renewed);
-            if is_small_change || is_in_other_cells {
+            let changes_by_itself = formula.kind == ResultKind::ChangesByItself;
+            if is_small_change || is_in_other_cells || changes_by_itself {
                 formula.kind = ResultKind::Different;
             }
         }
@@ -343,38 +367,79 @@ fn difference_from_file(
     None
 }
 
-/// The formulas that read a cell that the edits changed, directly or through others.
-///
-/// `INDIRECT` and `OFFSET` choose what they read while they run, so a formula with one of them may
-/// read any cell and counts always, as in Excel.
-fn dependent_on_edits(
-    workbook: &WorkbookFile,
-    formulas: &[CalculatedFormula<'_>],
-    earlier_results: &[EarlierResult],
-    earlier: &mut CellStore,
-) -> FxHashSet<(u32, CellPos)> {
-    let mut changed = Vec::new();
-    for (index, sheet) in workbook.sheets.iter().enumerate() {
-        let sheet_index = u32_from_usize(index);
-        let cells = sheet.changed_cells().chain(sheet.cells_left_by_formulas());
-        changed.extend(cells.map(|(at, _)| (sheet_index, at)));
-    }
+/// The sheet and the cell of formulas.
+type Places = FxHashSet<(u32, CellPos)>;
 
-    let mut dependent = FxHashSet::default();
-    for (formula, was) in formulas.iter().zip(earlier_results) {
-        let may_read_any_cell = calls_one_of(formula.text, &["INDIRECT", "OFFSET"]);
-        if may_read_any_cell {
-            dependent.insert((formula.sheet_index, formula.at));
+/// What the results of formulas depend on, directly or through others.
+#[derive(Default)]
+struct Reach {
+    /// `INDIRECT` and `OFFSET` choose what they read while they run, so a formula with one of them
+    /// may read any cell and counts always, as in Excel.
+    edits: Places,
+    /// The clock and random numbers.
+    clock: Places,
+    /// A cell that keeps the file's result although ours differs.
+    doubtful: Places,
+}
+
+impl Reach {
+    fn of(
+        workbook: &WorkbookFile,
+        formulas: &[CalculatedFormula<'_>],
+        earlier_results: &[EarlierResult],
+        earlier: &mut CellStore,
+    ) -> Self {
+        let differs = |was: &EarlierResult| was.from_file.is_some();
+        if !earlier_results.iter().any(differs) {
+            return Self::default();
         }
-        if may_read_any_cell || was.is_changed {
-            let areas = [formula.saved_area, formula.area];
-            let cells = areas.into_iter().flat_map(cells_of_area);
-            changed.extend(cells.map(|at| (formula.sheet_index, at)));
+
+        let that_call = |functions: &'static [&str]| {
+            let calling = formulas.iter();
+            calling.filter(move |formula| calls_one_of(formula.text, functions))
+        };
+        let clock = with_readers(earlier, that_call(&CLOCK_FUNCTIONS), []);
+
+        let sheets = (0..).zip(&workbook.sheets);
+        let edited = sheets.flat_map(|(sheet_index, sheet)| {
+            let cells = sheet.changed_cells().chain(sheet.cells_left_by_formulas());
+            cells.map(move |(at, _)| (sheet_index, at))
+        });
+        let mut edits = with_readers(earlier, that_call(&["INDIRECT", "OFFSET"]), edited);
+        let with_results = || formulas.iter().zip(earlier_results);
+        let filling_others = with_results()
+            .filter(|(formula, was)| was.is_changed && !clock.contains(&formula.place()));
+        let filled = filling_others.flat_map(|(formula, _)| formula.cells());
+        edits.extend(earlier.all_dependents(&filled.collect::<Vec<_>>()));
+
+        let kept = with_results().filter(|(formula, was)| {
+            let place = formula.place();
+            let is_renewed = edits.contains(&place) || clock.contains(&place);
+            differs(was) && (formula.kind == ResultKind::Circular || !is_renewed)
+        });
+        let doubtful = with_readers(earlier, kept.map(|(formula, _)| formula), []);
+        Self {
+            edits,
+            clock,
+            doubtful,
         }
     }
+}
 
-    dependent.extend(earlier.all_dependents(&changed));
-    dependent
+/// The formulas, and all that read a cell of theirs or one of `cells`.
+fn with_readers<'a>(
+    store: &mut CellStore,
+    formulas: impl Iterator<Item = &'a CalculatedFormula<'a>>,
+    cells: impl IntoIterator<Item = (u32, CellPos)>,
+) -> Places {
+    let mut places = Places::default();
+    let mut read: Vec<_> = cells.into_iter().collect();
+    for formula in formulas {
+        places.insert(formula.place());
+        read.extend(formula.cells());
+    }
+    places.extend(store.all_dependents(&read));
+    places
 }
 
 fn calls_one_of(formula: &str, functions: &[&str]) -> bool {

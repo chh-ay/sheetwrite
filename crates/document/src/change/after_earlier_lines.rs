@@ -1,12 +1,13 @@
 //! What is left of a change when rows or columns were inserted, removed or moved
 //! before it, by someone who didn't know of it.
 //!
-//! A change aims at rows and columns, not at what is in them. So only whole lines take
-//! it to another place: a sort, a cut or a write that came before leaves it as it is.
+//! A change aims at rows and columns, not at what is in them. For a cut and pushed cells, see
+//! [`super::earlier_move`]; a sort or a write that came before leaves it as it is.
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
+use super::earlier_move::formula_after;
 use super::left_cells::CellsLeft;
 use super::left_cells::LeftCells;
 use super::row_sort::RowSort;
@@ -18,11 +19,9 @@ use crate::formula::FormulaReferences;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::{MadeBy, MovedCells};
 use crate::object::change::ObjectChanges;
-use crate::object::patch::ObjectPatch;
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::objects::references_of;
-use crate::sheet_area::SheetArea;
 use crate::sorted_rows::RowOrder;
 
 /// The lines of a sheet that were edited first.
@@ -128,18 +127,7 @@ impl LeftCells for EarlierLines<'_> {
 
     fn formula(&self, sheet: &SheetId, text: &str) -> String {
         let moved = MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit));
-
-        self.formulas.with_references(text, &mut |reference| {
-            let Some(area) = reference.area() else {
-                return Some(reference);
-            };
-            let named_sheet = reference.sheet_id.clone();
-            let followed = moved.follow_reference(&SheetArea {
-                sheet_id: named_sheet.clone().unwrap_or_else(|| sheet.clone()),
-                area,
-            })?;
-            Some(reference.moved_to(named_sheet, followed.area))
-        })
+        formula_after(&moved, text, sheet, self.formulas)
     }
 }
 
@@ -329,16 +317,8 @@ impl EarlierLines<'_> {
             return AfterEarlier::NoLongerFits;
         }
 
-        let (objects, has_lost_objects) = self.objects(&changes.objects);
-        let (patches, has_lost_patches) = self.patches(&changes.patches);
-        let is_shortened = has_lost_objects || has_lost_patches;
-        let after = DocumentChanges {
-            tabs: changes.tabs.clone(),
-            settings: changes.settings.clone(),
-            objects,
-            patches,
-        };
-
+        let moved = MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit));
+        let (after, is_shortened) = objects_after(changes, moved, self.formulas);
         AfterEarlier::of(
             (!after.is_empty())
                 .then_some(Change::Document(after))
@@ -347,60 +327,61 @@ impl EarlierLines<'_> {
             is_shortened,
         )
     }
+}
 
-    /// Whether some are left out: their cells are gone, or the lines tear them apart. Of
-    /// a rule that its formulas split, the first part stays.
-    fn objects(&self, changes: &ObjectChanges) -> (ObjectChanges, bool) {
-        let mut left = ObjectChanges::default();
-        let mut is_shortened = false;
-
-        for (key, change) in changes.iter() {
-            let Some(object) = change else {
-                left.push(key.clone(), None);
-                continue;
-            };
-
-            let pieces = self.pieces(&key.scope, object);
-            is_shortened |= pieces.len() != 1;
-            if let Some(piece) = pieces.into_iter().next() {
-                left.push(key.clone(), Some(SharedObject::from(piece)));
-            }
-        }
-
-        (left, is_shortened)
-    }
-
-    /// As [`Self::objects`]. The new values follow with the object that each patch keeps.
-    fn patches(&self, patches: &[ObjectPatch]) -> (Vec<ObjectPatch>, bool) {
-        let mut left = Vec::with_capacity(patches.len());
-        let mut is_shortened = false;
-
-        for patch in patches {
-            let pieces = self.pieces(patch.scope(), patch.whole());
-            let is_one = pieces.len() == 1;
-            match pieces.into_iter().next() {
-                Some(whole) => left.push(patch.moved_to(whole)),
-                // Somebody can have moved the object away before its old cells went.
-                None if !patch.has_its_place() => left.push(patch.clone()),
-                None => {}
-            }
-            is_shortened |= !is_one && patch.has_its_place();
-        }
-
-        (left, is_shortened)
-    }
-
-    fn pieces(&self, scope: &ObjectScope, object: &DocumentObject) -> Vec<DocumentObject> {
-        let moved =
-            MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit)).made_by(MadeBy::Peer);
-        let references = references_of(object, self.formulas);
-
-        match pieces_after_move(object, scope, &moved, references, self.formulas) {
+/// The changes after somebody else's move, and whether some objects are left out: their cells
+/// are gone, or the move tears them apart. Of a rule that its formulas split, the first part
+/// stays.
+pub(crate) fn objects_after(
+    changes: &DocumentChanges,
+    moved: MovedCells<'_>,
+    formulas: &dyn FormulaReferences,
+) -> (DocumentChanges, bool) {
+    let by_them = moved.made_by(MadeBy::Peer);
+    let pieces_of = |scope: &ObjectScope, object: &DocumentObject| {
+        let references = references_of(object, formulas);
+        match pieces_after_move(object, scope, &by_them, references, formulas) {
             Ok(None) => vec![object.clone()],
             Ok(Some(pieces)) => pieces.on_own_sheet,
             Err(_) => Vec::new(),
         }
+    };
+    let mut is_shortened = false;
+
+    let mut objects = ObjectChanges::default();
+    for (key, change) in changes.objects.iter() {
+        let Some(object) = change else {
+            objects.push(key.clone(), None);
+            continue;
+        };
+
+        let pieces = pieces_of(&key.scope, object);
+        is_shortened |= pieces.len() != 1;
+        if let Some(piece) = pieces.into_iter().next() {
+            objects.push(key.clone(), Some(SharedObject::from(piece)));
+        }
     }
+
+    // The new values follow with the object that each patch keeps.
+    let mut patches = Vec::with_capacity(changes.patches.len());
+    for patch in &changes.patches {
+        let pieces = pieces_of(patch.scope(), patch.whole());
+        is_shortened |= pieces.len() != 1 && patch.has_its_place();
+        match pieces.into_iter().next() {
+            Some(whole) => patches.push(patch.moved_to(whole)),
+            // Somebody can have moved the object away before its old cells went.
+            None if !patch.has_its_place() => patches.push(patch.clone()),
+            None => {}
+        }
+    }
+
+    let after = DocumentChanges {
+        tabs: changes.tabs.clone(),
+        settings: changes.settings.clone(),
+        objects,
+        patches,
+    };
+    (after, is_shortened)
 }
 
 /// From the first to the last, with neighbours as one.

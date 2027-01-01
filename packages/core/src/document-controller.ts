@@ -302,7 +302,9 @@ export class DocumentController {
 
     if (this.applying_history) {
       // After others wrote, only what this step replaces now leads back to the same document.
-      const replaced = this.applying_history.step.othersWrote ? this.inverses("undo") : undefined;
+      const replaces_more =
+        this.applying_history.step.othersWrote || slop_takes_table_columns(patches);
+      const replaced = replaces_more ? this.inverses("undo") : undefined;
       let outcome: ApplyTransactionResult;
 
       try {
@@ -1640,6 +1642,12 @@ function under_table({ autoFilter: auto_filter, tables }: Sheet): boolean {
     auto_filter !== undefined &&
     (tables ?? []).some(({ range }) => rangesIntersect(range, auto_filter.range))
   );
+}
+
+// Really wanted: the redo of `Workbook`, which puts a table back instead of making its columns
+// again. Made again, they get new ids, and the edits redone after that don't find them.
+function slop_takes_table_columns(undone: readonly DocumentOp[]): boolean {
+  return undone.some(({ op }) => op === "removeColumns");
 }
 
 function previous_column_patch(column: Column, changed: Partial<Column>): Partial<Column> {

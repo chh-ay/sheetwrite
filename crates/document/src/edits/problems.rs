@@ -235,12 +235,21 @@ pub(super) fn changed_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Pr
 }
 
 /// Somebody else has removed or changed everything that a step was about.
-pub(super) fn nothing_left_to_undo() -> Problem {
+#[must_use]
+pub fn nothing_left_to_undo() -> Problem {
     Problem::new(
         ProblemCode::ChangedByOther,
         "Nothing of this edit is left to undo: somebody else has deleted its cells or changed \
          what it changed."
             .to_owned(),
+    )
+}
+
+/// The rest of the step is still made. What is gone has no address any more.
+pub(super) fn partly_gone() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "A part of this edit doesn't come back: somebody else has deleted it since.".to_owned(),
     )
 }
 

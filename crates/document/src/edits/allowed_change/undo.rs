@@ -274,7 +274,7 @@ fn without(
             InPlaceChange::Cells(cells) => cells,
             InPlaceChange::Objects(mut objects) => {
                 for key in of_change.iter().filter_map(|stop| stop.object.as_ref()) {
-                    objects.leave_out(key);
+                    objects.leave_out(key, None);
                 }
                 if !objects.is_empty() {
                     left.push(objects.into());

@@ -209,28 +209,29 @@ fn a_rule_on_fewer_cells_takes_none_from_another_rule() {
     assert!(rules.contains(r#""areas":["B4:B8"]"#), "{rules}");
 }
 
-/// A1:B1 meets a merge that reaches down to row 3, and there another one that reaches column D.
+/// A1:B1 meets only B1:B3. Grown to A1:B3, it meets A3:A4, and with row 4 also B4:C4.
 #[test]
 fn a_merge_grows_until_no_other_sticks_out() {
     let mut workbook = empty();
-    put(&mut workbook, "merge", r#"{"id":"m1","area":"B1:B3"}"#);
-    put(&mut workbook, "merge", r#"{"id":"m2","area":"C3:D4"}"#);
+    for (id, area) in [
+        ("m1", "B1:B3"),
+        ("m2", "A3:A4"),
+        ("m3", "B4:C4"),
+        ("m4", "D4:D5"),
+    ] {
+        let merge = format!(r#"{{"id":"{id}","area":"{area}"}}"#);
+        put(&mut workbook, "merge", &merge);
+    }
 
     make(
         &mut workbook,
         r#"{"action":"mergeCells","target":"Data!A1:B1"}"#,
     );
-    let first = objects(&workbook, "merge");
-    assert!(first.contains(r#""area":"A1:B3""#), "{first}");
-    assert!(first.contains(r#""area":"C3:D4""#), "{first}");
 
-    make(
-        &mut workbook,
-        r#"{"action":"mergeCells","target":"Data!B3:C3"}"#,
-    );
-    let second = objects(&workbook, "merge");
-    assert!(second.contains(r#""area":"A1:D4""#), "{second}");
-    assert!(!second.contains("C3:D4"), "{second}");
+    let merges = objects(&workbook, "merge");
+    assert_eq!(merges.matches(r#""area""#).count(), 2, "{merges}");
+    assert!(merges.contains(r#""area":"A1:C4""#), "{merges}");
+    assert!(merges.contains(r#""area":"D4:D5""#), "{merges}");
 }
 
 #[test]
