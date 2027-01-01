@@ -1,8 +1,6 @@
 mod copies;
 mod moves;
 
-use std::borrow::Cow;
-
 use sheetwrite_base::{Area, Axis, CellPos};
 
 use self::copies::NewStyles;
@@ -12,7 +10,7 @@ use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellS
 use crate::cell_block::{BlockCell, BlockContent, BlockSize, CellBlock};
 use crate::change::ChangeRefusal;
 use crate::edits::apply::{EditOptions, OnRefusedCell};
-use crate::edits::cell_input::{CellInput, CellInputs};
+use crate::edits::cell_input::{plain_formula, CellInput, CellInputs};
 use crate::edits::cell_styles::CellStyles;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
@@ -534,30 +532,32 @@ impl Planner<'_> {
         written_at: CellPos,
     ) -> Result<CellBlock, Refusal> {
         let mut block = new_block(piece)?;
-        let shared = value.source(&mut block).map_err(no_block)?;
+        let CellInput::Formula(text) = value else {
+            let shared = value.source(&mut block).map_err(no_block)?;
+            for at in cells_of(piece) {
+                set(&mut block, piece, at, shared)?;
+            }
+            return Ok(block.finish());
+        };
 
+        // Each cell has a formula of its own, and those that read the same share the text.
+        let mut shared = None;
         for at in cells_of(piece) {
-            let own_text = match value {
-                CellInput::Formula(text) => {
-                    let sheet_id = &target.sheet.sheet_id;
-                    let moved = self.workbook.formula_at(sheet_id, text, written_at, at);
-                    (moved != *text).then(|| moved.into_owned())
-                }
-                CellInput::Blank
-                | CellInput::Number(_)
-                | CellInput::Bool(_)
-                | CellInput::Text(_)
-                | CellInput::Error(_) => None,
+            let sheet_id = &target.sheet.sheet_id;
+            let moved = self.workbook.formula_at(sheet_id, text, written_at, at);
+            let is_same = moved == *text;
+            let known = shared.filter(|_| is_same);
+            let text_id = match known {
+                Some(id) => id,
+                None => block.add_text(&moved).map_err(no_block)?,
             };
+            if is_same {
+                shared = Some(text_id);
+            } else {
+                self.count_formula_bytes(target, moved.len())?;
+            }
 
-            let source = match own_text {
-                None => shared,
-                Some(text) => {
-                    self.count_formula_bytes(target, text.len())?;
-                    let own = CellInput::Formula(Cow::Owned(text));
-                    own.source(&mut block).map_err(no_block)?
-                }
-            };
+            let source = plain_formula(&mut block, text_id).map_err(no_block)?;
             set(&mut block, piece, at, source)?;
         }
 

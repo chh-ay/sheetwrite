@@ -4,7 +4,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Axis, CellError, JsonKind};
 
 use crate::cell_block::builder::{
-    BlockError, BlockParts, CellBlockBuilder, CellSource, NewFormula,
+    BlockError, BlockParts, CellBlockBuilder, CellSource, NewFormula, TextId,
 };
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::edits::received_block::ReceivedBlocks;
@@ -103,11 +103,7 @@ impl<'t> CellInput<'t> {
             Self::Text(text) => CellSource::Text(block.add_text(text)?),
             Self::Formula(text) => {
                 let text_id = block.add_text(text)?;
-                CellSource::Formula(block.add_formula(NewFormula {
-                    text: text_id,
-                    held_spill: None,
-                    saved: None,
-                })?)
+                plain_formula(block, text_id)?
             }
             Self::Error(error) => CellSource::Error(*error),
         })
@@ -163,6 +159,19 @@ impl<'t> CellInput<'t> {
             }
         }
     }
+}
+
+/// A formula without a result, for one cell.
+pub(super) fn plain_formula(
+    block: &mut CellBlockBuilder,
+    text: TextId,
+) -> Result<CellSource, BlockError> {
+    let formula = block.add_formula(NewFormula {
+        text,
+        held_spill: None,
+        saved: None,
+    })?;
+    Ok(CellSource::Formula(formula))
 }
 
 impl CellInputs {
