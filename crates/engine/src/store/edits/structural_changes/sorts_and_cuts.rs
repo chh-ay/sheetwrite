@@ -61,7 +61,7 @@ impl CellStore {
     ) {
         let back = sort.order().reversed();
         for &(sheet, area) in sorted {
-            let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::Undo);
+            let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::TakingBack);
             assert_eq!(status, BLOCK_OK, "a sort that was made goes back");
             _ = self.objects_back();
         }

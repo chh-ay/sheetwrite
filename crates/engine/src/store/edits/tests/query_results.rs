@@ -1,7 +1,8 @@
 //! A query's result in its table, as recorded in Excel 16.0 (build 20625).
 
 use sheetwrite_document::{
-    apply_edits, edits_from_json, EditOptions, EditStatus, NewIds, OnRefusedCell, ProblemCode, Undo,
+    apply_edits, check_edits, edits_from_json, EditOptions, EditStatus, NewIds, OnRefusedCell,
+    ProblemCode, Undo,
 };
 
 use super::{apply, codes, open, paged_store, put, size, store, without_numbers, write};
@@ -936,6 +937,38 @@ fn a_table_beside_the_result_moves_whole_or_nothing_does() {
         let back = store.sheet_objects(0, "table").unwrap();
         let expected = if area == "F8:G9" { "G8:H9" } else { area };
         assert!(back.contains(expected), "{back}");
+    }
+}
+
+/// Nobody else hears of such an edit, and everybody numbers the next column alone.
+#[test]
+fn a_checked_or_a_refused_edit_uses_no_number() {
+    let columns = r#"{"action":"insertCells","target":"Data!C:C"}"#;
+    let cells = r#"{"action":"insertCells","target":"Data!C2:C4","shift":"right"}"#;
+    let nowhere = r#"{"action":"clearCells","target":"Missing!A1"}"#;
+    // Other code moves a table that has formulas.
+    for (mut store, wider) in [
+        (store_with_result(), "B2:E4"),
+        (store_with_own_column(), "B2:F4"),
+    ] {
+        let list_of_one = resize(wider);
+        let resized = list_of_one.trim_start_matches('[').trim_end_matches(']');
+        let before = whole_store(&store);
+        for edit in [columns, cells, resized] {
+            let list = edits_from_json(&format!("[{edit}]")).unwrap();
+            let checked = open(&mut store, &NewIds::new(1), |workbook| {
+                check_edits(list, workbook, &EditOptions::default())
+            });
+            assert_eq!(checked.0.status, EditStatus::Changed, "{edit}");
+            assert_eq!(whole_store(&store), before, "{edit} checked");
+
+            let refused = apply(&mut store, &format!("[{edit},{nowhere}]")).0;
+            assert_eq!(refused.status, EditStatus::Refused, "{edit}");
+            assert_eq!(whole_store(&store), before, "{edit} refused");
+        }
+
+        made(&mut store, &resize(wider));
+        assert_eq!(column_numbers(&store), [2, 3, 4, 5]);
     }
 }
 
