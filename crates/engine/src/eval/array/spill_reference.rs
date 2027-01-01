@@ -7,6 +7,7 @@ use crate::store::CellStore;
 use crate::types::cell_key;
 
 use crate::eval::place::placed_cell;
+use crate::eval::{EvalAt, EvalPass};
 
 impl CellStore {
     /// The range that the anchor of `A1#` spills into now: the anchor alone
@@ -45,6 +46,22 @@ impl CellStore {
             col_end,
             RangeFlags::ABSOLUTE,
         )
+    }
+
+    /// [`Self::spill_reference`] for a formula that uses it: its size alone is a read
+    /// of the anchor.
+    pub(in crate::eval) fn read_spill_reference(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Ast {
+        let reference = self.spill_reference(arguments, at.sheet);
+        if let Ast::AbsRange(anchor, row, column, ..) = reference {
+            let at_anchor = EvalAt::new(anchor.handle, at.depth + 1);
+            self.eval_at(at_anchor, usize_from_u32(row), usize_from_u32(column), pass);
+        }
+        reference
     }
 
     /// Whether the cell at `row`, `column` of `sheet` holds a formula.

@@ -35,6 +35,7 @@ use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
 use super::almost_whole::position_from;
 use super::argument::{Argument, Reference};
+use super::branches::chooses_arguments;
 use super::lookup::positive_index;
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_COLS, SPILL_MAX_ROWS};
 use super::place::{current_formula_origin, read_shifted};
@@ -62,6 +63,9 @@ pub(super) enum RewriteScope {
     /// too. The body may use the LAMBDA's own name, and each call decides
     /// whether that goes on.
     Body,
+    /// In an argument that IF, CHOOSE and the like may never evaluate. Nothing in it
+    /// is read here, `A1#` neither: evaluation resolves all of it, if it gets there.
+    Branch,
 }
 
 /// Where the reference rewrite stands: the evaluation it resolves calls for,
@@ -94,6 +98,7 @@ impl RewriteScope {
         match self {
             Self::Deferred => Self::Deferred,
             Self::Body => Self::Body,
+            Self::Branch => Self::Branch,
             Self::Root | Self::Nested => Self::Nested,
         }
     }
@@ -102,7 +107,16 @@ impl RewriteScope {
     const fn deferred(self) -> Self {
         match self {
             Self::Body => Self::Body,
+            Self::Branch => Self::Branch,
             Self::Root | Self::Nested | Self::Deferred => Self::Deferred,
+        }
+    }
+
+    /// The scope of an argument that may never be evaluated.
+    const fn branch(self) -> Self {
+        match self {
+            Self::Body => Self::Body,
+            Self::Root | Self::Nested | Self::Deferred | Self::Branch => Self::Branch,
         }
     }
 
@@ -230,6 +244,9 @@ pub(super) const fn is_single_cell(range: CellRange) -> bool {
     range.row_start == range.row_end && range.col_start == range.col_end
 }
 
+/// What OFFSET and INDIRECT had each formula read last.
+pub(super) type ChosenReads = crate::formula_slots::FormulaMap<RuntimeReads>;
+
 /// The ranges runtime references resolved to in one anchor evaluation.
 #[derive(Clone, Default)]
 pub(super) struct RuntimeReads {
@@ -310,7 +327,7 @@ impl CellStore {
             Func::Offset => self.offset_reference(arguments, sheet, pass, depth)?,
             Func::Indirect => self.indirect_reference(arguments, sheet, pass, depth)?,
             Func::RangeOp => self.range_operator_range(arguments, at, pass)?,
-            Func::TrimRef(edges) => self.trimmed_range(arguments, edges, sheet)?,
+            Func::TrimRef(edges) => self.trimmed_range(arguments, edges, sheet, pass)?,
             _ => return Err(FormulaError::Ref),
         };
 
@@ -418,7 +435,9 @@ impl CellStore {
         }
         match ast {
             Ast::Func(Func::AnchorArray, arguments, _) => {
-                *ast = self.spill_reference(arguments, sheet)
+                if rewrite.scope != RewriteScope::Branch {
+                    *ast = self.read_spill_reference(arguments, EvalAt::new(sheet, depth), pass);
+                }
             }
             Ast::Func(func, arguments, _) if is_runtime_reference(*func) => {
                 if let Some(node) = self.rewritten_runtime_call(*func, arguments, rewrite, pass) {
@@ -429,6 +448,13 @@ impl CellStore {
                 self.rewrite_deferred(arguments, rewrite, pass)
             }
             Ast::UnknownFunc(call) => self.rewrite_deferred(&mut call.args, rewrite, pass),
+            Ast::Func(func, arguments, _) if chooses_arguments(*func) => {
+                let mut place = rewrite.child();
+                for argument in arguments {
+                    self.rewrite_references(argument, place, pass);
+                    place = rewrite.deeper_in(rewrite.scope.branch());
+                }
+            }
             Ast::Lambda(definition) => {
                 let body = &mut Rc::make_mut(definition).body;
                 self.rewrite_references(body, rewrite.deeper_in(RewriteScope::Body), pass);
@@ -510,7 +536,7 @@ impl CellStore {
         for argument in arguments.iter_mut() {
             self.rewrite_references(argument, rewrite.child(), pass);
         }
-        if matches!(rewrite.scope, RewriteScope::Deferred | RewriteScope::Body) {
+        if !matches!(rewrite.scope, RewriteScope::Root | RewriteScope::Nested) {
             return None;
         }
         rewrite
@@ -756,6 +782,16 @@ impl CellStore {
         match func {
             Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_) => {
                 self.eval_runtime_reference(func, arguments, at, pass)
+            }
+            Func::AnchorArray => {
+                let reference = self.read_spill_reference(arguments, at, pass);
+                match range_from_ast(&reference, self.name_scope(sheet)) {
+                    Some(range) if is_single_cell(range) => {
+                        self.eval_ast(&reference_ast(range), sheet, pass, depth + 1)
+                    }
+                    Some(_) => Value::Error(FormulaError::Value),
+                    None => Value::Error(FormulaError::Ref),
+                }
             }
             Func::Intersect => self.eval_intersection(arguments, sheet, pass, depth),
             Func::Single => self.eval_implicit_intersection(arguments, sheet, pass, depth),
