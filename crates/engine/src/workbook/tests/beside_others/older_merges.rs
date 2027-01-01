@@ -29,33 +29,24 @@ fn with_merge(area: &str) -> Workbook {
 
 #[test]
 fn a_merge_that_has_grown_is_not_torn_by_a_row_that_comes_back_into_it() {
-    for (edit, is_redo) in [
-        (
-            r#"{"action":"moveCells","source":"Data!8:8","startCell":"Data!A4","destinationMode":"insert"}"#,
-            true,
-        ),
-        (
-            r#"{"action":"moveCells","source":"Data!4:4","startCell":"Data!A9","destinationMode":"insert"}"#,
-            false,
-        ),
-    ] {
+    // In the second case two cells are left, and apart they aren't a merge.
+    for (their_rows, merge) in [(&[][..], "B2:B5"), (&[3, 1], "B2:B3")] {
         let mut workbook = with_merge("B2:B3");
-        make(&mut workbook, edit);
-        if is_redo {
-            workbook.undo(&UndoOptions::default());
-        }
+        make(
+            &mut workbook,
+            r#"{"action":"moveCells","source":"Data!4:4","startCell":"Data!A9","destinationMode":"insert"}"#,
+        );
         push_down_as_other(&mut workbook, 2, 1);
-        assert!(merges(&workbook).contains("B2:B5"));
+        for &row in their_rows {
+            remove_row_as_other(&mut workbook, row);
+        }
+        assert!(merges(&workbook).contains(merge), "{}", merges(&workbook));
 
-        let result = if is_redo {
-            workbook.redo(&UndoOptions::default())
-        } else {
-            workbook.undo(&UndoOptions::default())
-        };
+        let undone = workbook.undo(&UndoOptions::default());
 
-        assert_eq!(result.status, EditStatus::Refused, "{edit}: {result:?}");
-        assert_eq!(places_named(&result), [("Data!B2:B5".to_owned(), 1)]);
-        assert!(merges(&workbook).contains("B2:B5"), "{edit}");
+        assert_eq!(undone.status, EditStatus::Refused, "{undone:?}");
+        assert_eq!(places_named(&undone), [(format!("Data!{merge}"), 1)]);
+        assert!(merges(&workbook).contains(merge), "{merge}");
     }
 }
 

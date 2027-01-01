@@ -6,7 +6,7 @@ use super::{locks_of, EditedObject, LocksOfObject};
 use crate::change::ChangeRefusal;
 use crate::document::without_cells::{without_cells, WithoutCells};
 use crate::document::DocumentChanges;
-use crate::edits::closed_cells::Asked;
+use crate::edits::locks::closed_cells::Asked;
 use crate::edits::problems::RefusedCells;
 use crate::edits::workbook::{EditedSheet, UndoableWorkbook};
 use crate::ids::ObjectScope;

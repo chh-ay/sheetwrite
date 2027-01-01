@@ -7,11 +7,12 @@ use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::{ChangeRefusal, MoveChange};
 use crate::document::RowsToRemove;
-use crate::edits::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
+use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
+use crate::edits::locks::opened_cells::Compared;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
@@ -192,6 +193,13 @@ pub enum UndoList {
 
 /// What it takes to say which cells protected ranges close. It changes nothing.
 pub trait ProtectedWorkbook {
+    /// Whether any range or sheet is protected. Nearly no workbook has one, so it's asked before
+    /// anything else about locks.
+    fn closes_cells(&self) -> bool;
+
+    /// The sheets with a protected range, and those that are protected as a whole.
+    fn sheets_with_locks(&self) -> Vec<EditedSheet>;
+
     /// Those with a cell in one of the areas.
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange>;
 
@@ -201,6 +209,9 @@ pub trait ProtectedWorkbook {
     /// The parts of the area that their format locks, as it does without a format. Asked
     /// only on a protected sheet.
     fn locked_by_format(&self, area: &SheetArea) -> Vec<Area>;
+
+    /// Whether a formula fills one of these cells, from there or from another cell.
+    fn has_calculated_cells(&self, areas: &[SheetArea]) -> bool;
 
     /// Those of the person or the program that uses the workbook.
     fn permissions(&self) -> &Permissions;
@@ -417,18 +428,17 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         keeps_locks: bool,
     ) -> Result<StyleRuns, ChangeRefusal>;
 
-    /// The formula in cell `at` that says what `text` says in `written_at`.
-    ///
-    /// # Errors
-    ///
     /// What is wrong with a formula that can't be read, as a sentence.
+    fn formula_fault(&self, text: &str) -> Option<String>;
+
+    /// The formula in cell `at` that says what `text` says in `written_at`.
     fn formula_at<'t>(
         &self,
         sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, String>;
+    ) -> Cow<'t, str>;
 
     /// Asked once for all changes, because together they can need more room than
     /// there is.
@@ -449,7 +459,11 @@ pub trait EditableWorkbook: EditedWorkbook {
     /// # Errors
     ///
     /// Why none of these was made. Those of earlier calls stay.
-    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal>;
+    fn make(&mut self, changes: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal>;
+
+    /// Keeps for the undo which cells the changes so far have closed, because they moved what
+    /// a lock reads.
+    fn note_closed_by_own_move(&mut self, cells: &[SheetArea]);
 
     /// Keeps all changes with one new revision, and as one entry of the undo list if they
     /// go there.
@@ -469,6 +483,9 @@ pub trait EditableWorkbook: EditedWorkbook {
 
 /// A workbook in which edits are taken back.
 pub trait UndoableWorkbook: EditableWorkbook {
+    /// The cells that these styles would unlock, or whose hidden formula they would show.
+    /// Asked only on a protected sheet.
+    fn less_protected_by(&self, sheet_id: &SheetId, styles: &StyleRuns) -> Vec<Area>;
     /// Empty when it's gone or on no cells.
     fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea>;
 
@@ -500,7 +517,7 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// # Errors
     ///
     /// Why nothing of it was made.
-    fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal>;
+    fn make_undo(&mut self, part: Compared<AllowedUndo>) -> Result<(), ChangeRefusal>;
 
     /// Names the columns of each table that came back by its header cells, in which somebody
     /// else can have written since. For the time after the last part: the cells of a table can

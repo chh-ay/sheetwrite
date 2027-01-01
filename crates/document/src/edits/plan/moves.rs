@@ -7,9 +7,9 @@ use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Sh
 use super::{check_no_cell_twice, fault, invalid, without_unused_lines, Planner};
 use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
-use crate::edits::allowed_change::{AllowedChange, Judged};
-use crate::edits::closed_cells::Asked;
 use crate::edits::edit::{DeleteShift, DestinationMode, InsertShift};
+use crate::edits::locks::allowed_change::{AllowedChange, CutLines, Judged};
+use crate::edits::locks::closed_cells::Asked;
 use crate::edits::problems::no_order_problem;
 use crate::edits::result::NewPlace;
 use crate::edits::target::{sheet_of, Refusal, Target};
@@ -75,7 +75,11 @@ impl Planner<'_> {
 
         // From the end of the sheet, so that each leaves the ones before it in place.
         shifts.sort_by_key(|(area, shift)| Reverse(area.lines(shift.axis()).first()));
+        self.check_places(address, &shifts)?;
         for (area, shift) in shifts {
+            if self.list.is_refused {
+                break;
+            }
             // As with an edit for each: together they can push off more than one alone.
             self.make_planned()?;
             let sheet = sheet_of(self.workbook, address)?;
@@ -92,12 +96,38 @@ impl Planner<'_> {
                 }
                 AreaShift::Lines(lines) => self.shift_lines(&sheet, lines),
             }
-            if self.list.is_refused {
-                break;
-            }
         }
 
         Ok(())
+    }
+
+    /// Locks count as they stand before an edit, and its first place could open the next one.
+    fn check_places(
+        &mut self,
+        address: &A1Reference,
+        shifts: &[(Area, AreaShift)],
+    ) -> Result<(), Refusal> {
+        if shifts.len() < 2 {
+            return Ok(());
+        }
+        let sheet = sheet_of(self.workbook, address)?;
+        for (_, place) in shifts {
+            let shift = match *place {
+                AreaShift::Lines(lines) => Shift::Lines(lines),
+                AreaShift::Part(part) => Shift::Part(part),
+            };
+            if !self.can_shift(&sheet, shift) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Asked ahead, when something else is made first. If not, the edit is refused.
+    fn can_shift(&mut self, sheet: &EditedSheet, shift: Shift) -> bool {
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let judged = AllowedChange::shift(sheet, shift, self.workbook, asked);
+        judged.map_err(|problems| self.refuse(problems)).is_ok()
     }
 
     /// As in Excel, a table that loses all of its data keeps one empty row.
@@ -108,6 +138,11 @@ impl Planner<'_> {
         rows: Lines,
     ) -> Result<(), Refusal> {
         let plan = self.workbook.rows_to_remove(&sheet.sheet_id, rows);
+        // All or nothing: a row that has to stay is found before another one is cleared.
+        let shift = Shift::Lines(LineShift::Remove(rows));
+        if !plan.cleared.is_empty() && !self.can_shift(sheet, shift) {
+            return Ok(());
+        }
         let mut was_blank = true;
         for &area in &plan.cleared {
             was_blank &= self.add_clear(&Target { sheet, area }.reference(area))?;
@@ -228,17 +263,26 @@ impl Planner<'_> {
 
     /// Of the place, only the first cell counts.
     fn cut(&mut self, from: &Target<'_>, to: &Target<'_>) -> Result<(), Refusal> {
+        // Whole lines replace whole ones, also where only the target's sheet stores cells.
+        let [mut last, last_of_target] = [from, to].map(|cells| cells.sheet.stored.last());
+        last.row = last.row.max(last_of_target.row);
+        last.col = last.col.max(last_of_target.col);
+        let stored = Area::new(from.sheet.stored.first(), last);
         let source = Target {
             sheet: from.sheet,
-            area: without_unused_lines(from.area, from.sheet.stored),
+            area: without_unused_lines(from.area, stored),
         };
         self.check_size(&source)?;
-        let Some(cut) = Cut::new(source.area, to.area.first()) else {
-            let place = to.reference(to.area);
-            let message = format!("The cells don't fit at {place}.");
-            let problem = Problem::new(ProblemCode::OutsideSheet, message);
-            return Err(Box::new(problem.at(place)));
+        let cut_of = |area| {
+            Cut::new(area, to.area.first()).ok_or_else(|| {
+                let place = to.reference(to.area);
+                let message = format!("The cells don't fit at {place}.");
+                Box::new(Problem::new(ProblemCode::OutsideSheet, message).at(place))
+            })
         };
+        let cut = cut_of(source.area)?;
+        let on_sheet = from.area.intersection(from.sheet.whole);
+        let named = cut_of(on_sheet.unwrap_or(source.area))?;
         let target = Target {
             sheet: to.sheet,
             area: cut.target(),
@@ -256,7 +300,8 @@ impl Planner<'_> {
             self.check_loaded(cells, &cells.sheet_area(cells.area))?;
         }
         let asked = &Asked::for_edit(&self.options.permissions);
-        let judged = AllowedChange::cut_to_sheet(from.sheet, to.sheet, cut, self.workbook, asked);
+        let lines = CutLines { named, made: cut };
+        let judged = AllowedChange::cut_to_sheet(from.sheet, to.sheet, lines, self.workbook, asked);
         let moved = NewPlace {
             source: source.reference(source.area),
             target: target.reference(target.area),
@@ -312,14 +357,20 @@ impl Planner<'_> {
         let all = without_unused_lines(named, sheet.stored);
         let rows = all.lines(Axis::Row);
         let first = rows.first() + u32::from(has_header_row);
-        let Some(data) = Lines::between(Axis::Row, first, rows.last()) else {
+        let below_header = |area: Area| {
+            let last = area.lines(Axis::Row).last();
+            Lines::between(Axis::Row, first, last).map(|lines| area.with_lines(lines))
+        };
+        let Some(data) = below_header(all) else {
             self.report_unchanged(address, true);
             return Ok(());
         };
+        let on_sheet = named.intersection(sheet.whole);
+        let asked_rows = on_sheet.and_then(below_header).unwrap_or(data);
 
         let target = Target {
             sheet: &sheet,
-            area: all.with_lines(data),
+            area: data,
         };
         self.check_size(&target)?;
         check_keys(keys, &target)?;
@@ -332,7 +383,7 @@ impl Planner<'_> {
         })?;
 
         let asked = &Asked::for_edit(&self.options.permissions);
-        match AllowedChange::sort(&target, order, keys, self.workbook, asked) {
+        match AllowedChange::sort(&target, asked_rows, order, keys, self.workbook, asked) {
             Ok(changes) if changes.is_empty() => self.report_unchanged(address, true),
             Ok(changes) => {
                 self.list.changes.extend(changes);

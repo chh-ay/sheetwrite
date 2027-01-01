@@ -3,10 +3,10 @@
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, nothing_left_to_undo, steps_lost, AllowedChange,
-    CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions, EditResult,
-    EditStatus, NewIds, OthersChange, Permissions, Problem, SheetArea, StepAfter, TablesAround,
-    Undo, UndoList, UndoOptions, UndoStep,
+    apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, steps_lost,
+    AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions,
+    EditResult, EditStatus, NewIds, OthersChange, Permissions, Problem, SheetArea, StepAfter,
+    TablesAround, Undo, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -165,6 +165,14 @@ impl Workbook {
                 self.steps.put(direction, step);
                 return result;
             }
+            StepAfter::Dropped
+                if direction == Direction::Redo && result.status == EditStatus::Refused =>
+            {
+                if self.steps.forget_redos() {
+                    result.problems.push(later_redos_gone());
+                }
+                return result;
+            }
             StepAfter::Dropped => step.what_stays(),
             StepAfter::Made { left_out } => {
                 let stays = [OthersChange::cells(left_out), step.moved_by_others()];
@@ -185,10 +193,7 @@ impl Workbook {
         }
         if let Some(MadeEdit { changes, .. }) = changed {
             let (back, step_back) = match direction {
-                Direction::Undo => (
-                    Direction::Redo,
-                    UndoStep::redo(changes.undo, step.revision()),
-                ),
+                Direction::Undo => (Direction::Redo, step.redo(changes.undo)),
                 Direction::Redo => (
                     Direction::Undo,
                     UndoStep::new(changes.undo, step.revision()),
@@ -252,6 +257,12 @@ impl Workbook {
             &mut made,
         ));
         (answer, made)
+    }
+
+    /// Counts the changes made here. An edit can name the one it was planned for.
+    #[must_use]
+    pub const fn local_revision(&self) -> u32 {
+        self.store.local_revision()
     }
 
     #[must_use]

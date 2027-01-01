@@ -3,8 +3,8 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::edits::allowed_change::{AllowedChange, AskedCells, EditedObject, OpenCells};
 use crate::edits::edit::{unreadable, GivenObject, NamedObject};
+use crate::edits::locks::allowed_change::{AllowedChange, AskedCells, EditedObject, OpenCells};
 use crate::edits::plan::Planner;
 use crate::edits::target::{sheet_called, Refusal};
 use crate::edits::workbook::EditedSheet;
@@ -180,6 +180,7 @@ impl Planner<'_> {
     pub(super) fn unreadable_object(&self, field: &str, error: &RecordError) -> Refusal {
         Box::new(unreadable(
             &format!("edits[{}]{field}", self.list.edit_index()),
+            "an object",
             error,
         ))
     }

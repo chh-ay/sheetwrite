@@ -5,7 +5,7 @@ use super::moved_formulas::pieces_after_move;
 use super::{refusal_of, Document};
 use crate::formula::FormulaReferences;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::MovedCells;
+use crate::moved_cells::{MadeBy, MovedCells};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
@@ -53,7 +53,10 @@ pub(super) fn follow_family(
         }
     }
 
-    document.join_equal_rules(&mut changes, formulas);
+    // An undo writes its rules as they were, so none of them may have the cells of another one.
+    if !matches!(moved.maker(), MadeBy::Undo) {
+        document.join_equal_rules(&mut changes, formulas);
+    }
     Ok(changes)
 }
 

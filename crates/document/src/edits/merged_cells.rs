@@ -4,8 +4,8 @@
 use sheetwrite_base::Area;
 
 use crate::block_area::cells_of;
-use crate::edits::allowed_change::{AllowedChange, EditedObject};
 use crate::edits::cell_input::CellInput;
+use crate::edits::locks::allowed_change::{AllowedChange, EditedObject};
 use crate::edits::merge_plan::merge;
 use crate::edits::plan::Planner;
 use crate::edits::target::{Refusal, Target};

@@ -29,7 +29,7 @@ fn put_as_other(workbook: &mut Workbook, object_type: &str, json: &str) {
     put_on_sheet(workbook, "s1", object_type, json);
 }
 
-fn put_on_sheet(workbook: &mut Workbook, sheet_id: &str, object_type: &str, json: &str) {
+pub(super) fn put_on_sheet(workbook: &mut Workbook, sheet_id: &str, object_type: &str, json: &str) {
     let change = format!(r#"[{{"type":"{object_type}","sheetId":"{sheet_id}","put":{json}}}]"#);
     let objects: ObjectChanges = from_json(&change).unwrap();
     let change = Change::Document(DocumentChanges::from(objects));

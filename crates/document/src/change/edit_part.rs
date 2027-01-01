@@ -293,11 +293,10 @@ impl EditPart {
 
     /// A move takes formulas and objects along by itself. What it deletes is kept for the way
     /// back from the sheet, so nobody has to write it first.
-    /// Returns the objects that the move takes away.
-    pub(crate) fn leave_out_what_its_move_does(&mut self) -> Vec<ObjectKey> {
-        let mut taken = Vec::new();
+    /// Rules that the edit had joined stay in, because this move joins none.
+    pub(crate) fn leave_out_what_its_move_does(&mut self) {
         let Self::Move(own) = self else {
-            return taken;
+            return;
         };
         let deleted = own.moved.deleted_cells();
         let is_deleted = |cells: &CellChange| {
@@ -307,17 +306,19 @@ impl EditPart {
             })
         };
 
-        own.before.retain(|change| match change {
+        own.before.retain_mut(|change| match change {
             InPlaceChange::Cells(CellChange::FollowedFormulas { .. }) => false,
             InPlaceChange::Cells(cells) => !is_deleted(cells),
             InPlaceChange::Objects(_) => true,
             InPlaceChange::FollowedObjects(changes) => {
-                let gone = changes.objects.iter().filter(|(_, now)| now.is_none());
-                taken.extend(gone.map(|(key, _)| key.clone()));
-                false
+                let has_joined = {
+                    let mut objects = changes.objects.iter();
+                    objects.any(|(key, now)| now.is_none() && is_joined_when_equal(key))
+                };
+                changes.objects.retain(|key, _| is_joined_when_equal(key));
+                has_joined
             }
         });
-        taken
     }
 
     /// Of those, the ones that only followed a move.

@@ -93,15 +93,17 @@ fn formula(workbook: &Workbook, row: usize, column: usize) -> String {
 /// Without my row, a merge over two rows would have one cell, and there is no such merge.
 #[test]
 fn a_merge_over_my_row_holds_the_undo_unless_it_can_get_shorter() {
-    for (area, after_undo, told) in [
-        ("A1:A2", "A1:A2", &[ProblemCode::ChangedByOther][..]),
-        ("A1:A3", "A1:A2", &[]),
+    let insert = r#"{"action":"insertCells","target":"Data!2:2"}"#;
+    // What the merge hides of mine goes with my row.
+    let and_write = r#"{"action":"insertCells","target":"Data!2:2"},
+        {"action":"writeCells","target":"Data!A2","values":[[5]]}"#;
+    for (mine, area, after_undo, told) in [
+        (insert, "A1:A2", "A1:A2", &[ProblemCode::ChangedByOther][..]),
+        (insert, "A1:A3", "A1:A2", &[]),
+        (and_write, "A1:A3", "A1:A2", &[]),
     ] {
         let mut workbook = empty();
-        make(
-            &mut workbook,
-            r#"{"action":"insertCells","target":"Data!2:2"}"#,
-        );
+        make(&mut workbook, mine);
         put_as_other(
             &mut workbook,
             "merge",
@@ -654,32 +656,21 @@ fn an_undo_that_takes_back_only_a_format_can_be_done_again() {
 #[test]
 fn an_older_merge_goes_when_too_few_of_its_cells_are_left() {
     let insert = |rows| format!(r#"{{"action":"insertCells","target":"Data!{rows}"}}"#);
-    let delete = |rows| format!(r#"{{"action":"deleteCells","target":"Data!{rows}"}}"#);
-    for (what, merge, mine, is_redo, their_rows) in [
-        ("one cell, undo", "A2:A3", insert("3:3"), false, vec![1]),
-        ("no cell, undo", "A2:A3", insert("3:4"), false, vec![4, 1]),
-        ("one cell, redo", "A2:A4", delete("4:4"), true, vec![2]),
-        ("no cell, redo", "A2:A5", delete("3:4"), true, vec![4, 1]),
+    for (what, mine, their_rows) in [
+        ("one cell", insert("3:3"), &[1][..]),
+        ("no cell", insert("3:4"), &[4, 1]),
     ] {
         let mut workbook = empty();
-        let older = format!(r#"{{"id":"m9","area":"{merge}"}}"#);
-        put_as_other(&mut workbook, "merge", &older);
+        put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"A2:A3"}"#);
         make(&mut workbook, &mine);
-        if is_redo {
-            workbook.undo(&UndoOptions::default());
-        }
-        for row in their_rows {
+        for &row in their_rows {
             remove_row_as_other(&mut workbook, row);
         }
         put_as_other(&mut workbook, "merge", r#"{"id":"o9","area":"C5:D6"}"#);
 
-        let made = if is_redo {
-            workbook.redo(&UndoOptions::default())
-        } else {
-            workbook.undo(&UndoOptions::default())
-        };
+        let undone = workbook.undo(&UndoOptions::default());
 
-        assert_eq!(made.status, EditStatus::Changed, "{what}: {made:?}");
+        assert_eq!(undone.status, EditStatus::Changed, "{what}: {undone:?}");
         let merges = workbook.store().sheet_objects(0, "merge").unwrap();
         assert!(
             merges.contains("o9") && !merges.contains("m9"),
@@ -711,14 +702,19 @@ fn a_formula_behind_two_moves_of_one_step_reads_my_row_again() {
 /// another place. Neither of my undos may touch it there.
 #[test]
 fn a_value_typed_over_a_broken_formula_stays_where_somebody_has_moved_it() {
-    for (is_cut, place) in [(true, (4, 1)), (false, (3, 1))] {
+    // With a second cell, a part of my step can still be undone.
+    for (is_cut, place, values) in [
+        (true, (4, 1), "[[77]]"),
+        (false, (3, 1), "[[77]]"),
+        (true, (4, 1), "[[77,5]]"),
+    ] {
         let mut workbook = empty();
         write(&mut workbook, "Data!D2", r#"[[{"formula":"=B2*10"}]]"#);
         make(
             &mut workbook,
             r#"{"action":"deleteCells","target":"Data!B:C"}"#,
         );
-        write(&mut workbook, "Data!B2", "[[77]]");
+        write(&mut workbook, "Data!B2", values);
         if is_cut {
             cut_as_other(&mut workbook, Area::new(at(1, 1), at(1, 1)), at(4, 1));
         } else {
@@ -737,44 +733,6 @@ fn a_value_typed_over_a_broken_formula_stays_where_somebody_has_moved_it() {
             [(format!("Data!B{}", named.row.index() + 1), 1)]
         );
     }
-}
-
-/// My cut goes over a merge, which is there again after the undo. The redo removes it as the
-/// cut did.
-#[test]
-fn a_redo_of_a_cut_over_an_older_merge_is_not_held_by_a_new_table() {
-    let mut workbook = empty();
-    write(&mut workbook, "Data!A1:B1", "[[1,2]]");
-    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"C1:D1"}"#);
-    let cut = r#"{"action":"moveCells","source":"Data!A1:B1","startCell":"Data!C1"}"#;
-    make(&mut workbook, cut);
-    workbook.undo(&UndoOptions::default());
-    let table = r#"{"id":"o9","name":"Theirs","area":"A5:B7",
-        "columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}"#;
-    put_as_other(&mut workbook, "table", table);
-
-    let redone = workbook.redo(&UndoOptions::default());
-
-    assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
-    assert_eq!(redone.problems, []);
-}
-
-/// Their merge gets narrower, and nothing of mine stays in it.
-#[test]
-fn a_redo_that_deletes_a_part_of_somebodys_merge_names_nothing() {
-    let mut workbook = empty();
-    write(&mut workbook, "Data!A1:D1", "[[1,2,3,4]]");
-    let delete = r#"{"action":"deleteCells","target":"Data!B:C"}"#;
-    make(&mut workbook, delete);
-    workbook.undo(&UndoOptions::default());
-    put_as_other(&mut workbook, "merge", r#"{"id":"o9","area":"A6:B7"}"#);
-
-    let redone = workbook.redo(&UndoOptions::default());
-
-    assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
-    assert_eq!(redone.problems, []);
-    let merges = workbook.store().sheet_objects(0, "merge").unwrap();
-    assert!(merges.contains("A6:A7"), "{merges}");
 }
 
 /// My deletion breaks C2. Their cut takes it along together with a cell of my new row, so without
@@ -888,26 +846,6 @@ fn an_undo_does_not_bring_somebodys_merge_into_their_table() {
         assert!(merges.unwrap().contains("B10:C10"), "{undone:?}");
         assert_eq!(codes(&undone), [ProblemCode::ChangedByOther], "{undone:?}");
     }
-}
-
-/// Doing it again takes my rows away once more, and the older merge with them.
-#[test]
-fn a_redo_that_deletes_an_older_merge_is_not_held_by_a_new_table() {
-    let mut workbook = empty();
-    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"A2:B2"}"#);
-    make(
-        &mut workbook,
-        r#"{"action":"deleteCells","target":"Data!2:2"}"#,
-    );
-    workbook.undo(&UndoOptions::default());
-    let table = r#"{"id":"o9","name":"Theirs","area":"A5:B7",
-        "columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}"#;
-    put_as_other(&mut workbook, "table", table);
-
-    let redone = workbook.redo(&UndoOptions::default());
-
-    assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
-    assert_eq!(redone.problems, []);
 }
 
 #[test]

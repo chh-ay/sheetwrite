@@ -116,7 +116,11 @@ A `ProtectedRange` is saved with the workbook and enforced in the browser. Local
 
 Without a permission (`permissionKey`), everybody can change or remove the range; its cells stay closed until then. If an app wants a range that nobody can just remove, it gives the range a permission.
 
-Protected ranges, links and notes always follow their cells, also when only a part of the cells moves. That is why a `ProtectedRange` and a `CellHyperlink` have a list of `ranges`: a cut that takes three cells out of the middle leaves one protected range with several areas, not several copies.
+Protection is about what users change, not about results. As in Excel, a formula such as `=SEQUENCE(4)` in an open cell also fills the protected cells below it.
+
+Links and notes always follow their cells, also when only a part of the cells moves. A protected range follows inserted, deleted and moved rows and columns in the same way. That is why a `CellHyperlink` and a `ProtectedRange` have a list of `ranges`: a row that is moved out of the middle leaves one protected range with several areas, not several copies.
+
+When single cells move, a protected range moves along only if all of it does. A cut of three cells out of its middle leaves the range as it is, and the three cells are open at their new place.
 
 ## Many rules at once
 

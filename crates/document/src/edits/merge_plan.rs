@@ -3,8 +3,8 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::edits::allowed_change::{AskedCells, EditedObject, WritableCells};
 use crate::edits::edit::EditAction;
+use crate::edits::locks::allowed_change::{AskedCells, EditedObject, WritableCells};
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::{allowed, check_no_cell_twice, no_answer, without_unused_lines, Planner};
 use crate::edits::target::{sheet_of, Refusal, Target};

@@ -22,24 +22,15 @@ fn column_a(workbook: &Workbook) -> Vec<f64> {
 
 #[test]
 fn a_step_is_not_made_in_half_when_somebody_has_parted_rows_that_it_moves() {
-    for (is_redo, row, first_place) in [(false, 3, "Data!1:1"), (true, 6, "Data!6:6")] {
-        let mut workbook = after_two_moves();
-        if is_redo {
-            workbook.undo(&UndoOptions::default());
-        }
-        insert_row_as_other(&mut workbook, row);
-        let before = whole_sheet(&workbook);
+    let mut workbook = after_two_moves();
+    insert_row_as_other(&mut workbook, 3);
+    let before = whole_sheet(&workbook);
 
-        let result = if is_redo {
-            workbook.redo(&UndoOptions::default())
-        } else {
-            workbook.undo(&UndoOptions::default())
-        };
+    let undone = workbook.undo(&UndoOptions::default());
 
-        assert_eq!(whole_sheet(&workbook), before, "redo: {is_redo}");
-        assert_eq!(codes(&result), [ProblemCode::ChangedByOther]);
-        assert_eq!(places_named(&result), [(first_place.to_owned(), 3)]);
-    }
+    assert_eq!(whole_sheet(&workbook), before);
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
+    assert_eq!(places_named(&undone), [("Data!1:1".to_owned(), 3)]);
 }
 
 #[test]
@@ -72,6 +63,69 @@ fn an_object_that_somebody_has_moved_stays_there_when_i_take_my_deletion_back() 
         assert!(after.contains(area), "{after}");
         assert!(!undone.problems.is_empty(), "{kind}");
     }
+}
+
+#[test]
+fn a_rule_that_i_have_pasted_over_comes_back_beside_an_edit_of_others() {
+    let mut workbook = empty();
+    let rule = r#"{"id":"c1","areas":["B2:B4"],"priority":1,"condition":{"formula":"=TRUE"}}"#;
+    put_as_other(&mut workbook, "conditionalFormat", rule);
+    make(
+        &mut workbook,
+        r#"{"action":"moveCells","source":"Data!D1:D2","startCell":"Data!B2"}"#,
+    );
+    write_as_other(&mut workbook, (7, 0), Content::Number(1.0));
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.problems, []);
+    let rules = workbook.store().sheet_objects(0, "conditionalFormat");
+    assert!(
+        rules.as_ref().is_some_and(|own| own.contains("B2:B4")),
+        "{rules:?}"
+    );
+}
+
+/// An edit that changes one of two equal rules makes one of them.
+#[test]
+fn an_undo_keeps_a_rule_that_equals_one_it_brings_back() {
+    let rule = |id: &str, area: &str| {
+        format!(
+            r#"{{"id":"{id}","areas":["{area}"],"priority":1,"condition":{{"formula":"=TRUE"}}}}"#
+        )
+    };
+    for (mine, theirs) in [
+        (r#"{"action":"deleteCells","target":"Data!C:C"}"#, "D6:E7"),
+        (r#"{"action":"deleteCells","target":"Data!2:2"}"#, "C7:D8"),
+    ] {
+        let mut workbook = empty();
+        put_as_other(&mut workbook, "conditionalFormat", &rule("o1", "B1:C3"));
+        make(&mut workbook, mine);
+        put_as_other(&mut workbook, "conditionalFormat", &rule("o2", "C6:D7"));
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+        let rules = workbook.store().sheet_objects(0, "conditionalFormat");
+        let has = |area: &str| rules.as_ref().is_some_and(|own| own.contains(area));
+        assert!(has("B1:C3") && has(theirs), "{rules:?}");
+    }
+}
+
+#[test]
+fn cells_that_somebody_has_cut_and_then_deleted_are_missing_with_a_word() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!C4", "[[1,2]]");
+    make(
+        &mut workbook,
+        r#"{"action":"clearCells","target":"Data!C4:D4"}"#,
+    );
+    cut_as_other(&mut workbook, Area::new(at(3, 2), at(3, 3)), at(1, 0));
+    remove_row_as_other(&mut workbook, 1);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther], "{undone:?}");
 }
 
 #[test]

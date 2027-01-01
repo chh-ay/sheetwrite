@@ -4,7 +4,7 @@ mod moves;
 mod undo;
 mod undone_objects;
 
-pub(super) use moves::Judged;
+pub(in crate::edits) use moves::{CutLines, Judged};
 pub use undo::AllowedUndo;
 
 use sheetwrite_base::{Area, CellPos, Cut, Shift};
@@ -15,8 +15,8 @@ use crate::change::{BlockCells, CellChange, Change, MoveChange, RespellFormula};
 use crate::document::without_cells::{without_cells, WithoutCells};
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::{
-    refused_content, refused_formats, refused_on_sheet, refused_range, Asked,
+use crate::edits::locks::closed_cells::{
+    refused_content, refused_formats, refused_on_sheet, refused_range, Asked, FormatWish,
 };
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
@@ -91,7 +91,7 @@ impl AllowedChange {
 }
 
 /// What an edit makes of one object.
-pub(super) enum EditedObject {
+pub(in crate::edits) enum EditedObject {
     New(DocumentObject),
     Changed {
         before: DocumentObject,
@@ -101,7 +101,7 @@ pub(super) enum EditedObject {
 }
 
 impl EditedObject {
-    pub(super) fn object_type(&self) -> ObjectType {
+    pub(in crate::edits) fn object_type(&self) -> ObjectType {
         match self {
             Self::New(object) | Self::Removed(object) => object.object_type(),
             Self::Changed { patch, .. } => patch.whole().object_type(),
@@ -183,7 +183,7 @@ impl EditedObject {
 
         match locks {
             LocksOfObject::ItsCells { of_cells, .. } => {
-                of_cells.refused(own_sheet, areas, workbook, asked)
+                of_cells.refused(own_sheet, &areas, workbook, asked)
             }
             LocksOfObject::ItsPermission => {
                 let before = self.before().into_iter();
@@ -210,10 +210,10 @@ impl EditedObject {
     }
 }
 
-pub(super) struct AllowedObject {
-    pub(super) change: AllowedChange,
+pub(in crate::edits) struct AllowedObject {
+    pub(in crate::edits) change: AllowedChange,
     /// The cells that the object is on after the edit, if their content may change.
-    pub(super) open: Vec<OpenCells>,
+    pub(in crate::edits) open: Vec<OpenCells>,
 }
 
 /// What an edit of an object asks.
@@ -253,23 +253,20 @@ impl AskedLocks {
     fn refused(
         self,
         sheet: &EditedSheet,
-        areas: Vec<Area>,
+        areas: &[Area],
         workbook: &dyn ProtectedWorkbook,
         asked: &Asked<'_>,
     ) -> Vec<RefusedCells> {
-        let refused = areas.into_iter().flat_map(|area| {
-            let cells = Target { sheet, area };
-            match self {
-                Self::Content => refused_content(&cells, workbook, asked),
-                Self::Format => refused_formats(&cells, workbook, asked, false),
-            }
-        });
-        refused.collect()
+        match self {
+            Self::Content => refused_content(sheet, areas, workbook, asked),
+            Self::Format => refused_formats(sheet, areas, workbook, asked, FormatWish::KeepsLocks),
+        }
     }
 }
 
-/// `None` for the types that nobody has decided about yet. For a protected sheet as recorded in Excel with real keys. Clearing cells asks nothing
-/// here: a link then goes with their content.
+/// `None` for the types that nobody has decided about yet. For a protected sheet as recorded
+/// in Excel with real keys. Clearing cells asks nothing here: a link then goes with their
+/// content.
 const fn locks_of(object_type: ObjectType) -> Option<LocksOfObject> {
     let (of_cells, action) = match object_type {
         ObjectType::Merge => (AskedLocks::Content, Some(SheetAction::MergeCells)),
@@ -301,7 +298,7 @@ const fn locks_of(object_type: ObjectType) -> Option<LocksOfObject> {
 
 impl AllowedChange {
     /// `sheet` is `None` for an object of the workbook. `Err` has the reasons against it.
-    pub(super) fn object(
+    pub(in crate::edits) fn object(
         sheet: Option<&EditedSheet>,
         object: EditedObject,
         workbook: &dyn ProtectedWorkbook,
@@ -341,7 +338,7 @@ impl AllowedChange {
 
     /// Takes the cells, all of one sheet, from an object. `None` if it isn't on them. Its other
     /// cells can be locked, because nothing changes for them.
-    pub(super) fn without_cells(
+    pub(in crate::edits) fn without_cells(
         before: DocumentObject,
         taken: &[AskedCells<'_>],
         formulas: &dyn FormulaReferences,
@@ -367,28 +364,33 @@ impl AllowedChange {
 }
 
 /// An area whose locks were asked. More of its cells can be closed, and none opened.
-pub(super) struct JudgedCells {
+pub(in crate::edits) struct JudgedCells {
     cells: SheetArea,
     closed: Vec<Area>,
 }
 
 impl JudgedCells {
     /// For a change of the content, with the reasons for the closed cells.
-    pub(super) fn ask(
+    pub(in crate::edits) fn ask(
         target: &Target<'_>,
         workbook: &dyn ProtectedWorkbook,
         asked: &Asked<'_>,
     ) -> WithReasons<Self> {
-        let (closed, problems) = areas_and_problems(refused_content(target, workbook, asked));
+        let (closed, problems) = areas_and_problems(refused_content(
+            target.sheet,
+            &[target.area],
+            workbook,
+            asked,
+        ));
         let cells = target.sheet_area(target.area);
         (Self { cells, closed }, problems)
     }
 
-    pub(super) fn close(&mut self, areas: impl Iterator<Item = Area>) {
+    pub(in crate::edits) fn close(&mut self, areas: impl Iterator<Item = Area>) {
         self.closed.extend(areas);
     }
 
-    pub(super) fn open(&self) -> Vec<OpenCells> {
+    pub(in crate::edits) fn open(&self) -> Vec<OpenCells> {
         let areas = open_cells(self.cells.area, &self.closed).into_iter();
         areas
             .map(|area| {
@@ -403,19 +405,19 @@ impl JudgedCells {
 
 /// Cells that no lock closes, so their content may change. What reaches beyond them gives
 /// no change.
-pub(super) struct OpenCells(SheetArea);
+pub(in crate::edits) struct OpenCells(SheetArea);
 
 impl OpenCells {
-    pub(super) const fn cells(&self) -> &SheetArea {
+    pub(in crate::edits) const fn cells(&self) -> &SheetArea {
         &self.0
     }
 
-    pub(super) const fn area(&self) -> Area {
+    pub(in crate::edits) const fn area(&self) -> Area {
         self.0.area
     }
 
     /// The ones in `area`, if any.
-    pub(super) fn inside(self, area: Area) -> Option<Self> {
+    pub(in crate::edits) fn inside(self, area: Area) -> Option<Self> {
         let SheetArea {
             sheet_id,
             area: own,
@@ -431,41 +433,41 @@ impl OpenCells {
 
 /// Cells whose format may change. On a protected sheet that says nothing about their
 /// content, so it is no way to write.
-pub(super) struct RestylableCells(SheetArea);
+pub(in crate::edits) struct RestylableCells(SheetArea);
 
 impl RestylableCells {
     /// With the reasons for the cells that keep their format.
-    pub(super) fn ask(
+    pub(in crate::edits) fn ask(
         target: &Target<'_>,
         workbook: &dyn ProtectedWorkbook,
         asked: &Asked<'_>,
-        is_clear: bool,
+        wish: FormatWish<'_>,
     ) -> WithReasons<Vec<Self>> {
-        let refused = refused_formats(target, workbook, asked, is_clear);
+        let refused = refused_formats(target.sheet, &[target.area], workbook, asked, wish);
         let (closed, problems) = areas_and_problems(refused);
         let open = open_cells(target.area, &closed).into_iter();
         let cells = open.map(|area| Self(target.sheet_area(area)));
         (cells.collect(), problems)
     }
 
-    pub(super) const fn cells(&self) -> &SheetArea {
+    pub(in crate::edits) const fn cells(&self) -> &SheetArea {
         &self.0
     }
 
-    pub(super) fn restyle(&self, styles: StyleRuns) -> Option<AllowedChange> {
+    pub(in crate::edits) fn restyle(&self, styles: StyleRuns) -> Option<AllowedChange> {
         restyled(&self.0, styles)
     }
 }
 
 /// Cells whose locks were asked for what an edit takes from them.
 #[derive(Clone, Copy)]
-pub(super) enum AskedCells<'a> {
+pub(in crate::edits) enum AskedCells<'a> {
     Content(&'a OpenCells),
     Format(&'a RestylableCells),
 }
 
 impl AskedCells<'_> {
-    pub(super) const fn cells(&self) -> &SheetArea {
+    pub(in crate::edits) const fn cells(&self) -> &SheetArea {
         match self {
             Self::Content(open) => open.cells(),
             Self::Format(open) => open.cells(),
@@ -474,11 +476,11 @@ impl AskedCells<'_> {
 }
 
 /// Open cells that no pivot fills. A value may stop a spill, as in Excel.
-pub(super) struct WritableCells(OpenCells);
+pub(in crate::edits) struct WritableCells(OpenCells);
 
 impl WritableCells {
     /// `Err` has the pivot.
-    pub(super) fn ask(
+    pub(in crate::edits) fn ask(
         cells: Vec<OpenCells>,
         workbook: &dyn EditedWorkbook,
     ) -> Result<Vec<Self>, CalculatedCells> {
@@ -486,11 +488,11 @@ impl WritableCells {
         Ok(cells.into_iter().map(Self).collect())
     }
 
-    pub(super) const fn open(&self) -> &OpenCells {
+    pub(in crate::edits) const fn open(&self) -> &OpenCells {
         &self.0
     }
 
-    pub(super) fn part(&self, area: Area) -> Option<Self> {
+    pub(in crate::edits) fn part(&self, area: Area) -> Option<Self> {
         self.0.area().covers(area).then(|| {
             Self(OpenCells(SheetArea {
                 sheet_id: self.0 .0.sheet_id.clone(),
@@ -500,12 +502,12 @@ impl WritableCells {
     }
 
     /// Empties them. A spill that shows something in them gives way.
-    pub(super) fn clear(self) -> AllowedChange {
+    pub(in crate::edits) fn clear(self) -> AllowedChange {
         AllowedChange::of_this_person(Change::Cells(CellChange::ClearCells(self.0 .0)))
     }
 
     /// As a cut does, so the formulas that read the cell follow it.
-    pub(super) fn move_cell(&self, from: CellPos, to: CellPos) -> Option<AllowedChange> {
+    pub(in crate::edits) fn move_cell(&self, from: CellPos, to: CellPos) -> Option<AllowedChange> {
         let SheetArea { sheet_id, area } = &self.0 .0;
         let cut = Cut::new(Area::new(from, from), to)
             .filter(|_| area.contains(from) && area.contains(to))?;
@@ -519,12 +521,12 @@ impl WritableCells {
 
     /// The format that comes with a change of the content: that of a typed 5%, or none for
     /// cells that a merge covers. As in Excel, a protected sheet needs no permission for it.
-    pub(super) fn restyle_along(&self, styles: StyleRuns) -> Option<AllowedChange> {
+    pub(in crate::edits) fn restyle_along(&self, styles: StyleRuns) -> Option<AllowedChange> {
         restyled(&self.0 .0, styles)
     }
 
     /// The block has the size of the cells.
-    pub(super) fn write(self, block: CellBlock) -> Option<AllowedChange> {
+    pub(in crate::edits) fn write(self, block: CellBlock) -> Option<AllowedChange> {
         let SheetArea { sheet_id, area } = self.0 .0;
         let cells = BlockCells::new(area, block)?;
         let write = CellChange::Block {
@@ -536,12 +538,12 @@ impl WritableCells {
 }
 
 /// Open cells that no pivot fills, and no spill whose formula stays.
-pub(super) struct ClearableCells(OpenCells);
+pub(in crate::edits) struct ClearableCells(OpenCells);
 
 impl ClearableCells {
     /// Takes all cells of a clear together: a spill can go when its formula is in any of
     /// them. `Err` has the pivot or the spill.
-    pub(super) fn ask(
+    pub(in crate::edits) fn ask(
         cells: Vec<OpenCells>,
         workbook: &dyn EditedWorkbook,
     ) -> Result<Vec<Self>, CalculatedCells> {
@@ -549,11 +551,11 @@ impl ClearableCells {
         Ok(cells.into_iter().map(Self).collect())
     }
 
-    pub(super) const fn open(&self) -> &OpenCells {
+    pub(in crate::edits) const fn open(&self) -> &OpenCells {
         &self.0
     }
 
-    pub(super) fn clear(self) -> AllowedChange {
+    pub(in crate::edits) fn clear(self) -> AllowedChange {
         AllowedChange::of_this_person(Change::Cells(CellChange::ClearCells(self.0 .0)))
     }
 }

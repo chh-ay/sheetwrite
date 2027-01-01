@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use sheetwrite_base::{Area, LineShift, Shift};
 
-use self::marks::{cells_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
+use self::marks::{cells_after, each_cell_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
 use self::table_names::{SavedTables, TablesAround, WriteNewNames};
 use self::undo::{Undo, UndoPart};
 use crate::area_index::AreaIndex;
@@ -43,6 +43,7 @@ pub struct UndoStep {
     /// The last one first. Others can write between two edits, so each has its own marks.
     edits: Vec<UndoOfEdit>,
     has_met_others: bool,
+    is_redo: bool,
 }
 
 /// The marks say where cells are when the turn of this edit comes: before its first part is
@@ -50,7 +51,6 @@ pub struct UndoStep {
 #[derive(Debug, Default)]
 struct UndoOfEdit {
     undo: Undo,
-    is_redo: bool,
     /// Its formulas have the names of the tables before the edit.
     tables: TablesAround,
     others: Marks,
@@ -125,7 +125,6 @@ pub(crate) struct PartsLeft {
     pub has_gone: bool,
     /// Something was made since the step, so merges can stand in its way.
     pub has_met_others: bool,
-    pub is_redo: bool,
 }
 
 impl From<Vec<OthersChange>> for PassingChanges {
@@ -210,18 +209,26 @@ impl UndoStep {
             revision,
             edits: vec![edit],
             has_met_others: false,
+            is_redo: false,
         }
     }
 
-    /// What takes the undo of a step back.
+    /// What takes the undo of this step back.
     #[must_use]
-    pub fn redo(mut undo_of_undo: Undo, revision: u32) -> Self {
+    pub fn redo(&self, mut undo_of_undo: Undo) -> Self {
         undo_of_undo.leave_out_what_its_moves_do();
-        let mut step = Self::new(undo_of_undo, revision);
-        for edit in &mut step.edits {
-            edit.is_redo = true;
+        Self {
+            has_met_others: self.has_met_others,
+            is_redo: true,
+            ..Self::new(undo_of_undo, self.revision)
         }
-        step
+    }
+
+    /// A redo makes its moves, and what they did beside them, as the edit did. That is only
+    /// sure when nobody else has changed anything since that edit.
+    pub(crate) fn is_outdated_redo(&self) -> bool {
+        let mut moves = self.edits.iter().flat_map(UndoOfEdit::moves);
+        self.is_redo && self.has_met_others && moves.next().is_some()
     }
 
     /// For a step of one edit.
@@ -271,6 +278,11 @@ impl UndoStep {
         formulas: &dyn FormulaReferences,
     ) -> Result<(), ChangeRefusal> {
         self.has_met_others = true;
+        if self.is_outdated_redo() {
+            // The steps before it go with it.
+            *theirs = PassingChanges::default();
+            return Ok(());
+        }
         for edit in &mut self.edits {
             edit.go_past(theirs, formulas)?;
         }
@@ -303,7 +315,6 @@ impl UndoStep {
         let mut names = tables_now.names();
         let mut all = PartsLeft {
             has_met_others: self.has_met_others,
-            is_redo: self.edits.iter().any(|own| own.is_redo),
             ..PartsLeft::default()
         };
         for edit in &self.edits {
@@ -466,7 +477,7 @@ impl UndoOfEdit {
         // A step that moves cells itself is held by what others move.
         let has_moves = self.moves().next().is_some();
         let taken_along = if has_moves {
-            self.sorted_repairs_of_redo(moved)?
+            Vec::new()
         } else {
             self.leave_out_moved_cells(moved)?
         };
@@ -494,7 +505,7 @@ impl UndoOfEdit {
         let mut earlier = Vec::with_capacity(passing.earlier.len());
         for change in passing.earlier {
             if let Change::Move(moved) = change {
-                self.left_behind = cells_after(&moved, self.left_behind.areas());
+                self.follow_left_behind(&moved);
                 earlier.push(OthersChange::Moved(moved));
             }
         }
@@ -518,15 +529,16 @@ impl UndoOfEdit {
         Ok(now)
     }
 
-    /// Once somebody has sorted a formula, it can read other cells than those that the edit had
-    /// changed for it. So a redo leaves it as it is by then. Returns where it is.
-    fn sorted_repairs_of_redo(&mut self, moved: &MoveChange) -> Result<Vec<SheetArea>, BlockError> {
-        if !self.is_redo || !matches!(moved, MoveChange::Permute(_)) {
-            return Ok(Vec::new());
+    /// A cell of them that goes has no place to name any more, but it doesn't come back either.
+    fn follow_left_behind(&mut self, moved: &MoveChange) {
+        if self.left_behind.is_empty() {
+            return;
         }
-        let sorted = moved.moved_areas().into_iter().collect();
-        let repairs = self.leave_out_repairs(&sorted)?;
-        Ok(cells_taken_along(repairs, moved))
+        if let Some(gone) = cells_wiped_by(moved) {
+            let mut places = self.left_behind.on_sheet(&gone.sheet_id);
+            self.has_gone |= places.any(|own| own.intersects(gone.area));
+        }
+        self.left_behind = cells_after(moved, self.left_behind.areas());
     }
 
     /// Cells of the workbook as it is now that stay as they are.
@@ -628,7 +640,9 @@ impl UndoOfEdit {
         Ok(())
     }
 
-    /// Returns the lines for the edit that was made before this one.
+    /// Returns the lines for the edit that was made before this one. Inside its one caller, it
+    /// made a function too large for browsers to optimize.
+    #[inline(never)]
     fn go_past_lines(
         &mut self,
         sheet: &SheetId,
@@ -654,14 +668,15 @@ impl UndoOfEdit {
             let mut done = self.what_stays();
             done.extend(OthersChange::of(&theirs));
             self.undo = Undo::default();
-            self.left_behind.follow_lines(sheet, &[edit]);
+            if let Some(moved) = theirs.as_move() {
+                self.follow_left_behind(moved);
+            }
             done
         } else {
             self.torn.follow_lines(sheet, &[edit]);
             // These places are the ones after the undo.
-            for (on, edit) in passing.earlier.iter().filter_map(lines_of) {
-                self.left_behind.follow_lines(on, &[edit]);
-            }
+            let moves = passing.earlier.iter().filter_map(Change::as_move);
+            moves.for_each(|moved| self.follow_left_behind(moved));
             passing.earlier.iter().flat_map(OthersChange::of).collect()
         };
 
@@ -710,14 +725,18 @@ impl UndoOfEdit {
                 left.held_by.extend(places_before(&moves, held));
                 moves.push(moved);
             }
+            // Somebody's format counts, too: on a protected sheet it can lock a cell.
+            let by_others = |cells: &SheetArea| -> Vec<Area> {
+                let content = theirs.content.among(cells);
+                content.chain(theirs.styles.among(cells)).collect()
+            };
+            let mut when_made = own.when_made.clone();
+            when_made.forget_own_move(by_others);
             let part = left_of(&own.part, &mut theirs, &mut left.cells)?;
             let hidden = hidden_by_merges(after, &theirs);
             left.held_by.extend(places_before(&moves, hidden));
             if !part.is_empty() {
-                left.parts.push(UndoPart {
-                    part,
-                    when_made: own.when_made.clone(),
-                });
+                left.parts.push(UndoPart { part, when_made });
             }
         }
 
@@ -761,7 +780,7 @@ pub(crate) fn without_covered(
     after: Vec<SheetArea>,
     left_out: &mut Vec<SheetArea>,
 ) -> Result<EditPart, BlockError> {
-    if before.is_empty() && after.is_empty() {
+    if before.is_empty() && after.is_empty() && left_out.is_empty() {
         return Ok(part);
     }
 
@@ -774,13 +793,11 @@ pub(crate) fn without_covered(
             EditPart::InPlace(without(&changes, &covered(before), left_out)?)
         }
         EditPart::Move(own) => {
-            // Nothing is hidden in cells that the move takes away.
-            let stays = match cells_wiped_by(&own.moved) {
-                Some(gone) => cells_outside(before, &gone),
-                None => before,
-            };
+            let first = without(&own.before, &covered(before), left_out)?;
+            // Nothing stays in cells that the move takes away.
+            *left_out = places_after(&[&own.moved], std::mem::take(left_out));
             EditPart::Move(MovePart {
-                before: without(&own.before, &covered(stays), left_out)?,
+                before: first,
                 moved: own.moved,
                 after: without(&own.after, &covered(after), left_out)?,
             })
@@ -1168,6 +1185,15 @@ fn without_moved_cells(
     Ok(left)
 }
 
+/// [`places_after`], exact also for a sort of many rows.
+pub(crate) fn each_place_after(moves: &[&MoveChange], cells: Vec<SheetArea>) -> Vec<SheetArea> {
+    let mut after = cells;
+    for moved in moves {
+        after = each_cell_after(moved, after).areas();
+    }
+    after
+}
+
 /// What is in these cells before a move is gone after it. Each kind of move has to say here
 /// what it removes or pastes over.
 fn cells_wiped_by(moved: &MoveChange) -> Option<SheetArea> {
@@ -1252,22 +1278,49 @@ fn part_after(
     Ok(parts)
 }
 
-/// The objects after everything that `passing` has before the part.
+/// The objects after everything that `passing` has before the part, without those that it
+/// doesn't leave or move whole: what such an object is to be can't be told any more.
 fn objects_after_all(
     objects: ObjectChanges,
     passing: &Passing,
     formulas: &dyn FormulaReferences,
 ) -> Result<ObjectChanges, BlockError> {
-    if objects.is_empty() {
-        return Ok(objects);
+    let mut left = objects;
+    for change in &passing.earlier {
+        if let Change::Move(moved) = change {
+            left.retain(|key, object| {
+                let areas = object.as_ref().map(|own| cells_of_object(key, own));
+                areas.is_none_or(|own| leaves_whole(moved, &own))
+            });
+        }
+        if left.is_empty() {
+            break;
+        }
+        let mut beside = Passing::new(vec![change.clone()]);
+        let changes = beside.pass(Change::Document(left.into()), formulas)?;
+        let mut after = changes.into_iter().filter_map(|change| match change {
+            Change::Document(own) => Some(own.objects),
+            Change::Cells(_) | Change::Move(_) => None,
+        });
+        left = after.next().unwrap_or_default();
     }
-    let mut beside = Passing::new(passing.earlier.clone());
-    let changes = beside.pass(Change::Document(objects.into()), formulas)?;
-    let mut left = changes.into_iter().filter_map(|change| match change {
-        Change::Document(own) => Some(own.objects),
-        Change::Cells(_) | Change::Move(_) => None,
-    });
-    Ok(left.next().unwrap_or_default())
+    Ok(left)
+}
+
+/// Whether the move leaves each of these areas where it is, or moves all of it as one.
+fn leaves_whole(moved: &MoveChange, areas: &[SheetArea]) -> bool {
+    let theirs = moved.moved_areas();
+    areas.iter().all(|own| match moved {
+        MoveChange::Shift {
+            sheet,
+            shift: Shift::Lines(edit),
+        } => *sheet != own.sheet_id || edit.leaves_whole(own.area),
+        MoveChange::Shift { .. } | MoveChange::CutToSheet { .. } | MoveChange::Permute(_) => {
+            !theirs
+                .iter()
+                .any(|at| at.sheet_id == own.sheet_id && at.area.intersects(own.area))
+        }
+    })
 }
 
 fn in_place_after(
