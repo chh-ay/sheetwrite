@@ -38,6 +38,8 @@ export class ShownWorkbook {
   ) {
     const [sheet] = workbook.sheets;
     if (!sheet) throw new Error("A workbook has at least one sheet.");
+    // A closed workbook throws here, before anything of the grid has changed.
+    this.#reader = workbook.openReader();
 
     this.state = new WatchedState<GridState>({
       sheetId: sheet.id,
@@ -60,7 +62,6 @@ export class ShownWorkbook {
     const clipboard = new Clipboard(this.state, workbook, this.#edits, this.notices, this.editor);
     const pointer = new Pointer(element, viewport, this.editor);
     const keyboard = new Keyboard(this.editor, () => void this.undo());
-    this.#reader = workbook.openReader();
     this.#stopListening = workbook.subscribe(cellsChanged);
 
     const { signal } = this.#end;

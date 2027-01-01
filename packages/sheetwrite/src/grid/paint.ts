@@ -30,8 +30,9 @@ export class Painter {
   readonly #over: CanvasRenderingContext2D;
   readonly #viewport: Viewport;
   readonly #looks: Looks;
-  /** Where the cells stood when they were drawn last; `null` when nothing of it is true any more. */
+  /** Where the cells stood when they were drawn last. */
   #drawn: { readonly left: number; readonly top: number } | null = null;
+  #areCellsOld = false;
   #damages: readonly Damage[] = [];
   #shown: readonly ShownCells[] = [];
 
@@ -44,16 +45,35 @@ export class Painter {
 
   /** Something in the cells has changed, so the next frame draws all of them. */
   forgetCells(): void {
-    this.#drawn = null;
+    this.#areCellsOld = true;
   }
 
-  /** What the engine has to say for the next picture; `null` when all of it is there. */
-  partsToRead(): Uint32Array | null {
-    this.#damages = this.#damagesSinceDrawn();
-    this.#shown = [];
-    const parts = this.#damages.filter(({ region }) => region.holds === "cells");
-    if (parts.length === 0) return null;
+  /**
+   * Asks the engine for what the next picture needs. If that fails, the old picture stays, and the
+   * viewport goes back to it, because a press must select the cell that one sees.
+   */
+  read(view: (parts: Uint32Array) => Uint8Array): void {
+    this.#damages = [];
+    const damages = this.#damagesSinceDrawn();
+    const parts = this.#partsOf(damages);
+    try {
+      this.#shown = parts.length > 0 ? ShownCells.read(view(parts)) : [];
+      this.#damages = damages;
+    } catch (error) {
+      const { scrollLeft, scrollTop } = this.#viewport;
+      const { left, top } = this.#drawn ?? { left: scrollLeft, top: scrollTop };
+      this.#viewport.scrollBy(left - scrollLeft, top - scrollTop);
+      throw error;
+    }
+  }
 
+  draw(state: GridState): void {
+    if (this.#damages.length > 0) this.#drawDamages();
+    this.#drawOver(state);
+  }
+
+  #partsOf(damages: readonly Damage[]): Uint32Array {
+    const parts = damages.filter(({ region }) => region.holds === "cells");
     return Uint32Array.from(
       parts.flatMap(({ region, box }) => {
         const rows = this.#viewport.rowsIn(box, region.scrollsRows);
@@ -68,11 +88,7 @@ export class Painter {
     );
   }
 
-  take(packed: Uint8Array): void {
-    this.#shown = ShownCells.read(packed);
-  }
-
-  draw(state: GridState): void {
+  #drawDamages(): void {
     for (const damage of this.#damages) this.#move(damage);
 
     const shown = this.#shown.values();
@@ -84,12 +100,12 @@ export class Painter {
     }
 
     this.#drawn = { left: this.#viewport.scrollLeft, top: this.#viewport.scrollTop };
-    this.#drawOver(state);
+    this.#areCellsOld = false;
   }
 
   #damagesSinceDrawn(): Damage[] {
     const { scrollLeft, scrollTop } = this.#viewport;
-    const drawn = this.#drawn;
+    const drawn = this.#areCellsOld ? null : this.#drawn;
     return this.#viewport.regions().flatMap((region): Damage[] => {
       const { box } = region;
       const movedRight = drawn && region.scrollsColumns ? drawn.left - scrollLeft : 0;

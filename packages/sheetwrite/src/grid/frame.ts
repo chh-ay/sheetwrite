@@ -20,17 +20,16 @@ function runFrame(): void {
   const parts = [...ordered];
   ordered.clear();
 
-  const ready = parts.filter((part) => succeeds(() => part.read()));
-  for (const part of ready) succeeds(() => part.draw());
+  // Without an answer of the engine, a grid still draws its notices and its field.
+  for (const part of parts) attempt(() => part.read());
+  for (const part of parts) attempt(() => part.draw());
 }
 
 /** A grid that throws doesn't take its neighbour's picture away. */
-function succeeds(step: () => void): boolean {
+function attempt(step: () => void): void {
   try {
     step();
-    return true;
   } catch (error) {
     reportError(error);
-    return false;
   }
 }

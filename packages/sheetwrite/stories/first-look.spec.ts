@@ -548,6 +548,93 @@ test("another workbook is shown only when the typed text is in the old one", asy
   expect(await textAt(page, 4, 1)).toBe("3");
 });
 
+test("a text typed and scrolled away from after the engine has stopped is offered again", async ({
+  page,
+}) => {
+  await openStory(page);
+  await press(page, first, 5, 1);
+  await nextFrame(page);
+  const picture = await pictureOf(page, first);
+  await page.evaluate(() => firstLook!.workbook.stopEngine());
+  await page.mouse.wheel(0, 3 * ROW_HEIGHT);
+  await nextFrame(page);
+
+  await page.keyboard.type("precious");
+  await page.keyboard.press("Enter");
+  const notice = page.locator(first).getByRole("status");
+  await expect(notice).toContainText("“precious” was not entered.");
+  expect((await pictureOf(page, first)) === picture).toBe(true);
+
+  // One presses the cell that one sees in the old picture.
+  await press(page, first, 7, 2);
+  expect(await page.evaluate(() => firstLook!.state.activeCell)).toEqual({ row: 7, column: 2 });
+  await notice.getByRole("button", { name: "Edit again" }).click();
+  await expect(page.locator(`${first} textarea`)).toHaveValue("precious");
+});
+
+test("a grid that is closed while another workbook waits holds on to none", async ({ page }) => {
+  await openStory(page);
+  await press(page, first, 4, 1);
+  await page.keyboard.type("=1+2");
+  const seen = await page.evaluate(async () => {
+    const { workbook, other, first } = firstLook!;
+    workbook.holdAnswers();
+    const shown = first.show(other);
+    first.close();
+    workbook.releaseAnswers();
+    const { status } = await shown;
+    const late = await first.show(other);
+    return [status, late.status, other.readers, other.listeners];
+  });
+  expect(seen).toEqual(["unchanged", "unchanged", 0, 0]);
+  expect(await textAt(page, 4, 1)).toBe("3");
+});
+
+test("when another workbook can't be opened, one types on in the old one", async ({ page }) => {
+  await openStory(page);
+  await press(page, first, 4, 1);
+  await page.keyboard.type("7");
+  const answer = await page.evaluate(async () => {
+    const { first, other } = firstLook!;
+    await other.close();
+    return first.show(other).then(
+      ({ status }) => status,
+      () => "threw",
+    );
+  });
+  expect(answer).toBe("threw");
+
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.type("8");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => textAt(page, 5, 1)).toBe("8");
+  expect(await textAt(page, 4, 1)).toBe("7");
+});
+
+for (const isBack of [false, true]) {
+  test(`of two workbooks the last one is shown, the old one again: ${isBack}`, async ({ page }) => {
+    await openStory(page);
+    await press(page, first, 4, 1);
+    await page.keyboard.type("=1+2");
+    const statuses = await page.evaluate(async (isBack) => {
+      const { workbook, other, first } = firstLook!;
+      workbook.holdAnswers();
+      const calls = [first.show(other), first.show(isBack ? workbook : other)];
+      workbook.releaseAnswers();
+      return (await Promise.all(calls)).map(({ status }) => status);
+    }, isBack);
+    expect(statuses).toEqual(["unchanged", isBack ? "unchanged" : "changed"]);
+
+    await press(page, first, 6, 1);
+    await page.keyboard.type("9");
+    await page.keyboard.press("Enter");
+    await nextFrame(page);
+    expect(await textAt(page, 6, 1)).toBe(isBack ? "9" : "701");
+    const { readers, listeners } = await page.evaluate(() => firstLook!.other);
+    expect([readers, listeners]).toEqual(isBack ? [0, 0] : [1, 1]);
+  });
+}
+
 test("a press points at cells while a formula waits for them, and else enters the text", async ({
   page,
 }) => {

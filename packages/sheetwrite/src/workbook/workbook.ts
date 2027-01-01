@@ -117,7 +117,13 @@ export class Workbook {
 
   /** The reader of a closed workbook has gone with its engine. */
   closeReader(reader: GridReader): void {
-    if (!this.#isClosed) reader.free();
+    if (this.#isClosed) return;
+    // The engine can have stopped while it used the reader, and the grid still has to let go of it.
+    try {
+      reader.free();
+    } catch (error) {
+      reportError(error);
+    }
   }
 
   /** What is in sight, at once, also where a value isn't there yet. */

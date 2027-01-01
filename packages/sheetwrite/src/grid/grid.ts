@@ -8,6 +8,7 @@ import { type Frozen, Viewport } from "#grid/viewport";
 import type { Workbook } from "#workbook/workbook";
 
 const NOTHING_FROZEN: Frozen = { rows: 0, columns: 0 };
+const UNCHANGED: CommandResult = { status: "unchanged", problems: [] };
 
 /** Shows a workbook in `host`, in the size that `host` has now. */
 export class Grid implements FramePart {
@@ -15,6 +16,8 @@ export class Grid implements FramePart {
   readonly #viewport: Viewport;
   readonly #painter: Painter;
   #shown: ShownWorkbook;
+  /** Counts the calls of `show` and `close`: only the newest may change what the grid shows. */
+  #newestCall = 0;
   #lastActiveCell: Cell | null = null;
 
   constructor(host: HTMLElement, workbook: Workbook, frozen: Frozen = NOTHING_FROZEN) {
@@ -55,18 +58,28 @@ export class Grid implements FramePart {
     return this.#shown.state.current;
   }
 
-  /** Shows another workbook, but only when no typed text would get lost by it. */
+  /**
+   * Shows another workbook, but only when no typed text would get lost by it. While it waits for
+   * that, a newer call of `show` or `close` takes its place, and nothing is changed by this one.
+   */
   async show(workbook: Workbook): Promise<CommandResult> {
-    if (workbook === this.workbook) return { status: "unchanged", problems: [] };
-    if (!(await this.#shown.editor.settle())) {
+    const shown = this.#shown;
+    if (shown.hasEnded) return UNCHANGED;
+
+    const call = ++this.#newestCall;
+    if (workbook === shown.workbook) return UNCHANGED;
+
+    const hasSettled = await shown.editor.settle();
+    if (call !== this.#newestCall) return UNCHANGED;
+    if (!hasSettled) {
       const { draftProblems, notices } = this.state;
       const problems = [...draftProblems, ...notices.flatMap((notice) => notice.problems)];
       return { status: "refused", problems };
     }
 
-    this.#shown.end();
-    this.#painter.forgetCells();
+    // A workbook that can't be opened throws here, and the old one is still shown.
     this.#shown = this.#open(workbook);
+    shown.end();
     return { status: "changed", problems: [] };
   }
 
@@ -75,6 +88,7 @@ export class Grid implements FramePart {
    * to tell if it's refused: an app that has to know calls `show` with another workbook first.
    */
   close(): void {
+    this.#newestCall++;
     this.#shown.editor.takeWord();
     void this.#shown.editor.enter();
     this.#shown.end();
@@ -85,10 +99,8 @@ export class Grid implements FramePart {
   read(): void {
     const cell = typingCell(this.state);
     if (cell !== this.#lastActiveCell) this.#viewport.reveal(cell);
+    this.#painter.read((parts) => this.#shown.view(parts));
     this.#lastActiveCell = cell;
-
-    const parts = this.#painter.partsToRead();
-    if (parts) this.#painter.take(this.#shown.view(parts));
   }
 
   draw(): void {
@@ -103,6 +115,7 @@ export class Grid implements FramePart {
       this.#painter.forgetCells();
       orderFrame(this);
     });
+    this.#painter.forgetCells();
     this.#viewport.showSheet(workbook.sheetWithId(shown.state.current.sheetId));
     shown.state.subscribe(() => {
       if (!shown.hasEnded) orderFrame(this);

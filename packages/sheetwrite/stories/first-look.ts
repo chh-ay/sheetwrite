@@ -5,6 +5,7 @@ import { KIND_NUMBER, KIND_TEXT, ShownCells } from "#grid/paint/shown-cells";
 import type { GridState } from "#grid/state";
 import type { Edit } from "#workbook/edit";
 import { Engine, type GridReader } from "#workbook/engine";
+import type { Sheet } from "#workbook/sheet";
 import type { EditResult } from "#workbook/types";
 import { type PlannedEdit, Workbook } from "#workbook/workbook";
 
@@ -26,7 +27,21 @@ const NOTHING: Counts = { views: 0, bytes: 0, texts: 0, measuredTexts: 0 };
 
 class StoryWorkbook extends Workbook {
   counts = { ...NOTHING };
+  /** How many grids hold on to this workbook. */
+  readers = 0;
+  listeners = 0;
+  readonly #stop: () => void;
   #answers = Promise.withResolvers<void>();
+
+  constructor(engine: Engine, sheets: readonly Sheet[]) {
+    super(engine, sheets);
+    this.#stop = () => engine.store.free();
+  }
+
+  /** As after a fault in Rust: every call throws from now on. */
+  stopEngine(): void {
+    this.#stop();
+  }
 
   /** From now on, real answers reach whoever waits only after `releaseAnswers`. */
   holdAnswers(): void {
@@ -42,6 +57,26 @@ class StoryWorkbook extends Workbook {
     const result = await super.editInTurn(plan);
     await promise;
     return result;
+  }
+
+  override openReader(): GridReader {
+    const reader = super.openReader();
+    this.readers += 1;
+    return reader;
+  }
+
+  override closeReader(reader: GridReader): void {
+    this.readers -= 1;
+    super.closeReader(reader);
+  }
+
+  override subscribe(listener: () => void): () => void {
+    const stop = super.subscribe(listener);
+    this.listeners += 1;
+    return () => {
+      this.listeners -= 1;
+      stop();
+    };
   }
 
   override view(reader: GridReader, sheetId: string, parts: Uint32Array): Uint8Array {
@@ -108,7 +143,7 @@ export interface FirstLook {
   readonly first: Grid;
   readonly second: Grid;
   /** Another workbook, which no grid shows yet. */
-  readonly other: Workbook;
+  readonly other: StoryWorkbook;
   readonly state: GridState;
   countFromZero(): void;
   textAt(row: number, column: number): string;
