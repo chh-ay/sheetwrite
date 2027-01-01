@@ -165,7 +165,7 @@ fn formats_shown(workbook: &Workbook) -> String {
 /// My edits of a format, an edit of somebody else after it, then my undo and redo.
 #[test]
 fn p33_formats_beside_others() {
-    const OLD: &str = r#"{"id":"f1","areas":["B3:B8"],"priority":5,"condition":{"is":"duplicate"},"style":{"fill":"ff0000"}}"#;
+    const OLD: &str = r#"{"id":"f1","areas":["B3:B8"],"priority":5,"condition":{"is":"duplicate"},"style":{"font":{"bold":true}}}"#;
     let set = |fields: &str| format!(r#"{{"action":"setObject","sheetName":"Data","type":"conditionalFormat","id":"f1","object":{fields}}}"#);
     let mine = [
         ("new one", r#"{"action":"setObject","sheetName":"Data","type":"conditionalFormat","object":{"areas":["D3:D8"],"priority":6,"condition":{"is":"unique"},"style":{}}}"#.to_owned()),
