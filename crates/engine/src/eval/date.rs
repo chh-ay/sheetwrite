@@ -5,8 +5,7 @@ use crate::calc::Func;
 use crate::clock::local_milliseconds;
 use crate::convert::{div_floor_nonnegative, excel_integer, f64_from_i64, rem_floor_nonnegative};
 use crate::families::{is_resident, Module};
-use crate::types::FormulaError;
-use crate::types::{EvalResult, Value};
+use crate::types::{EvalResult, FormulaError, Value};
 
 use super::almost_whole::{almost_whole, position_arg};
 use super::day_count::{days_360_worksheet, Basis, Date};
@@ -275,17 +274,19 @@ impl CodeMarks {
 
     fn count_units(&mut self, code: &[u8]) {
         let mut largest = 0;
-        for DatePart { unit, letters } in DateParts::of(code) {
+        let (mut has_minutes, mut has_seconds) = (false, false);
+        for DatePart { unit, .. } in DateParts::of(code) {
             let Some(seconds) = unit.seconds() else {
                 continue;
             };
 
             if matches!(unit, DateUnit::Elapsed(_)) {
-                self.is_refused |= seconds < SECONDS_PER_HOUR
-                    && DateParts::of(&code[..letters.start - 1])
-                        .any(|before| before.unit.seconds() == Some(seconds));
+                self.is_refused |=
+                    (seconds == SECONDS_PER_MINUTE && has_minutes) || (seconds == 1 && has_seconds);
                 self.counted = Some(largest);
             }
+            has_minutes |= seconds == SECONDS_PER_MINUTE;
+            has_seconds |= seconds == 1;
             // Before the bracket, `m` and `mm` don't count.
             if self.counted.is_some() || unit != DateUnit::Minute {
                 largest = largest.max(seconds);

@@ -1,7 +1,7 @@
 //! Physical source cells, calculated slots, paging and borrowed read runs.
 
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::{u32_from_usize, u64_from_usize, usize_from_u32};
 use crate::derived::{decode_cell, encode_cell};
 use crate::graph::DirtyRect;
 use crate::types::{
@@ -11,10 +11,8 @@ use crate::types::{
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dense_or_pages::local_chunk_rows;
-pub(crate) use paged::UnsavedCell;
-pub(crate) use paged::NEEDS_NO_ROOM;
-pub(crate) use paged::TAKEN_BACK;
 use paged::{PagedCell, PagedStorage};
+pub(crate) use paged::{UnsavedCell, NEEDS_NO_ROOM, TAKEN_BACK};
 
 mod dense_or_pages;
 mod filled;
@@ -665,8 +663,31 @@ impl CellStorage {
     }
 
     pub(crate) fn set_derived(&mut self, index: usize, kind: u8, payload: u64) -> bool {
-        self.changed();
         self.note_result(index);
+        self.write_calculated(index, kind, payload)
+    }
+
+    /// Covers the cell at `index`, which has no source, while a run is watched: it
+    /// reads as a formula cell, so every reader leaves it to `eval_at`, which records
+    /// the read and takes the value at `place` of the pass's list. No result changes,
+    /// so none is noted.
+    pub(crate) fn cover_watched(&mut self, index: usize, place: usize) {
+        self.write_calculated(index, KIND_FORMULA, u64_from_usize(place));
+    }
+
+    /// Ends [`Self::cover_watched`].
+    pub(crate) fn uncover_watched(&mut self, index: usize, value: Option<(u8, u64)>) {
+        match value {
+            Some((kind, payload)) => {
+                self.write_calculated(index, kind, payload);
+            }
+            None => self.drop_calculated(index),
+        }
+    }
+
+    #[inline]
+    fn write_calculated(&mut self, index: usize, kind: u8, payload: u64) -> bool {
+        self.changed();
         let column_room = self.column_room;
 
         if let Some(paged) = &mut self.paged {
@@ -742,31 +763,13 @@ impl CellStorage {
         }
     }
 
-    /// As [`Self::can_dirty_cell`], for all cells of rectangles that may overlap.
-    pub(crate) fn can_dirty_rects(&self, rects: &[DirtyRect], revision: Option<u64>) -> bool {
-        match (&self.paged, revision) {
-            (Some(paged), Some(edit)) => paged.can_dirty_rects(rects, edit),
-            (None, _) | (_, None) => true,
-        }
-    }
-
-    /// As [`Self::can_dirty_cell`], for a block.
-    pub(crate) fn can_dirty_rect(
-        &self,
-        (row, column): (usize, usize),
-        (rows, columns): (usize, usize),
-        revision: Option<u64>,
-    ) -> bool {
-        DirtyRect::of_block(row, column, rows, columns)
-            .is_none_or(|rect| self.can_dirty_rects(&[rect], revision))
-    }
-
-    /// Reserves the dirty overlay for every cell of `rect` under `revision`.
-    pub(crate) fn prepare_dirty_rect(&mut self, rect: DirtyRect, revision: u64) -> bool {
+    /// Reserves the dirty overlay for every cell of rectangles that may overlap. Once it
+    /// succeeds, no write to them under `revision` can fail, however often a cell is written.
+    pub(crate) fn prepare_dirty_rects(&mut self, rects: &[DirtyRect], revision: u64) -> bool {
         self.changed();
         self.paged
             .as_mut()
-            .is_none_or(|paged| paged.prepare_dirty_rect(rect, revision))
+            .is_none_or(|paged| paged.prepare_dirty_rects(rects, revision))
     }
 
     /// Reserves room for the writes a range edit makes under `revision`: one
@@ -820,7 +823,7 @@ impl CellStorage {
 
     /// Replaces source storage and invalidates its calculated slot. A revisioned
     /// paged write must first reserve its overlay with `prepare_dirty_cells`,
-    /// `prepare_dirty_rect` or `prepare_dirty_writes`.
+    /// `prepare_dirty_rects` or `prepare_dirty_writes`.
     #[inline]
     pub(crate) fn write_cell(
         &mut self,
@@ -930,6 +933,25 @@ impl CellStorage {
         paged
             .flat_map(|own| own.unsaved_places())
             .map(|(row, column)| (u32_from_usize(row), u32_from_usize(column)))
+    }
+
+    /// Whether cells wait here to be saved in a data source.
+    pub(crate) const fn has_unsaved_marks(&self) -> bool {
+        self.paged.is_some()
+    }
+
+    pub(crate) fn is_unsaved(&self, row: usize, column: usize) -> bool {
+        let paged = self.paged.as_ref();
+        paged.is_some_and(|own| own.is_dirty(row, column))
+    }
+
+    pub(crate) fn mark_saved(&mut self, places: impl IntoIterator<Item = (u32, u32)>) {
+        self.changed();
+        if let Some(paged) = &mut self.paged {
+            for (row, column) in places {
+                paged.mark_clean(usize_from_u32(row), usize_from_u32(column));
+            }
+        }
     }
 
     pub(crate) fn mark_range_clean(
@@ -1166,7 +1188,7 @@ impl<'a> DenseColumn<'a> {
 
     /// Style ids of `rows`, as one slice so scans hoist the bounds check.
     #[inline]
-    pub(crate) fn styles(&self, rows: std::ops::RangeInclusive<usize>) -> &[u32] {
+    pub(crate) fn styles(&self, rows: std::ops::RangeInclusive<usize>) -> &'a [u32] {
         &self.styles[rows]
     }
 }

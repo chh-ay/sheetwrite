@@ -19,11 +19,10 @@ use sheetwrite_document::{
     ColumnId, ColumnName, ObjectId, QueryColumn, QueryColumns, QueryName, QuerySteps, SavedQuery,
 };
 
-use super::{source_loss, table_without_rows};
+use super::{dependency_order, source_loss, table_without_rows, Loss};
 
 use super::parse::{parse_section, Member};
 use super::syntax::Kind;
-use super::{dependency_order, Loss};
 use crate::column::Batch;
 use crate::limits::Limits;
 use crate::name_index::NameIndex;

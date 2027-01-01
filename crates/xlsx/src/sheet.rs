@@ -6,22 +6,16 @@ mod written_cell;
 use std::fmt;
 
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
-use sheetwrite_document::{BlockSize, FileProblems, Problem};
+use sheetwrite_document::{BlockSize, FileProblems, Problem, SheetProtection};
 
-pub use self::changed_cells::CellChange;
-pub use self::changed_cells::NewContent;
+pub use self::changed_cells::{CellChange, NewContent};
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
-pub(crate) use self::written_cell::write_cell;
-pub(crate) use self::written_cell::write_end_tag;
-pub(crate) use self::written_cell::write_row_tag;
-pub(crate) use self::written_cell::write_value;
-pub use self::written_cell::ErrorReason;
-pub use self::written_cell::SpillObstacle;
-pub use self::written_cell::WrittenCell;
-pub use self::written_cell::WrittenFormula;
-pub use self::written_cell::WrittenValue;
+pub(crate) use self::written_cell::{write_cell, write_end_tag, write_row_tag, write_value};
+pub use self::written_cell::{
+    ErrorReason, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
+};
 use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
 use crate::columns::{read_columns, ColumnSettings};
@@ -37,6 +31,7 @@ use crate::problem::{
 use crate::rich_errors::RichErrors;
 use crate::rows::RowSettings;
 use crate::shared_strings::SharedStrings;
+use crate::sheet_settings::add_sheet_protection;
 use crate::skipped;
 use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
 use crate::subjects::WORKSHEETS;
@@ -92,6 +87,7 @@ pub struct SheetReader<'a, I> {
     columns: Vec<ColumnSettings>,
     rows: Vec<RowSettings>,
     filtered_area: Option<Area>,
+    protection: Option<SheetProtection>,
     problems: FileProblems,
 }
 
@@ -152,6 +148,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             columns: Vec::new(),
             rows: Vec::new(),
             filtered_area: None,
+            protection: None,
             problems: FileProblems::on_sheet(name),
         })
     }
@@ -187,6 +184,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
         self.filtered_area
     }
 
+    /// `None` for a sheet that isn't protected. It is known once [`Self::next_block`] gave `None`.
+    pub const fn protection(&self) -> Option<&SheetProtection> {
+        self.protection.as_ref()
+    }
+
     /// The part as the file has it, but without its rows, once [`Self::next_block`] gave `None`.
     /// Empty unless [`WorkbookReader::keep_sheet_markup`](crate::WorkbookReader::keep_sheet_markup)
     /// asked for it.
@@ -211,6 +213,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 Token::Start(tag) if tag.local_name() == b"cols" => {
                     let format_count = self.shared.cell_format_count;
                     read_columns(&mut self.xml, format_count, &mut self.columns)?;
+                }
+                // It belongs after the cells, but a damaged file can have it here.
+                Token::Start(tag) if tag.local_name() == b"sheetProtection" => {
+                    add_sheet_protection(&mut self.protection, tag, &mut self.problems);
+                    self.xml.skip_element()?;
                 }
                 Token::Start(tag) => {
                     let rest = skipped::add_sheet_element(&mut self.problems, tag);
@@ -257,6 +264,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {
                     let area = filter_area(tag);
                     self.read_filter(area)?;
+                }
+                Token::Start(tag) if tag.local_name() == b"sheetProtection" => {
+                    add_sheet_protection(&mut self.protection, tag, &mut self.problems);
+                    self.xml.skip_element()?;
                 }
                 Token::Start(tag) => {
                     let rest = skipped::add_sheet_element(&mut self.problems, tag);
@@ -309,13 +320,20 @@ impl<'a, I: Input> SheetReader<'a, I> {
         holder.map_or(0, |run| run.style)
     }
 
+    /// `row` is the one that is read now.
+    fn row_style(&self, row: u32) -> u32 {
+        let last = self.rows.last().filter(|run| run.rows.contains(row));
+        last.and_then(|run| run.style).unwrap_or_default()
+    }
+
     fn set_blank(&mut self, cell: CellTag, is_filled: bool) -> Result<()> {
         if cell.style != 0 {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
         }
 
-        // Without it, the column's format would show here.
-        if is_filled || self.column_style(cell.at.col.index()) != 0 {
+        // Without it, the format of the row or the column would show here.
+        let is_in_formatted_row = self.row_style(cell.at.row.index()) != 0;
+        if is_filled || is_in_formatted_row || self.column_style(cell.at.col.index()) != 0 {
             return self.tiles.set_plain_blank(cell.at);
         }
         Ok(())

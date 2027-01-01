@@ -6,7 +6,7 @@ use sheetwrite_document::{is_within, Formula};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::convert::u32_from_usize;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::statistics::percentile;
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
@@ -23,12 +23,11 @@ use crate::types::{
     cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
     KIND_NUMBER, KIND_STRING, NO_STRING,
 };
-
-mod conditional;
-
 use conditional::{
     cond_matches_for_window, visit_rule_values, CondWindow, RangeStats, Shown, WindowRows,
 };
+
+mod conditional;
 
 /// Global style id of a cell with no style of its own.
 const NO_STYLE_ID: u32 = 0;
@@ -652,13 +651,30 @@ impl CellStore {
 
     pub fn get_window_rows(&self, sheet: u32, rows: &[u32], columns: &[u32]) -> WindowView {
         let handle = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(handle.index()) else {
+        let Some(cells) = self.read_rows(handle, rows, columns) else {
             return WindowView::empty(self.strings.epoch);
         };
+
+        let window_rows = WindowRows {
+            at: |ri: usize| rows[ri],
+            first: rows.iter().copied().min().unwrap_or_default(),
+            last: rows.iter().copied().max().unwrap_or_default(),
+        };
+        let cond = cond_matches_for_window(self, handle, &window_rows, columns, &cells);
+
+        WindowView::new(self.strings.epoch, cells, cond)
+    }
+
+    /// `None` for a sheet that doesn't exist, and for more cells than can be counted.
+    pub(crate) fn read_rows(
+        &self,
+        handle: SheetHandle,
+        rows: &[u32],
+        columns: &[u32],
+    ) -> Option<WindowCells> {
+        let data = self.sheets.get(handle.index())?;
         let n_cols = columns.len();
-        let Some(mut cells) = WindowCells::new(rows.len(), n_cols) else {
-            return WindowView::empty(self.strings.epoch);
-        };
+        let mut cells = WindowCells::new(rows.len(), n_cols)?;
         let source = WindowSource {
             sheet: data,
             slots: &self.formula_slots,
@@ -682,14 +698,7 @@ impl CellStore {
                 });
         }
 
-        let window_rows = WindowRows {
-            at: |ri: usize| rows[ri],
-            first: rows.iter().copied().min().unwrap_or_default(),
-            last: rows.iter().copied().max().unwrap_or_default(),
-        };
-        let cond = cond_matches_for_window(self, handle, &window_rows, columns, &cells);
-
-        WindowView::new(self.strings.epoch, cells, cond)
+        Some(cells)
     }
 }
 
@@ -742,7 +751,7 @@ struct WindowCell {
 /// the numbers (8-byte aligned), the pool string ids, the window-local string
 /// ids and the window-local style ids. [`WindowCells::into_packed`] appends
 /// the style dictionary and the conditional matches and writes the header.
-struct WindowCells {
+pub(crate) struct WindowCells {
     n_rows: usize,
     n_cols: usize,
     cell_count: usize,
@@ -754,6 +763,8 @@ struct WindowCells {
     /// Window-local formula-error sentinels, indexed by the local string ids.
     strings: Vec<String>,
     style_dict: Vec<u32>,
+    /// The places of the styles in `style_dict` after the first [`SCANNED_STYLES`].
+    later_styles: FxHashMap<u32, u32>,
     error_slots: [i32; FormulaError::SHOWN_COUNT],
 }
 
@@ -766,7 +777,8 @@ const _: () = assert!(
 
 /// Room for the style dictionary after the cell sections: a window holds a
 /// handful of styles, so appending it does not move the buffer.
-const STYLE_DICT_RESERVE_BYTES: usize = 16 * size_of::<u32>();
+const STYLE_DICT_RESERVE_BYTES: usize = SCANNED_STYLES * size_of::<u32>();
+const SCANNED_STYLES: usize = 16;
 
 impl WindowCells {
     /// `None` when the window's byte length overflows `usize`.
@@ -796,6 +808,7 @@ impl WindowCells {
             style_index_start,
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
+            later_styles: FxHashMap::default(),
             error_slots: [-1i32; FormulaError::SHOWN_COUNT],
         })
     }
@@ -816,6 +829,7 @@ impl WindowCells {
             style_index_start: START,
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
+            later_styles: FxHashMap::default(),
             error_slots: [-1i32; FormulaError::SHOWN_COUNT],
         }
     }
@@ -847,6 +861,27 @@ impl WindowCells {
         }
     }
 
+    /// The place of a style in `style_dict`. Most windows hold a handful of styles, and then a
+    /// scan beats a map in every frame.
+    fn local_style_index(&mut self, style_id: u32) -> u32 {
+        let styles = &mut self.style_dict;
+        let mut scanned = styles.iter().take(SCANNED_STYLES);
+        if let Some(place) = scanned.position(|&known| known == style_id) {
+            return u32_from_usize(place);
+        }
+
+        let is_short = styles.len() < SCANNED_STYLES;
+        let mut added = || {
+            styles.push(style_id);
+            u32_from_usize(styles.len() - 1)
+        };
+        if is_short {
+            added()
+        } else {
+            *self.later_styles.entry(style_id).or_insert_with(added)
+        }
+    }
+
     /// Write the cell `at` of `source` into its window slot. `None` marks an
     /// unloaded cell; its payload must not be read before this check.
     #[inline(always)]
@@ -863,7 +898,7 @@ impl WindowCells {
             return;
         };
 
-        let style_index = local_style_index(style, &mut self.style_dict);
+        let style_index = self.local_style_index(style);
         self.write(self.style_index_start, slot, style_index.to_le_bytes());
 
         match stored_kind {
@@ -921,16 +956,33 @@ impl WindowCells {
         bytes
     }
 
-    fn kind(&self, slot: usize) -> u8 {
+    pub(crate) fn kind(&self, slot: usize) -> u8 {
         self.packed[WINDOW_PACKED_HEADER_BYTES + slot]
     }
 
-    fn number(&self, slot: usize) -> f64 {
+    /// 1 and 0 for a boolean.
+    pub(crate) fn number(&self, slot: usize) -> f64 {
         f64::from_le_bytes(self.read(self.numbers_start, slot))
     }
 
-    fn pool_string_id(&self, slot: usize) -> u32 {
+    pub(crate) fn pool_string_id(&self, slot: usize) -> u32 {
         u32::from_le_bytes(self.read(self.string_ids_start, slot))
+    }
+
+    /// `None` for a cell without an error.
+    pub(crate) fn error_text(&self, slot: usize) -> Option<&str> {
+        let index = usize::try_from(self.local_string_id(slot)).ok()?;
+        self.strings.get(index).map(String::as_str)
+    }
+
+    /// The numbers of the styles that its cells have themselves.
+    pub(crate) fn styles(&self) -> &[u32] {
+        &self.style_dict
+    }
+
+    /// The place of a cell's style in [`Self::styles`].
+    pub(crate) fn style_index(&self, slot: usize) -> usize {
+        usize_from_u32(u32::from_le_bytes(self.read(self.style_index_start, slot)))
     }
 
     fn local_string_id(&self, slot: usize) -> i32 {
@@ -985,17 +1037,6 @@ impl WindowCells {
         }
         Some(packed)
     }
-}
-
-/// Window-local style index: linear scan over the (tiny) per-window dict. A
-/// visible window holds a handful of distinct styles, so a scan beats a
-/// per-frame `HashMap` allocation and hashing on the 60Hz render path.
-fn local_style_index(style_id: u32, style_dict: &mut Vec<u32>) -> u32 {
-    if let Some(local_index) = style_dict.iter().position(|&known| known == style_id) {
-        return local_index as u32;
-    }
-    style_dict.push(style_id);
-    (style_dict.len() - 1) as u32
 }
 
 /// Window-local index of an error's sentinel, with one slot per `FormulaError`.

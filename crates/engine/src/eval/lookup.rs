@@ -11,18 +11,24 @@ use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{
-    string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
-    KIND_NUMBER, KIND_STRING,
+    string_from_pool_ref, CellRange, EvalResult, FormulaError, FormulaResult, StringStorage, Value,
+    FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
 use super::almost_whole::position_from;
 use super::analysis::{lookup_pattern_end_family, lookup_pattern_family, LookupPattern};
 use super::argument::{Argument, Reference};
+use super::clipped_range::ClippedRange;
 use super::criteria::{sum_range_extent, WildcardPattern};
 use super::info::error_number;
 use super::lift::LiftedCall;
+use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
 use super::settled_columns::SettledRange;
 use super::value::{case_hash, differ_only_in_case, number_from_value};
+use super::{bool_from_value, EvalAt, EvalPass};
+use crate::calc::{Ast, Func};
+use crate::store::CellStore;
+use search::{find_match, find_stored_number, Fallback, Occurrence, PagedList, Search};
 use sheetwrite_base::compare_texts;
 
 mod search;
@@ -33,11 +39,7 @@ pub(super) use search::ENTRIES_INDEXED;
 mod search_tests;
 
 pub(crate) use search::SearchState;
-use search::{find_match, find_stored_number, Fallback, Occurrence, PagedList, Search};
-pub(crate) use states::KnownList;
-pub(crate) use states::LookupRangeState;
-pub(crate) use states::LookupStates;
-pub(crate) use states::RememberedLists;
+pub(crate) use states::{KnownList, LookupRangeState, LookupStates, RememberedLists};
 
 /// A position, a count or a mode. Excel rounds it down, so `CHOOSE(1.5,…)`
 /// picks the first choice and a row of -0.1 is as wrong as one of -1.
@@ -329,13 +331,6 @@ impl StorageRange {
         (cells.index(self.row, self.column), step, count)
     }
 }
-
-use super::clipped_range::ClippedRange;
-use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
-use super::{bool_from_value, EvalAt, EvalPass};
-use crate::calc::{Ast, Func};
-use crate::store::CellStore;
-use crate::types::{CellRange, EvalResult, FORMULA_RECURSION_LIMIT, LITERAL_KIND_BITS};
 
 enum LookupArg {
     Storage {
@@ -765,9 +760,17 @@ impl CellStore {
         let source = self.argument_matrix(computed, at, pass)?;
         let Some(block) = found.block(source.rows, source.columns)? else {
             let fallback = optional_ast(arguments, 3).ok_or(FormulaError::Na)?;
-            let cells = self.eval_argument(fallback, at.deeper(), pass);
-            return self.argument_matrix(cells, at, pass);
+            return match self.eval_argument(fallback, at.deeper(), pass) {
+                Argument::Value(value) => Ok(EvalMatrix::one_value(value)),
+                cells @ (Argument::Reference(_) | Argument::Array(_)) => {
+                    self.argument_matrix(cells, at, pass)
+                }
+            };
         };
+        if (block.rows.len(), block.columns.len()) == (1, 1) {
+            let value = source.value(block.rows.start, block.columns.start);
+            return Ok(EvalMatrix::one_value(value));
+        }
 
         let values = block
             .rows
@@ -852,7 +855,8 @@ impl CellStore {
             } => {
                 let cells = &self.sheets[range.sheet].cells;
                 let entries = range.entries(cells, part);
-                let state = pass.results.list_index((*known, part), None);
+                let kept = pass.results.kept(known.range);
+                let state = kept.and_then(|stores| stores.list_index(*known, part, None));
                 let Some(sources) = cells.dense_sources() else {
                     let list = PagedList {
                         cells,
@@ -874,7 +878,9 @@ impl CellStore {
             } => {
                 let entries = settled.entries(part);
                 let list = self.raw_list(settled.raw(), entries, written.len(part));
-                let state = pass.results.list_index((*known, part), Some(entries.2));
+                let kept = pass.results.kept(known.range);
+                let state =
+                    kept.and_then(|stores| stores.list_index(*known, part, Some(entries.2)));
                 find_match(&list, key, search, state, pattern)
             }
             LookupArg::Values {
@@ -915,10 +921,13 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> (KnownList, bool) {
         let index = self.graph.index();
-        match index.and_then(|known| known.shared_range_group(range)) {
-            Some((group, groups)) => (KnownList::Shared(group, groups), true),
-            None => (KnownList::Alone(range), pass.results.remember_list(range)),
-        }
+        let group = index.and_then(|known| known.shared_range_group(range));
+        let is_repeated = group.is_some()
+            || pass
+                .results
+                .kept(range)
+                .is_some_and(|stores| stores.remember_list(range));
+        (KnownList { range, group }, is_repeated)
     }
 
     /// A range of literal sources is kept in place, after the checks `eval_range_matrix` makes;
@@ -945,7 +954,8 @@ impl CellStore {
         if let Some(range) = reference {
             let written = WrittenShape::of(range);
             let (known, is_repeated) = self.known_list(range, pass);
-            let source = match pass.results.list_state(known, part) {
+            let kept = pass.results.kept(range);
+            let source = match kept.and_then(|stores| stores.list_state(known, part)) {
                 Some(state) => *state
                     .source
                     .get_or_insert_with(|| self.storage_range(range, depth)),

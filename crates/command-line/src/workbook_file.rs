@@ -5,19 +5,27 @@ use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 use sheetwrite_document::{
-    A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, Problem, ProblemCode,
+    A1Reference, BlockCell, BlockFormula, BlockSize, CellBlock, CellOffset, ChangeRefusal, Problem,
+    ProblemCode, SheetArea, SheetProtection, Style,
 };
+use sheetwrite_engine::Workbook;
 use sheetwrite_xlsx::{
-    DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, RowSettings, Visibility,
-    WorkbookReader,
+    DefinedName, Error, ErrorKind, Excess, Limits, PivotAreas, PlacedBlock, RowSettings,
+    Visibility, WorkbookReader,
 };
 
 use crate::arguments::FileArguments;
 use crate::cell_content::CellContent;
 use crate::formula_text::TypedFormulas;
 use crate::report::{ExitStatus, Failure};
+
+const PIECE_ROWS: u32 = 65_536;
+const PIECE_COLUMNS: u32 = 16;
+
+/// Its place in the file's list of cell formats. The first is that of cells without one.
+pub(crate) type FormatNumber = u32;
 
 /// The place of a sheet, and a cell of it.
 pub(crate) type SheetCell = (usize, CellPos);
@@ -31,6 +39,8 @@ pub(crate) struct WorkbookFile {
     pub(crate) sheets: Vec<FileSheet>,
     /// What belongs to no sheet and is not read.
     pub(crate) problems: Vec<Problem>,
+    /// The formats of cells by their number; empty unless the file was opened for an edit.
+    pub(crate) formats: Vec<Style>,
     /// The names that formulas may use because the workbook defines them, in lower case.
     pub(crate) own_names: FxHashSet<String>,
 }
@@ -40,6 +50,11 @@ pub(crate) struct FileSheet {
     pub(crate) name: String,
     pub(crate) visibility: Visibility,
     pub(crate) problems: Vec<Problem>,
+    pub(crate) protection: Option<SheetProtection>,
+    /// Without those that the file has no settings for.
+    pub(crate) column_formats: Vec<(Lines, FormatNumber)>,
+    /// Only of rows with a format of their own, from the top down. No two hold the same row.
+    pub(crate) row_formats: Vec<(Lines, FormatNumber)>,
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
     /// The same before any edit.
@@ -47,6 +62,8 @@ pub(crate) struct FileSheet {
     pub(crate) counts: CellCounts,
     /// The rows with the column names of its tables.
     pub(crate) table_headers: Vec<Area>,
+    /// Only known when the file was opened for an edit.
+    pub(crate) pivot_areas: PivotAreas,
     /// The areas that a formula of the sheet fills, by the file.
     pub(crate) filled_areas: Vec<FilledArea>,
     /// The blocks that start in the same column, from the top down. No two hold the same cell.
@@ -82,13 +99,22 @@ pub(crate) struct CellCounts {
 
 impl WorkbookFile {
     pub(crate) fn open(source: &FileArguments) -> Result<Self, Failure> {
+        Self::open_for(Purpose::Reading, source)
+    }
+
+    /// Also finds what an edit must leave alone.
+    pub(crate) fn open_for_edit(source: &FileArguments) -> Result<Self, Failure> {
+        Self::open_for(Purpose::Editing, source)
+    }
+
+    fn open_for(purpose: Purpose, source: &FileArguments) -> Result<Self, Failure> {
         let limits = if source.trust_file {
             Limits::NONE
         } else {
             Limits::default()
         };
 
-        read_workbook(&source.file, &limits).map_err(|error| {
+        read_workbook(&source.file, &limits, purpose).map_err(|error| {
             let mut problem = error.to_problem();
             problem.message = format!("{}: {}", source.file.display(), problem.message);
             Failure::new(ExitStatus::FileFailed, vec![problem])
@@ -97,11 +123,13 @@ impl WorkbookFile {
 
     /// Excel compares sheet names without regard to case.
     pub(crate) fn sheet_named(&self, name: &str) -> Result<&FileSheet, Problem> {
+        Ok(&self.sheets[self.place_of_sheet(name)?])
+    }
+
+    pub(crate) fn place_of_sheet(&self, name: &str) -> Result<usize, Problem> {
         let wanted = name.to_lowercase();
-        let found = self
-            .sheets
-            .iter()
-            .find(|sheet| sheet.name.to_lowercase() == wanted);
+        let mut sheets = self.sheets.iter();
+        let found = sheets.position(|sheet| sheet.name.to_lowercase() == wanted);
 
         found.ok_or_else(|| {
             let names: Vec<&str> = self.sheets.iter().map(|sheet| &*sheet.name).collect();
@@ -167,35 +195,19 @@ fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>, Error> {
     Ok(std::fs::read(path)?)
 }
 
-fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
+#[derive(Clone, Copy)]
+enum Purpose {
+    Reading,
+    Editing,
+}
+
+fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<WorkbookFile, Error> {
     let bytes = read_bytes(path, limits)?;
     let mut workbook = WorkbookReader::open(Cursor::new(bytes.as_slice()), limits)?;
     workbook.keep_filled_values();
     let mut problems: Vec<Problem> = workbook.problems().cloned().collect();
+    problems.extend(names_and_links_not_read(&workbook));
     let own_names = names_defined_by(&workbook);
-    let names = workbook.names();
-    let excels_own_count = names.iter().filter(|name| is_excels_own(name)).count();
-    let link_count = workbook.linked_workbooks().len();
-    for (code, message, count) in [
-        (
-            ProblemCode::CalculationContentNotRead,
-            "Defined names can't be read here.",
-            names.len() - excels_own_count,
-        ),
-        // A formula that uses one directly has a name that this program doesn't know.
-        (
-            ProblemCode::ExcelNameNotRead,
-            "Print areas, print titles and filter ranges can't be read here.",
-            excels_own_count,
-        ),
-        (
-            ProblemCode::CalculationContentNotRead,
-            "Links to other workbooks can't be read here.",
-            link_count,
-        ),
-    ] {
-        problems.extend(not_calculated(code, message, count));
-    }
     let table_sheets: Vec<usize> = workbook.tables().iter().map(|table| table.sheet).collect();
 
     let listed = workbook.sheets().to_vec();
@@ -205,10 +217,17 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             name: sheet.name,
             visibility: sheet.visibility,
             problems: Vec::new(),
+            protection: None,
+            column_formats: Vec::new(),
+            row_formats: Vec::new(),
             used_area: None,
             used_area_in_file: None,
             counts: CellCounts::default(),
             table_headers: table_headers_on(&workbook, index),
+            pivot_areas: match purpose {
+                Purpose::Editing => workbook.pivot_areas(index),
+                Purpose::Reading => PivotAreas::default(),
+            },
             filled_areas: Vec::new(),
             block_columns: Vec::new(),
             changed: BTreeMap::new(),
@@ -223,6 +242,12 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
 
             read.find_filled_areas(&formulas.old_arrays);
             read.problems = cells.problems().to_vec();
+            read.protection = cells.protection().cloned();
+            let columns = cells.columns().iter();
+            read.column_formats = columns.map(|run| (run.columns, run.style)).collect();
+            let rows = cells.rows().iter();
+            let row_formats = rows.filter_map(|run| Some((run.rows, run.style?)));
+            read.row_formats = row_formats.collect();
             read.problems.extend(hidden_rows(cells.rows()));
         }
 
@@ -237,13 +262,64 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
         sheets.push(read);
     }
 
+    let formats = match purpose {
+        Purpose::Editing => formats_of(&workbook),
+        Purpose::Reading => Vec::new(),
+    };
     Ok(WorkbookFile {
         name: path.display().to_string(),
         bytes,
         sheets,
         problems,
+        formats,
         own_names,
     })
+}
+
+fn formats_of<F: Read + Seek>(workbook: &WorkbookReader<F>) -> Vec<Style> {
+    let numbers = 0..workbook.cell_format_count();
+    numbers
+        .map(|number| workbook.cell_format(number).unwrap_or_default())
+        .collect()
+}
+
+fn names_and_links_not_read<F: Read + Seek>(workbook: &WorkbookReader<F>) -> Vec<Problem> {
+    let names = workbook.names();
+    let excels_own_count = names.iter().filter(|name| is_excels_own(name)).count();
+    let not_read = [
+        (
+            ProblemCode::CalculationContentNotRead,
+            "Defined names can't be read here.",
+            names.len() - excels_own_count,
+        ),
+        // A formula that uses one directly has a name that this program doesn't know.
+        (
+            ProblemCode::ExcelNameNotRead,
+            "Print areas, print titles and filter ranges can't be read here.",
+            excels_own_count,
+        ),
+        (
+            ProblemCode::CalculationContentNotRead,
+            "Links to other workbooks can't be read here.",
+            workbook.linked_workbooks().len(),
+        ),
+    ];
+    not_read
+        .into_iter()
+        .filter_map(|(code, message, count)| not_calculated(code, message, count))
+        .collect()
+}
+
+/// `None` for a blank cell without a format of its own.
+fn formatted_cell(block: &CellBlock, offset: CellOffset) -> Option<(BlockCell<'_>, FormatNumber)> {
+    let content = block.content().and_then(|cells| cells.cell(offset));
+    let styles = block.styles().and_then(|numbers| numbers.style(offset));
+    let (cell, format) = (
+        content.unwrap_or(BlockCell::Blank),
+        styles.unwrap_or_default(),
+    );
+    let is_plain = matches!(cell, BlockCell::Blank) && format == 0;
+    (!is_plain).then_some((cell, format))
 }
 
 /// Excel keeps print areas, print titles and filters under names of its own.
@@ -299,7 +375,41 @@ fn not_calculated(code: ProblemCode, message: &str, count: usize) -> Option<Prob
     (count > 0).then(|| Problem::new(code, message).in_places(u32_from_usize(count)))
 }
 
+/// Whether the areas together hold every cell of `whole`.
+fn is_covered(whole: Area, areas: &[Area]) -> bool {
+    let mut left = vec![whole];
+    for area in areas {
+        let rest = left.into_iter().flat_map(|part| part.without(*area));
+        left = rest.collect();
+    }
+
+    left.is_empty()
+}
+
+/// The file has no ids that last, so a sheet's place in the list serves as one.
+pub(crate) fn id_of_sheet(index: usize) -> String {
+    format!("sheet-{index}")
+}
+
 impl WorkbookFile {
+    /// Takes over the cells of these areas from the edited workbook.
+    pub(crate) fn take_over(
+        &mut self,
+        edited: &Workbook,
+        areas: &[SheetArea],
+    ) -> Result<(), ChangeRefusal> {
+        for (index, sheet) in self.sheets.iter_mut().enumerate() {
+            let id = id_of_sheet(index);
+            let on_sheet = areas.iter().filter(|cells| cells.sheet_id.as_str() == id);
+            for cells in on_sheet.flat_map(pieces_of) {
+                sheet.take_over(cells.area, edited.typed_content(&cells)?);
+            }
+            sheet.finish_changes();
+        }
+
+        Ok(())
+    }
+
     pub(crate) fn has_edits(&self) -> bool {
         self.sheets.iter().any(|sheet| !sheet.changed.is_empty())
     }
@@ -310,15 +420,6 @@ pub(crate) struct FilledCell<'a> {
     pub(crate) at: CellPos,
     pub(crate) value: BlockCell<'a>,
     pub(crate) formula_at: CellPos,
-}
-
-/// What an edit does to the cells of one sheet.
-pub(crate) enum ChangedCells {
-    Written {
-        first: CellPos,
-        block: Box<CellBlock>,
-    },
-    Cleared(Area),
 }
 
 impl FileSheet {
@@ -361,6 +462,42 @@ impl FileSheet {
     pub(crate) fn cells_of_file(&self) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
         let blocks = self.block_columns.iter().flatten();
         blocks.flat_map(|placed| cells_of(placed.first, &placed.block, area_of(placed)))
+    }
+
+    /// The cells as the file has them, also the blank ones with a format of their own.
+    pub(crate) fn formatted_cells(
+        &self,
+    ) -> impl Iterator<Item = (CellPos, BlockCell<'_>, FormatNumber)> {
+        let blocks = self.block_columns.iter().flatten();
+        blocks.flat_map(|placed| {
+            let offsets = offsets_of(&placed.block);
+            let cells = offsets.filter_map(|offset| {
+                let (cell, format) = formatted_cell(&placed.block, offset)?;
+                let at = moved(placed.first, offset.row, offset.column)?;
+                Some((at, cell, format))
+            });
+            let plain = placed.plain_blanks.iter();
+            cells.chain(plain.map(|at| (*at, BlockCell::Blank, 0)))
+        })
+    }
+
+    /// The parts of `areas` in rows with a format of their own. It counts there for the cells that
+    /// the file doesn't have, before that of their column.
+    pub(crate) fn row_formats_in<'a>(
+        &'a self,
+        areas: &'a [Area],
+    ) -> impl Iterator<Item = (Area, FormatNumber)> + 'a {
+        areas.iter().flat_map(|area| {
+            let rows = area.lines(Axis::Row);
+            let is_above = |(run, _): &(Lines, FormatNumber)| run.last() < rows.first();
+            let first = self.row_formats.partition_point(is_above);
+            self.row_formats[first..]
+                .iter()
+                .map_while(move |(run, format)| {
+                    let shared = run.intersection(rows)?;
+                    Some((area.with_lines(shared), *format))
+                })
+        })
     }
 
     /// The cells as the file has them, to calculate what the edits change. Where they replaced a
@@ -428,23 +565,6 @@ impl FileSheet {
         };
 
         Some(formula.text())
-    }
-
-    /// Those of [`Self::cells`] in the area.
-    pub(crate) fn cells_in(&self, area: Area) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
-        let of_file = self.blocks_over(area).flat_map(move |placed| {
-            let shared = area_of(placed).and_then(|own| own.intersection(area));
-            cells_of(placed.first, &placed.block, shared)
-        });
-        let changed = self.changed.range(area.first()..=area.last());
-        let of_edits = changed
-            .filter(move |(at, _)| area.contains(**at))
-            .map(|(at, cell)| (*at, self.changed_cell(cell)))
-            .filter(|(_, cell)| !matches!(cell, BlockCell::Blank));
-
-        of_file
-            .filter(|(at, _)| !self.changed.contains_key(at))
-            .chain(of_edits)
     }
 
     pub(crate) fn is_changed(&self, at: CellPos) -> bool {
@@ -518,27 +638,42 @@ impl FileSheet {
         found.unwrap_or(BlockCell::Blank)
     }
 
-    /// The file itself stays as it is. After the last change comes
-    /// [`Self::finish_changes`].
-    pub(crate) fn change(&mut self, cells: ChangedCells) {
-        match cells {
-            ChangedCells::Written { first, block } => {
-                let written = self.written_blocks.len();
-                self.changed.extend(offsets_of(&block).filter_map(|offset| {
-                    let at = moved(first, offset.row, offset.column)?;
-                    let block = written;
-                    Some((at, ChangedCell::Written { block, offset }))
-                }));
-                self.written_blocks.push(*block);
+    /// Takes over what the cells of `area` hold after the edits, where that isn't what the file
+    /// has. After the last one comes [`Self::finish_changes`].
+    fn take_over(&mut self, area: Area, edited: CellBlock) {
+        let block = self.written_blocks.len();
+        let mut changed = Vec::new();
+        for offset in offsets_of(&edited) {
+            let Some(at) = moved(area.first(), offset.row, offset.column) else {
+                continue;
+            };
+            let content = edited.content().and_then(|cells| cells.cell(offset));
+            let cell = content.unwrap_or(BlockCell::Blank);
+            if self.cell_in_file(at).same_source(&cell) {
+                continue;
             }
-            ChangedCells::Cleared(area) => {
-                let cells = self.cells_in(area);
-                let cleared: Vec<CellPos> = cells.map(|(at, _)| at).collect();
-                for at in cleared {
-                    self.changed.insert(at, ChangedCell::Blank);
-                }
-            }
+
+            let now = if matches!(cell, BlockCell::Blank) {
+                ChangedCell::Blank
+            } else {
+                ChangedCell::Written { block, offset }
+            };
+            changed.push((at, now));
         }
+
+        if !changed.is_empty() {
+            self.changed.extend(changed);
+            self.written_blocks.push(edited);
+        }
+    }
+
+    /// The first array entered with Ctrl+Shift+Enter of which the areas hold only a part.
+    pub(crate) fn split_array(&self, areas: &[Area]) -> Option<Area> {
+        let mut arrays = self.filled_areas.iter().filter(|own| own.is_old_array);
+        let is_split = |own: &&FilledArea| {
+            areas.iter().any(|area| area.intersects(own.area)) && !is_covered(own.area, areas)
+        };
+        arrays.find(is_split).map(|own| own.area)
     }
 
     pub(crate) fn finish_changes(&mut self) {
@@ -597,10 +732,34 @@ impl FileSheet {
     }
 }
 
+/// A cleared area can be much larger than what it held, so its cells are read in parts.
+fn pieces_of(cells: &SheetArea) -> impl Iterator<Item = SheetArea> + '_ {
+    let rows = parts_of(cells.area.lines(Axis::Row), PIECE_ROWS);
+    rows.flat_map(move |of_rows| {
+        let columns = parts_of(cells.area.lines(Axis::Column), PIECE_COLUMNS);
+        columns.map(move |of_columns| SheetArea {
+            sheet_id: cells.sheet_id.clone(),
+            area: cells.area.with_lines(of_rows).with_lines(of_columns),
+        })
+    })
+}
+
+fn parts_of(lines: Lines, count_max: u32) -> impl Iterator<Item = Lines> {
+    let starts = (lines.first()..=lines.last()).step_by(usize_from_u32(count_max));
+    starts.filter_map(move |first| {
+        let count = count_max.min(lines.last() - first + 1);
+        Lines::new(lines.axis(), first, count)
+    })
+}
+
 fn area_of(placed: &PlacedBlock) -> Option<Area> {
-    let size = placed.block.size();
-    let last = moved(placed.first, size.rows.get() - 1, size.columns.get() - 1)?;
-    Some(Area::new(placed.first, last))
+    area_from(placed.first, placed.block.size())
+}
+
+/// `None` when it goes past Excel's last row or column.
+pub(crate) fn area_from(first: CellPos, size: BlockSize) -> Option<Area> {
+    let last = moved(first, size.rows.get() - 1, size.columns.get() - 1)?;
+    Some(Area::new(first, last))
 }
 
 /// The cells of the block that hold something, in a part of its area.

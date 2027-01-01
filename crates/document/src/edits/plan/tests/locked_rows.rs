@@ -59,7 +59,7 @@ fn assert_skipped(name: &str, model: &Model, edits: &str, expected: &[&str], pla
 }
 
 fn named_places(result: &EditResult) -> Vec<String> {
-    let reported = result.problems.as_slice().iter();
+    let reported = result.problems.iter();
     reported
         .flat_map(places_of)
         .map(|place| place.to_string())
@@ -147,7 +147,7 @@ fn each_range_names_its_own_rows() {
 
     let edit = write("Data!A1:A5", r#"[["a"],["b"],["c"],["d"],["e"]]"#);
     let result = model.apply_json(&format!("[{edit}]"), &skipping());
-    let reported = result.problems.as_slice().iter();
+    let reported = result.problems.iter();
     let named: Vec<_> = reported
         .map(|problem| {
             let range = problem.object.as_ref().unwrap();
@@ -283,7 +283,7 @@ fn a_check_of_a_clear_names_the_closed_cells_of_a_selection() {
     let selection = format!("[{}]", clear("Data!A1:B5"));
 
     let result = model.check_json(&selection, &skipping());
-    let mut reported = result.problems.as_slice().iter();
+    let mut reported = result.problems.iter();
     assert!(reported.all(|problem| problem.severity == ProblemSeverity::Warning));
     assert_eq!(named_places(&result), ["Data!A2", "Data!A4"]);
 }

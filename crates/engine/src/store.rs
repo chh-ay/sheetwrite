@@ -10,6 +10,7 @@ use crate::calc::{
     parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
     ParsedFormula, StructuredRef, WrittenNames,
 };
+use crate::cell_area::area_between;
 use crate::cell_move::CellMove;
 use crate::cells::{
     encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
@@ -30,8 +31,15 @@ use crate::types::{
     NO_STRING,
 };
 use crate::window::ConditionalRules;
+use circular::Circular;
+use edit_state::{EditState, WriteMode};
+use edits::room::EditedCells;
 use names::NameScope;
 use objects::WorkbookObjects;
+use sheetwrite_base::Area;
+use sheetwrite_document::StyleTable;
+use storage_limits::StorageLimits;
+use tabs::Tabs;
 
 mod always_calculated;
 #[cfg(test)]
@@ -44,7 +52,7 @@ mod bulk_load_tests;
 mod calculated_column_tests;
 mod cell_look;
 mod cell_reads;
-mod circular;
+pub(crate) mod circular;
 #[cfg(test)]
 mod dax_measure_tests;
 mod dependents;
@@ -102,19 +110,10 @@ mod transfer;
 mod undo_tests;
 mod unloaded_cells;
 mod unsaved_before;
+pub(crate) mod view;
 
-use crate::cell_area::area_between;
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-pub use cell_reads::CellOut;
-pub use cell_reads::CellSnapshot;
-use circular::Circular;
-use edit_state::{EditState, WriteMode};
-use edits::room::EditedCells;
-use edits::undo_record::UndoRecorder;
-use sheetwrite_base::Area;
-use sheetwrite_document::{BlockParts, StyleTable};
-use storage_limits::StorageLimits;
-use tabs::Tabs;
+pub use cell_reads::{CellOut, CellSnapshot};
 
 /// The workbook-wide store: every sheet, one string pool.
 pub struct CellStore {
@@ -140,9 +139,8 @@ pub struct CellStore {
     /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     pub(crate) edit: EditState,
-    /// `None` unless someone wants the undo of the edits.
-    undo_record: Option<Box<UndoRecorder>>,
-    unsaved_before: unsaved_before::UnsavedBefore,
+    /// One inside the other.
+    unsaved_before: Vec<unsaved_before::UnsavedBefore>,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
     _formula_templates: crate::calc::FormulaTemplatesHold,
@@ -157,11 +155,6 @@ pub struct CellStore {
     /// See [`CellStore::take_spill_holder_changes`].
     pub(crate) spill_holder_changes: Vec<SpillHolderChange>,
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
-    #[expect(
-        clippy::box_collection,
-        reason = "boxed so the field stays one pointer: most workbooks have no model"
-    )]
-    pub(crate) relationships: Option<Box<Vec<relationships::Relationship>>>,
     /// Read-only model tables whose rows only Excel's data model holds.
     /// `None` until the host sends one.
     #[expect(
@@ -200,7 +193,6 @@ impl CellStore {
             custom_functions: None,
             regex_patterns: std::cell::Cell::new(None),
             edit: EditState::default(),
-            undo_record: None,
             unsaved_before: Vec::new(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
@@ -211,7 +203,6 @@ impl CellStore {
             keeps_spill_holders: false,
             spill_holder_changes: Vec::new(),
             pivots: None,
-            relationships: None,
             stored_tables: None,
         }
     }
@@ -566,14 +557,11 @@ impl CellStore {
         let Some(area) = self.area_in_sheet(handle, (r0, c0), (r1, c1)) else {
             return false;
         };
-        let parts = match (contents, style) {
-            (true, true) => BlockParts::ContentAndStyles,
-            (true, false) => BlockParts::Content,
-            (false, true) => BlockParts::Styles,
-            (false, false) => return true,
-        };
+        if !contents && !style {
+            return true;
+        }
         if self
-            .prepare_edit(handle, EditedCells::Cleared(area), parts, mode)
+            .prepare_edit(handle, EditedCells::Cleared(area), mode)
             .is_err()
         {
             return false;
@@ -684,7 +672,7 @@ impl CellStore {
             .zip(new_ids.iter().copied())
             .collect();
         if self
-            .prepare_edit(handle, EditedCells::Cleared(area), BlockParts::Styles, mode)
+            .prepare_edit(handle, EditedCells::Cleared(area), mode)
             .is_err()
         {
             return false;
@@ -709,6 +697,9 @@ impl CellStore {
                 return false;
             }
         }
+
+        // A key that shows dates makes its table a date table for the measures.
+        self.settle_pivots();
         true
     }
 

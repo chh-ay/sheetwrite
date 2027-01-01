@@ -7,10 +7,10 @@ use crate::cells::{
     MAX_DENSE_CELLS,
 };
 use crate::sheet_handle::SheetHandle;
+use support::*;
 
 pub(crate) mod live_bytes;
 pub(crate) mod support;
-use support::*;
 
 mod cell_shift;
 mod chains;
@@ -24,6 +24,7 @@ mod growing_while_calculating;
 mod indirect;
 mod iteration;
 mod local_paged;
+mod loops;
 mod missing_module;
 mod moves;
 mod named_formula;

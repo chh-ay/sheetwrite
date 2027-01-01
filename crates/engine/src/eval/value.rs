@@ -1,5 +1,7 @@
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::collections::VecDeque;
 use std::hash::Hasher;
 
 use rustc_hash::FxHasher;
@@ -15,8 +17,7 @@ use crate::types::{
 use super::info::error_number;
 use super::number_format::{coerced_text, format_number, format_text, general_text, significant};
 use sheetwrite_base::format_code::is_malformed;
-pub(super) use text_value::read_date_time;
-pub(super) use text_value::read_number;
+pub(super) use text_value::{read_date_time, read_number};
 
 pub(crate) mod text_entry;
 mod text_value;
@@ -141,8 +142,8 @@ pub(crate) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaErro
 }
 
 /// Whether two texts differ at most in case, which is all that an exact MATCH,
-/// VLOOKUP and HLOOKUP and a pivot's groups forgive: `=` also calls "straße"
-/// and "strasse" equal, and these don't.
+/// VLOOKUP and HLOOKUP forgive: `=` also calls "straße" and "strasse" equal,
+/// and these don't.
 pub(crate) fn differ_only_in_case(left: &str, right: &str) -> bool {
     for (left_byte, right_byte) in left.bytes().zip(right.bytes()) {
         if !left_byte.is_ascii() || !right_byte.is_ascii() {
@@ -288,8 +289,36 @@ pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, Formula
     }
 }
 
+/// One for each TEXT of a row, as formulas are often calculated row by row. With more codes in turn,
+/// none is found again, and a call takes about a sixth longer than without any kept.
+const KEPT_CODES: usize = 16;
+
+thread_local! {
+    /// The last codes that TEXT took, kept for the next calls: a column of TEXT has one code in every
+    /// row, and checking an accounting code takes a third as long as showing a number with it.
+    static ACCEPTED_CODES: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
+}
+
+/// Whether TEXT refuses the code. Nothing but the code decides that, so a kept one stays right.
+fn is_refused(code: &str) -> bool {
+    ACCEPTED_CODES.with_borrow_mut(|accepted| {
+        if accepted.iter().any(|kept| kept == code) {
+            return false;
+        }
+
+        let refused = is_malformed(code);
+        if !refused {
+            if accepted.len() == KEPT_CODES {
+                accepted.pop_front();
+            }
+            accepted.push_back(code.to_owned());
+        }
+        refused
+    })
+}
+
 pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
-    if is_malformed(format) {
+    if is_refused(format) {
         return Err(if let Value::Error(error) = value {
             *error
         } else {

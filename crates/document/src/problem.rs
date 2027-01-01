@@ -46,10 +46,14 @@ choice! {
         ProtectedSheet = "protected-sheet",
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
+        /// An undo leaves alone what somebody else wrote since.
+        ChangedByOther = "changed-by-other",
         SplitsMerge = "splits-merge",
         SplitsTable = "splits-table",
         NotLoaded = "not-loaded",
         NoRoom = "no-room",
+        /// A mistake of Sheetwrite's own. Everything is as it was before the edits.
+        InternalFault = "internal-fault",
         NoChange = "no-change",
         NotChecked = "not-checked",
         FileExists = "file-exists",
@@ -60,6 +64,8 @@ choice! {
         Validation = "validation",
         /// The rule warns about the value and doesn't refuse it.
         ValidationAlert = "validation-alert",
+        /// A text became a number that can't hold all of its digits, such as a card number.
+        LostDigits = "lost-digits",
         /// Text with formatting of its own inside the cell; only the text is kept.
         RichText = "rich-text",
         /// A reading aid over the text, as Japanese workbooks have.
@@ -93,6 +99,12 @@ choice! {
         UnknownTotal = "unknown-total",
         NameNotLoaded = "name-not-loaded",
         TableNotLoaded = "table-not-loaded",
+        /// A relationship, a measure or another object of Excel's data model.
+        ModelObjectNotLoaded = "model-object-not-loaded",
+        /// Excel can't hold the data model as it is, so a file has only this program's own copy.
+        ModelNotWritten = "model-not-written",
+        /// The data model in a file is written anew and doesn't have something that the old one had.
+        ModelPartLost = "model-part-lost",
         /// Another workbook with the same file name as one before it.
         LinkedWorkbookNotLoaded = "linked-workbook-not-loaded",
         /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
@@ -118,11 +130,22 @@ choice! {
         PivotTableNotRead = "pivot-table-not-read",
         /// The names under which Excel keeps print areas, print titles and filters.
         ExcelNameNotRead = "excel-name-not-read",
-        SheetProtectionNotRead = "sheet-protection-not-read",
+        /// The sheet stays locked, and no password opens it.
+        DamagedPassword = "damaged-password",
+        /// Without it, the sheet can't be unlocked.
+        PasswordNeeded = "password-needed",
+        WrongPassword = "wrong-password",
+        /// The file guards its password in a way that isn't known here.
+        UnsupportedPassword = "unsupported-password",
         /// Rules and merged cells, against which Excel would check an edit.
         EditRulesNotRead = "edit-rules-not-read",
     }
 }
+
+const LOST_DIGITS_HINT: &str = "To keep a card or account number whole, give the cells the format Text first, and enter it again.";
+
+/// In the order in which they were found.
+pub type Problems = Vec<Problem>;
 
 /// Which formulas can give another result because of a problem with a file's content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +157,10 @@ pub enum AffectedFormulas {
 }
 
 impl ProblemCode {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table with a severity for each code"
+    )]
     #[must_use]
     pub const fn severity(self) -> ProblemSeverity {
         match self {
@@ -159,12 +186,17 @@ impl ProblemCode {
             | Self::Protected
             | Self::Locked
             | Self::ProtectedSheet
+            | Self::PasswordNeeded
+            | Self::WrongPassword
+            | Self::UnsupportedPassword
             | Self::PivotOutput
             | Self::SplitsSpill
+            | Self::ChangedByOther
             | Self::SplitsMerge
             | Self::SplitsTable
             | Self::NotLoaded
             | Self::NoRoom
+            | Self::InternalFault
             | Self::FileExists
             | Self::FileChanged
             | Self::WorkbookChanged
@@ -173,6 +205,7 @@ impl ProblemCode {
             | Self::SavedResultDiffers
             | Self::NotChecked
             | Self::ValidationAlert
+            | Self::LostDigits
             | Self::RichText
             | Self::PhoneticText
             | Self::DateText
@@ -188,6 +221,9 @@ impl ProblemCode {
             | Self::UnknownTotal
             | Self::NameNotLoaded
             | Self::TableNotLoaded
+            | Self::ModelObjectNotLoaded
+            | Self::ModelNotWritten
+            | Self::ModelPartLost
             | Self::LinkedWorkbookNotLoaded
             | Self::LinkedValuesNotLoaded
             | Self::SpillNeedsRoom
@@ -201,7 +237,7 @@ impl ProblemCode {
             | Self::HiddenRowsNotRead
             | Self::PivotTableNotRead
             | Self::ExcelNameNotRead
-            | Self::SheetProtectionNotRead
+            | Self::DamagedPassword
             | Self::EditRulesNotRead => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
@@ -220,7 +256,7 @@ impl ProblemCode {
                 | Self::Apostrophe
                 | Self::UnknownTotal
                 | Self::ContentNotRead
-                | Self::SheetProtectionNotRead
+                | Self::DamagedPassword
                 | Self::EditRulesNotRead
         ) {
             return AffectedFormulas::None;
@@ -239,6 +275,7 @@ impl ProblemCode {
         })
     }
 
+    #[expect(clippy::too_many_lines, reason = "one table with a hint for each code")]
     #[must_use]
     pub const fn hint(self) -> &'static str {
         match self {
@@ -278,20 +315,22 @@ impl ProblemCode {
             Self::ProtectedSheet => "Take the protection off the sheet first.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
+            Self::ChangedByOther => "Change the cells by hand if you want the old values.",
             Self::SplitsMerge => "Take all merged cells, or unmerge them first.",
             Self::SplitsTable => "Take the whole table, or whole rows of it below its header.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
+            Self::InternalFault => "Report this message, with the edit that led to it.",
             Self::NoChange | Self::Apostrophe => "Nothing needs to be done.",
-            Self::NotChecked => "Look at the cells in Excel.",
+            Self::NotChecked | Self::UnknownErrorValue => "Look at the cells in Excel.",
             Self::FileExists => "Choose another name for the new file.",
             Self::FileChanged => "Run the command again, with the file as it is now.",
             Self::WorkbookChanged => "Check the edits again. Their cells may have moved.",
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
+            Self::LostDigits => LOST_DIGITS_HINT,
             Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
             Self::DateText => "Type the date again.",
-            Self::UnknownErrorValue => "Check the cell in Excel.",
             Self::DataTable => "Keep the original file if you need it to recalculate.",
             Self::UnknownFormat => "Check how the cells look, and format them again.",
             Self::SimplifiedFormat => "Use fewer different formats, and save again.",
@@ -302,6 +341,9 @@ impl ProblemCode {
             Self::UnknownTotal => "Choose the total again.",
             Self::NameNotLoaded => "Check what the name refers to in Excel.",
             Self::TableNotLoaded => "Make the table again from its cells.",
+            Self::ModelObjectNotLoaded => "Make it again in the data model.",
+            Self::ModelNotWritten => "Change it in the data model, and save again.",
+            Self::ModelPartLost => "Keep a copy of the old file, or make it again in Excel.",
             Self::LinkedWorkbookNotLoaded => "Rename one of the files, and link it again in Excel.",
             Self::LinkedValuesNotLoaded => "Copy the values you need into this workbook.",
             Self::SpillNeedsRoom => "Make the formula return fewer rows or columns.",
@@ -310,7 +352,9 @@ impl ProblemCode {
             Self::RefusedFormula => "Correct the formula and save again.",
             Self::LiveDataFormula => "Enter the formula again in Excel.",
             Self::GettingData => "Wait until the data is there, and save again.",
-            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::SheetProtectionNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
+            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
+            Self::PasswordNeeded | Self::WrongPassword => "Ask whoever protected the sheet for it.",
+            Self::UnsupportedPassword | Self::DamagedPassword => "Use Excel, or an earlier copy.",
         }
     }
 }
@@ -352,8 +396,8 @@ record! {
         edit_index: Option<u32> = "editIndex",
         /// The cells it is about. With a count, the first place.
         location: Option<A1Reference> = "location",
-        /// How many places, when there are several.
-        count: Option<u32> = "count",
+        /// How many places have it.
+        count: u32 = "count",
         /// The first of them, for protected cells.
         places: Option<Places> = "places",
         object: Option<ProblemObject> = "object",
@@ -375,7 +419,7 @@ impl Problem {
             severity: code.severity(),
             edit_index: None,
             location: None,
-            count: None,
+            count: 1,
             places: None,
             object: None,
             is_lossy: false,
@@ -427,13 +471,9 @@ impl Problem {
         }
     }
 
-    /// One place needs no count.
     #[must_use]
     pub fn in_places(self, count: u32) -> Self {
-        Self {
-            count: (count > 1).then_some(count),
-            ..self
-        }
+        Self { count, ..self }
     }
 }
 

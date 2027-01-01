@@ -123,6 +123,16 @@ describe("familyManifest", () => {
     ]);
   });
 
+  it("leaves a function in the primary that also has an export outside the family", () => {
+    const rules: FamilyRules = { rows: { paths: [], entries: ["^rowtable_"] } };
+    const graph = call_graph({ exported: ["rowtable_count", "rowtable_read"] }, []);
+    const joined = ["rowtable_count", "syntaxerror_from"];
+    const exports = new Map(joined.map((name) => [name, joined]));
+
+    const { families } = familyManifest(graph, rules, new Set(["rows"]), exports);
+    expect(families.get("rows")).toEqual(["rowtable_read"]);
+  });
+
   it("copies the primary code a family's rules name into that family, and keeps the original", () => {
     const rules = { ...RULES, finance: { ...RULES.finance!, copies: ["^pow$"] } };
     const copying = familyManifest(GRAPH, rules, ASKED);
@@ -146,8 +156,13 @@ describe("familyManifest", () => {
     expect(() => familyManifest(GRAPH, RULES, without("finance"))).not.toThrow();
   });
 
-  it("fails when a family's rules match no function", () => {
-    const rules = { ...RULES, text: { paths: ["eval::analysis::text::"] } };
-    expect(() => familyManifest(GRAPH, rules, ASKED)).toThrow("text");
+  it.each([
+    [{ paths: ["eval::analysis::text::"] }, "text: eval::analysis::text::"],
+    [{ paths: [], entries: ["^pow$", "^pwo$"] }, "text: ^pwo$"],
+    // One name of two is right, also in a group within a group.
+    [{ paths: [], entries: ["^(pow|pwo)$"] }, "text: ^pwo$"],
+    [{ paths: [], entries: ["^(sin|p(ow|wo))$"] }, "text: ^pwo$"],
+  ])("names a rule that matches no function: %j", (text, stale) => {
+    expect(() => familyManifest(GRAPH, { ...RULES, text }, ASKED)).toThrow(stale);
   });
 });

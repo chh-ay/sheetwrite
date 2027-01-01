@@ -94,7 +94,7 @@ fn says_which_value_is_wrong_and_what_can_be_there() {
             write("[[1],[[2]]]"),
             ProblemCode::InvalidEdit,
             "edits[1].values[1][0] is a list, and a cell takes a number, a text, true, false, \
-             null, {\"formula\": \"=A1\"} or {\"error\": \"#N/A\"}.",
+             null, {\"text\": \"007\"}, {\"formula\": \"=A1\"} or {\"error\": \"#N/A\"}.",
         ),
         (
             write(r##"[[1],[{"error":"#OOPS!"}]]"##),
@@ -109,7 +109,10 @@ fn says_which_value_is_wrong_and_what_can_be_there() {
     ]);
 
     let unknown_field = problem(&write(r#"[[{"value":4}]]"#));
-    assert_eq!(unknown_field.hint, "The fields there are formula, error.");
+    assert_eq!(
+        unknown_field.hint,
+        "The fields there are text, formula, error."
+    );
 }
 
 #[test]
@@ -180,7 +183,7 @@ fn a_known_edit_without_support_is_read_whatever_it_holds() {
 fn refuses_a_text_that_is_no_list_of_edits() {
     for text in ["", "{}", "null", "[1", "[] []"] {
         let problems = edits_from_json(text).unwrap_err();
-        let problem = &problems.as_slice()[0];
+        let problem = &problems[0];
         assert_eq!(problem.code, ProblemCode::InvalidEdit, "{text}");
         assert_eq!(problem.edit_index, None, "{text}");
     }

@@ -2,13 +2,13 @@
 
 use super::*;
 use crate::calc::RefFlags;
-use crate::formula_rewrite::{rewrite_references, OnSheet, WrittenSheet};
-use sheetwrite_base::Axis;
+use crate::formula_rewrite::{rewrite_references, sort_formula, OnSheet, WrittenSheet};
+use sheetwrite_base::{Axis, Row};
 use sheetwrite_document::{
     FormulaReference, FormulaReferences, ReferenceEnd, ReferenceLines, SheetId,
 };
 
-pub(super) struct ObjectFormulas<'a> {
+pub(crate) struct ObjectFormulas<'a> {
     pub(super) tabs: &'a Tabs,
 }
 
@@ -37,6 +37,11 @@ impl FormulaReferences for ObjectFormulas<'_> {
 
             sheet
         })
+    }
+
+    fn sorted_formula(&self, formula: &str, from: Row, to: Row) -> String {
+        let down = to.index().wrapping_sub(from.index()).cast_signed();
+        sort_formula(formula, down)
     }
 }
 

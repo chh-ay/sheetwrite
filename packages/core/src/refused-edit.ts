@@ -1,7 +1,7 @@
 import { rangeA1 } from "./a1.js";
 import { LostMerges } from "./lost-merges.js";
-import { rangeContains } from "./store/ranges.js";
-import type { UnloadedIssue } from "./store/unloaded-cells.js";
+import { cellRange, rangeContains } from "./store/ranges.js";
+import { UnloadedCells, type UnloadedIssue, unloadedCellsIssue } from "./store/unloaded-cells.js";
 import type { CellAddress } from "./types/coordinates.js";
 import type { CommitReason, DocumentOp, MutationIssue, Workbook } from "./types/document.js";
 import type { ApplyTransactionResult, RemoteOperationOptions } from "./types/transaction.js";
@@ -105,6 +105,13 @@ export class RefusedEdit {
   /** Shows a refused edit of the grid's own UI, which has no other place for it. */
   explain(result: ApplyTransactionResult): void {
     if (result.status === "rejected") this.show({ issues: result.issues });
+  }
+
+  /** Nobody can edit the cell at `address` before its content is here, and he asks again. */
+  refuseLoading(address: CellAddress, is_here: boolean): void {
+    if (is_here)
+      this.deps.notify(`${rangeA1(address, address)} has loaded. Open it again to edit it.`);
+    else this.show_loading(unloadedCellsIssue(new UnloadedCells([cellRange(address)]), 0));
   }
 
   private show(refusal: Omit<EditRefusal, "reason">): void {

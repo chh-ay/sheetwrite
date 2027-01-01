@@ -101,8 +101,15 @@ export function modelDigest(
   );
 }
 
-/** The columns, with their names of today, and the summaries that the pivots over the model need. */
-export function modelNeeds(snapshot: WorkbookSnapshot): XlsxSourceDataModel["needs"] {
+/**
+ * The columns, with their names of today, and the summaries that the pivots over the model need.
+ * Excel's model keeps a table whose sheet is deleted, so the columns of a table that is gone have
+ * the names they had `at_import`.
+ */
+export function modelNeeds(
+  snapshot: WorkbookSnapshot,
+  at_import: XlsxSourceDataModel["needs"] = [],
+): XlsxSourceDataModel["needs"] {
   const tables = new Map(
     snapshot.sheets.flatMap((sheet) => (sheet.tables ?? []).map((table) => [table.id, table])),
   );
@@ -110,8 +117,10 @@ export function modelNeeds(snapshot: WorkbookSnapshot): XlsxSourceDataModel["nee
     (sheet.pivots ?? []).flatMap(({ source, values }) => {
       if (!("model" in source)) return [];
       const fields = source.model.fields.map(({ table, column }) => {
-        const columns = tables.get(table)?.columns;
-        const name = columns?.find((candidate) => candidate.id === column)?.name;
+        const current = tables.get(table);
+        const name = current
+          ? current.columns.find((candidate) => candidate.id === column)?.name
+          : at_import.find((need) => need.table === table && need.column === column)?.name;
         return { table, column, ...(name === undefined ? {} : { name }) };
       });
       const summaries = values.flatMap((value) => {

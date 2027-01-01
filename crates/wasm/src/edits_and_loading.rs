@@ -21,8 +21,8 @@ impl CellStore {
         self.0.paged_stats(sheet)
     }
 
-    /// Keeps which cells wait to be saved, until the next call or
-    /// `forgetUnsavedCells`.
+    /// Keeps which cells wait to be saved, until `forgetUnsavedCells` or
+    /// `restoreUnsavedCells`. Each of them ends the last call that is still open.
     #[wasm_bindgen(js_name = keepUnsavedCells)]
     pub fn keep_unsaved_cells(&mut self) {
         self.0.store_for_old_calls().keep_unsaved_cells();

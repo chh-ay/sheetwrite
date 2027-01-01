@@ -20,7 +20,7 @@ bun install --frozen-lockfile
 
 ### Fast builds
 
-Engine builds reuse `wasm-opt` output from earlier builds of the same engine on their own. Install [mbx](https://mr-boxington.jdx.dev/) too, so every checkout and worktree restores the Rust crates another one compiled and concurrent builds share one compiler budget: [Fast builds](docs/contributing/rust.md#fast-builds) has the setup for macOS and Linux.
+Engine builds reuse `wasm-opt` output from earlier builds of the same engine on their own. Install [mbx](https://mr-boxington.jdx.dev/) too, so every checkout and worktree restores the Rust crates another one compiled and concurrent builds share one compiler budget: [Fast Rust builds](docs/contributing/rust-builds.md) has the setup for macOS and Linux.
 
 ## Development checks
 
@@ -36,7 +36,7 @@ Core unit tests also run with `NODE_ENV=development` in the existing Unit Tests 
 
 Memory-release tests must separate engine ownership from the runtime. Native allocation counters measure the engine's thread, not concurrent test-runner allocations. JavaScript lifetime checks run in a fresh process and collect from a fresh timer callback. Where the retired object is something JIT-compiled code handles, such as engine memory, run that process with `BUN_JSC_useConcurrentJIT=0`: a compilation in flight keeps the values it profiled alive, and in the shared `bun test` process other suites keep starting them. Keep exact release assertions, and check a negative control with release disabled before changing the measurement or its deadline.
 
-Browser changes also require `bun run test:browser`, against a docs build made with `bun run --filter @sheetwrite/docs build:test`: only that build has the `/test/` fixture pages the `@fixture` tests visit, and against a plain build a local run leaves those tests out and says so. Rust changes require `cargo test` from `crates/engine` and `bun run lint:rust`, which runs rustfmt, then Clippy on every crate for the native and WASM targets and fails when a lint count rises above `scripts/rust-lint-baseline.json`. A lower count only warns: pull requests leave the baseline alone and list the counts they lower in their description, and one pull request after each merge batch records them. Before you change Rust code, read [Rust code](docs/contributing/rust.md): the lint policy and the performance conventions every crate follows.
+Browser changes also require `bun run test:browser`, against a docs build made with `bun run --filter @sheetwrite/docs build:test`: only that build has the `/test/` fixture pages the `@fixture` tests visit, and against a plain build a local run leaves those tests out and says so. Rust changes require `cargo test` from `crates/engine` and `bun run lint:rust`, which runs rustfmt, then Clippy on every crate for the native and WASM targets and fails when a lint count rises above `scripts/rust-lint-baseline.json`. A lower count only warns: pull requests leave the baseline alone and list the counts they lower in their description, and one pull request after each merge batch records them. Before you change Rust code, read [Rust code](docs/contributing/rust.md): where code goes, how it stays coherent, and the lint, performance and review rules every crate follows.
 
 A change to the engine (the Rust source in `crates/engine`) or to its TypeScript callers must also pass two benchmark checks before it merges, not only at the release capture. For engine changes, run the paired formula gate against a checkout with a built base engine: `bun bench/src/formula-gate.ts --base <built-base-checkout>`, pinned to one idle core where the system allows it (for example `taskset -c <core>` on Linux). The gate loads only the engine packages from each checkout, so changes to TypeScript callers need the benchmark that covers their path. Use the quiet-machine release capture, `bun run src/formula-bench.ts` from `bench/`, only when updating release evidence. Run the engine memory probe described in [`bench/README.md`](bench/README.md#engine-memory-release-gate). Byte counters must not grow unless a reviewed `--accept-bytes` file names the exact candidate engine, row, maximum and measured reason (see [the formula gate](bench/README.md#formula-gate-for-changes-on-a-shared-machine)).
 
@@ -72,7 +72,7 @@ If the workflow starts before these steps, its first job stops before any packag
 
 Before a release, two local checks repeat the release path on your machine. `bun run release:verify` builds the canonical tarballs into `test-results/release-artifacts` (or, with `-- --artifacts <directory>`, verifies tarballs built before), and then runs the dependency audit, the packed and bundler consumers and the size report against them. `bun run release:audit` verifies the tarballs already in `test-results/release-artifacts`, runs only the dependency audit, and writes its evidence to `test-results/dependency-audit`.
 
-Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. The engine's delivery-size budgets in `scripts/size-budgets.json` are develop's CI-measured sizes plus a fixed 8,192-byte headroom that pull requests share: a pull request doesn't edit the file and states its Brotli change in its description, and after each merge batch that used headroom a separate pull request resets the budgets so the headroom comes back ([Performance conventions](docs/contributing/rust.md#performance-conventions)). Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`, over every runtime source file that the tests load. The TypeScript line floor is 86%, down from 87% since the stable error message ids (#1572): each id and its text are written at the throw site, and the formatter wraps about 380 throws in error branches that no test reaches over several lines, so about 900 more lines count as uncovered without any existing code losing its tests.
+Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. The engine's delivery-size budgets in `scripts/size-budgets.json` are develop's CI-measured sizes plus a fixed 8,192-byte headroom that pull requests share: a pull request states its Brotli change in its description, and one that breaks a budget raises that one by its own need and says what the bytes buy ([Performance conventions](docs/contributing/rust.md#performance-conventions)). Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`, over every runtime source file that the tests load. The TypeScript line floor is 86%, down from 87% since the stable error message ids (#1572): each id and its text are written at the throw site, and the formatter wraps about 380 throws in error branches that no test reaches over several lines, so about 900 more lines count as uncovered without any existing code losing its tests.
 
 The landing page's first-load size comes from the committed `scripts/size-report.json`. It is release evidence: the package size history pull request that publication opens refreshes it from the CI run of the published commit, so pull requests do not commit it.
 
@@ -87,13 +87,13 @@ Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/co
 
 A TypeScript source file under `packages/*/src` has at most 1,500 lines, as a
 Rust one does. The files over it when the rule came in are listed under
-`ceilings` in `scripts/ts-file-size-ceilings.json`, and the list never gains a
-file (`bun scripts/check-ts-file-size.ts`, part of `bun run lint`). A listed
+`ceilings` in `scripts/ts-file-size-ceilings.json`, each rounded up to the next
+100 lines, and the list never gains a file (`bun scripts/check-ts-file-size.ts`, part of `bun run lint`). A listed
 file may grow only with an entry under `raises`: the file, its new ceiling and
 a one-line reason. The pull request states the raise and its reason, and the
 lead approves it; a growth without one fails. Pull requests never edit
 `ceilings`; one `bun scripts/check-ts-file-size.ts --update` after each merge
-batch sets each ceiling to the file's size then and clears the raises.
+batch sets each ceiling from the file's size then and clears the raises.
 
 Three rules the formatters cannot check, besides [Comments](#comments):
 

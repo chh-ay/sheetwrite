@@ -1,8 +1,16 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import type { Workbook } from "@sheetwrite/core";
-import { fromXlsxWorkbook, initSheetwrite, SheetwriteStore, toXlsxTable } from "@sheetwrite/core";
+import {
+  createGrid,
+  fromXlsxWorkbook,
+  initSheetwrite,
+  SheetwriteStore,
+  toXlsxTable,
+  toXlsxTableStream,
+} from "@sheetwrite/core";
 
+import { installCanvasTestStubs } from "../../core/src/testing.js";
 import { buildXlsxModel, xlsxAddon } from "../src/index.js";
 
 beforeAll(async () => {
@@ -27,6 +35,33 @@ function workbook(): Workbook {
 }
 
 describe("table XLSX export", () => {
+  it("writes no file while the engine has stopped and the cells aren't back", async () => {
+    const restore = installCanvasTestStubs();
+    const grid = await createGrid(document.body.appendChild(document.createElement("div")), {
+      workbook: workbook(),
+    });
+    grid.on("engine-failed", (event) => event.preventDefault());
+    const { store } = grid;
+    const addr = { sheet: "s", row: 0, col: 0 };
+    const edit = { op: "set", addr, value: { kind: "literal", value: "x" } } as const;
+    Object.defineProperty(Reflect.get(store, "data_engine"), "applyPatches", {
+      configurable: true,
+      value: () => {
+        throw new WebAssembly.RuntimeError("unreachable");
+      },
+    });
+    expect(() => store.applyTransaction({ patches: [edit] })).toThrow();
+
+    const refused = { code: "incomplete-data" };
+    await expect(toXlsxTable(store.getWorkbook(), store)).rejects.toMatchObject(refused);
+    const reader = toXlsxTableStream(store.getWorkbook(), store).getReader();
+    await expect(reader.read()).rejects.toMatchObject(refused);
+
+    grid.destroy();
+    restore();
+    await initSheetwrite();
+  });
+
   it("carries styles, formats, dimensions, merges, and hidden-column projection", async () => {
     const source = workbook();
     source.sheets[0]!.columns[0]!.headerStyle = { font: { bold: true } };

@@ -1,11 +1,10 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
-use sheetwrite_document::ObjectChanges;
+use sheetwrite_document::{MadeBy, ObjectChanges};
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::objects::{NotMoved, ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::CellStore;
 use crate::tests::support::{number, string, test_clock};
-use sheetwrite_document::MadeBy;
 
 fn cell(row: u32, column: u32) -> CellPos {
     CellPos {

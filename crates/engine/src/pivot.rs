@@ -15,6 +15,7 @@ mod getpivotdata;
 pub(crate) mod grouping;
 mod layout;
 pub(crate) mod show_as;
+mod source;
 mod update;
 
 use std::borrow::Cow;
@@ -38,6 +39,7 @@ use crate::sorting::sort_indices_by;
 use crate::store::pivot_output::MAX_PIVOT_OUTPUT_CELLS;
 use crate::types::{FormulaError, Value};
 use exact_sum::ExactSum;
+use layout::Siblings;
 
 /// Grouped field `g` is `GROUP_FIELD_BASE + g` in a definition, past every source field (Excel's
 /// 16,384 columns), so a column added to the source does not renumber it. The cache numbers it
@@ -47,15 +49,11 @@ pub(crate) const GROUP_FIELD_BASE: usize = 16_384;
 pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 
 pub(crate) use cell_path::{CellArea, CellPath};
-pub(crate) use layout::Form;
-use layout::Siblings;
 pub(crate) use layout::{
-    Collapsed, ItemName, ItemOrder, LevelOptions, LineKind, OutputOptions, PivotLayout,
+    Collapsed, Form, ItemName, ItemOrder, LevelOptions, LineKind, OutputOptions, PivotLayout,
 };
-pub(crate) use update::Changes;
-pub(crate) use update::MustRebuild;
-pub(crate) use update::SourceChange;
-pub(crate) use update::UpdatedCache;
+pub(crate) use source::PivotSource;
+pub(crate) use update::{Changes, MustRebuild, SourceChange, UpdatedCache};
 
 /// More groups give `#NUM!`.
 pub(crate) const MAX_PIVOT_GROUPS: usize = 100_000;
@@ -790,13 +788,6 @@ impl PivotDefinition {
     }
 }
 
-pub(crate) trait PivotSource {
-    fn rows(&self) -> usize;
-    fn width(&self) -> usize;
-    fn header(&self, field: usize) -> Value;
-    fn value(&self, row: usize, field: usize) -> Value;
-}
-
 struct AxisGroup {
     /// This is the key of the group's first source row, as `PIVOTBY` shows it.
     label: Value,
@@ -972,11 +963,17 @@ impl Axis {
                 continue;
             };
 
+            let entry = &mut self.groups[group as usize];
+            entry.donor = donor as u32;
+            // The old label is still the group's key. A blank one would put the group into another
+            // hash chain and make it the blank item.
+            if donor >= source.rows_with_values() {
+                continue;
+            }
+
             // The donor is a member, so its key equals the group's and the group keeps its hash
             // chain.
             let label = source.value(donor, fields[depth as usize - 1]);
-            let entry = &mut self.groups[group as usize];
-            entry.donor = donor as u32;
             if entry.label != label {
                 entry.label = label;
                 relabeled = true;

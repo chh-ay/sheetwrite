@@ -8,7 +8,7 @@ const DAX_NAME = String.raw`[^\s\d"'()\[\]{},;+\-*/^&|=<>][^\s"'()\[\]{},;+\-*/^
  * A DAX string, comment, bracketed column or measure name, quoted table
  * name, or name with the `(` or `[` after it; or other DAX text.
  */
-export const DAX_PIECES = new RegExp(
+const DAX_PIECES = new RegExp(
   String.raw`"(?:[^"]|"")*"|--[^\n]*|//[^\n]*|/\*[\s\S]*?\*/|\[(?:[^\]]|\]\])*\]|'((?:[^']|'')+)'|(${DAX_NAME})(?=(?:\s*([(\[]))?)|\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?|[\s\S]`,
   "gu",
 );

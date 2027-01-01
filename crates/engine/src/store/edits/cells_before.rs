@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, Axis, CellError, CellPos};
 use sheetwrite_document::{
     BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
-    NewFormula, ScatteredCells, TextId,
+    ChangeRefusal, NewFormula, ScatteredCells, SheetArea, StyleRuns, TextId,
 };
 
 use super::held_cells::{cells_of, Place};
@@ -55,6 +55,26 @@ impl CellStore {
         });
 
         self.read_cells(sheet, size.ok_or(BlockError::TooLarge)?, parts, places)
+    }
+
+    pub(super) fn style_runs(&self, sheet: SheetHandle, area: Area) -> Option<StyleRuns> {
+        let storage = &self.sheets[sheet].cells;
+        let styles = cells_of(area).map(|at| {
+            let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
+            storage
+                .is_loaded(row, column)
+                .then(|| storage.style_at(storage.index(row, column)))
+        });
+
+        StyleRuns::new(area, styles)
+    }
+
+    /// What was typed into the cells. One that a formula elsewhere fills is blank.
+    pub(crate) fn typed_content(&self, cells: &SheetArea) -> Result<CellBlock, ChangeRefusal> {
+        let sheet_id = &cells.sheet_id;
+        let found = self.tabs.with_id(sheet_id);
+        let sheet = found.ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
+        Ok(self.copied_content(sheet, cells.area, false)?)
     }
 
     /// What the cells hold for a copy: the results, which are there, or what was typed.

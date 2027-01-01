@@ -267,6 +267,21 @@ fn inserted_rows_take_the_mark_along() {
     assert!(!is_blocked(&store, (2, 0)));
 }
 
+/// The edit calculates the loop of F1 and G1 anew, and with it both spills.
+#[test]
+fn a_spill_beside_a_loop_keeps_the_cells_it_holds() {
+    let mut store = empty_sheet();
+    edit(&mut store, (4, 4), "1");
+    edit(&mut store, (0, 5), "=SEQUENCE(2,1,G2+E5*0,0)");
+    edit(&mut store, (0, 6), "=SEQUENCE(2,1,F2,0)");
+    edit(&mut store, A2, "=SEQUENCE(1,3,COLUMNS(F1:F2))");
+    edit(&mut store, B1, "=SEQUENCE(E5,1,COLUMNS(G1:G2))");
+    assert!(!is_blocked(&store, A2) && !is_blocked(&store, B1));
+
+    edit(&mut store, (4, 4), "3");
+    assert!(!is_blocked(&store, A2) && is_blocked(&store, B1));
+}
+
 struct Random(u32);
 
 impl Random {

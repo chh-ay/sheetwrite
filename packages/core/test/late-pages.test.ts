@@ -10,6 +10,7 @@ import {
   SheetwriteStore,
 } from "../src/index.js";
 import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
+import { createFormulaBar } from "../src/shell.js";
 import { StoreDataEngine } from "../src/store/data-engine.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { transactionStorageRevision } from "../src/transaction-admission.js";
@@ -67,6 +68,16 @@ function range(r0: number, c0: number, r1: number, c1: number): Range {
   return { sheet: "s", start: { row: r0, col: c0 }, end: { row: r1, col: c1 } };
 }
 
+function one_cell(row: number, col: number) {
+  return { kind: "cell", addr: { sheet: "s", row, col } } as const;
+}
+
+/** A key in the grid. */
+function press(key: string): void {
+  document
+    .querySelector('[role="grid"]')!
+    .dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+}
 function shown_cells(store: SheetwriteStore) {
   return Array.from({ length: ROWS }, (_, row) =>
     KEYS.map((_key, col) => {
@@ -589,6 +600,67 @@ it("a late save of a change that a restart left out doesn't confirm a newer edit
 
   expect(shown_cells(store)[BOLD_ROW]![0]!.value).toBe("newer");
 });
+
+it.each(["dense", "paged"] as const)(
+  "a %s sheet opens a cell for editing only once its value is there",
+  async (mode) => {
+    const { grid, answer } = open_grid(mode);
+    const opened: string[] = [];
+    grid.on("edit-begin", () => opened.push("edit"));
+    grid.setSelection({ kind: "cell", addr: { sheet: "s", row: 2, col: 1 } });
+    const { field, destroy } = createFormulaBar(document.body, grid, {});
+    cleanups.push(destroy);
+
+    // F2, and the letter he wants to add.
+    grid.beginEdit(2, 1);
+    grid.beginEdit(2, 1, "x");
+    expect(opened).toEqual([]);
+    expect(grid.getActiveCellInput()).toMatchObject({ text: "", isLoading: true });
+    expect([field.value, field.readOnly]).toEqual(["", true]);
+    const type_in_bar = () =>
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }),
+      );
+    expect(type_in_bar()).toBe(false);
+
+    // The rest of what he types, in the cell and in the bar, isn't taken for a new entry.
+    await answer();
+    grid.beginEdit(2, 1, "y");
+    expect(opened).toEqual([]);
+    expect([field.value, field.readOnly]).toEqual(["102", true]);
+    field.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(field.readOnly).toBe(false);
+
+    grid.beginEdit(2, 1);
+    expect(opened).toEqual(["edit"]);
+    expect(document.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor")?.value).toBe(
+      "102",
+    );
+    expect(grid.getActiveCellInput()).toMatchObject({ text: "102", isLoading: false });
+  },
+);
+
+it.each([
+  ["another cell", (grid: Grid) => grid.setSelection(one_cell(3, 1)), 3],
+  ["Escape", () => press("Escape"), 2],
+] as const)(
+  "after a refused F2, a letter is a new entry again with %s",
+  async (_name, ends, row) => {
+    const { grid, answer } = open_grid("dense");
+    const opened: number[] = [];
+    grid.on("edit-begin", ({ addr }) => opened.push(addr.row));
+    grid.setSelection(one_cell(2, 1));
+    press("F2");
+    await answer();
+    press("x");
+    expect(opened).toEqual([]);
+    expect(document.body.textContent).toContain("B3 has loaded. Open it again to edit it.");
+
+    ends(grid);
+    press("x");
+    expect(opened).toEqual([row]);
+  },
+);
 
 it("a dense sheet leaves an unsaved value that someone moves together with rows that aren't there", async () => {
   const { store, answer, answer_until_quiet, edit, receive } = open_grid("dense", "never");

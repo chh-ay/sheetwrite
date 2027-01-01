@@ -6,9 +6,9 @@ use std::iter::repeat;
 
 use sheetwrite_base::{Area, CellPos};
 
+use crate::block_area::cells_of;
 use crate::comparison::{RuleComparison, RuleOperand};
 use crate::edits::cell_input::CellInput;
-use crate::edits::target::cells_of;
 use crate::edits::workbook::{EditedWorkbook, RuleAnswer, RuleValue, TriedCell};
 use crate::formula::Formula;
 use crate::ids::SheetId;

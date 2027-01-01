@@ -80,10 +80,6 @@ impl CellStore {
     ///
     /// Empty when the sheet or a column does not exist.
     #[wasm_bindgen(js_name = filterRowsMulti)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn filter_rows_multi(
         &self,
         sheet: u32,
@@ -132,10 +128,6 @@ impl CellStore {
     /// each value's count and first style, as the `AutoFilter` dropdown shows
     /// them; without, those stay empty.
     #[wasm_bindgen(js_name = distinctValuesInRows)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars"
-    )]
     pub fn distinct_values_in_rows(
         &self,
         sheet: u32,
@@ -230,10 +222,6 @@ impl CellStore {
     /// not resident: the call asks for it, and the host sends the table again
     /// once it arrives.
     #[wasm_bindgen(js_name = findTextsFormats)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet, the tables and the Look in flag as plain arguments, without building an object"
-    )]
     pub fn find_texts_formats(
         &mut self,
         sheet: u32,

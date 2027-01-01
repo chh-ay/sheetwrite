@@ -2,19 +2,20 @@ use crate::calc::Ast;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
+use crate::types::{
+    CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT, KIND_EMPTY,
+    KIND_NUMBER,
+};
 
 use super::super::almost_whole::almost_whole;
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::super::math::nearby_multiple;
 use super::super::matrix::{is_range_argument, range_from_ast};
-use super::super::not_loaded;
 use super::super::range_reader::RangeReader;
 use super::super::value::{aggregate_number, whole_number_operand};
-use super::super::{EvalAt, EvalPass};
+use super::super::{not_loaded, EvalAt, EvalPass};
 use super::arguments::number_arg;
-use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     #[expect(

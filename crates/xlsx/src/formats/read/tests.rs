@@ -242,6 +242,47 @@ fn a_change_reads_its_fill_differently_from_a_cell() {
 }
 
 #[test]
+fn a_damaged_protection_of_a_format_opens_nothing() {
+    for (written, locked, formula_hidden) in [
+        ("<protection/>", None, None),
+        (
+            "<protection locked=\" false \" hidden=\"0\"/>",
+            Some(false),
+            Some(false),
+        ),
+        (
+            "<protection locked=\"no\" hidden=\"no\"/>",
+            Some(true),
+            Some(true),
+        ),
+        ("<protection locked=\"\"/>", Some(true), None),
+        (
+            "<protection locked=\"0\"/><protection/>",
+            Some(true),
+            Some(false),
+        ),
+        (
+            "<protection locked=\"1\" hidden=\"1\"/><protection locked=\"0\" hidden=\"0\"/>",
+            Some(true),
+            Some(true),
+        ),
+        (
+            "<protection locked=\"0\"/><protection locked=\"0\" hidden=\"1\"/>",
+            Some(false),
+            Some(true),
+        ),
+    ] {
+        let formats = format!("<cellXfs><xf/><xf>{written}</xf></cellXfs>");
+        let format = open(&formats).unwrap().cell_format(1).unwrap();
+        let expected = CellProtection {
+            locked,
+            formula_hidden,
+        };
+        assert_eq!(format.protection, expected, "{written}");
+    }
+}
+
+#[test]
 fn a_change_can_turn_things_off() {
     let workbook = open(
         "<dxfs><dxf><font><b val=\"0\"/></font><numFmt numFmtId=\"14\" formatCode=\"0.00\"/>\

@@ -147,6 +147,15 @@ impl Table {
             && (self.filter.is_none() || !self.hides_header)
     }
 
+    /// Its header cells, when it shows them.
+    pub(crate) fn header_area(&self) -> Option<Area> {
+        let last = CellPos {
+            row: self.area.first().row,
+            col: self.area.last().col,
+        };
+        (!self.hides_header).then(|| Area::new(self.area.first(), last))
+    }
+
     /// The position of the column whose header is in `cell`.
     pub(crate) fn header_at(&self, cell: CellPos) -> Option<usize> {
         let is_header =

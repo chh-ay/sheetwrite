@@ -4,7 +4,7 @@ use crate::edits::problems::change_problem;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{EditableWorkbook, EditedWorkbook, UndoList};
 use crate::problem::{Problem, ProblemCode};
-use crate::record::{checked_list, choice, record};
+use crate::record::{checked_list, choice, options};
 use crate::short_text::KeptText;
 
 choice! {
@@ -22,7 +22,7 @@ checked_list! {
     Permissions of KeptText, up to 1_000
 }
 
-record! {
+options! {
     EditOptions {
         on_refused_cell: OnRefusedCell = "onRefusedCell",
         /// For this call, besides those of the workbook. An app uses them for what
@@ -35,6 +35,10 @@ record! {
         /// Refuses the list when the workbook has changed since this revision.
         /// Without it, the list is planned on the workbook as it is now.
         expected_local_revision: Option<u32> = "expectedLocalRevision",
+        /// The `localRevision` of an edit that changed something and needs this one, too:
+        /// the page can measure the column widths of a pivot only once it's drawn. Both are
+        /// one step for the user.
+        completes: Option<u32> = "completes",
     }
 }
 
@@ -45,6 +49,7 @@ impl Default for EditOptions {
             permissions: Permissions::default(),
             ignores_validation: false,
             expected_local_revision: None,
+            completes: None,
         }
     }
 }
@@ -70,15 +75,20 @@ pub fn check_edits(
     let left = list.take_changes();
     if !list.is_refused {
         // Only making it tells whether a move tears a merge or a table apart.
-        let has_moves = left.iter().any(|allowed| allowed.change().is_structural());
+        let has_moves =
+            list.locks.is_waiting() || left.iter().any(|allowed| allowed.change().is_structural());
         let checked = if has_moves {
-            let made = workbook.make(left);
-            made.and_then(|()| workbook.check_changes(Vec::new()))
+            let made = list.make_rest(left, &mut workbook, options);
+            made.and_then(|()| {
+                let checked = workbook.check_changes(Vec::new());
+                checked.map_err(|refusal| Box::new(change_problem(refusal)))
+            })
         } else {
-            workbook.check_changes(left)
+            let checked = workbook.check_changes(left);
+            checked.map_err(|refusal| Box::new(change_problem(refusal)))
         };
-        if let Err(refusal) = checked {
-            list.refuse(change_problem(refusal));
+        if let Err(problem) = checked {
+            list.refuse(*problem);
         }
     }
 
@@ -96,8 +106,8 @@ pub fn apply_edits(
     let mut list = plan_edits(edits, &mut workbook, options);
     let left = list.take_changes();
     if !list.is_refused {
-        if let Err(refusal) = workbook.make(left) {
-            list.refuse(change_problem(refusal));
+        if let Err(problem) = list.make_rest(left, &mut workbook, options) {
+            list.refuse(*problem);
         }
     }
 
@@ -118,12 +128,7 @@ pub fn apply_edits(
         workbook.take_back();
     }
 
-    let was_applied = has_changes && !list.is_refused;
-    EditResult {
-        was_applied: Some(was_applied),
-        is_saved: was_applied.then_some(false),
-        ..EditResult::new(list, local_revision)
-    }
+    EditResult::new(list, local_revision)
 }
 
 /// Plans each edit when the ones before it are made: a lock or a rule can read what
@@ -142,11 +147,9 @@ fn plan_edits(
 
     for (index, edit) in (0..).zip(edits) {
         let earlier = list.take_changes();
-        if !earlier.is_empty() {
-            if let Err(refusal) = workbook.make(earlier) {
-                list.refuse(change_problem(refusal));
-                return list;
-            }
+        if let Err(problem) = list.make_rest(earlier, workbook, options) {
+            list.refuse(*problem);
+            return list;
         }
 
         Planner {
@@ -160,7 +163,10 @@ fn plan_edits(
     list
 }
 
-fn changed_since(expected: Option<u32>, workbook: &impl EditedWorkbook) -> Option<Problem> {
+pub(super) fn changed_since(
+    expected: Option<u32>,
+    workbook: &impl EditedWorkbook,
+) -> Option<Problem> {
     let current = workbook.local_revision();
     let earlier = expected.filter(|revision| *revision != current)?;
 

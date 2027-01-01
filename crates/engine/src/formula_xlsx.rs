@@ -12,6 +12,15 @@ use crate::eval::{gives_several, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
+use name_uses::{NameUses, OtherNames};
+use old_style_reading::LegacyReading;
+use prefixes::{
+    future_prefix, is_eta_lambda, strip_optional_prefix, strip_prefix, OPTIONAL_PREFIX,
+};
+use table_references::{
+    bare_table_at, row_of_column, table_ref_from_xlsx, table_ref_to_xlsx, FormulaTables,
+};
+use trim_refs::{trim_ref_from_xlsx, trim_ref_to_xlsx, Respelled};
 
 /// The error of a batch with more sources than a `u32` index counts.
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
@@ -24,16 +33,6 @@ mod table_references;
 mod trim_refs;
 
 pub(crate) use linked_workbooks::renamed_workbooks;
-
-use name_uses::{NameUses, OtherNames};
-use old_style_reading::LegacyReading;
-use prefixes::{
-    future_prefix, is_eta_lambda, strip_optional_prefix, strip_prefix, OPTIONAL_PREFIX,
-};
-use table_references::{
-    bare_table_at, row_of_column, table_ref_from_xlsx, table_ref_to_xlsx, FormulaTables,
-};
-use trim_refs::{trim_ref_from_xlsx, trim_ref_to_xlsx, Respelled};
 
 fn identifier<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
     match &token.tok {
@@ -1713,11 +1712,54 @@ mod tests {
         });
     }
 
-    /// Recorded in Excel 16.0.20625, which shows an `@` exactly where a formula typed without it
-    /// needs the array mark.
+    /// Pairs of a formula as typed and as Excel 16.0.20625 shows it from an old file: with an `@`
+    /// exactly where a formula typed without it needs the array mark.
+    fn assert_shown_as_recorded(recorded: &[(&str, &str)]) {
+        without_workbook(|shapes| {
+            for &(typed, shown) in recorded {
+                let tables = FormulaTables::default();
+                let read = changed_formula_from_legacy_xlsx(typed, &tables, shapes)
+                    .unwrap_or_else(|| typed.to_owned());
+                assert_eq!(read, shown, "{typed}");
+                assert_eq!(is_dynamic_array(typed, shapes), typed != shown, "{typed}");
+                assert!(!is_dynamic_array(shown, shapes), "{shown}");
+                assert_eq!(formula_to_xlsx(shown), formula_to_xlsx(typed), "{shown}");
+            }
+        });
+    }
+
+    #[test]
+    fn switch_takes_one_value_to_compare_and_sort_takes_its_index_whole() {
+        assert_shown_as_recorded(&[
+            ("=SUM(SWITCH(1,A1:A3,5,6))", "=SUM(SWITCH(1,@A1:A3,5,6))"),
+            (
+                "=SUMPRODUCT(SWITCH(1,A1:A3,5,6))",
+                "=SUMPRODUCT(SWITCH(1,@A1:A3,5,6))",
+            ),
+            (
+                "=SUM(SWITCH(1,9,5,A1:A3*1,7,6))",
+                "=SUM(SWITCH(1,9,5,@A1:A3*1,7,6))",
+            ),
+            ("=SUM(SWITCH(1,1,A1:A3,6))", "=SUM(SWITCH(1,1,A1:A3,6))"),
+            ("=SUM(SWITCH(1,2,5,A1:A3))", "=SUM(SWITCH(1,2,5,A1:A3))"),
+            (
+                "=SUM(SWITCH(1,{1,2},\"a\",\"e\"))",
+                "=SUM(SWITCH(1,{1,2},\"a\",\"e\"))",
+            ),
+            (
+                "=SUM(SORT(A1:B4,C1:C2*1,1,FALSE))",
+                "=SUM(SORT(A1:B4,C1:C2*1,1,FALSE))",
+            ),
+            (
+                "=SUM(SORT(A1:B4,1,C1:C3*1,FALSE))",
+                "=SUM(SORT(A1:B4,1,C1:C3*1,FALSE))",
+            ),
+        ]);
+    }
+
     #[test]
     fn a_formula_needs_the_mark_where_excel_shows_an_intersection() {
-        let recorded = [
+        assert_shown_as_recorded(&[
             ("=OFFSET(A1,{1,2},0)", "=OFFSET(A1,@{1,2},0)"),
             ("=CHOOSEROWS(A1:B4,A1:A2)", "=@CHOOSEROWS(A1:B4,@A1:A2)"),
             ("=N({1,2})", "=N(@{1,2})"),
@@ -1777,18 +1819,7 @@ mod tests {
                 "=REDUCE({0,10},A1:A6,LAMBDA(a,v,a+v))",
                 "=@REDUCE({0,10},A1:A6,LAMBDA(a,v,@a+@v))",
             ),
-        ];
-        without_workbook(|shapes| {
-            for (typed, shown) in recorded {
-                let tables = FormulaTables::default();
-                let read = changed_formula_from_legacy_xlsx(typed, &tables, shapes)
-                    .unwrap_or_else(|| typed.to_owned());
-                assert_eq!(read, shown, "{typed}");
-                assert_eq!(is_dynamic_array(typed, shapes), typed != shown, "{typed}");
-                assert!(!is_dynamic_array(shown, shapes), "{shown}");
-                assert_eq!(formula_to_xlsx(shown), formula_to_xlsx(typed), "{shown}");
-            }
-        });
+        ]);
     }
 
     #[test]

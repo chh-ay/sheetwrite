@@ -2,7 +2,6 @@ import type {
   SheetwriteAddon,
   SheetwriteAddonContext,
   XlsxTableExportBackend,
-  XlsxModelStoreReader,
   XlsxTableImportBackend,
   XlsxWorkbookBackend,
 } from "@sheetwrite/core";
@@ -23,7 +22,6 @@ function lazy_backends(context: SheetwriteAddonContext): {
   workbook: XlsxWorkbookBackend & Required<Pick<XlsxWorkbookBackend, "writesStoreCells">>;
   tableImport: XlsxTableImportBackend;
   tableExport: XlsxTableExportBackend;
-  modelStore: XlsxModelStoreReader;
 } {
   let pending: Promise<Codec> | undefined;
 
@@ -72,13 +70,6 @@ function lazy_backends(context: SheetwriteAddonContext): {
       async readCheckedFile(file, options) {
         const loaded = await codec();
         return loaded.sheetwriteWorkbookBackend.readCheckedFile(file, options);
-      },
-    },
-    // Its own chunk, loaded only for a workbook with stored tables.
-    modelStore: {
-      async decodeStoredTables(part, tables, signal) {
-        const loaded = await import("./model/model-store.js");
-        return loaded.sheetwriteModelStoreReader.decodeStoredTables(part, tables, signal);
       },
     },
     tableImport: {

@@ -7,6 +7,7 @@
 use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
 use crate::eval::settled_cell_value;
+use crate::store::dax_measure_tests::TestModel;
 use crate::types::Value;
 
 const ORDERS: usize = 60;
@@ -208,17 +209,12 @@ impl Fixture {
 
     /// Relates orders to customers and defines [`MEASURES`] on customers.
     fn define_model(&mut self) {
-        let mut model = vec!["r1", "orders", "customer", "customers", "id"]
-            .into_iter()
-            .map(String::from)
-            .collect::<Vec<_>>();
+        let mut model =
+            TestModel::default().relate("r1", ["orders", "customer"], ["customers", "id"]);
         for (id, name, formula) in MEASURES {
-            model.extend([id, "customers", formula, "", name].map(String::from));
+            model = model.measure(id, "customers", name, formula);
         }
-        assert!(
-            self.store.set_relationships(model, Vec::new()),
-            "the relationships install"
-        );
+        model.install(&mut self.store);
     }
 
     fn write_customer(&mut self, row: usize) {
@@ -495,4 +491,135 @@ fn getpivotdata_follows_related_table_edits() {
     let after = fixture.expected(CREDIT, &north, &total);
     assert_ne!(after, before, "the edit changes the North credit");
     assert_eq!(settled(&fixture.store, report, 0, 0), after);
+}
+
+/// Sales per manager, who stands in the related table `regions`: East is
+/// Ann's and West is Bo's. A sale of another region has no manager.
+fn sales_per_manager(regions: &[&str]) -> (CellStore, u32, u32) {
+    sales_pivot(regions, &[0], &[])
+}
+
+/// Field 0 is the manager, field 1 the sale's own region.
+fn sales_pivot(regions: &[&str], rows: &[usize], columns: &[usize]) -> (CellStore, u32, u32) {
+    let mut store = CellStore::new();
+    let sales = store.add_sheet(2, regions.len() + 1);
+    let managers = store.add_sheet(2, 3);
+    let output = store.add_sheet(12, 12);
+    for (table, sheet, table_rows, ids) in [
+        ("sales", sales, regions.len(), ["region", "amount"]),
+        ("regions", managers, 2, ["name", "manager"]),
+    ] {
+        let names: Vec<String> = ids.map(String::from).to_vec();
+        store.give_ids();
+        assert!(store.set_table(
+            table,
+            table,
+            sheet,
+            0,
+            0,
+            table_rows,
+            1,
+            true,
+            false,
+            names.clone(),
+            names,
+            crate::MadeBy::ThisPerson
+        ));
+        for (column, id) in ids.iter().enumerate() {
+            store.set_string(sheet, 0, column, id, 0);
+        }
+    }
+    for (row, region) in regions.iter().enumerate() {
+        if !region.is_empty() {
+            store.set_string(sales, row + 1, 0, region, 0);
+        }
+        store.set_number(sales, row + 1, 1, 10.0, 0);
+    }
+    for (row, [region, manager]) in [["East", "Ann"], ["West", "Bo"]].into_iter().enumerate() {
+        store.set_string(managers, row + 1, 0, region, 0);
+        store.set_string(managers, row + 1, 1, manager, 0);
+    }
+
+    TestModel::default()
+        .relate("r1", ["sales", "region"], ["regions", "name"])
+        .measure("regions", "regions", "Regions", "=COUNTROWS(regions)")
+        .measure("sold", "sales", "Sold", "=SUM(sales[amount])")
+        .install(&mut store);
+
+    let strings = [
+        "pivot", "sales", "regions", "manager", "regions", "sold", "region",
+    ];
+    let numbers = PivotPayload {
+        model: Some(ModelSource {
+            table: 1,
+            fields: &[(2, 3), (1, 6)],
+        }),
+        rows,
+        columns,
+        measures: &[4, 5],
+        ..PivotPayload::default()
+    }
+    .numbers();
+    assert!(store.set_pivots(output, &numbers, strings.map(String::from).to_vec()));
+    store.recompute_changed();
+    (store, sales, output)
+}
+
+/// A manager without a sale is still an item, as in Excel.
+#[test]
+fn an_item_keeps_its_label_when_its_last_row_goes() {
+    for others in [&["West"][..], &["West", "Nowhere"]] {
+        let (mut store, sales, output) = sales_per_manager(&[&["East"], others].concat());
+        let sold = others.len() as f64 * 10.0 + 10.0;
+        for (region, by_ann) in [
+            ("West", Value::Blank),
+            ("East", Value::Number(10.0)),
+            ("Nowhere", Value::Blank),
+            ("East", Value::Number(10.0)),
+        ] {
+            store.set_string(sales, 1, 0, region, 0);
+            store.recompute_changed();
+
+            let line = |label: &str| {
+                let is_named = |row: &usize| settled(&store, output, *row, 0) == Value::text(label);
+                let found = (0..8).find(is_named);
+                let row = found.unwrap_or_else(|| panic!("{others:?}, {region}: no {label}"));
+                [1, 2].map(|column| settled(&store, output, row, column))
+            };
+            let ann = [Value::Number(1.0), by_ann];
+            assert_eq!(line("Ann"), ann, "{others:?}, {region}");
+            let all = [Value::Number(2.0), Value::Number(sold)];
+            assert_eq!(line("Grand Total"), all, "{others:?}, {region}");
+        }
+    }
+}
+
+/// The regions stand down and the managers across, so the pivot lists every
+/// pair of them, sold or not.
+#[test]
+fn an_item_without_a_row_is_never_taken_for_the_blank_item() {
+    let (rows, columns) = (&[1][..], &[0][..]);
+    let shown = |store: &CellStore, output: u32| -> Vec<Value> {
+        let cells = (0..12).flat_map(|row| (0..12).map(move |column| (row, column)));
+        cells
+            .map(|(row, column)| settled(store, output, row, column))
+            .collect()
+    };
+
+    let (mut edited, sales, output) = sales_pivot(&["East", "Nowhere"], rows, columns);
+    for region in ["", "Nowhere", "West", ""] {
+        if region.is_empty() {
+            edited.clear_cell(sales, 2, 0, 0);
+        } else {
+            edited.set_string(sales, 2, 0, region, 0);
+        }
+        edited.recompute_changed();
+
+        let (new, _, new_output) = sales_pivot(&["East", region], rows, columns);
+        assert_eq!(
+            shown(&edited, output),
+            shown(&new, new_output),
+            "{region:?}"
+        );
+    }
 }

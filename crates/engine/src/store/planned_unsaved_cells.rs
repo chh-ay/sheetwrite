@@ -1,6 +1,9 @@
 //! Whether the unsaved cells of a transaction fit, before any of them is written.
 //! Sheets with a data source keep a limited number of them.
 //!
+//! Cells that aren't loaded stay so when their line moves, but they count here. Only a
+//! stored edit that is made again meets them.
+//!
 //! A bridge: it goes once one engine call makes a whole transaction, because that
 //! call sees the changes themselves.
 

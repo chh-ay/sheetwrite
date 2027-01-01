@@ -372,7 +372,7 @@ impl CellStore {
         }
 
         let revision = self.edit.next_cell_revision();
-        if !self.can_dirty(edit, revision) {
+        if !self.reserve_blocks(edit, revision) {
             return BLOCK_RESOURCE_LIMIT;
         }
 
@@ -380,11 +380,11 @@ impl CellStore {
         status_of_move(
             self.move_with_objects(sheets, objects, made_by, |store, _| {
                 store.move_cell_references(edit);
-                let written =
-                    store.move_block_cells(edit, revision) && store.clear_shift_gap(edit, revision);
+                store.move_block_cells(edit, revision);
+                store.clear_shift_gap(edit, revision);
                 store.graph.invalidate();
 
-                written.then_some(())
+                Some(())
             }),
         )
     }
@@ -470,7 +470,6 @@ impl CellStore {
         })
     }
 
-    /// A local edit needs its cells loaded; one another client made moves unread cells unread.
     fn block_fits(&self, sheet: SheetHandle, block: Area) -> bool {
         let Some(data) = self
             .sheets
@@ -479,43 +478,41 @@ impl CellStore {
         else {
             return false;
         };
-        let [(row, column), (last_row, last_column)] = [block.first(), block.last()].map(|cell| {
-            (
-                usize_from_u32(cell.row.index()),
-                usize_from_u32(cell.col.index()),
-            )
-        });
-        last_row < data.cells.row_count()
-            && last_column < data.cells.n_cols()
-            && (self.edit.writes_saved_cells()
-                || data
-                    .cells
-                    .range_fully_loaded(row, column, last_row, last_column))
+        let last = block.last();
+        data.cells.contains_cell(
+            usize_from_u32(last.row.index()),
+            usize_from_u32(last.col.index()),
+        )
     }
 
     /// Both blocks count together, so that the move changes every cell or none.
-    fn can_dirty(&self, edit: &CellMove, revision: Option<u64>) -> bool {
+    fn reserve_blocks(&mut self, edit: &CellMove, dirty_revision: Option<u64>) -> bool {
+        let Some(revision) = dirty_revision else {
+            return true;
+        };
+
         let (source, target) = (DirtyRect::of(edit.source), DirtyRect::of(edit.target));
-        let cells = &self.sheets[edit.from].cells;
+        let cells = &mut self.sheets[edit.from].cells;
         // Cells that move back empty the gap they leave; others keep what lies between.
         if edit.is_shift() && edit.target.first() < edit.source.first() {
-            return cells.can_dirty_rects(&[source.union(target)], revision);
+            return cells.prepare_dirty_rects(&[source.union(target)], revision);
         }
         if edit.from == edit.to {
-            return cells.can_dirty_rects(&[source, target], revision);
+            return cells.prepare_dirty_rects(&[source, target], revision);
         }
-        cells.can_dirty_rects(&[source], revision)
+        cells.prepare_dirty_rects(&[source], revision)
             && self.sheets[edit.to]
                 .cells
-                .can_dirty_rects(&[target], revision)
+                .prepare_dirty_rects(&[target], revision)
     }
 
     /// A deletion that shifts cells up (or left) by more than the block it
     /// moves empties the deleted cells the block does not land on.
-    fn clear_shift_gap(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
+    fn clear_shift_gap(&mut self, edit: &CellMove, revision: Option<u64>) {
         if !edit.is_shift() {
-            return true;
+            return;
         }
+
         let axis = if edit.source.first().col == edit.target.first().col {
             Axis::Row
         } else {
@@ -523,26 +520,27 @@ impl CellStore {
         };
         let start = edit.target.lines(axis).last() + 1;
         let count = edit.source.lines(axis).first().saturating_sub(start);
-        Lines::new(axis, start, count)
-            .is_none_or(|gap| self.clear_area(edit.from, edit.source.with_lines(gap), revision))
+        if let Some(gap) = Lines::new(axis, start, count) {
+            self.clear_area(edit.from, edit.source.with_lines(gap), revision);
+        }
     }
 
-    fn clear_area(&mut self, sheet: SheetHandle, area: Area, revision: Option<u64>) -> bool {
+    fn clear_area(&mut self, sheet: SheetHandle, area: Area, revision: Option<u64>) {
         let (rows, columns) = (area.lines(Axis::Row), area.lines(Axis::Column));
         let first_row = usize_from_u32(rows.first());
         let mut empty = MovedColumn::blank(usize_from_u32(rows.count()));
-        (columns.first()..=columns.last()).all(|column| {
+        for column in columns.first()..=columns.last() {
             let at = RangeWriteAt {
                 sheet,
                 start: (first_row, usize_from_u32(column)),
                 revision,
             };
-            self.write_moved_column(at, &mut empty)
-        })
+            self.write_moved_column(at, &mut empty);
+        }
     }
 
     /// The whole block is read before any cell is written, so that blocks can overlap.
-    fn move_block_cells(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
+    fn move_block_cells(&mut self, edit: &CellMove, revision: Option<u64>) {
         let (rows, columns) = (
             edit.source.lines(Axis::Row),
             edit.source.lines(Axis::Column),
@@ -558,17 +556,15 @@ impl CellStore {
         }
 
         let landing = edit.target.first();
-        self.clear_area(edit.from, edit.source, revision)
-            && (landing.col.index()..)
-                .zip(&mut moved_columns)
-                .all(|(column, moved)| {
-                    let at = RangeWriteAt {
-                        sheet: edit.to,
-                        start: (usize_from_u32(landing.row.index()), usize_from_u32(column)),
-                        revision,
-                    };
-                    self.write_moved_column(at, moved)
-                })
+        self.clear_area(edit.from, edit.source, revision);
+        for (column, moved) in (landing.col.index()..).zip(&mut moved_columns) {
+            let at = RangeWriteAt {
+                sheet: edit.to,
+                start: (usize_from_u32(landing.row.index()), usize_from_u32(column)),
+                revision,
+            };
+            self.write_moved_column(at, moved);
+        }
     }
 
     /// Read `cell` of the source block: its storage goes to the column's slots
@@ -576,18 +572,16 @@ impl CellStore {
     fn read_cell_to_move(&self, edit: &CellMove, cell: CellKey, moved_column: &mut MovedColumn) {
         let data = &self.sheets[edit.from];
         let (row, column) = (usize_from_u32(cell.0), usize_from_u32(cell.1));
-        if !data.cells.is_loaded(row, column) {
+        let Some((kind, payload)) = data.cells.loaded_source_at(row, column) else {
             moved_column.push_unread();
             return;
-        }
+        };
         let MovedColumn { slots, sources, .. } = moved_column;
-        let index = data.cells.index(row, column);
-        let kind = data.cells.source_kind_at(index);
-        let style = data.cells.style_at(index);
+        let style = data.cells.style_at(data.cells.index(row, column));
         if kind != KIND_FORMULA {
             slots.push(StyledCell {
                 kind,
-                payload: data.cells.source_payload_at(index),
+                payload,
                 style,
             });
             return;
