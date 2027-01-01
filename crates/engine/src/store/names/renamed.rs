@@ -29,6 +29,30 @@ pub(in crate::store) struct RenamedNames<'a> {
     tabs: &'a Tabs,
 }
 
+/// The same names, called by marks that nobody types. A table can take the old spelling of a name
+/// in the same change, and its own can go to the name. So the uses of the names are marked before
+/// the formulas follow the tables, and get their new texts after that.
+pub(in crate::store) fn marked(names: &[RenamedName]) -> Vec<RenamedName> {
+    let marked = (0..).zip(names).map(|(number, name)| {
+        let mut own = name.clone();
+        own.old.name = format!("_sheetwrite.renamed.{number}");
+        own
+    });
+    marked.collect()
+}
+
+/// A formula from between the two steps, as it was before.
+pub(in crate::store) fn without_marks(
+    text: &str,
+    names: &[RenamedName],
+    marked: &[RenamedName],
+) -> String {
+    let pairs = marked.iter().zip(names).rev();
+    pairs.fold(text.to_owned(), |written, (mark, name)| {
+        written.replace(&mark.old.name, &name.old.name)
+    })
+}
+
 impl<'a> RenamedNames<'a> {
     pub(in crate::store) const fn new(names: &'a [RenamedName], tabs: &'a Tabs) -> Self {
         Self { names, tabs }
@@ -47,21 +71,61 @@ impl<'a> RenamedNames<'a> {
         rewrite_names(formula, &|used| self.new_text(used, sheet))
     }
 
+    /// The formula with the marks of [`marked`]; `None` when it uses none of these names.
+    pub(in crate::store) fn with_marks(
+        self,
+        formula: &str,
+        sheet: Option<SheetHandle>,
+        marked: &[RenamedName],
+    ) -> Option<String> {
+        rewrite_names(formula, &|used| {
+            let (written, scope) = self.definition(used, sheet)?;
+            let mut names = self.names.iter().zip(marked);
+            let (_, mark) = names
+                .find(|(name, _)| name.scope == *scope && same_name(&name.old.name, used.name))?;
+            Some(self.text(written, &mark.old.name))
+        })
+    }
+
+    /// As [`Self::rewrite`], around a change of the tables in the same formula.
+    pub(in crate::store) fn rewrite_around(
+        self,
+        formula: &str,
+        sheet: Option<SheetHandle>,
+        marked: &[RenamedName],
+        follow_tables: impl FnOnce(&str) -> String,
+    ) -> String {
+        let with_marks = self.with_marks(formula, sheet, marked);
+        let followed = follow_tables(with_marks.as_deref().unwrap_or(formula));
+        let after = RenamedNames::new(marked, self.tabs).rewrite(&followed, sheet);
+        after.unwrap_or(followed)
+    }
+
     fn spelling(self, name: &str) -> Option<&'a Spelling> {
         let mut spellings = self.names.iter().flat_map(|own| [&own.old, &own.new]);
         spellings.find(|spelling| same_name(&spelling.name, name))
     }
 
-    /// Also a use of another name can need a new form: where a sheet's own name gets its spelling,
-    /// or loses it.
-    fn new_text(self, used: &WrittenUse<'_>, on: Option<SheetHandle>) -> Option<String> {
+    /// The form of a use as it is written, and the definition that it meant before the change.
+    fn definition(
+        self,
+        used: &WrittenUse<'_>,
+        on: Option<SheetHandle>,
+    ) -> Option<(Form, &'a ObjectScope)> {
         let defining = &self.spelling(used.name)?.before;
         let written = match used.sheet {
             None => Form::Alone,
             Some(WORKBOOK_QUALIFIER) => Form::OfWorkbook,
             Some(name) => Form::OnSheet(self.tabs.called(name)?),
         };
-        let scope = self.meant(defining, written, on)?;
+        Some((written, self.meant(defining, written, on)?))
+    }
+
+    /// Also a use of another name can need a new form: where a sheet's own name gets its spelling,
+    /// or loses it.
+    fn new_text(self, used: &WrittenUse<'_>, on: Option<SheetHandle>) -> Option<String> {
+        let (written, scope) = self.definition(used, on)?;
+        let defining = &self.spelling(used.name)?.before;
         let mut names = self.names.iter();
         let renamed =
             names.find(|name| name.scope == *scope && same_name(&name.old.name, used.name));
@@ -85,12 +149,12 @@ impl<'a> RenamedNames<'a> {
     }
 
     /// The definition that a use means, of those in the scopes `defining`.
-    fn meant(
+    fn meant<'s>(
         self,
-        defining: &[ObjectScope],
+        defining: &'s [ObjectScope],
         form: Form,
         on: Option<SheetHandle>,
-    ) -> Option<&ObjectScope> {
+    ) -> Option<&'s ObjectScope> {
         let read_on = match form {
             Form::Alone => on,
             Form::OnSheet(sheet) => Some(sheet),

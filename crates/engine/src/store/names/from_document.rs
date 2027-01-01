@@ -52,10 +52,14 @@ pub(super) fn is_linked(name: &str) -> bool {
 }
 
 impl CellStore {
-    /// Has the formulas follow the names among changed objects.
-    pub(in crate::store) fn names_have_changed(&mut self, before: &ObjectChanges) {
-        let renamed = RenamedName::among(self.document().objects(), before);
-        let rewritten = self.formulas_with_new_names(&renamed);
+    /// Has the formulas follow the names among changed objects. `renamed` are those with another
+    /// spelling.
+    pub(in crate::store) fn names_have_changed(
+        &mut self,
+        before: &ObjectChanges,
+        renamed: &[RenamedName],
+    ) {
+        let rewritten = self.formulas_with_new_names(renamed);
         let ids = self.read_changed_names(&names_among(before));
         self.write_formulas_again(rewritten);
         if !ids.is_empty() {

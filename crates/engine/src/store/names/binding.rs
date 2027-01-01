@@ -112,11 +112,35 @@ impl CellStore {
         }
     }
 
+    /// Marks the uses of these names for as long as the formulas follow the tables of the same
+    /// change, see [`marked`].
+    pub(in crate::store) fn mark_names(&mut self, renamed: &[RenamedName], marked: &[RenamedName]) {
+        let with_marks = self.users_rewritten(renamed, |forms, source, sheet| {
+            forms.with_marks(source, Some(sheet), marked)
+        });
+        // A call of a name that isn't known leaves no entry by itself.
+        for mark in marked {
+            let key = workbook_name_key(&mark.old.name);
+            self.bindings.names.settled().intern(key, &mark.old.name);
+        }
+        self.write_formulas_again(with_marks);
+    }
+
     /// The formulas that use names of `renamed`, with their new texts. The names here have to be
     /// those from before.
     pub(super) fn formulas_with_new_names(
         &self,
         renamed: &[RenamedName],
+    ) -> Vec<(FormulaId, String)> {
+        self.users_rewritten(renamed, |forms, source, sheet| {
+            forms.rewrite(source, Some(sheet))
+        })
+    }
+
+    fn users_rewritten(
+        &self,
+        renamed: &[RenamedName],
+        rewrite: impl Fn(RenamedNames<'_>, &str, SheetHandle) -> Option<String>,
     ) -> Vec<(FormulaId, String)> {
         if renamed.is_empty() {
             return Vec::new();
@@ -147,20 +171,22 @@ impl CellStore {
             }
 
             let source = entry.source(&self.written_names());
-            Some((formula, forms.rewrite(&source, Some(sheet))?))
+            Some((formula, rewrite(forms, &source, sheet)?))
         });
         rewritten.collect()
     }
 
-    /// `None` when the formula uses none of these names.
+    /// The formula with the new names, and with what `follow_tables` makes of it.
     pub(in crate::store) fn with_renamed_names(
         &self,
         formula: &str,
         sheet_id: Option<&SheetId>,
         renamed: &[RenamedName],
-    ) -> Option<String> {
+        follow_tables: impl FnOnce(&str) -> String,
+    ) -> String {
         let sheet = sheet_id.and_then(|own| self.tabs.with_id(own));
-        RenamedNames::new(renamed, &self.tabs).rewrite(formula, sheet)
+        let forms = RenamedNames::new(renamed, &self.tabs);
+        forms.rewrite_around(formula, sheet, &marked(renamed), follow_tables)
     }
 
     /// A file's `_xlpm.rate+Rate` reads as `rate+[0]!Rate`. On a sheet with a `Rate` of its own,

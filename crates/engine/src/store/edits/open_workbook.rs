@@ -614,15 +614,16 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         place: FormulaPlace<'_>,
         renamed: &RenamedSince,
     ) -> String {
-        let text = if renamed.tables.is_empty() {
-            formula.to_owned()
-        } else {
+        let follow_tables = |text: &str| {
+            if renamed.tables.is_empty() {
+                return text.to_owned();
+            }
             let cell = place.sheet_id.zip(place.cell);
-            with_new_names(formula, cell, &renamed.tables)
+            with_new_names(text, cell, &renamed.tables)
         };
-        let after =
-            self.read(|store| store.with_renamed_names(&text, place.sheet_id, &renamed.names));
-        after.unwrap_or(text)
+        self.read(|store| {
+            store.with_renamed_names(formula, place.sheet_id, &renamed.names, follow_tables)
+        })
     }
 
     fn make_undo(&mut self, compared: Compared<AllowedUndo>) -> Result<(), ChangeRefusal> {

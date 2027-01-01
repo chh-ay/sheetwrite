@@ -55,7 +55,7 @@ mod values;
 pub use defining::{NameInput, NameRefusal, NameTarget, RefusedName};
 pub(super) use definition::DefinedName;
 pub(crate) use definition::NameFacts;
-pub(super) use renamed::RenamedNames;
+pub(super) use renamed::{marked, without_marks, RenamedNames};
 pub(crate) use values::{NameValues, NamesByValues, NamesOnSheet};
 
 #[cfg(test)]

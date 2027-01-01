@@ -1,7 +1,10 @@
 //! Formulas follow a defined name to its new spelling. Recorded in Excel 16.0 (build 20625), but
 //! for a formula beside a sheet's own name: there Excel keeps a text that means the sheet's name.
 
-use sheetwrite_document::{ObjectScope, Undo};
+use sheetwrite_document::{
+    from_json, Change, DocumentObject, ObjectChange, ObjectChanges, ObjectScope, SheetId, Table,
+    Undo,
+};
 
 use super::{apply, clear, codes, store, write};
 use crate::store::edits::confirmed_changes::changes_of;
@@ -38,6 +41,35 @@ fn with_own_rate() -> CellStore {
 fn put(store: &mut CellStore, changes: &str) {
     let answer = store.change_objects(changes);
     assert!(!answer.contains("\"code\""), "{answer}");
+}
+
+/// A table in C1:C3 of `Data` with the column `Units`.
+fn table_called(name: &str) -> String {
+    format!(
+        r#"{{"id":"t1","name":"{name}","area":"C1:C3","columns":[{{"id":"a","name":"Units"}}]}}"#
+    )
+}
+
+fn sales_called(name: &str) -> String {
+    let table = table_called(name);
+    format!(r#"{{"type":"table","sheetId":"s1","put":{table}}}"#)
+}
+
+/// The table under this name and a name of the workbook, in one change.
+fn confirm_together(store: &mut CellStore, table: &str, name: &str) {
+    let table: Table = from_json(&table_called(table)).unwrap();
+    let changes = ObjectChanges::new(vec![
+        ObjectChange::Put {
+            scope: ObjectScope::Sheet(SheetId::new("s1").unwrap()),
+            object: DocumentObject::Table(Box::new(table)),
+        },
+        ObjectChange::Put {
+            scope: ObjectScope::Workbook,
+            object: DocumentObject::DefinedName(from_json(name).unwrap()),
+        },
+    ]);
+    let change = Change::Document(changes.unwrap().into());
+    store.make_confirmed(&[change]).unwrap();
 }
 
 fn rename(names: &[(&str, &str)]) -> String {
@@ -252,6 +284,88 @@ fn charts_and_sparklines_follow_the_name_that_they_read() {
         store.make_undo(&redo).unwrap();
         assert_eq!(texts(&store), after, "redo");
     }
+}
+
+/// `=ROWS(Sales)+Total` names both alone, so their texts can't be told apart halfway.
+#[test]
+fn a_table_and_a_name_can_trade_their_names() {
+    let start = || {
+        let mut store = workbook();
+        make(&mut store, &write("Data!C1:C3", r#"[["Units"],[2],[3]]"#));
+        put(&mut store, &format!("[{}]", sales_called("Sales")));
+        type_formula(
+            &mut store,
+            "Data!A1",
+            "=ROWS(Sales)+SUM(Sales[Units])+Total",
+        );
+        let rule = r#"[{"type":"validationRule","sheetId":"s1","put":{"id":"v1","areas":["D1"],"condition":{"formula":"=ROWS(Sales)>Total"},"alert":{"style":"stop"}}}]"#;
+        put(&mut store, rule);
+        store
+    };
+    let texts = |store: &CellStore| {
+        let rules = store.sheet_objects(0, "validationRule").unwrap();
+        (first_cell(store, 0), rules)
+    };
+    let assert_traded = |store: &CellStore, how: &str| {
+        let (cell, rules) = texts(store);
+        let traded = "=ROWS(Total)+SUM(Total[Units])+Sales";
+        assert_eq!(cell, shown(traded, 107.0), "{how}");
+        assert!(rules.contains("=ROWS(Total)>Sales"), "{how}: {rules}");
+    };
+
+    let rename_table = |name: &str| {
+        format!(
+            r#"{{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{{"name":"{name}"}}}}"#
+        )
+    };
+    let rename_name = rename(&[("n1", "Sales")]);
+    let name_only = &rename_name[1..rename_name.len() - 1];
+    let edits = format!(
+        "[{},{name_only},{}]",
+        rename_table("Spare"),
+        rename_table("Total")
+    );
+    let mut store = start();
+    let before = texts(&store);
+    let undo = make(&mut store, &edits);
+    assert_traded(&store, "three edits");
+    let redo = store.make_undo(&undo).unwrap().undo;
+    assert_eq!(texts(&store), before, "undo");
+    let mut other = start();
+    other.make_confirmed(&changes_of(&redo)).unwrap();
+    assert_traded(&other, "somebody else's");
+    store.make_undo(&redo).unwrap();
+    assert_traded(&store, "redo");
+
+    let mut at_once = start();
+    let name = r#"{"id":"n1","name":"Sales","target":{"formula":"=100"}}"#;
+    confirm_together(&mut at_once, "Total", name);
+    assert_traded(&at_once, "one change");
+}
+
+/// Somebody else's table and name arrive as one change. The table is new, or takes the name of a
+/// function.
+#[test]
+fn a_table_that_takes_the_old_name_of_another_takes_none_of_its_formulas() {
+    let mut store = workbook();
+    make(&mut store, &write("Data!C1:C3", r#"[["Units"],[2],[3]]"#));
+    type_formula(&mut store, "Data!A1", "=Total+1");
+    let name = r#"{"id":"n1","name":"Orders","target":{"formula":"=100"}}"#;
+    confirm_together(&mut store, "Total", name);
+    assert_eq!(first_cell(&store, 0), shown("=Orders+1", 101.0));
+
+    let mut with_function = workbook();
+    make(
+        &mut with_function,
+        &write("Data!C1:C3", r#"[["Units"],[2],[3]]"#),
+    );
+    define(&mut with_function, "", "f", "Double", "=LAMBDA(x,x*2)");
+    put(&mut with_function, &format!("[{}]", sales_called("Sales")));
+    type_formula(&mut with_function, "Data!A1", "=ROWS(Sales)+Double(3)");
+    let function = r#"{"id":"f","name":"Sales","target":{"formula":"=LAMBDA(x,x*2)"}}"#;
+    confirm_together(&mut with_function, "Double", function);
+    let expected = shown("=ROWS(Double)+Sales(3)", 8.0);
+    assert_eq!(first_cell(&with_function, 0), expected);
 }
 
 #[test]
