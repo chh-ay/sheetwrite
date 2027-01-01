@@ -289,6 +289,10 @@ describe("plain-value engine functions", () => {
       "a formula's kind": { kinds: Uint8Array.of(8, 0) },
       "too few numbers": { kinds: Uint8Array.of(1, 1), numbers: Float64Array.of(1) },
       "too few texts": { kinds: Uint8Array.of(2, 2), texts: ["a"] },
+      "a number without numbers": { kinds: Uint8Array.of(1, 0) },
+      "a boolean without numbers": { kinds: Uint8Array.of(3, 0) },
+      "a text without texts": { kinds: Uint8Array.of(2, 0) },
+      "a text that isn't there": { kinds: Uint8Array.of(0, 2), texts: ["", undefined] },
       "too few styles": { styles: Uint32Array.of(1) },
       "half a boolean": { kinds: Uint8Array.of(3, 0), numbers: Float64Array.of(0.5, 0) },
     };

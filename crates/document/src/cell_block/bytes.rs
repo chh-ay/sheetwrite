@@ -17,8 +17,9 @@ use super::{
 };
 
 const TAG: u32 = u32::from_le_bytes(*b"SWCB");
-/// Raise it with every change to the layout or its meaning. Each version that a release
-/// has written stays readable.
+/// Raise it with every new kind, error slot or part, and with every change to the layout or
+/// its meaning. Otherwise an older reader calls a good block damaged. Each version that a
+/// release has written stays readable.
 const VERSION: u32 = 1;
 
 const PARTS_CONTENT: u8 = 1;
@@ -536,6 +537,7 @@ fn can_hold(content: &Content) -> bool {
     formulas.all(|own| content.is_valid_formula(own))
         && filled.all(|result| content.is_result(result))
         && content.can_decode_every_cell()
+        && content.has_one_cell_for_each_formula()
 }
 
 /// Each text belongs to a cell, a formula or a saved result.

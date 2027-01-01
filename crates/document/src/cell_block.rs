@@ -230,6 +230,20 @@ impl Content {
         is_above_a_limit == 0
     }
 
+    /// No formula is shared, and none is left over: it would vanish without a word.
+    pub(crate) fn has_one_cell_for_each_formula(&self) -> bool {
+        let mut has_cell = vec![false; self.formulas.len()];
+        let cells = self.kinds.iter().zip(&self.payloads);
+        let mut formulas = cells.filter(|cell| *cell.0 == BlockKind::Loaded(CellKind::Formula));
+        let are_single = formulas.all(|(_, &index)| {
+            let formula = usize::try_from(index).ok();
+            let known = formula.and_then(|place| has_cell.get_mut(place));
+            known.is_some_and(|is_named| !std::mem::replace(is_named, true))
+        });
+
+        are_single && !has_cell.contains(&false)
+    }
+
     fn byte_length(&self) -> usize {
         let filled = self.filled.values();
         let filled_bytes: usize = filled
@@ -394,23 +408,6 @@ impl<'a> BlockContent<'a> {
                 .and_then(|place| self.content.texts.get(place))
                 .expect("a block keeps only cells whose text it has")
         })
-    }
-
-    /// No formula is shared, and none is left over.
-    pub(crate) fn has_one_cell_for_each_formula(self) -> bool {
-        let mut has_cell = vec![false; self.formula_count()];
-        let mut formula_cells = self
-            .stored()
-            .filter(|stored| stored.kind == BlockKind::Loaded(CellKind::Formula));
-        let is_shared = formula_cells.any(|stored| {
-            let index = usize::try_from(stored.payload).ok();
-            let formula = index
-                .and_then(|place| has_cell.get_mut(place))
-                .expect("a block keeps only cells whose formula it has");
-            std::mem::replace(formula, true)
-        });
-
-        !is_shared && !has_cell.contains(&false)
     }
 
     /// The formulas, column by column, each with its position in [`Self::kinds`].

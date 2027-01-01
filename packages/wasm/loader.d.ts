@@ -356,7 +356,8 @@ export type PackedCells = Omit<CellBlock, "row" | "col">;
  * a block with `styles`.
  *
  * Throws a `RangeError` when the lists don't fit together, such as a formula
- * without a cell of its own. What a cell holds is checked by the engine.
+ * without a cell of its own, or a number that isn't in `numbers`. What a cell
+ * holds is checked by the engine.
  *
  * @param cells - The block's size and its cells, column by column.
  * @returns The bytes that `CellStore.edit` and `check` take.

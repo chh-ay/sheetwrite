@@ -331,6 +331,26 @@ fn the_layout_of_arrays_in_version_1_stays() {
     assert_eq!(read_error(&example, 7), Some(ReadError::TooLarge));
 }
 
+/// Nobody could say whose cells a shared one fills, and one without a cell would vanish.
+#[test]
+fn each_formula_belongs_to_exactly_one_cell() {
+    let size = BlockSize::new(2, 1).unwrap();
+    let with_cells = |is_in_cell: [bool; 2]| {
+        let mut builder = CellBlockBuilder::new(size, BlockParts::Content).unwrap();
+        let formula = CellSource::Formula(add_formula(&mut builder, "=A1"));
+        for (at, is_in) in offsets(size).zip(is_in_cell) {
+            let source = if is_in { formula } else { CellSource::Blank };
+            builder.set_content(at, source).unwrap();
+        }
+        read_error(&builder.finish().to_bytes(), 2)
+    };
+
+    assert_eq!(with_cells([true, false]), None);
+    for damaged in [[true, true], [false, false]] {
+        assert_eq!(with_cells(damaged), Some(ReadError::Damaged));
+    }
+}
+
 #[test]
 fn copied_cells_keep_what_their_formulas_fill() {
     let block = block_with_arrays();
