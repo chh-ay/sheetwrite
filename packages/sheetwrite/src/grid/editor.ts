@@ -187,11 +187,12 @@ export class Editor {
    * whether nothing was refused meanwhile and no text is left over.
    */
   async settle(): Promise<boolean> {
+    const { refusedCount } = this.#edits;
     while (this.#state.current.draft || this.#edits.areWaiting || this.#word) {
       await this.#word?.promise;
       await this.enter();
-      if (!(await this.#edits.settle())) return false;
-      if (this.#state.current.draftProblems.length > 0) return false;
+      await this.#edits.settle();
+      if (this.#edits.refusedCount > refusedCount) return false;
     }
     return !this.#state.current.notices.some(({ draft }) => draft);
   }

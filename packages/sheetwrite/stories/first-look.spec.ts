@@ -474,20 +474,26 @@ for (const search of ["", "?frozen"]) {
   });
 }
 
-for (const typed of ["", "=1+1"]) {
-  test(`a refused paste holds another workbook back${typed && ", also behind a formula"}`, async ({
-    page,
-  }) => {
+for (const [order, before, after] of [
+  ["", "", ""],
+  [", also behind a formula", "=1+1", ""],
+  [", also before a formula", "", "=1+2"],
+] as const) {
+  test(`a refused paste holds another workbook back${order}`, async ({ page }) => {
+    const enterFormula = async (text: string, column: number): Promise<void> => {
+      if (text === "") return;
+      await press(page, first, 8, column);
+      await page.keyboard.type(text);
+      await page.keyboard.press("Enter");
+    };
     await openStory(page);
     await copyText(page, "1\t2\n3\t4");
     await press(page, first, 1, 0);
     await page.evaluate(() => firstLook!.workbook.holdAnswers());
-    if (typed) {
-      await page.keyboard.type(typed);
-      await page.keyboard.press("Enter");
-      await press(page, first, 1, 0);
-    }
+    await enterFormula(before, 3);
+    await press(page, first, 1, 0);
     await page.keyboard.press("ControlOrMeta+v");
+    await enterFormula(after, 4);
     const status = await page.evaluate(async () => {
       const shown = firstLook!.first.show(firstLook!.other);
       firstLook!.workbook.releaseAnswers();

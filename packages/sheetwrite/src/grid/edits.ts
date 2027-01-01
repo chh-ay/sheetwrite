@@ -8,6 +8,7 @@ export type CommandResult = Pick<EditResult, "status" | "problems">;
 export class Edits {
   readonly #notices: Notices;
   readonly #waiting = new Set<Promise<CommandResult>>();
+  #refusedCount = 0;
 
   constructor(notices: Notices) {
     this.#notices = notices;
@@ -17,12 +18,18 @@ export class Edits {
     return this.#waiting.size > 0;
   }
 
+  /** Whoever waits for several answers sees by this number whether one of them was a no. */
+  get refusedCount(): number {
+    return this.#refusedCount;
+  }
+
   /** Tells the problems of the answer in one notice, so that nothing stays silent. */
   async make(
     asked: Promise<CommandResult>,
     noticeOf: (result: CommandResult) => NoticeContent | null = problemsOf,
   ): Promise<CommandResult> {
     const answer = answerOf(asked).then((result) => {
+      if (result.status === "refused") this.#refusedCount += 1;
       const notice = noticeOf(result);
       if (notice) this.#notices.add(notice);
       return result;
@@ -36,10 +43,9 @@ export class Edits {
     }
   }
 
-  /** Waits for all that were asked for until now. Tells whether none was refused. */
-  async settle(): Promise<boolean> {
-    const answers = await Promise.all(this.#waiting);
-    return answers.every(({ status }) => status !== "refused");
+  /** Waits for all that were asked for until now. */
+  async settle(): Promise<void> {
+    await Promise.all(this.#waiting);
   }
 }
 
