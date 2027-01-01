@@ -21,37 +21,47 @@ checked_text! {
     HeaderText: |text: &str| !text.is_empty() && is_within(text, HEADER_UNITS_MAX)
 }
 
-/// The keys of the names in use.
-struct TakenNames(BTreeSet<NameKey>);
+/// The keys of the names in use. None becomes free again.
+struct TakenNames {
+    keys: BTreeSet<NameKey>,
+    /// From where to count on, for each text with its first number.
+    next_numbers: BTreeMap<(Box<str>, u32), u32>,
+}
 
 impl TakenNames {
+    const fn new(keys: BTreeSet<NameKey>) -> Self {
+        Self {
+            keys,
+            next_numbers: BTreeMap::new(),
+        }
+    }
     fn of<'c>(columns: impl IntoIterator<Item = &'c TableColumn>) -> Self {
         let names = columns
             .into_iter()
             .map(|column| name_key(column.name.as_str()));
 
-        Self(names.collect())
+        Self::new(names.collect())
     }
 
     fn take(&mut self, name: HeaderText) -> HeaderText {
-        self.0.insert(name_key(name.as_str()));
+        self.keys.insert(name_key(name.as_str()));
         name
     }
 
     fn free(&self, name: &str) -> Option<HeaderText> {
-        let is_free = !self.0.contains(&name_key(name));
+        let is_free = !self.keys.contains(&name_key(name));
 
         is_free.then(|| HeaderText::new(name)).flatten()
     }
 
     /// `H1` becomes `H12` when there is one already. A name that would get too
     /// long loses characters at its end.
-    fn different_from(&self, name: &str) -> HeaderText {
+    fn different_from(&mut self, name: &str) -> HeaderText {
         self.numbered(cut(name, HEADER_UNITS_MAX - NUMBER_DIGITS_MAX), 2)
     }
 
     /// For a text that can't be a name as it is.
-    fn instead_of(&self, text: &str) -> HeaderText {
+    fn instead_of(&mut self, text: &str) -> HeaderText {
         if text.is_empty() {
             self.plain()
         } else {
@@ -60,15 +70,16 @@ impl TakenNames {
     }
 
     /// `Column1`, or the next number that is free.
-    fn plain(&self) -> HeaderText {
+    fn plain(&mut self) -> HeaderText {
         self.numbered("Column", 1)
     }
 
-    fn numbered(&self, start: &str, first_number: u32) -> HeaderText {
-        let mut number = first_number;
+    fn numbered(&mut self, start: &str, first_number: u32) -> HeaderText {
+        let counted = (Box::from(start), first_number);
+        let number = self.next_numbers.entry(counted).or_insert(first_number);
         let mut name = format!("{start}{number}");
-        while self.0.contains(&name_key(&name)) {
-            number += 1;
+        while self.keys.contains(&name_key(&name)) {
+            *number += 1;
             name = format!("{start}{number}");
         }
 
@@ -106,7 +117,8 @@ pub(super) fn insert_columns(
             let free = taken.free(&next);
             Some(free.unwrap_or_else(|| taken.different_from(before.as_str())))
         });
-        let name = taken.take(from_left.unwrap_or_else(|| taken.plain()));
+        let new = from_left.unwrap_or_else(|| taken.plain());
+        let name = taken.take(new);
 
         inserted.push(TableColumn {
             id: next_id(last_number),
@@ -132,8 +144,8 @@ impl TableColumns {
             .map(|column| (name_key(column.name.as_str()), column))
             .collect();
 
-        let mut taken = TakenNames(texts.iter().map(|text| name_key(text)).collect());
-        let mut used = TakenNames(BTreeSet::new());
+        let mut taken = TakenNames::new(texts.iter().map(|text| name_key(text)).collect());
+        let mut used = TakenNames::new(BTreeSet::new());
         let renewed = texts.into_iter().map(|text| {
             let unused = used.free(text).unwrap_or_else(|| {
                 let other = taken.instead_of(text);
@@ -166,17 +178,19 @@ fn next_id(last_number: &mut u32) -> ColumnId {
 }
 
 fn name_columns(columns: &mut [TableColumn], typed: &[(usize, &str)]) {
-    let is_typed = |position| typed.iter().any(|(other, _)| *other == position);
+    // Of two texts for one place, the later one counts.
+    let last_orders: BTreeMap<_, _> = (0..)
+        .zip(typed)
+        .map(|(order, (position, _))| (*position, order))
+        .collect();
     let others = columns.iter().enumerate();
-    let mut taken =
-        TakenNames::of(others.filter_map(|(at, column)| (!is_typed(at)).then_some(column)));
+    let mut taken = TakenNames::of(
+        others.filter_map(|(at, column)| (!last_orders.contains_key(&at)).then_some(column)),
+    );
 
-    for (order, (position, whole)) in typed.iter().enumerate() {
-        let is_replaced = typed
-            .iter()
-            .skip(order + 1)
-            .any(|(later, _)| later == position);
-        let Some(column) = columns.get_mut(*position).filter(|_| !is_replaced) else {
+    for (order, (position, whole)) in (0_usize..).zip(typed) {
+        let counts = last_orders.get(position) == Some(&order);
+        let Some(column) = columns.get_mut(*position).filter(|_| counts) else {
             continue;
         };
 

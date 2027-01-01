@@ -4,7 +4,7 @@ use sheetwrite_document::{
     apply_edits, edits_from_json, EditOptions, EditStatus, NewIds, OnRefusedCell, ProblemCode, Undo,
 };
 
-use super::{apply, codes, open, put, store, without_numbers, write};
+use super::{apply, codes, open, paged_store, put, size, store, without_numbers, write};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 use crate::tests::support::shown;
@@ -163,7 +163,7 @@ fn an_own_column_stays_and_its_formula_fills_the_new_rows() {
     let mut store = store_with_own_column();
     made(&mut store, &refresh(&NAMES, FOUR_ROWS));
     assert_eq!(grid(&store)[0], " Name Class Meal Len");
-    assert_eq!(grid(&store)[4], " Dea 2b Rice 3");
+    assert_eq!(grid(&store)[3..], [" Cem 2a Soup 3", " Dea 2b Rice 3"]);
 
     let mut store = store_with_own_column();
     made(&mut store, &refresh(&age_names, with_age));
@@ -227,7 +227,7 @@ fn definition_result_and_formulas_change_together_and_come_back_together() {
 /// Without the columns, the next refresh would go by the header names and could overwrite a
 /// person's own column.
 #[test]
-fn only_a_refresh_sets_the_columns_of_a_query() {
+fn only_a_refresh_says_which_columns_belong_to_the_query() {
     let mut store = store_with_result();
     let before = whole_store(&store);
     for (object_type, id, sheet, object) in [
@@ -307,6 +307,8 @@ fn new_columns_anywhere_leave_the_cells_beside_alone() {
         (&["Name", "Class", "Meal", "No"], "1"),
         (&["No", "Name", "Class", "Age", "Meal"], "1"),
         (&["Class", "Meal"], "1"),
+        // Two go that aren't neighbors.
+        (&["Class"], "#REF!"),
         (&["X", "Class"], "#REF!"),
         (&["X", "Y"], "#REF!"),
         (&["X"], "#REF!"),
@@ -527,7 +529,10 @@ fn a_result_of_another_definition_is_refused() {
     let mut store = store_with_result();
     let before = whole_store(&store);
 
+    let of_other_source = refresh_as("a", &NAMES, FOUR_ROWS).replace(r#""form""#, r#""other""#);
     for (edit, code) in [
+        (of_other_source, ProblemCode::WorkbookChanged),
+        (refresh_as("a", &["A", "B", "a"], FOUR_ROWS), ProblemCode::InvalidEdit),
         (refresh_as("b", &NAMES, FOUR_ROWS), ProblemCode::WorkbookChanged),
         (
             r#"{"action":"setQueryResult","id":"q1","definitions":[],"columnNames":["Name"],"rows":[]}"#.to_owned(),
@@ -614,6 +619,223 @@ fn a_locked_cell_keeps_the_whole_result_out() {
             assert_eq!(whole_store(&store), before, "{changed}");
         }
     }
+}
+
+#[test]
+fn a_locked_cell_in_an_own_column_keeps_the_result_out_too() {
+    let mut store = store_with_own_column();
+    let range = r#"{"id":"r1","areas":["E3"],"permission":"office"}"#;
+    put(&mut store, &[("protectedRange", range)]);
+    let before = whole_store(&store);
+
+    let refused = apply(
+        &mut store,
+        &refresh(&NAMES, &TWO_ROWS.replace("Ana", "Eva")),
+    )
+    .0;
+
+    assert_eq!(
+        codes(&refused),
+        [(ProblemCode::Protected, "Data!E3".to_owned())]
+    );
+    assert_eq!(whole_store(&store), before);
+}
+
+#[test]
+fn a_result_has_values_and_no_formulas() {
+    let with_formula = refresh(&["Name"], r#"[[{"formula":"=1+1"}]]"#);
+    assert!(edits_from_json(&with_formula).is_err());
+}
+
+/// Nobody knows what is in them.
+#[test]
+fn the_first_result_waits_for_cells_that_are_not_loaded() {
+    let (columns, rows) = size();
+    let mut not_loaded = CellStore::new();
+    let sheet = not_loaded
+        .new_paged_sheet(columns, rows, 0, 1 << 20, 1 << 20)
+        .unwrap();
+    not_loaded.set_sheet_name(sheet, "s1", "Data");
+
+    for (mut store, status) in [
+        (not_loaded, EditStatus::Refused),
+        (paged_store(1 << 20, |_| ()), EditStatus::Changed),
+    ] {
+        let answer = store.change_objects(&format!("[{}]", save("a")));
+        assert!(!answer.contains("\"code\""), "{answer}");
+        let result = apply(&mut store, &refresh(&NAMES, TWO_ROWS)).0;
+        assert_eq!(result.status, status, "{:?}", result.problems);
+    }
+}
+
+#[test]
+fn the_first_result_is_undone_to_blank_cells() {
+    let mut store = store_with_query();
+    let before = whole_store(&store);
+    let edits = refresh(&NAMES, TWO_ROWS);
+
+    let (_, made_edit) = apply(&mut store, &edits);
+
+    check_way_back(
+        &mut store,
+        &before,
+        &made_edit.unwrap().changes.undo,
+        &edits,
+    );
+}
+
+/// A new column is called after the one to its left at first, here `Q2`.
+#[test]
+fn a_renamed_column_gets_its_name_back_and_stays_the_same_one() {
+    let mut store = store_with_query();
+    made(&mut store, &refresh(&["Q1", "Q2"], "[[1,2],[10,20]]"));
+    made(&mut store, &write("Data!C2", r#"[["Mine"]]"#));
+    let sum = r#"[[{"formula":"=SUM(Signups[Mine])"}]]"#;
+    made(&mut store, &write("Data!A1", sum));
+    let [first, second] = column_numbers(&store)[..] else {
+        panic!("two columns");
+    };
+    let before = whole_store(&store);
+
+    let edits = refresh(&["Q1", "New", "Q2"], "[[1,5,2],[10,50,20]]");
+    let (result, made_edit) = apply(&mut store, &edits);
+
+    assert_eq!(codes(&result), []);
+    assert_eq!(grid(&store), [" Q1 New Q2", " 1 5 2", " 10 50 20"]);
+    assert_eq!(shown(&store, 0, 0, 0), "22");
+    let numbers = column_numbers(&store);
+    assert_eq!((numbers[0], numbers[2]), (first, second));
+    check_way_back(
+        &mut store,
+        &before,
+        &made_edit.unwrap().changes.undo,
+        &edits,
+    );
+}
+
+/// Each takes a name that another column of the table has until then.
+#[test]
+fn columns_can_take_each_others_names_there_and_back() {
+    let mut store = store_with_query();
+    made(&mut store, &refresh(&["Q1"], "[[1]]"));
+    made(&mut store, &write("Data!B2", r#"[["Column1"]]"#));
+    let before = whole_store(&store);
+
+    let edits = refresh(&["Column1", "Name2", "Q1"], "[[7,8,9]]");
+    let (result, made_edit) = apply(&mut store, &edits);
+
+    assert_eq!(codes(&result), []);
+    assert_eq!(grid(&store), [" Column1 Name2 Q1", " 7 8 9"]);
+    check_way_back(
+        &mut store,
+        &before,
+        &made_edit.unwrap().changes.undo,
+        &edits,
+    );
+}
+
+/// Each got the other's name from a person. A header that looks like a number stays a text.
+#[test]
+fn renamed_headers_come_back_as_the_texts_that_they_were() {
+    for [one, other] in [["Q1", "Q2"], ["2024", "1/2"]] {
+        let mut store = store_with_query();
+        let edits = refresh(&[one, other], "[[1,2],[10,20]]");
+        made(&mut store, &edits);
+        made(&mut store, &write("Data!B2:C2", r#"[["a","b"]]"#));
+        made(
+            &mut store,
+            &write("Data!B2:C2", &format!(r#"[["{other}","{one}"]]"#)),
+        );
+        made(
+            &mut store,
+            &write("Data!A1", r#"[[{"formula":"=TYPE(B2)"}]]"#),
+        );
+        let numbers = column_numbers(&store);
+        let before = whole_store(&store);
+
+        let (result, made_edit) = apply(&mut store, &edits);
+
+        assert_eq!(codes(&result), []);
+        assert_eq!(grid(&store)[0], format!(" {one} {other}"));
+        assert_eq!(shown(&store, 0, 0, 0), "2");
+        assert_eq!(column_numbers(&store), numbers);
+        check_way_back(
+            &mut store,
+            &before,
+            &made_edit.unwrap().changes.undo,
+            &edits,
+        );
+    }
+}
+#[test]
+fn a_hidden_header_is_not_written() {
+    let mut store = store_with_result();
+    made(
+        &mut store,
+        r#"[{"action":"setTableRows","name":"Signups","header":false}]"#,
+    );
+    made(&mut store, &write("Data!B2", r#"[["mine"]]"#));
+
+    made(
+        &mut store,
+        &refresh(&["Class", "Age"], r#"[["2b",8],["2a",7]]"#),
+    );
+
+    assert_eq!(grid(&store), [" mine", " 2b 8", " 2a 7"]);
+    let table = store.sheet_objects(0, "table").unwrap();
+    assert!(
+        table.contains(r#""name":"Class"},"#) && table.contains(r#""name":"Age"}"#),
+        "{table}"
+    );
+}
+
+/// Starting over would give a removed column's number again.
+#[test]
+fn a_number_past_the_limit_is_refused_or_only_a_text() {
+    let mut store = store_with_result();
+    let table = store.sheet_objects(0, "table").unwrap();
+    let only = table.trim_start_matches('[').strip_suffix(']').unwrap();
+    for (number, is_read) in [(1_000_000_000_u32, true), (1_000_000_001, false)] {
+        let end = format!(r#"}}],"lastRemovedNumber":{number}}}"#);
+        let changed = only.replace("}]}", &end);
+        let answer = store.change_objects(&format!(
+            r#"[{{"type":"table","sheetId":"s1","put":{changed}}}]"#
+        ));
+        assert_eq!(!answer.contains("\"code\""), is_read, "{answer}");
+    }
+
+    let mut store = store_with_result();
+    change_table(&mut store, &[("column-3", "column-4294967295")]);
+    made(&mut store, &resize("B2:F4"));
+    assert!(store
+        .sheet_objects(0, "table")
+        .unwrap()
+        .contains(r#""column-6""#));
+}
+
+/// Its automatic name and id would be the same as before, but the number isn't free any more.
+#[test]
+fn a_column_deleted_from_the_middle_comes_back_with_its_id() {
+    let mut store = store_with_query();
+    made(&mut store, &refresh(&["Q1", "Q3", "Q2"], "[]"));
+    // The highest number in the middle, with the name that a new column gets there.
+    let (q2, q3) = (
+        r#"{"id":"column-4","name":"Q2"}"#,
+        r#"{"id":"column-3","name":"Q3"}"#,
+    );
+    change_table(
+        &mut store,
+        &[(&format!("{q3},{q2}"), &format!("{q2},{q3}"))],
+    );
+    made(&mut store, &write("Data!B2:D2", r#"[["Q1","Q2","Q3"]]"#));
+    let before = column_numbers(&store);
+    assert_eq!(before, [2, 4, 3]);
+
+    let delete = r#"[{"action":"deleteCells","target":"Data!C:C"}]"#;
+    let (_, made_edit) = apply(&mut store, delete);
+    store.make_undo(&made_edit.unwrap().changes.undo).unwrap();
+
+    assert_eq!(column_numbers(&store), before);
 }
 
 /// One whose rows are all beside the query's moves along both ways, as recorded. One that is only

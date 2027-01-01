@@ -168,6 +168,7 @@ pub use chart::ValueFields;
 pub use chosen::Chosen;
 pub use column_id::ColumnId;
 pub use column_id::ColumnName;
+pub use column_id::ColumnNumber;
 pub use comparison::Bounds;
 pub use comparison::RuleComparison;
 pub use comparison::RuleOperand;

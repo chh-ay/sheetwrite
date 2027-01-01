@@ -14,7 +14,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{name_key, Area, Axis, CellPos, Lines};
 
 use crate::areas::Areas;
-use crate::column_id::ColumnId;
+use crate::column_id::{ColumnId, ColumnNumber};
 use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{
@@ -140,7 +140,7 @@ record! {
         columns: TableColumns = "columns",
         /// The highest number in the id of a column that was removed, while no column of the
         /// table has a higher one. [`crate::document::Document`] sets it, and it never goes down.
-        last_removed_number: Option<u32> = "lastRemovedNumber",
+        last_removed_number: Option<ColumnNumber> = "lastRemovedNumber",
         style: Option<TableStyle> = "style",
         filter: Option<TableFilter> = "filter",
         /// How its rows were sorted last. Nothing sorts them again by itself.

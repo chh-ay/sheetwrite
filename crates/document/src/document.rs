@@ -671,7 +671,7 @@ impl Document {
                 None => None,
             };
 
-            if !are_restored(returned.as_ref(), Some(object)) {
+            if returned.as_ref() != Some(object) {
                 let restored = Some(object.clone());
                 outcome
                     .not_restored_by_moving_back
@@ -776,7 +776,7 @@ impl Document {
                 None => self.objects.shared(key),
             });
 
-            if !are_restored(returned, original) {
+            if returned != original {
                 not_restored.push(key.clone(), original.cloned());
                 after_moving_back.push(key.clone(), returned.cloned());
             }
@@ -962,20 +962,6 @@ const fn refusal_of(refusal: MoveRefusal, key: ObjectKey) -> ObjectRefusal {
         MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
         MoveRefusal::FormulaTooLong => ObjectRefusal::FormulaTooLong(key),
         MoveRefusal::PartsCellsFromLock => ObjectRefusal::PartsCellsFromLock(key),
-    }
-}
-
-/// Whether moving the cells back gives the object as it was. What a table remembers of removed
-/// columns stays, and that isn't a difference.
-fn are_restored(returned: Option<&SharedObject>, original: Option<&SharedObject>) -> bool {
-    match (
-        returned.map(|object| &**object),
-        original.map(|object| &**object),
-    ) {
-        (Some(DocumentObject::Table(table)), Some(DocumentObject::Table(before))) => {
-            table.is_same_but_for_numbers(before)
-        }
-        (object, before) => object == before,
     }
 }
 
