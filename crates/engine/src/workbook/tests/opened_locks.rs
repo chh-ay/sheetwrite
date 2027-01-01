@@ -208,8 +208,6 @@ fn an_undo_opens_a_cell_that_its_own_edit_locked() {
     assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Changed);
 }
 
-/// D1 is closed and repeats B1, which the owner has left open. The locks count as they stand
-/// before an edit, so opening the row and writing to it takes two of them.
 /// H1 is closed and reads the name `State`, which is F1, and A1 is locked by what H1 says.
 fn with_lock_behind_a_name() -> Workbook {
     let mut workbook = empty();
@@ -251,6 +249,44 @@ fn no_changed_name_opens_a_cell_that_is_locked_through_it() {
     }
 }
 
+/// As above, but H1 counts the rows of a table.
+#[test]
+fn no_changed_table_opens_a_cell_that_is_locked_through_it() {
+    for edit in [
+        r#"{"action":"resizeTable","name":"Sales","target":"Data!F1:F2"}"#,
+        r#"{"action":"writeCells","target":"Data!F1","values":"Other"}"#,
+        r#"{"action":"tableToCells","name":"Sales"}"#,
+    ] {
+        let mut workbook = empty();
+        write(
+            &mut workbook,
+            "Data!F1:F3",
+            r#"[["State"],["Done"],["Done"]]"#,
+        );
+        let table =
+            r#"{"id":"t","name":"Sales","area":"F1:F3","columns":[{"id":"a","name":"State"}]}"#;
+        put_on_sheet(&mut workbook, "s1", "table", table);
+        write(
+            &mut workbook,
+            "Data!H1",
+            r#"{"formula":"=COUNTA(Sales[State])"}"#,
+        );
+        protect(&mut workbook, r#"{"id":"r1","areas":["F1:H3"]}"#);
+        protect(
+            &mut workbook,
+            r#"{"id":"r2","areas":["A1:C1"],"lockedWhen":"=$H1=2"}"#,
+        );
+        assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Refused);
+
+        assert_eq!(
+            status_of(&mut workbook, edit),
+            EditStatus::Refused,
+            "{edit}"
+        );
+        assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Refused);
+    }
+}
+
 #[test]
 fn an_undone_name_opens_only_what_its_own_edit_closed() {
     for is_closed_by_other in [false, true] {
@@ -279,6 +315,8 @@ fn an_undone_name_opens_only_what_its_own_edit_closed() {
     }
 }
 
+/// D1 is closed and repeats B1, which the owner has left open. The locks count as they stand
+/// before an edit, so opening the row and writing to it takes two of them.
 #[test]
 fn whoever_may_write_what_a_lock_reads_can_open_it() {
     let mut workbook = empty();
