@@ -29,15 +29,17 @@ fn with_merge(area: &str) -> Workbook {
 
 #[test]
 fn a_merge_that_has_grown_is_not_torn_by_a_row_that_comes_back_into_it() {
-    for (edit, is_redo) in [
+    let to_the_end = r#"{"action":"moveCells","source":"Data!4:4","startCell":"Data!A9","destinationMode":"insert"}"#;
+    for (edit, is_redo, their_rows, merge) in [
         (
             r#"{"action":"moveCells","source":"Data!8:8","startCell":"Data!A4","destinationMode":"insert"}"#,
             true,
+            &[][..],
+            "B2:B5",
         ),
-        (
-            r#"{"action":"moveCells","source":"Data!4:4","startCell":"Data!A9","destinationMode":"insert"}"#,
-            false,
-        ),
+        (to_the_end, false, &[], "B2:B5"),
+        // Two cells are left, and apart they aren't a merge.
+        (to_the_end, false, &[3, 1], "B2:B3"),
     ] {
         let mut workbook = with_merge("B2:B3");
         make(&mut workbook, edit);
@@ -45,7 +47,10 @@ fn a_merge_that_has_grown_is_not_torn_by_a_row_that_comes_back_into_it() {
             workbook.undo(&UndoOptions::default());
         }
         push_down_as_other(&mut workbook, 2, 1);
-        assert!(merges(&workbook).contains("B2:B5"));
+        for &row in their_rows {
+            remove_row_as_other(&mut workbook, row);
+        }
+        assert!(merges(&workbook).contains(merge), "{}", merges(&workbook));
 
         let result = if is_redo {
             workbook.redo(&UndoOptions::default())
@@ -54,8 +59,10 @@ fn a_merge_that_has_grown_is_not_torn_by_a_row_that_comes_back_into_it() {
         };
 
         assert_eq!(result.status, EditStatus::Refused, "{edit}: {result:?}");
-        assert_eq!(places_named(&result), [("Data!B2:B5".to_owned(), 1)]);
-        assert!(merges(&workbook).contains("B2:B5"), "{edit}");
+        // A redo names its own row, which it would have moved.
+        let named = if is_redo { "8:8" } else { merge };
+        assert_eq!(places_named(&result), [(format!("Data!{named}"), 1)]);
+        assert!(merges(&workbook).contains(merge), "{edit}");
     }
 }
 

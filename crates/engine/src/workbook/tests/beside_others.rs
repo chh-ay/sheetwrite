@@ -94,15 +94,17 @@ fn formula(workbook: &Workbook, row: usize, column: usize) -> String {
 /// Without my row, a merge over two rows would have one cell, and there is no such merge.
 #[test]
 fn a_merge_over_my_row_holds_the_undo_unless_it_can_get_shorter() {
-    for (area, after_undo, told) in [
-        ("A1:A2", "A1:A2", &[ProblemCode::ChangedByOther][..]),
-        ("A1:A3", "A1:A2", &[]),
+    let insert = r#"{"action":"insertCells","target":"Data!2:2"}"#;
+    // What the merge hides of mine goes with my row.
+    let and_write = r#"{"action":"insertCells","target":"Data!2:2"},
+        {"action":"writeCells","target":"Data!A2","values":[[5]]}"#;
+    for (mine, area, after_undo, told) in [
+        (insert, "A1:A2", "A1:A2", &[ProblemCode::ChangedByOther][..]),
+        (insert, "A1:A3", "A1:A2", &[]),
+        (and_write, "A1:A3", "A1:A2", &[]),
     ] {
         let mut workbook = empty();
-        make(
-            &mut workbook,
-            r#"{"action":"insertCells","target":"Data!2:2"}"#,
-        );
+        make(&mut workbook, mine);
         put_as_other(
             &mut workbook,
             "merge",
@@ -712,14 +714,19 @@ fn a_formula_behind_two_moves_of_one_step_reads_my_row_again() {
 /// another place. Neither of my undos may touch it there.
 #[test]
 fn a_value_typed_over_a_broken_formula_stays_where_somebody_has_moved_it() {
-    for (is_cut, place) in [(true, (4, 1)), (false, (3, 1))] {
+    // With a second cell, a part of my step can still be undone.
+    for (is_cut, place, values) in [
+        (true, (4, 1), "[[77]]"),
+        (false, (3, 1), "[[77]]"),
+        (true, (4, 1), "[[77,5]]"),
+    ] {
         let mut workbook = empty();
         write(&mut workbook, "Data!D2", r#"[[{"formula":"=B2*10"}]]"#);
         make(
             &mut workbook,
             r#"{"action":"deleteCells","target":"Data!B:C"}"#,
         );
-        write(&mut workbook, "Data!B2", "[[77]]");
+        write(&mut workbook, "Data!B2", values);
         if is_cut {
             cut_as_other(&mut workbook, Area::new(at(1, 1), at(1, 1)), at(4, 1));
         } else {

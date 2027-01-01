@@ -283,6 +283,16 @@ pub fn steps_lost(reason: ChangeRefusal) -> Problem {
     Problem::new(change_problem(reason).code, message).as_warning()
 }
 
+/// Each step to redo builds on the one before it.
+#[must_use]
+pub fn later_redos_gone() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "The later steps to redo are gone, too, because they build on this one.".to_owned(),
+    )
+    .as_warning()
+}
+
 /// Why the workbook can't make changes that a plan gave.
 #[must_use]
 pub fn change_problem(refusal: ChangeRefusal) -> Problem {

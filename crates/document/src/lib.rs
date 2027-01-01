@@ -256,7 +256,7 @@ pub use edits::edit::FillLists;
 pub use edits::edit::FillRule;
 pub use edits::edit::InsertShift;
 pub use edits::problems::change_problem;
-pub use edits::problems::{nothing_left_to_undo, steps_lost};
+pub use edits::problems::{later_redos_gone, nothing_left_to_undo, steps_lost};
 pub use edits::result::EditResult;
 pub use edits::result::EditStatus;
 pub use edits::result::NewPlace;

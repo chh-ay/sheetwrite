@@ -4,12 +4,11 @@ use sheetwrite_base::LineShift;
 
 use super::already_closed::AlreadyClosed;
 use super::marks::MarkedAreas;
-use super::places_of;
+use super::{cells_of_object, places_of};
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::on_sheet;
 use crate::ids::SheetId;
 use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object_type::ObjectType;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -53,9 +52,15 @@ impl WhenMade {
     }
 
     /// Whether the object isn't any more as the undo left it, so that a redo can't know what it
-    /// is to be. A table always comes back, or else its columns get new ids.
+    /// is to be.
     pub(crate) fn has_changed(&self, key: &ObjectKey, now: &ObjectChanges) -> bool {
-        key.object_type != ObjectType::Table && self.objects.get(key) != now.get(key)
+        self.objects.get(key) != now.get(key)
+    }
+
+    /// Where the object is if others haven't changed it since.
+    pub(crate) fn cells_of(&self, key: &ObjectKey) -> Vec<SheetArea> {
+        let object = self.objects.get(key).and_then(Option::as_ref);
+        object.map_or_else(Vec::new, |own| cells_of_object(key, own))
     }
 
     pub(crate) fn taken(&self) -> &[ObjectKey] {

@@ -3,10 +3,10 @@
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, nothing_left_to_undo, steps_lost, AllowedChange,
-    CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions, EditResult,
-    EditStatus, OthersChange, Permissions, Problem, SheetArea, StepAfter, Undo, UndoList,
-    UndoOptions, UndoStep,
+    apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, steps_lost,
+    AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions,
+    EditResult, EditStatus, OthersChange, Permissions, Problem, SheetArea, StepAfter, Undo,
+    UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -153,6 +153,14 @@ impl Workbook {
         let stays = match after {
             StepAfter::Kept => {
                 self.steps.put(direction, step);
+                return result;
+            }
+            StepAfter::Dropped
+                if direction == Direction::Redo && result.status == EditStatus::Refused =>
+            {
+                if self.steps.forget_redos() {
+                    result.problems.push(later_redos_gone());
+                }
                 return result;
             }
             StepAfter::Dropped => step.what_stays(),

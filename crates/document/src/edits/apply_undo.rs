@@ -20,6 +20,7 @@ use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::{ObjectScope, SheetId};
 use crate::merge::MergeArea;
 use crate::object::change::ObjectKey;
+use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::record;
@@ -235,41 +236,57 @@ fn under_merges(part: &EditPart, workbook: &impl UndoableWorkbook) -> Vec<SheetA
     }
 }
 
-/// A redo only writes an object again that is still as the undo left it.
-fn without_changed_objects(own: &mut UndoPart, workbook: &impl UndoableWorkbook) {
-    let UndoPart { part, when_made } = own;
-    let now = {
-        let followed: Vec<_> = part.followed_objects().map(|(key, _)| key).collect();
-        if followed.is_empty() {
-            return;
-        }
-        workbook.objects_now(&followed)
-    };
-    part.leave_out_followed(|key| when_made.has_changed(key, &now));
+/// Where the objects are that a redo's move changes, and that aren't any more as the undo left
+/// them.
+fn changed_objects(own: &UndoPart, workbook: &impl UndoableWorkbook) -> Vec<SheetArea> {
+    let followed: Vec<_> = own.part.followed_objects().map(|(key, _)| key).collect();
+    let now = workbook.objects_now(&followed);
+    let changed = followed
+        .into_iter()
+        .filter(|key| own.when_made.has_changed(key, &now));
+    changed
+        .flat_map(|key| {
+            own.when_made
+                .cells_of(key)
+                .into_iter()
+                .chain(workbook.cells_of_object(key))
+        })
+        .collect()
 }
 
 /// An undo only gives an object back what the edit had taken from it. If it would take cells
 /// away, others have moved the object, and it stays where they have it.
 fn without_objects_moved_by_others(
-    part: &mut EditPart,
+    own: &mut UndoPart,
     workbook: &impl UndoableWorkbook,
     left_out: &mut Vec<SheetArea>,
 ) {
+    let UndoPart { part, when_made } = own;
     let Some(moved) = part.moved() else {
         return;
     };
     let mut stay = Vec::new();
-    for (key, _) in part.followed_objects() {
+    for (key, object) in part.followed_objects() {
         let cells = workbook.cells_of_object(key);
-        // Where two rules had become one, each gets its own cells back.
-        let alike = part
-            .followed_objects()
-            .filter(|(own, _)| own.is_in(&key.scope, key.object_type));
-        let coming = alike
-            .filter_map(|(own, object)| Some(cells_of_object(own, object?)))
-            .flatten();
+        // It still is where the edit had left it.
+        if when_made.cells_of(key) == cells {
+            continue;
+        }
         let now = places_after(&[moved], cells);
-        let lost = coming.fold(now.clone(), |rest, own| cells_outside(rest, &own));
+        let without = |cells: Vec<SheetArea>, key: &ObjectKey, object: Option<&DocumentObject>| {
+            let coming = object.map_or_else(Vec::new, |own| cells_of_object(key, own));
+            coming
+                .iter()
+                .fold(cells, |rest, own| cells_outside(rest, own))
+        };
+        let mut lost = without(now.clone(), key, object);
+        // Where two rules had become one, each gets its own cells back.
+        if !lost.is_empty() && is_joined_when_equal(key) {
+            let alike = part
+                .followed_objects()
+                .filter(|(own, _)| own.is_in(&key.scope, key.object_type));
+            lost = alike.fold(lost, |rest, (own, object)| without(rest, own, object));
+        }
         if !lost.is_empty() {
             stay.push(key.clone());
             left_out.extend(now);
@@ -355,12 +372,19 @@ fn make_parts(
         held_by: left.held_by,
         ..MadeParts::default()
     };
+    if left.is_redo {
+        let changed = left.objects.iter();
+        all.held_by
+            .extend(changed.flat_map(|key| workbook.cells_of_object(key)));
+    }
     let mut moves: Vec<MoveChange> = Vec::new();
     for mut own in left.parts {
+        let mut stay = Vec::new();
         if left.has_met_others && left.is_redo {
-            without_changed_objects(&mut own, workbook);
+            let changed = changed_objects(&own, workbook);
+            all.held_by.extend(places_before(&moves, changed));
         } else if left.has_met_others {
-            without_objects_moved_by_others(&mut own.part, workbook, &mut all.covered);
+            without_objects_moved_by_others(&mut own, workbook, &mut stay);
         }
         // Only what others have made or changed is looked up through them.
         let moved = own.part.moved().filter(|_| left.has_met_others).cloned();
@@ -377,6 +401,7 @@ fn make_parts(
         }
         let part = without_covered(own.part, before, after, &mut all.covered)
             .map_err(ChangeRefusal::from)?;
+        all.covered.extend(stay);
         let moves_before = moves.len();
         moves.extend(moved);
         if part.is_empty() {
@@ -405,10 +430,8 @@ fn make_parts(
 
     // Each of two objects can fit by itself where both together don't.
     let both = theirs_before.into_iter().zip(on_cells(&*workbook, theirs));
-    let of_theirs = theirs.iter().zip(both);
-    // Two equal rules become one, with the cells of both.
-    let gone = of_theirs.filter(|(key, (_, now))| now.is_empty() && !is_joined_when_equal(key));
-    all.held_by.extend(gone.flat_map(|(_, (before, _))| before));
+    let gone = both.filter(|(_, now)| now.is_empty());
+    all.held_by.extend(gone.flat_map(|(before, _)| before));
 
     merges.add_lost(&moves, workbook, &mut all);
     Ok(all)
