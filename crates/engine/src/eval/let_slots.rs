@@ -63,54 +63,92 @@ fn let_resolvable(arguments: &[Ast], names: NameScope<'_>, as_value: bool) -> bo
             .iter()
             .all(|argument| !ast_contains_runtime_ref(argument, names))
         && lets_have_scalar_bindings(arguments, names)
-        && let_reads_values(arguments, as_value, &[], names)
+        && match let_reads(arguments, &[], names) {
+            Reads::Cells => false,
+            Reads::ValuesIfTaken => as_value,
+            Reads::Values => true,
+        }
 }
 
-/// Whether each use of a name that may be a cell, such as `x` in `LET(x,IF(A1>0,B1,C1),x*2)`, reads
-/// its value. `ROW(x)` and `COUNTA(x)` read the cell. `enclosing` has such names of the LETs around.
-fn let_reads_values(
-    arguments: &[Ast],
-    as_value: bool,
-    enclosing: &[&str],
-    names: NameScope<'_>,
-) -> bool {
+/// What an expression does with the names in it that may be cells, such as `x` in
+/// `LET(x,IF(A1>0,B1,C1),x*2)`. Each case allows more than the one before.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Reads {
+    /// A use tells the cell from its value, as `ROW(x)` and `COUNTA(x)` do.
+    Cells,
+    /// It hands a name on, as `IF(A1>0,x,1)` does, so what takes the result decides.
+    ValuesIfTaken,
+    Values,
+}
+
+impl Reads {
+    /// For an expression that stands where only its value counts.
+    const fn taken(self) -> Self {
+        match self {
+            Self::Cells => Self::Cells,
+            Self::ValuesIfTaken | Self::Values => Self::Values,
+        }
+    }
+
+    /// For an expression that stands where a cell differs from its value.
+    const fn told_apart(self) -> Self {
+        match self {
+            Self::Cells | Self::ValuesIfTaken => Self::Cells,
+            Self::Values => Self::Values,
+        }
+    }
+}
+
+/// `enclosing` has the names of the LETs around that may be cells.
+fn let_reads(arguments: &[Ast], enclosing: &[&str], names: NameScope<'_>) -> Reads {
     let mut cells = enclosing.to_vec();
     let (pairs, result) = arguments.as_chunks::<2>();
     for [name, expression] in pairs {
-        if !reads_values(expression, true, &cells, names) {
-            return false;
+        let bound = reads(expression, &cells, names);
+        if bound == Reads::Cells {
+            return Reads::Cells;
         }
 
-        let may_be_cell =
-            can_be_reference(expression, names) || !reads_values(expression, false, &cells, names);
+        let may_be_cell = bound == Reads::ValuesIfTaken || can_be_reference(expression, names);
         if let (true, Ast::Name(text)) = (may_be_cell, name) {
             cells.push(text);
         }
     }
     result
         .iter()
-        .all(|expression| reads_values(expression, as_value, &cells, names))
+        .map(|expression| reads(expression, &cells, names))
+        .min()
+        .unwrap_or(Reads::Values)
 }
 
-/// `as_value` when only the value of `ast` counts where it stands.
+/// Visits each node once: asking twice would double the time with every LET inside a LET.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node takes the values of its children"
 )]
-fn reads_values(ast: &Ast, as_value: bool, cells: &[&str], names: NameScope<'_>) -> bool {
+fn reads(ast: &Ast, cells: &[&str], names: NameScope<'_>) -> Reads {
     match ast {
-        Ast::Name(used) => as_value || !cells.iter().any(|cell| cell.eq_ignore_ascii_case(used)),
-        Ast::Func(Func::Let, arguments, _) => let_reads_values(arguments, as_value, cells, names),
-        Ast::Func(func, arguments, _) => arguments.iter().enumerate().all(|(index, argument)| {
-            let takes_value = match func {
-                Func::If => index == 0 || as_value,
-                Func::Ifs | Func::Switch | Func::Choose => as_value,
-                Func::IfError | Func::IfNa => true,
-                other => value_args(*other).takes(index),
-            };
-            reads_values(argument, takes_value, cells, names)
-        }),
-        _ => !ast.any_child(&mut |child| !reads_values(child, true, cells, names)),
+        Ast::Name(used) if cells.iter().any(|cell| cell.eq_ignore_ascii_case(used)) => {
+            Reads::ValuesIfTaken
+        }
+        Ast::Func(Func::Let, arguments, _) => let_reads(arguments, cells, names),
+        Ast::Func(func, arguments, _) => arguments
+            .iter()
+            .enumerate()
+            .map(|(index, argument)| {
+                let found = reads(argument, cells, names);
+                match func {
+                    Func::If if index > 0 => found,
+                    Func::Ifs | Func::Switch | Func::Choose => found,
+                    Func::If | Func::IfError | Func::IfNa => found.taken(),
+                    other if value_args(*other).takes(index) => found.taken(),
+                    _ => found.told_apart(),
+                }
+            })
+            .min()
+            .unwrap_or(Reads::Values),
+        _ if ast.any_child(&mut |child| reads(child, cells, names) == Reads::Cells) => Reads::Cells,
+        _ => Reads::Values,
     }
 }
 
@@ -823,6 +861,25 @@ mod tests {
             "=LET(x,1,OFFSET(A1,1,1)+x)",
         ] {
             assert!(!let_resolvable(&let_args(source), names, true), "{source}");
+        }
+    }
+
+    #[test]
+    fn lets_inside_one_another_are_entered_at_once() {
+        // A formula has at most 64 levels of functions.
+        for (levels, open, close) in [(40, "", ""), (30, "SUM(", ")"), (30, "IF(TRUE,", ",B2)")] {
+            let mut formula = "IF(A1>0,B1,C1)".to_owned();
+            for level in 0..levels {
+                formula = format!("LET(n{level}x,{open}{formula}{close},n{level}x*1)");
+            }
+
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(4, 4);
+            store.set_number(sheet, 0, 0, 1.0, 0);
+            store.set_number(sheet, 0, 1, 7.0, 0);
+            store.set_formula(sheet, 3, 3, &format!("={formula}"), 0);
+            store.commit_sources();
+            assert_eq!(store.get_cell(sheet, 3, 3).num(), 7.0, "{open}…{close}");
         }
     }
 
