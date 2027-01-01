@@ -49,7 +49,7 @@ import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey } from "./name-key.js";
 import { movedBlock, movedCellBounds } from "./operation-facts.js";
 import { writtenCells } from "./others-cells.js";
-import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
+import { clonePivot, planPivotEdit, pivotRestores, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
 import type { EditRefusal } from "./refused-edit.js";
 import { removedSheetRestores } from "./removed-sheet.js";
@@ -562,7 +562,12 @@ export class DocumentController {
       return store.applyTransaction(transaction, reading);
     }
     // A store of the host's own calls nothing back, so it is read before the transaction.
-    for (const [index, patch] of transaction.patches.entries()) inverses.before([patch], index);
+    const { sheets } = store.getWorkbook();
+    for (const [index, patch] of transaction.patches.entries()) {
+      inverses.before([patch], index);
+      const plan = planPivotEdit(patch, sheets);
+      if (plan) inverses.after(patch, pivotRestores(pivotRewrites(sheets, plan)));
+    }
     return store.applyTransaction(transaction, options);
   }
 
@@ -594,7 +599,7 @@ export class DocumentController {
     }
     return operations.map((patch) => {
       const cells = new HistoryCells(store);
-      return cells.inverse([...this.inverse_patch(patch, cells), ...this.pivot_restores(patch)]);
+      return cells.inverse(this.inverse_patch(patch, cells));
     });
   }
 
@@ -1192,18 +1197,6 @@ export class DocumentController {
           : [];
       }
     }
-  }
-
-  /** They follow the structural inverse, so that anchors and sources are back in bounds. */
-  private pivot_restores(patch: DocumentOp): DocumentOp[] {
-    const sheets = this.options.store.getWorkbook().sheets;
-    const plan = planPivotEdit(patch, sheets);
-    if (!plan) return [];
-    return pivotRewrites(sheets, plan).map((rewrite) => ({
-      op: "setPivot",
-      sheet: rewrite.owner,
-      pivot: clonePivot(rewrite.before),
-    }));
   }
 
   private snapshot_columns(sheet_id: SheetId, at: number, count: number): Column[] {

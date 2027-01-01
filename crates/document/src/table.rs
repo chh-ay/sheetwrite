@@ -137,13 +137,13 @@ impl Table {
         })
     }
 
-    /// Whether it has a column for each one of its area, at least one row between
-    /// header and totals, and a header under the buttons of its filter.
+    /// Whether it has a column for each one of its area, its header or a row for data,
+    /// and a header under the buttons of its filter.
     pub(crate) fn fits_its_area(&self) -> bool {
         let column_count = self.area.lines(Axis::Column).count();
 
         usize_from_u32(column_count) == self.columns.as_slice().len()
-            && self.cells().data_rows().is_some()
+            && self.cells().are_a_table()
             && (self.filter.is_none() || !self.hides_header)
     }
 

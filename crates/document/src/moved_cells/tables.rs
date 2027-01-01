@@ -51,6 +51,14 @@ impl TableCells {
         Lines::between(Axis::Row, first, end.checked_sub(1)?)
     }
 
+    /// Whether enough is left of it to be a table: its header, or a row for data. Only
+    /// somebody else's edit takes the last row from under a header.
+    pub(crate) fn are_a_table(self) -> bool {
+        let fixed_rows = u32::from(self.has_header) + u32::from(self.has_totals);
+
+        self.data_rows().is_some() || (self.has_header && self.rows().count() == fixed_rows)
+    }
+
     const fn with_lines(self, lines: Lines) -> Self {
         Self {
             area: self.area.with_lines(lines),
@@ -153,7 +161,7 @@ impl MovedCells<'_> {
 
         match (shift, shift.axis()) {
             (LineShift::Insert(_), Axis::Row) => Ok(Some(on_own_sheet(cells))),
-            (LineShift::Remove(removed), Axis::Row) => without_rows(removed, table, cells),
+            (LineShift::Remove(removed), Axis::Row) => self.without_rows(removed, table, cells),
             (LineShift::Move(moved), Axis::Row) => {
                 if stays_among_data(moved, table) {
                     return Ok(None);
@@ -185,6 +193,32 @@ impl MovedCells<'_> {
     }
 }
 
+impl MovedCells<'_> {
+    fn without_rows(&self, removed: Lines, before: TableCells, after: TableCells) -> AfterEdit {
+        let rows = before.rows();
+        if !removed.meets(rows) {
+            return Ok(Some(on_own_sheet(after)));
+        }
+
+        if before.has_header && removed.first() <= rows.first() {
+            return Err(MoveRefusal::RemovesTableHeader);
+        }
+
+        // An undo takes a row away that came to a table without rows.
+        let may_lose_all = before.has_header && self.made_by == MadeBy::Undo;
+        let loses_all = before.data_rows().is_some_and(|data| removed.covers(data));
+        if loses_all && !may_lose_all {
+            return Err(MoveRefusal::RemovesTableRows);
+        }
+
+        let loses_totals = before.has_totals && rows.last() <= removed.last();
+        Ok(Some(on_own_sheet(TableCells {
+            has_totals: before.has_totals && !loses_totals,
+            ..after
+        })))
+    }
+}
+
 /// Whether new lines there would have some of `around` on both sides.
 const fn starts_inside(new: Lines, around: Lines) -> bool {
     let first = new.first();
@@ -203,29 +237,9 @@ fn is_inside(shift: LineShift, area: Area) -> bool {
     }
 }
 
-fn without_rows(removed: Lines, before: TableCells, after: TableCells) -> AfterEdit {
-    let rows = before.rows();
-    if !removed.meets(rows) {
-        return Ok(Some(on_own_sheet(after)));
-    }
-
-    if before.has_header && removed.first() <= rows.first() {
-        return Err(MoveRefusal::RemovesTableHeader);
-    }
-
-    if before.data_rows().is_none_or(|data| removed.covers(data)) {
-        return Err(MoveRefusal::RemovesTableRows);
-    }
-
-    let loses_totals = before.has_totals && rows.last() <= removed.last();
-    Ok(Some(on_own_sheet(TableCells {
-        has_totals: before.has_totals && !loses_totals,
-        ..after
-    })))
-}
-
 /// What is left of a table that rows are taken from, or that they are moved out of.
-/// Without a row for data, there is no table.
+/// Two people can each delete one of its last two rows, so its header alone is enough:
+/// a new row would move everything below it on one screen and not on the other.
 fn after_torn_rows(shift: LineShift, table: TableCells) -> TableAfter {
     let rows = table.rows();
     let rows_left = match shift {
@@ -244,7 +258,7 @@ fn after_torn_rows(shift: LineShift, table: TableCells) -> TableAfter {
         has_totals: table.has_totals && shift.carry_line(rows.last()) == Some(left.last()),
     };
 
-    if cells.data_rows().is_some() {
+    if cells.are_a_table() {
         on_own_sheet(cells)
     } else {
         TableAfter::Gone

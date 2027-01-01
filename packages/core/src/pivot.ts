@@ -1002,21 +1002,31 @@ function axis_plan(
   anchor_fallback: number,
   span?: PivotAxisEdit["span"],
 ): PivotEditPlan {
-  const removed_tables = new Set<string>();
   const table_columns = new Map<string, { start: number; end: number }>();
-  for (const table of sheet.tables ?? []) {
-    const start = axis === "row" ? table.range.start.row : table.range.start.col;
-    const end = axis === "row" ? table.range.end.row : table.range.end.col;
-    if (!(span ? span(start, end) : remapSpan(start, end, remap))) removed_tables.add(table.id);
-    if (axis === "col") {
-      table_columns.set(table.id, { start: Math.min(start, end), end: Math.max(start, end) });
+  if (axis === "col") {
+    for (const { id, range } of sheet.tables ?? []) {
+      table_columns.set(id, { start: range.start.col, end: range.end.col });
     }
   }
   return {
     axisEdit: { sheet: sheet.id, axis, remap, anchorFallback: anchor_fallback, span },
-    removedTables: removed_tables,
+    removedTables: NO_TABLES,
     tableColumns: table_columns,
   };
+}
+
+export function tableIds(sheets: readonly Sheet[]): ReadonlySet<string> {
+  return new Set(sheets.flatMap((sheet) => sheet.tables?.map((table) => table.id) ?? []));
+}
+
+/** The engine alone decides which tables an edit of rows or columns takes away. */
+export function withRemovedTables(
+  plan: PivotEditPlan,
+  before: ReadonlySet<string>,
+  after: ReadonlySet<string>,
+): PivotEditPlan {
+  const removed = [...before].filter((id) => !after.has(id));
+  return removed.length > 0 ? { ...plan, removedTables: new Set(removed) } : plan;
 }
 
 /** A move has three monotone segments; inspect their ends, not every source row. */
@@ -1044,8 +1054,7 @@ export function pivotSpanAfterMove(
 /**
  * The pivot changes `operation` makes, computed from the workbook before it
  * runs. Null when no pivot exists or the operation cannot move a reference.
- * The store applies the result and the undo inverse restores from it, so both
- * use this one rule.
+ * {@link withRemovedTables} adds the tables that went with their cells.
  */
 export function planPivotEdit(
   operation: DocumentOp,
@@ -1268,6 +1277,11 @@ function invalidated(source: PivotSource): PivotSource {
   return { ...source, invalid: true };
 }
 
+/** A copy that shows that its source is gone. */
+export function withoutSource(pivot: PivotDefinition): PivotDefinition {
+  return { ...pivot, source: invalidated(pivot.source) };
+}
+
 /**
  * Whether `edit` keeps the `count` indices from `start` together: in order,
  * without a gap or a deletion. Saved output survives only such an edit.
@@ -1421,6 +1435,15 @@ export function pivotRewrites(sheets: readonly Sheet[], plan: PivotEditPlan): Pi
     }
   }
   return rewrites;
+}
+
+/** What undoes `rewrites`. */
+export function pivotRestores(rewrites: readonly PivotRewrite[]): DocumentOp[] {
+  return rewrites.map(({ owner, before }) => ({
+    op: "setPivot",
+    sheet: owner,
+    pivot: clonePivot(before),
+  }));
 }
 
 /** Store each rewrite's `after` definition in place of its pivot. */

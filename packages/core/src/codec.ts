@@ -145,7 +145,7 @@ export {
   type XlsxSheetParts,
   type XlsxWorkbookParts,
 } from "./xlsx-file.js";
-export { cellsOfSnapshot } from "./xlsx-snapshot-cells.js";
+export { cellsOfSnapshot, snapshotWithoutTables } from "./xlsx-snapshot-cells.js";
 export { XlsxStoreCells } from "./xlsx-store-cells.js";
 export { isDevelopmentBuild } from "./development-build.js";
 export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

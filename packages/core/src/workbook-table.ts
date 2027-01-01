@@ -298,9 +298,16 @@ export function remapWorkbookTableRuleColumns(
   };
 }
 
-/** Whether it has a row between header and totals, as every table in Excel does. */
+/**
+ * Whether it has a row between header and totals, as every table in Excel does. Without one it
+ * keeps its header: two people can each delete one of its last two rows.
+ */
 export function tableHasDataRow({ range, headerRow, totalsRow }: WorkbookTable): boolean {
   return range.end.row - range.start.row >= Number(headerRow) + Number(totalsRow);
+}
+
+function has_header_alone({ range, headerRow, totalsRow }: WorkbookTable): boolean {
+  return headerRow && range.end.row - range.start.row === Number(totalsRow);
 }
 
 function are_different(texts: readonly string[]): boolean {
@@ -324,7 +331,7 @@ export function tableFitsSnapshot(
     rangeInSheet(table.range, sheet) &&
     start.row <= end.row &&
     start.col <= end.col &&
-    tableHasDataRow(table) &&
+    (tableHasDataRow(table) || has_header_alone(table)) &&
     table.columns.length === end.col - start.col + 1 &&
     are_different(table.columns.map((column) => column.id)) &&
     are_different(table.columns.map((column) => formulaNameKey(column.name))) &&

@@ -290,13 +290,20 @@ impl AxisEdit {
 /// `reference` with its cells moved by `shift`; `None` when the edit removes
 /// them. The cells follow the table, whose own edit binds the reference again
 /// when its columns changed.
+///
+/// A table can lose its last row of data and stay. Its name stays in the formula then,
+/// and reads the data again as soon as there is a row.
 fn carried_table_ref(shift: LineShift, mut reference: StructuredRef) -> Option<StructuredRef> {
     match shift.axis() {
         Axis::Row if reference.rows.count == 0 => {}
         Axis::Row => {
             let RowSpan { first, count } = reference.rows;
-            let rows = shift.carry(Lines::new(Axis::Row, first, count)?)?;
-            reference.rows = RowSpan::through(rows.first(), rows.last());
+            let rows = shift.carry(Lines::new(Axis::Row, first, count)?);
+            reference.rows = match (rows, reference.section) {
+                (Some(rows), _) => RowSpan::through(rows.first(), rows.last()),
+                (None, TableRows::Unwritten | TableRows::Data) => RowSpan::NONE,
+                (None, _) => return None,
+            };
         }
         Axis::Column => {
             let start = u32::from(reference.col_start);

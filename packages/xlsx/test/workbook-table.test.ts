@@ -1,6 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import type { CellValue, WorkbookTableTotalsFunction } from "@sheetwrite/core";
+import type {
+  CellValue,
+  PivotDefinition,
+  WorkbookTable,
+  WorkbookTableTotalsFunction,
+} from "@sheetwrite/core";
 
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
 import {
@@ -16,7 +21,10 @@ import {
   cellsOf,
   cellTexts,
   collectWarnings,
+  columns,
   formula,
+  type GridCell,
+  partNames,
   partText,
   range,
   sheet,
@@ -84,6 +92,73 @@ async function reimported(table_xml: string, options?: Parameters<typeof native_
 }
 
 describe("native XLSX workbook tables", () => {
+  describe("a table whose rows are all deleted", () => {
+    const sales = (extra: Partial<WorkbookTable> = {}): WorkbookTable => ({
+      id: "sales",
+      name: "Sales",
+      range: range("s", 0, 0, 0, 1),
+      columns: [
+        { id: "region", name: "Region" },
+        { id: "amount", name: "Amount" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+      ...extra,
+    });
+    const pivot: PivotDefinition = {
+      id: "p",
+      name: "PivotTable1",
+      source: { table: "sales" },
+      anchor: { row: 0, col: 0 },
+      rows: [0],
+      columns: [],
+      values: [{ field: 1, aggregation: "SUM" }],
+    };
+    const save = async (rows: GridCell[][], table: WorkbookTable) => {
+      const { warnings, onWarning: on_warning } = collectWarnings();
+      const source = book([
+        sheet("s", "Data", rows, { tables: [table] }),
+        sheet("r", "Report", [], { rowCount: 20, columns: columns(4), pivots: [pivot] }),
+        sheet("f", "Formulas", [[formula("=SUM(Sales[Amount])")], [formula("=ROWS(Sales)")]]),
+      ]);
+      const bytes = await backend.toXlsxWorkbook(source, { onWarning: on_warning });
+      const told = warnings.map(({ message }) => message).filter((one) => one.includes("no row"));
+      return { bytes, told, formulas: partText(bytes, "xl/worksheets/sheet3.xml") };
+    };
+
+    it("is written with the empty row below it", async () => {
+      const { bytes, told, formulas } = await save([["Region", "Amount"]], sales());
+      expect(partText(bytes, TABLE_PART)).toContain('ref="A1:B2"');
+      expect(formulas).toContain("SUM(Sales[Amount])");
+      expect(told).toEqual([]);
+      const again = await backend.fromXlsxWorkbook(bytes);
+      expect(sheetAt(again).tables?.[0]?.range.end).toEqual({ row: 1, col: 1 });
+    });
+
+    it.each([
+      ["a value", [["Region", "Amount"], [null, "below"]], sales()],
+      [
+        "its totals row",
+        [
+          ["Region", "Amount"],
+          ["Total", 0],
+        ],
+        sales({ range: range("s", 0, 0, 1, 1), totalsRow: true }),
+      ],
+    ] as [string, GridCell[][], WorkbookTable][])(
+      "is left out and named when %s is below it, and nothing names it any more",
+      async (_name, rows, table) => {
+        const { bytes, told, formulas } = await save(rows, table);
+        expect(partNames(bytes).filter((name) => name.includes("/tables/"))).toEqual([]);
+        expect(formulas).not.toContain("Sales");
+        expect(told).toHaveLength(1);
+        expect(told[0]).toContain("Sales");
+        const again = await backend.fromXlsxWorkbook(withoutSidecar(bytes));
+        expect(valuesOf(again)).toHaveLength(rows.flat().filter((cell) => cell !== null).length);
+      },
+    );
+  });
+
   it("round-trips Sheetwrite stable identities through native table parts and sidecar metadata", async () => {
     const source = book([
       sheet("sheet-stable", "Data", [["Amount"], [1], [2], ["Total"]], {

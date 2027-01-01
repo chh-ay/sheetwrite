@@ -171,23 +171,71 @@ test.each([
   remote.store.dispose();
 });
 
-test("a workbook whose table was saved without a row for data opens without that table", () => {
-  const { store } = table_document(true);
-  const snapshot = store.exportSnapshot();
-  const [sheet] = snapshot.sheets;
-  const table = { ...sheet!.tables![0]!, range: area("a", TOP, 1, TOP, 2), totalsRow: false };
-  const saved = { ...snapshot, sheets: snapshot.sheets.with(0, { ...sheet!, tables: [table] }) };
+describe.each([
+  ["without a totals row", false],
+  ["with a totals row", true],
+])("a table %s whose rows somebody else deleted", (_name, totals) => {
+  const remove = (first: number, count: number): DocumentOp => ({
+    op: "removeRows",
+    sheet: "a",
+    at: first,
+    count,
+  });
+  const header_alone = area("a", TOP, 1, TOP + Number(totals), 2);
+  const read = (store: SheetwriteStore) =>
+    [0, 1].map((row) => store.getCell(at("b", row, 0)).resolved);
 
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  const opened = SheetwriteStore.fromSnapshot(saved);
-  expect(warn).toHaveBeenCalledTimes(1);
-  expect(warn.mock.calls[0]?.join(" ")).toContain("Sales");
-  expect(opened.getWorkbook().sheets[0]!.tables ?? []).toEqual([]);
-  expect(opened.getCell(at("a", TOP, 1)).resolved).toBe("Item");
+  test("keeps its header, its name and its formulas, also in the saved document", () => {
+    const { store, controller } = table_document(totals);
+    expect(controller.applyRemoteOperations([remove(TOP + 1, 3)]).status).toBe("applied");
 
-  warn.mockRestore();
-  opened.dispose();
-  store.dispose();
+    const [table] = store.getWorkbook().sheets[0]!.tables!;
+    expect(table).toMatchObject({ name: "Sales", range: header_alone, totalsRow: totals });
+    expect(store.getFormula(at("b", 0, 0))).toBe("=SUM(Sales[Qty])");
+    // The same error as for `Sales[#Totals]` without a totals row. The next row ends it.
+    expect(read(store)).toEqual(["#REF!", "#REF!"]);
+
+    const opened = SheetwriteStore.fromSnapshot(store.exportSnapshot());
+    expect(opened.getWorkbook().sheets[0]!.tables).toEqual([table!]);
+    expect(read(opened)).toEqual(read(store));
+    opened.dispose();
+    controller.destroy();
+    store.dispose();
+  });
+
+  test("gets its row back when a person undoes his own delete", () => {
+    const { store, controller, edit } = table_document(totals);
+    expect(edit(remove(TOP + 3, 1))).toBe("applied");
+    expect(controller.applyRemoteOperations([remove(TOP + 1, 2)]).status).toBe("applied");
+    expect(store.getWorkbook().sheets[0]!.tables![0]!.range).toEqual(header_alone);
+
+    controller.undo();
+    expect(store.getWorkbook().sheets[0]!.tables![0]!.range).toEqual(
+      area("a", TOP, 1, TOP + 1 + Number(totals), 2),
+    );
+    expect(store.getCell(at("a", TOP + 1, 1)).resolved).toBe("pad");
+    expect(read(store)).toEqual([5, 1]);
+    controller.destroy();
+    store.dispose();
+  });
+
+  test("can be renamed and removed, but a person can't make one like it", () => {
+    const { store, controller, edit } = table_document(totals);
+    expect(edit(remove(TOP + 1, 3))).toBe("rejected");
+    const shrink = { op: "updateTable", sheet: "a", tableId: "sales" } as const;
+    expect(edit({ ...shrink, patch: { range: header_alone } })).toBe("rejected");
+
+    expect(controller.applyRemoteOperations([remove(TOP + 1, 3)]).status).toBe("applied");
+    expect(edit({ ...shrink, patch: { name: "Orders" } })).toBe("applied");
+    expect(store.getFormula(at("b", 0, 0))).toBe("=SUM(Orders[Qty])");
+    const table = { ...store.getWorkbook().sheets[0]!.tables![0]!, id: "other", name: "Other" };
+    expect(edit({ op: "removeTable", sheet: "a", tableId: "sales" })).toBe("applied");
+    expect(edit({ op: "addTable", table })).toBe("rejected");
+    controller.undo();
+    expect(store.getWorkbook().sheets[0]!.tables![0]!.range).toEqual(header_alone);
+    controller.destroy();
+    store.dispose();
+  });
 });
 
 test("a development build reports a saved workbook that can't be opened again", () => {
