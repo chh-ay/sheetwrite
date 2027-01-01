@@ -37,7 +37,8 @@ impl ExcelModelTables {
         Self::default()
     }
 
-    /// Without the calculated columns. False if an id can't be one.
+    /// Without the calculated columns. `names_at_opening` are the names that the sheet's columns
+    /// had when the file was opened. False if an id can't be one.
     #[wasm_bindgen(js_name = add)]
     pub fn add(
         &mut self,
@@ -46,6 +47,7 @@ impl ExcelModelTables {
         excel_name: String,
         column_ids: Vec<String>,
         column_names: Vec<String>,
+        names_at_opening: Vec<String>,
     ) -> bool {
         let read_columns = column_ids
             .iter()
@@ -65,6 +67,7 @@ impl ExcelModelTables {
             name,
             excel_name,
             columns,
+            names_at_opening,
         });
         true
     }
@@ -218,7 +221,7 @@ impl ExcelModel {
 }
 
 fn place_of(layout: &TableLayout, column: &str) -> Result<usize, Error> {
-    let place = layout.columns().position(|(name, _)| name == column);
+    let place = layout.place_of(column);
     place.ok_or_else(|| Error::from(ModelFault::MissingFile).about(column.to_owned()))
 }
 

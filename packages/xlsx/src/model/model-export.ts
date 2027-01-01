@@ -112,8 +112,18 @@ type ModelTable = Pick<ExcelModelPlan["tables"][number], "name"> & {
   readonly worksheet: WorkbookTable | undefined;
 };
 
-function table_connection_name({ name, query }: ModelTable): string {
-  return query ? query.connection : `WorksheetConnection_${name}`;
+/** As Excel does, a table `Sales.2024` is called `Sales 2024` in the model, and so is a connection. */
+function name_in_model(name: string): string {
+  return name.replaceAll(/[\\/:*?"<>|.]/gu, " ").trim();
+}
+
+/** The table's name as a defined name can have it. */
+function range_name({ name, worksheet }: Pick<ModelTable, "name" | "worksheet">): string {
+  return worksheet?.name ?? name.replaceAll(/[^\p{L}\p{N}_.]/gu, "_");
+}
+
+function table_connection_name(table: ModelTable): string {
+  return table.query ? table.query.connection : `WorksheetConnection_${range_name(table)}`;
 }
 
 /**
@@ -142,11 +152,13 @@ function connections_xml(
     while (kept_ids.has(last_id));
     return last_id;
   };
-  for (const { name: table_name, query, worksheet } of tables) {
-    const name = escapeXml(table_name);
+  for (const table of tables) {
+    const { query, worksheet } = table;
+    const name = escapeXml(table.name);
     if (!query) {
+      const connection = escapeXml(table_connection_name(table));
       connections.push(
-        `<connection id="${new_id()}" name="WorksheetConnection_${name}" type="102" refreshedVersion="8" minRefreshableVersion="5">${extension(`<x15:connection id="${name}"><x15:rangePr sourceName="_xlcn.WorksheetConnection_${name}"/></x15:connection>`)}</connection>`,
+        `<connection id="${new_id()}" name="${connection}" type="102" refreshedVersion="8" minRefreshableVersion="5">${extension(`<x15:connection id="${name}"><x15:rangePr sourceName="_xlcn.${connection}"/></x15:connection>`)}</connection>`,
       );
       continue;
     }
@@ -275,18 +287,25 @@ function named_tables(
     on_sheets.flatMap((table) => (cells.modelTableIds.has(table.id) ? [[table.id, table]] : [])),
   );
   const excel_tables = new Map(
-    [...worksheet.values()].map((table) => [excel_names.get(table.id) ?? table.name, table]),
+    [...worksheet.values()].map((table) => [
+      excel_names.get(table.id) ?? name_in_model(table.name),
+      table,
+    ]),
   );
   const stored = snapshot.workbook.dataModel?.storedTables ?? [];
-  const tables = slopModelTables(excel_tables, stored);
+  const columns_of = Map.groupBy(kept?.columns ?? [], (column) => column.table);
+  const tables = slopModelTables(excel_tables, stored).map((table) => ({
+    ...table,
+    namesAtOpening: columns_of.get(table.id)?.map((column) => column.name) ?? [],
+  }));
   // The tables of deleted sheets. Excel's model keeps them, and its relationships and pivots too.
   const present = new Set(on_sheets.map((table) => table.id));
   for (const { worksheetTable: id, worksheetTableName: name, name: excelName } of kept?.tables ??
     []) {
     if (id === undefined || name === undefined || present.has(id)) continue;
-    const known = kept?.columns.filter((column) => column.table === id) ?? [];
+    const known = columns_of.get(id) ?? [];
     const columns = known.map((column) => ({ id: column.column, name: column.name }));
-    tables.push({ id, name, excelName, columns });
+    tables.push({ id, name, excelName, columns, namesAtOpening: [] });
   }
   return { tables, worksheet };
 }
@@ -583,14 +602,17 @@ export function withDataModel(
   const new_queries = new Map<string, ExcelModelQuery>();
   const tables = plan.tables.map(({ id = "", name, query: before }): ModelTable => {
     const saved = queries.get(id);
-    let query = before;
+    let query = before && {
+      ...before,
+      connection: retained?.queryNames.get(before.dataSource.toLowerCase()) || before.connection,
+    };
     if (saved?.inModel && saved.member !== before?.name) {
       query = {
         name: saved.member,
         connection: queryConnectionName(saved.member),
         dataSource: derived_guid(`data source ${saved.member}`),
       };
-      new_queries.set(name, query);
+      new_queries.set(name, { ...query, connection: name_in_model(query.connection) });
     }
     return { name, query, worksheet: worksheet.get(id) };
   });
@@ -631,13 +653,13 @@ export function withDataModel(
   const other_names = (preserved?.definedNames ?? []).filter(
     (element) => !element.startsWith('<definedName name="_xlcn.'),
   );
-  const defined_names = tables.flatMap(({ name: table_name, query, worksheet: shown }) => {
-    if (query) return [];
-    const name = `_xlcn.WorksheetConnection_${escapeXml(table_name)}`;
+  const defined_names = tables.flatMap((table) => {
+    if (table.query) return [];
+    const name = escapeXml(`_xlcn.${table_connection_name(table)}`);
 
     // As Excel does for a deleted table: the name stays and names nothing.
-    const source = shown ? `${shown.name}[]` : table_name.replaceAll(/[^\p{L}\p{N}_.]/gu, "_");
-    return [`<definedName name="${name}" hidden="1">${escapeXml(source)}</definedName>`];
+    const source = escapeXml(range_name(table)) + (table.worksheet ? "[]" : "");
+    return [`<definedName name="${name}" hidden="1">${source}</definedName>`];
   });
   const workbook_xml = preserved?.workbookXml;
   const own_count = preserved?.workbookRelationships?.length ?? 0;

@@ -78,19 +78,25 @@ impl<B: AsRef<[u8]>> Backup<B> {
         self.files.iter().map(|file| file.path.as_str())
     }
 
-    pub(in crate::data_model) fn unpack(&self, index: usize, limits: &Limits) -> Result<Vec<u8>> {
+    /// `others` are the bytes of other files that the caller holds.
+    pub(in crate::data_model) fn unpack(
+        &self,
+        index: usize,
+        limits: &Limits,
+        others: u64,
+    ) -> Result<Vec<u8>> {
         let file = self.files.get(index).ok_or(ModelFault::MissingFile)?;
-        unpack_blocks(slice(self.part.as_ref(), &file.place)?, limits)
+        unpack_blocks(slice(self.part.as_ref(), &file.place)?, limits, others)
             .map_err(|error| error.at(&file.path, None))
     }
 }
 
-fn unpack_blocks(stored: &[u8], limits: &Limits) -> Result<Vec<u8>> {
+fn unpack_blocks(stored: &[u8], limits: &Limits, others: u64) -> Result<Vec<u8>> {
     let mut size = 0;
     for block in Blocks(Fields(stored)) {
         size += block?.size;
     }
-    limits.check(u64_from_usize(size), 0)?;
+    limits.check(u64_from_usize(size), others)?;
 
     let mut content = Vec::new();
     content.try_reserve_exact(size)?;

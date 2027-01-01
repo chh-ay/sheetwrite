@@ -20,12 +20,11 @@ use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 use self::backup::read::Backup;
 use self::column_files::dictionary::read_dictionary;
 use self::column_files::segments::read_ids;
-use self::definitions::{read_definitions, DefinitionFiles, ReadDefinitions};
+use self::definitions::{column_names, read_definitions, DefinitionFiles, ReadDefinitions};
 use self::table_store::read::{read_table_store, ColumnLayout, ValuesPlace};
-use self::table_store::UNITS_OF_CURRENCY;
 use crate::error::{Error, ModelFault, Result};
 use crate::limits::Limits;
-use sheetwrite_base::number_conversion::u64_from_usize;
+use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u32};
 
 /// Reads a data model part, one table and one column at a time. `B` holds the part's bytes.
 #[derive(Debug)]
@@ -33,17 +32,16 @@ pub struct ModelReader<B> {
     backup: Backup<B>,
     /// The place of each file in the archive, by its name without folders.
     files: FxHashMap<String, usize>,
-    /// The newest description of each table, by the table's id. Excel counts its version up with
-    /// each change of the table.
-    table_stores: FxHashMap<String, TableStore>,
+    /// How each table is stored, by the table's id.
+    table_stores: NewestFiles,
+    /// What defines each table, by the table's id.
+    tables: NewestFiles,
     budget: Budget,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct TableStore {
-    version: u32,
-    file: usize,
-}
+/// Excel counts the version of a file up with each change of its table. Here is the newest version
+/// of each, with its place in the archive.
+type NewestFiles = FxHashMap<String, (u32, usize)>;
 
 /// How the columns of one table are stored. Calculated columns aren't among them: the model
 /// computes their rows.
@@ -80,6 +78,22 @@ impl TableLayout {
         let columns = self.columns.iter();
         columns.map(|column| (column.name.as_str(), column.column_type))
     }
+
+    /// By the ids of the columns.
+    fn set_names(&mut self, mut names: FxHashMap<String, String>) {
+        for column in &mut self.columns {
+            if let Some(name) = names.remove(&column.id) {
+                column.name = name;
+            }
+        }
+    }
+
+    /// An older version saved Excel's id of a column instead of its name.
+    #[must_use]
+    pub fn place_of(&self, column: &str) -> Option<usize> {
+        let place = self.columns.iter().position(|one| one.name == column);
+        place.or_else(|| self.columns.iter().position(|one| one.id == column))
+    }
 }
 
 impl<B: AsRef<[u8]>> ModelReader<B> {
@@ -87,25 +101,21 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
     pub fn open(part: B, limits: &Limits) -> Result<Self> {
         let backup = Backup::open(part)?;
         let mut files = FxHashMap::default();
-        let mut table_stores = FxHashMap::default();
+        let mut table_stores = NewestFiles::default();
+        let mut tables = NewestFiles::default();
         for (file, path) in backup.paths().enumerate() {
             let name = path.rsplit('\\').next().unwrap_or(path);
             files.insert(name.to_owned(), file);
 
-            let Some((table, version)) = split_table_store(name) else {
-                continue;
-            };
-            let found = TableStore { version, file };
-            let newest = table_stores.entry(table.to_owned()).or_insert(found);
-            if version > newest.version {
-                *newest = found;
-            }
+            note_newest(&mut table_stores, (name, file), file_names::TABLE_STORE);
+            note_newest(&mut tables, (name, file), file_names::TABLE);
         }
 
         Ok(Self {
             backup,
             files,
             table_stores,
+            tables,
             budget: Budget {
                 limits: *limits,
                 bytes_used: 0,
@@ -121,9 +131,14 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
 
     /// `table` is Excel's id of it.
     pub fn table(&self, table: &str) -> Result<TableLayout> {
-        let store = self.table_stores.get(table).ok_or_else(|| missing(table))?;
-        let xml = self.backup.unpack(store.file, &self.budget.limits)?;
-        read_table_store(&xml, table)
+        let (_, store) = self.table_stores.get(table).ok_or_else(|| missing(table))?;
+        let xml = self.backup.unpack(*store, &self.budget.limits, 0)?;
+        let mut layout = read_table_store(&xml, table)?;
+        if let Some((_, definition)) = self.tables.get(table) {
+            let defined = self.backup.unpack(*definition, &self.budget.limits, 0)?;
+            layout.set_names(column_names(&defined)?);
+        }
+        Ok(layout)
     }
 
     /// All rows read so far count towards the limit until this is called.
@@ -142,8 +157,13 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
     /// Reads the rows of the column at `index` of [`TableLayout::columns`].
     pub fn column(&mut self, table: &TableLayout, index: usize) -> Result<PackedColumn> {
         let layout = table.columns.get(index).ok_or(ModelFault::MissingFile)?;
-        self.packed_column(layout)
-            .map_err(|error| error.about(layout.name.clone()))
+        let about = |error: Error| error.about(layout.name.clone());
+        let column = self.packed_column(layout).map_err(about)?;
+        if column.ids().len() == usize_from_u32(table.row_count) {
+            Ok(column)
+        } else {
+            Err(about(ModelFault::Layout.into()))
+        }
     }
 
     fn packed_column(&mut self, layout: &ColumnLayout) -> Result<PackedColumn> {
@@ -152,29 +172,17 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
             &layout.segments,
             &mut self.budget,
         )?;
-        let mut values = match &layout.values {
+        let units = layout.column_type.units().unwrap_or(1);
+        let values = match &layout.values {
             ValuesPlace::Dictionary(file) => {
-                read_dictionary(&self.unpack(file)?, &mut self.budget)?
+                read_dictionary(&self.unpack(file)?, units, &mut self.budget)?
             }
             ValuesPlace::Scale { base, magnitude } => PackedValues::Scaled {
-                base: *base,
-                magnitude: *magnitude,
+                base: base.ok_or(ModelFault::Layout)?,
+                magnitude: magnitude.ok_or(ModelFault::Layout)? * f64::from(units),
             },
             ValuesPlace::Nowhere => PackedValues::Numbers(Box::default()),
         };
-        if layout.column_type == StoredColumnType::Currency {
-            values = match values {
-                PackedValues::Numbers(units) => {
-                    let numbers = units.iter().map(|number| number / UNITS_OF_CURRENCY);
-                    PackedValues::Numbers(numbers.collect())
-                }
-                PackedValues::Scaled { base, magnitude } => PackedValues::Scaled {
-                    base,
-                    magnitude: magnitude * UNITS_OF_CURRENCY,
-                },
-                texts @ PackedValues::Texts(_) => texts,
-            };
-        }
         PackedColumn::new(layout.column_type, ids, values)
             .ok_or_else(|| ModelFault::Dictionary.into())
     }
@@ -182,6 +190,8 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
     /// Reads what the model has besides the rows of its tables.
     pub fn definitions(&self) -> Result<ReadDefinitions> {
         let mut files = DefinitionFiles::default();
+        // The list of files can name one of them many times.
+        let mut bytes_used = 0;
         for (index, path) in self.backup.paths().enumerate() {
             let list = if path.ends_with(file_names::TABLE) {
                 &mut files.tables
@@ -194,7 +204,9 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
             } else {
                 continue;
             };
-            list.push(self.file(index)?);
+            let file = self.backup.unpack(index, &self.budget.limits, bytes_used)?;
+            bytes_used += u64_from_usize(file.len());
+            list.push(file);
         }
 
         read_definitions(&files)
@@ -202,7 +214,7 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
 
     fn unpack(&self, name: &str) -> Result<Vec<u8>> {
         let file = self.files.get(name).ok_or_else(|| missing(name))?;
-        self.backup.unpack(*file, &self.budget.limits)
+        self.backup.unpack(*file, &self.budget.limits, 0)
     }
 
     /// The path of each file, relative to a folder of the machine that wrote it, with `\\` between
@@ -213,14 +225,23 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
 
     /// The file at `index` of [`Self::paths`].
     pub fn file(&self, index: usize) -> Result<Vec<u8>> {
-        self.backup.unpack(index, &self.budget.limits)
+        self.backup.unpack(index, &self.budget.limits, 0)
+    }
+}
+
+/// Notes a file with its place, if its name has this `end` and no newer one is known.
+fn note_newest(known: &mut NewestFiles, (name, place): (&str, usize), end: &str) {
+    if let Some((table, version)) = split_version(name, end) {
+        let found = (version, place);
+        let newest = known.entry(table.to_owned()).or_insert(found);
+        *newest = found.max(*newest);
     }
 }
 
 /// The table and the version in `Sales.3.tbl.xml`. The files of hierarchies and relationships have
 /// a `$` in their names.
-fn split_table_store(name: &str) -> Option<(&str, u32)> {
-    let name_and_version = name.strip_suffix(file_names::TABLE_STORE)?;
+fn split_version<'n>(name: &'n str, end: &str) -> Option<(&'n str, u32)> {
+    let name_and_version = name.strip_suffix(end)?;
     let (table, digits) = name_and_version.rsplit_once('.')?;
     let version = digits.parse().ok()?;
     (!table.contains('$')).then_some((table, version))

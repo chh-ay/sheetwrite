@@ -20,6 +20,7 @@ pub(super) struct OldTable {
     pub(super) name: String,
     pub(super) source: TableSource,
     pub(super) layout: TableLayout,
+    pub(super) is_damaged: bool,
 }
 
 impl OldModel {
@@ -36,6 +37,7 @@ impl OldModel {
                 name: table.name.clone(),
                 source,
                 layout: reader.table(id)?,
+                is_damaged: false,
             })
         });
         let tables = read.collect::<Result<_, Error>>()?;
@@ -57,6 +59,18 @@ impl OldModel {
         queries.map(|query| query.name.as_str())
     }
 
+    /// Reads the rows of the tables that `is_needed` names, to find out which are damaged.
+    pub(super) fn check_rows(&mut self, is_needed: impl Fn(&OldTable) -> bool) {
+        let Self { reader, tables, .. } = self;
+        for table in tables.iter_mut().filter(|table| is_needed(table)) {
+            let mut columns = 0..table.layout.columns().count();
+            table.is_damaged = columns.any(|index| {
+                reader.forget_used_bytes();
+                reader.column(&table.layout, index).is_err()
+            });
+        }
+    }
+
     /// With its place.
     pub(super) fn table(&self, name: &str) -> Option<(usize, &OldTable)> {
         let mut tables = self.tables.iter().enumerate();
@@ -70,6 +84,10 @@ fn kind_name(what: &LeftOut) -> Cow<'static, str> {
         LeftOut::MeasureFormat => "formats of measures",
         LeftOut::HiddenColumn => "the mark of hidden columns, which will be visible",
         LeftOut::HiddenTable => "the mark of hidden tables, which will be visible",
+        LeftOut::HiddenMeasure => "the mark of hidden measures, which will be visible",
+        LeftOut::LevelName => {
+            "names of levels in hierarchies, which get the names of their columns"
+        }
         LeftOut::SortColumn => "the order of columns sorted by another column",
         LeftOut::DefaultSummary => "default summaries of columns",
         LeftOut::Description => "descriptions",

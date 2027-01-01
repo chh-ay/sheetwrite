@@ -81,7 +81,7 @@
     ],
     "entries": [
       "(settle_pivots|pivot_status|pivot_fields|pivot_output|pivot_row_depths|pivot_query|check_relationship)_family$",
-      "^cellstore_(setPivots|checkRelationship|pivotQuery)\\b"
+      "^cellstore_(setPivots|pivotQuery)\\b"
     ],
     "requires": ["lambda"],
     "copies": [

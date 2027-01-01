@@ -113,13 +113,36 @@ fn ids(table: &ModelTable, column: &str) -> (String, String) {
     (table.id.as_str().to_owned(), column.to_owned())
 }
 
+/// Whether a sheet has its rows.
+fn has_rows(table: &ModelTable, rows: &ModelRows) -> bool {
+    let mut columns = table.columns.iter();
+    columns.any(|column| {
+        let key = ids(table, column.id.as_str());
+        rows.columns.contains_key(&key)
+    })
+}
+
 fn plan(
-    workbook_tables: Vec<ModelTable>,
+    mut workbook_tables: Vec<ModelTable>,
     document: &Document,
     mut rows: ModelRows,
-    old: Option<OldModel>,
+    mut old: Option<OldModel>,
     written_queries: &[String],
 ) -> Result<PlannedModel, Refused> {
+    if let Some(file) = &mut old {
+        file.check_rows(|table| {
+            let mut models = workbook_tables.iter();
+            let model = models.find(|model| same_name(&model.excel_name, &table.name));
+            // Opening the file read the rows of a table that a query loads and no sheet has.
+            !model.is_some_and(|known| table.source.query().is_some() || has_rows(known, &rows))
+        });
+    }
+    for table in &mut workbook_tables {
+        // Later, names are compared as they are.
+        if let Some((_, known)) = old.as_ref().and_then(|file| file.table(&table.excel_name)) {
+            table.excel_name.clone_from(&known.name);
+        }
+    }
     let names: Vec<String> = workbook_tables
         .iter()
         .map(|table| table.excel_name.clone())
@@ -135,11 +158,6 @@ fn plan(
             models.push(model);
         }
     }
-    if tables.is_empty() {
-        return Err(refused(
-            "The data model has no table that Excel can load.".to_owned(),
-        ));
-    }
 
     let objects = ModelObject::all(document);
     let mut definitions = definitions_for_excel(&objects, &models)?;
@@ -147,6 +165,13 @@ fn plan(
     if let Some(file) = &old {
         for (place, table) in file.tables.iter().enumerate() {
             if names.iter().any(|name| same_name(name, &table.name)) {
+                continue;
+            }
+            if table.is_damaged {
+                lose(
+                    &mut losses,
+                    &format!("the table {}, whose rows are damaged", table.name),
+                );
                 continue;
             }
             match plan_old_table(place, table, written_queries) {
@@ -169,6 +194,11 @@ fn plan(
         for what in &file.left_out {
             lose(&mut losses, what);
         }
+    }
+    if tables.is_empty() {
+        return Err(refused(
+            "The data model has no table that Excel can load.".to_owned(),
+        ));
     }
     check_keys(&mut tables, &definitions)?;
     for table in &mut tables {
@@ -205,17 +235,21 @@ fn plan_table(
     let source = known.map(|(_, table)| &table.source);
     let old_query = source.and_then(TableSource::query);
     let query = old_query.filter(|query| written_queries.contains(&query.name));
-    let mut columns = model.columns.iter();
-    let has_rows = columns.any(|column| {
-        let key = ids(model, column.id.as_str());
-        rows.columns.contains_key(&key)
-    });
+    let has_rows = has_rows(model, rows);
     // As in Excel, a table whose sheet is deleted keeps the rows that the model has.
-    if !has_rows && query.is_none() && source != Some(&TableSource::Sheet) {
-        let why = match old_query {
-            Some(gone) => format!("whose query {} is no longer in the workbook", gone.name),
-            None => "which isn't loaded by a query".to_owned(),
-        };
+    let reason = match old_query {
+        _ if has_rows => None,
+        _ if known.is_some_and(|(_, table)| table.is_damaged) => {
+            Some("whose rows are damaged".to_owned())
+        }
+        _ if query.is_some() || source == Some(&TableSource::Sheet) => None,
+        Some(gone) => Some(format!(
+            "whose query {} is no longer in the workbook",
+            gone.name
+        )),
+        None => Some("which isn't loaded by a query".to_owned()),
+    };
+    if let Some(why) = reason {
         lose(losses, &format!("the table {}, {why}", model.name));
         return Ok(None);
     }
@@ -229,13 +263,25 @@ fn plan_table(
     let mut planned = model
         .columns
         .iter()
-        .map(|column| plan_column(model, column, known, rows))
+        .map(|column| plan_column(model, column, known, rows, has_rows))
         .collect::<Result<Vec<_>, _>>()?;
-    if let (false, Some((place, table))) = (has_rows, known) {
-        // The workbook knows only the columns of a deleted table that something names.
+    if let Some((place, table)) = known {
         let mut others = old_columns(place, &table.layout);
         others.retain(|old| !planned.iter().any(|one| same_name(&one.name, &old.name)));
-        planned.append(&mut others);
+        if has_rows {
+            // The rows on the sheet may have changed, so the old ones don't belong to them.
+            let at_opening = &model.names_at_opening;
+            others.retain(|old| !at_opening.iter().any(|name| same_name(name, &old.name)));
+            for column in others {
+                let what = format!(
+                    "the column {}[{}], which no sheet has",
+                    model.name, column.name
+                );
+                lose(losses, &what);
+            }
+        } else {
+            planned.append(&mut others);
+        }
     }
     Ok(Some(PlannedTable {
         id: Some(model.id.as_str().to_owned()),
@@ -245,12 +291,13 @@ fn plan_table(
     }))
 }
 
-/// The rows come from the sheet, or else from the old model.
+/// The rows come from the sheet, or else from the old model. A table has all of them from one place.
 fn plan_column(
     model: &ModelTable,
     column: &TableColumn,
     known: Option<(usize, &OldTable)>,
     rows: &mut ModelRows,
+    is_on_sheet: bool,
 ) -> Result<PlannedColumn, Refused> {
     let in_old = known.and_then(|(place, table)| {
         let mut columns = table.layout.columns().enumerate();
@@ -266,7 +313,7 @@ fn plan_column(
                 .unwrap_or_else(|| raw.own_type());
             (Rows::Raw(raw), column_type)
         }
-        None => in_old.ok_or_else(|| {
+        None => in_old.filter(|_| !is_on_sheet).ok_or_else(|| {
             refused(format!(
                 "The rows of {}[{}] aren't there, so Excel gets no data model.",
                 model.name, column.name
@@ -476,8 +523,9 @@ impl PlannedColumn {
                     number.to_bits().hash(hasher);
                 }
             }
+            PackedValues::Longs { numbers, units } => (numbers, units).hash(hasher),
             PackedValues::Scaled { base, magnitude } => {
-                [base.to_bits(), magnitude.to_bits()].hash(hasher);
+                (base, magnitude.to_bits()).hash(hasher);
             }
         }
     }

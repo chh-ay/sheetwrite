@@ -20,7 +20,7 @@ import {
   type WorkbookTable,
 } from "@sheetwrite/core";
 import { OpenExcelModel, shownFormat } from "@sheetwrite/core/codec";
-import { strFromU8, unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
 import { readExcelMeasures } from "../src/model/measure-import.js";
@@ -1306,6 +1306,44 @@ it("loses no relationship when its column got another name", async () => {
   expect(reopened.workbook.dataModel?.relationships).toHaveLength(1);
 });
 
+/** `file` after `edit` changed the XML of the sheet's table `name`. */
+function with_table_xml(file: Uint8Array, name: string, edit: (xml: string) => string): Uint8Array {
+  const parts = unzipSync(file);
+  const path = Object.keys(parts).find(
+    (part) => part.startsWith("xl/tables/") && partText(file, part).includes(`name="${name}"`),
+  );
+  if (path === undefined) throw new Error(`no table ${name}`);
+  parts[path] = strToU8(edit(partText(file, path)));
+  return zipSync(parts);
+}
+
+it("names a column that only Excel's data model has and a changed model loses", async () => {
+  const regions = {
+    id: "regions",
+    name: "Regions",
+    table: "customers",
+    formula: "=COUNTA(Customers[Region])",
+  };
+  const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored({ relationships: [orders_to_customers], measures: [regions] }),
+  );
+  const file = with_table_xml(by_excel(withoutSidecar(written)), "Customers", (xml) =>
+    xml
+      .replace(/<tableColumn [^>]*name="Region"[^>]*?(?:\/>|>.*?<\/tableColumn>)/u, "")
+      .replace(/count="2"/u, 'count="1"')
+      .replaceAll(/ref="([A-Z]+)(\d+):[A-Z]+(\d+)"/gu, 'ref="$1$2:$1$3"'),
+  );
+  const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(file));
+  const table = sheetAt(store.exportSnapshot()).tables?.[0]?.id ?? "";
+  store.setMeasure({ id: "rows", name: "Rows", table, formula: "=COUNTROWS(Orders)" });
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await toXlsxWorkbook(store, { onWarning: on_warning });
+
+  expect(unzipSync(saved)[MODEL_PART]).toBeDefined();
+  expect(warnings.map((warning) => warning.lost)).toEqual([
+    "Excel's data model loses the column Customers[Region], which no sheet has.",
+  ]);
+});
 /** The pivot cache definition in the file. */
 function cache_of(bytes: Uint8Array): string {
   const name = Object.keys(unzipSync(bytes)).find((part) =>

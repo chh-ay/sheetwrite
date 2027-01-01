@@ -9,9 +9,9 @@ mod words;
 use std::collections::BTreeMap;
 use std::fmt;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use self::script::read_script;
+use self::script::{dax_column, read_script};
 use self::words::{is_usual, UsualElements};
 use crate::error::Result;
 use crate::xml::reader::{Token, XmlReader};
@@ -82,6 +82,9 @@ pub enum LeftOut {
     MeasureFormat,
     HiddenColumn,
     HiddenTable,
+    HiddenMeasure,
+    /// A level of a hierarchy that isn't called like its column.
+    LevelName,
     /// A column that another one gives the order.
     SortColumn,
     /// How a pivot summarizes a column if nobody says it.
@@ -163,25 +166,51 @@ pub(super) fn read_definitions(files: &DefinitionFiles) -> Result<ReadDefinition
     let table_ids = tables.iter().map(|table| table.id.clone()).collect();
     definitions.tables = tables.into_iter().map(OpenTable::finish).collect();
 
+    let mut property = OpenMeasureProperty::default();
+    let mut hidden = FxHashSet::default();
     for xml in &files.scripts {
-        walk(
-            xml,
-            usual,
-            left_out,
-            &mut |path, text, left_out| match path {
-                [.., "Command", "Text"] => read_script(text, &mut definitions.measures, left_out),
-                [.., "CalculationProperty", "FormatString"] if !matches!(text, "" | "''") => {
-                    leave_out(left_out, LeftOut::MeasureFormat);
+        walk(xml, usual, left_out, &mut |path, text, left_out| {
+            let mut names = path.iter();
+            let place = names.position(|name| *name == "CalculationProperty");
+            match (path, place) {
+                ([.., "Command", "Text"], _) => {
+                    read_script(text, &mut definitions.measures, left_out);
                 }
+                ([.., "CalculationProperty"], _) => {
+                    hidden.extend(std::mem::take(&mut property).hidden_measure());
+                }
+                (_, Some(around)) => property.read(&path[around + 1..], text, left_out),
                 _ => {}
-            },
-        )?;
+            }
+        })?;
+    }
+    // Excel also hides helpers of its own, which aren't read as measures.
+    for measure in &definitions.measures {
+        if hidden.contains(&dax_column(&measure.name)) {
+            leave_out(left_out, LeftOut::HiddenMeasure);
+        }
     }
     Ok(ReadDefinitions {
         definitions,
         table_ids,
         left_outs,
     })
+}
+
+/// The name of each column by Excel's id of it. `table` is the file that defines the table.
+pub(super) fn column_names(table: &[u8]) -> Result<FxHashMap<String, String>> {
+    let mut open = OpenTable::default();
+    let usual = &UsualElements::new();
+    walk(
+        table,
+        usual,
+        &mut LeftOuts::new(),
+        &mut |path, text, left_out| {
+            open.read(path, text, left_out);
+        },
+    )?;
+    let columns = open.columns.into_iter();
+    Ok(columns.map(|column| (column.id, column.name)).collect())
 }
 
 /// Takes the path and the text of an element when it ends.
@@ -251,6 +280,45 @@ fn read_cube(path: &[&str], text: &str, left_out: &mut LeftOuts) {
 }
 
 #[derive(Debug, Default)]
+struct OpenMeasureProperty {
+    /// `[Total]`.
+    measure: String,
+    annotation: String,
+    is_hidden: bool,
+    /// Excel makes and hides such a measure for a value of a pivot.
+    is_of_pivot: bool,
+}
+
+impl OpenMeasureProperty {
+    fn hidden_measure(self) -> Option<String> {
+        (self.is_hidden && !self.is_of_pivot).then_some(self.measure)
+    }
+
+    fn read(&mut self, field: &[&str], text: &str, left_out: &mut LeftOuts) {
+        match field {
+            ["CalculationReference"] => text.clone_into(&mut self.measure),
+            ["Visible"] => self.is_hidden |= text == "false",
+            ["VisualizationProperties", "IsSimpleMeasure"] => self.is_of_pivot = text == "true",
+            ["Annotations", "Annotation", "Name"] => text.clone_into(&mut self.annotation),
+            ["Annotations", "Annotation", "Value"] if self.annotation == "IsPrivate" => {
+                self.is_hidden |= text == "True";
+            }
+            ["FormatString"] if !matches!(text, "" | "''") => {
+                leave_out(left_out, LeftOut::MeasureFormat);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct OpenLevel {
+    name: String,
+    /// By its id.
+    column: String,
+}
+
+#[derive(Debug, Default)]
 struct OpenTable {
     id: String,
     name: String,
@@ -259,8 +327,8 @@ struct OpenTable {
     column: OpenColumn,
     hierarchies: Vec<HierarchyDefinition>,
     hierarchy_name: String,
-    /// The ids of its columns.
-    levels: Vec<String>,
+    levels: Vec<OpenLevel>,
+    level: OpenLevel,
     relationships: Vec<OpenRelationship>,
     relationship: OpenRelationship,
 }
@@ -306,8 +374,10 @@ impl OpenTable {
             }
 
             [.., "Hierarchy", "Name"] => self.hierarchy_name = value(),
-            [.., "Level", "SourceAttributeID"] => self.levels.push(value()),
-            [.., "Hierarchies", "Hierarchy"] => self.end_hierarchy(),
+            [.., "Level", "Name"] => self.level.name = value(),
+            [.., "Level", "SourceAttributeID"] => self.level.column = value(),
+            [.., "Levels", "Level"] => self.levels.push(std::mem::take(&mut self.level)),
+            [.., "Hierarchies", "Hierarchy"] => self.end_hierarchy(left_out),
 
             [.., "Relationship", "ID"] => self.relationship.id = value(),
             [.., "FromRelationshipEnd", "DimensionID"] => {
@@ -342,14 +412,19 @@ impl OpenTable {
         self.columns.push(column);
     }
 
-    fn end_hierarchy(&mut self) {
-        let named = |id: &String| self.column_name(id).unwrap_or(id).to_owned();
-        let levels = self.levels.iter().map(named).collect();
+    fn end_hierarchy(&mut self, left_out: &mut LeftOuts) {
+        let mut levels = Vec::with_capacity(self.levels.len());
+        for OpenLevel { name, column } in std::mem::take(&mut self.levels) {
+            let column_name = self.column_name(&column).unwrap_or(&column);
+            if !name.is_empty() && name != column_name {
+                leave_out(left_out, LeftOut::LevelName);
+            }
+            levels.push(column_name.to_owned());
+        }
         self.hierarchies.push(HierarchyDefinition {
             name: std::mem::take(&mut self.hierarchy_name),
             levels,
         });
-        self.levels.clear();
     }
 
     fn column_name(&self, id: &str) -> Option<&str> {

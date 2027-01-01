@@ -4,11 +4,13 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use sheetwrite_base::compare_texts;
-use sheetwrite_base::number_conversion::{u32_from_usize, u64_from_usize, usize_from_u32};
-use sheetwrite_document::{PackedColumn, PackedValue, PackedValues, StoredColumnType};
+use sheetwrite_base::number_conversion::{
+    f64_from_i64, u32_from_usize, u64_from_usize, usize_from_u32,
+};
+use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 
 use super::{HANDLE_BYTES, LONGS, NO_HASH_TABLE, PACKED_RUN, PAGE_BEGIN, PAGE_END, REALS, TEXTS};
-use crate::data_model::table_store::{classes as class, UNITS_OF_CURRENCY};
+use crate::data_model::table_store::classes as class;
 
 pub(in crate::data_model) const BLANK_ID: i32 = 2;
 pub(in crate::data_model) const SEGMENT_ROWS: usize = 1_048_576;
@@ -30,7 +32,7 @@ pub(in crate::data_model) struct NewColumn<'c> {
 pub(in crate::data_model) enum NewValues<'c> {
     Texts(&'c [Rc<str>]),
     /// Whole numbers, units of currency, and 0 or 1 for FALSE and TRUE.
-    Longs(Cow<'c, [f64]>),
+    Longs(Cow<'c, [i64]>),
     Reals(Cow<'c, [f64]>),
 }
 
@@ -50,6 +52,7 @@ pub(in crate::data_model) struct NewSegment {
 impl<'c> NewColumn<'c> {
     pub(in crate::data_model) fn new(column: &'c PackedColumn) -> Self {
         let mut ids = Cow::Borrowed(column.ids());
+        let units = column.column_type().units();
         let numbers = match column.values() {
             PackedValues::Texts(texts) => {
                 return Self::with_values(ids, NewValues::Texts(texts));
@@ -59,29 +62,33 @@ impl<'c> NewColumn<'c> {
                 return Self::with_values(ids, NewValues::Texts(&[]));
             }
             PackedValues::Numbers(numbers) => Cow::Borrowed(&**numbers),
-            PackedValues::Scaled { .. } => {
+            PackedValues::Longs {
+                numbers,
+                units: own,
+            } => {
+                if units == Some(*own) {
+                    return Self::with_values(ids, NewValues::Longs(Cow::Borrowed(numbers)));
+                }
+                let number = |long: &i64| f64_from_i64(*long) / f64::from(*own);
+                Cow::Owned(numbers.iter().map(number).collect())
+            }
+            PackedValues::Scaled { base, magnitude } => {
                 let used = used_ids(&ids);
                 ids = Cow::Owned(renumbered(&ids, &used));
-                let number = |id: &i32| match column.value_of(*id) {
-                    PackedValue::Number(number) => number,
-                    PackedValue::Logical(is_true) => f64::from(u8::from(is_true)),
-                    PackedValue::Blank | PackedValue::Text(_) => {
-                        unreachable!("a scaled column has numbers, and blanks aren't used ids")
-                    }
-                };
-                Cow::Owned(used.iter().map(number).collect())
+                let longs = used.iter().map(|id| i64::from(*id) + base);
+                if units.is_some_and(|own| f64::from(own).total_cmp(magnitude).is_eq()) {
+                    return Self::with_values(ids, NewValues::Longs(longs.collect()));
+                }
+                Cow::Owned(longs.map(|long| f64_from_i64(long) / magnitude).collect())
             }
         };
 
-        let values = match column.column_type() {
-            StoredColumnType::WholeNumber | StoredColumnType::Logical => NewValues::Longs(numbers),
-            StoredColumnType::Currency => {
-                let units = numbers.iter().map(|number| number * UNITS_OF_CURRENCY);
-                NewValues::Longs(units.map(f64::round).collect())
+        let values = match units {
+            Some(own) => {
+                let long = |number: &f64| whole((number * f64::from(own)).round());
+                NewValues::Longs(numbers.iter().map(long).collect())
             }
-            StoredColumnType::Text | StoredColumnType::Decimal | StoredColumnType::Date => {
-                NewValues::Reals(numbers)
-            }
+            None => NewValues::Reals(numbers),
         };
         Self::with_values(ids, values)
     }
@@ -95,7 +102,8 @@ impl<'c> NewColumn<'c> {
             NewValues::Texts(texts) => {
                 by_value.sort_by(|one, other| compare_texts(&texts[*one], &texts[*other]));
             }
-            NewValues::Longs(numbers) | NewValues::Reals(numbers) => {
+            NewValues::Longs(numbers) => by_value.sort_by_key(|place| numbers[*place]),
+            NewValues::Reals(numbers) => {
                 by_value.sort_by(|one, other| numbers[*one].total_cmp(&numbers[*other]));
             }
         }
@@ -128,7 +136,8 @@ impl NewValues<'_> {
     pub(in crate::data_model) fn count(&self) -> usize {
         match self {
             Self::Texts(texts) => texts.len(),
-            Self::Longs(numbers) | Self::Reals(numbers) => numbers.len(),
+            Self::Longs(numbers) => numbers.len(),
+            Self::Reals(numbers) => numbers.len(),
         }
     }
 
@@ -151,9 +160,8 @@ impl NewValues<'_> {
     }
 
     pub(in crate::data_model) fn fit_in_32_bits(&self) -> bool {
-        let range = f64::from(i32::MIN)..=f64::from(i32::MAX);
         match self {
-            Self::Longs(numbers) => numbers.iter().all(|number| range.contains(number)),
+            Self::Longs(numbers) => numbers.iter().all(|number| i32::try_from(*number).is_ok()),
             Self::Texts(_) | Self::Reals(_) => false,
         }
     }
@@ -363,7 +371,7 @@ pub(in crate::data_model) fn dictionary_file(values: &NewValues<'_>) -> Vec<u8> 
             push_size(&mut file, numbers.len());
             push_i32(&mut file, if is_narrow { 4 } else { 8 });
             for number in &**numbers {
-                let bytes = whole(*number).to_le_bytes();
+                let bytes = number.to_le_bytes();
                 file.extend_from_slice(if is_narrow { &bytes[..4] } else { &bytes });
             }
         }

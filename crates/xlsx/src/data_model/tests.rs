@@ -240,7 +240,7 @@ fn damage_never_stops_the_reader() {
     for (column, name) in [(1, "Region"), (2, "Note"), (9, "Sparse")] {
         let segments = &table.columns[column].segments;
         let read_rows = |rows: &[u8]| read_ids(rows, segments, &mut budget());
-        let read_values = |values: &[u8]| read_dictionary(values, &mut budget());
+        let read_values = |values: &[u8]| read_dictionary(values, 1, &mut budget());
         let rows = file(&mut files, &format!(".{name}.0.idf")).clone();
         check_damage(&rows, read_rows);
         let values = file(&mut files, &format!(".{name}.dictionary")).clone();

@@ -15,7 +15,7 @@ use crate::dax::with_dax_names;
 use crate::files::xlsx::data_model::objects::{calculated_column, ModelObject};
 use crate::files::xlsx::data_model::{checked_dax, ModelTable};
 
-/// Characters that the names of Excel's files inside the model can't have.
+/// Characters that Excel's model can't have in the names of tables and hierarchies.
 const NOT_IN_FILE_NAMES: [char; 10] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|', '.'];
 
 /// The model in the file's names, or everything that Excel can't hold. A part of a model could give
@@ -113,12 +113,6 @@ impl<'a> ForExcel<'a> {
             let mut before = tables[..index].iter();
             let is_taken = before.any(|one| same_name(&one.excel_name, &table.excel_name));
             self.refuse_if(is_taken, subject, "has the name of another table");
-            for column in &table.columns {
-                self.check_name(Subject {
-                    name: &column.name,
-                    ..subject
-                });
-            }
         }
     }
 
@@ -144,7 +138,6 @@ impl<'a> ForExcel<'a> {
             return;
         };
         let subject = Subject::new(ObjectType::CalculatedColumn, &one.id, one.name.as_str());
-        self.check_name(subject);
         let formula = self.formula(table, subject, &one.formula);
         self.written.tables[place]
             .calculated_columns

@@ -10,7 +10,12 @@ import {
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
 import { PageTurns } from "./page-turns.js";
-import { slopModelChanges, type SlopModelTable, slopModelOf } from "./store/data-model.slop.js";
+import {
+  slopEngineTables,
+  slopModelChanges,
+  type SlopModelTable,
+  slopModelOf,
+} from "./store/data-model.slop.js";
 import type { DataModel, StoredColumnType, StoredTable } from "./types/data-model.js";
 import { DEFAULT_XLSX_RESOURCE_LIMITS } from "./xlsx-resource-limits.js";
 
@@ -80,14 +85,8 @@ export class OpenExcelModel {
   ): Promise<{ readonly model: DataModel; readonly problems: readonly string[] }> {
     await loadEngineFamilies(["dax", "objects"]);
     return this.#call((model) => {
-      const known = new (availableEngine().ExcelModelTables)();
+      const known = slopEngineTables(tables);
       try {
-        for (const { id, name, excelName, columns } of tables) {
-          const ids = columns.map((column) => column.id);
-          const names = columns.map((column) => column.name);
-          // What names a table without a usable ID is told as a problem.
-          known.add(id, name, excelName, ids, names);
-        }
         const read = model.objects(known, slopModelChanges(saved));
         if (read === undefined) throw new Error("The code for the data model isn't loaded");
         const [changes = "[]", ...problems] = read;

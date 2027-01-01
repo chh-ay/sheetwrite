@@ -238,10 +238,10 @@ fn write_cube_dimension(dimensions: &mut Element<'_>, table: &PlacedTable<'_>) {
     ));
 
     let mut attributes = dimension.child("Attributes").content();
-    let columns = table.columns.iter().map(|column| (column.name, "true"));
-    for (name, is_visible) in columns.chain([(table.row_number(), "false")]) {
+    let columns = table.columns.iter().map(|column| (&*column.id, "true"));
+    for (id, is_visible) in columns.chain([(table.row_number(), "false")]) {
         let mut attribute = attributes.child("Attribute").content();
-        attribute.field("AttributeID", name);
+        attribute.field("AttributeID", id);
         attribute.fixed(concat!(
             "<AggregationUsage>Default</AggregationUsage>",
             "<AttributeHierarchyEnabled>true</AttributeHierarchyEnabled>",

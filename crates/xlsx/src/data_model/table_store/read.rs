@@ -14,6 +14,9 @@ const BITS_PER_ROW_MAX: u32 = 32;
 
 #[derive(Debug)]
 pub(in crate::data_model) struct ColumnLayout {
+    /// Excel's, which stays when somebody renames the column.
+    pub(in crate::data_model) id: String,
+    /// The id, until [`ModelReader::table`](super::super::ModelReader::table) knows the name.
     pub(in crate::data_model) name: String,
     pub(in crate::data_model) column_type: StoredColumnType,
     pub(in crate::data_model) values: ValuesPlace,
@@ -29,16 +32,11 @@ pub(in crate::data_model) enum ValuesPlace {
     Dictionary(String),
     /// See [`sheetwrite_document::PackedValues::Scaled`].
     Scale {
-        base: f64,
-        magnitude: f64,
+        /// Absent until it's read, as the other one.
+        base: Option<i64>,
+        magnitude: Option<f64>,
     },
 }
-
-/// No column has this scale, so one whose numbers are missing is refused.
-const UNREAD_SCALE: ValuesPlace = ValuesPlace::Scale {
-    base: f64::NAN,
-    magnitude: f64::NAN,
-};
 
 /// An object of the file, by its class and the object around it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,7 +210,12 @@ impl OpenColumn {
                     segment.packing = Packing::of(&attribute(tag, b"class"));
                 }
             }
-            Object::Scale => self.values = UNREAD_SCALE,
+            Object::Scale => {
+                self.values = ValuesPlace::Scale {
+                    base: None,
+                    magnitude: None,
+                }
+            }
             // The dictionary of a column of blanks names no file.
             Object::Dictionary if tag.attribute(b"name").is_some() => {
                 self.values = ValuesPlace::Dictionary(attribute(tag, b"name"));
@@ -236,12 +239,12 @@ impl OpenColumn {
             Field::FirstId => self.segments.last_mut()?.first_id = number(text)?,
             Field::Base => {
                 if let ValuesPlace::Scale { base, .. } = &mut self.values {
-                    *base = number(text)?;
+                    *base = Some(number(text)?);
                 }
             }
             Field::Magnitude => {
                 if let ValuesPlace::Scale { magnitude, .. } = &mut self.values {
-                    *magnitude = number(text)?;
+                    *magnitude = Some(number(text)?);
                 }
             }
         }
@@ -266,6 +269,7 @@ impl OpenColumn {
 
         let segments = self.segments.into_iter().map(OpenSegment::finish);
         Ok(Some(ColumnLayout {
+            id: self.name.clone(),
             name: self.name,
             column_type: column_type(self.type_number),
             values: self.values,

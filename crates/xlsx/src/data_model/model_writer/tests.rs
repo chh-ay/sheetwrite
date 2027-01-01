@@ -66,7 +66,7 @@ fn definitions() -> Definitions {
                 name: "Größe's [1]".to_owned(),
                 hierarchies: vec![HierarchyDefinition {
                     name: "By area".to_owned(),
-                    levels: vec!["Area".to_owned(), "ID".to_owned()],
+                    levels: vec!["Area.".to_owned(), "ID".to_owned()],
                 }],
                 date_column: Some("Opened".to_owned()),
                 ..TableDefinition::default()
@@ -74,7 +74,7 @@ fn definitions() -> Definitions {
         ],
         relationships: vec![
             relationship("Region", "ID", false),
-            relationship("Second", "ID", true),
+            relationship("Second/No.", "ID", true),
         ],
         measures: vec![formula(
             "Sales",
@@ -121,8 +121,8 @@ fn a_written_model_reads_back_as_it_was() {
         data_source: "0a000000-0000-4000-8000-000000000001".to_owned(),
     };
     let names: [&[&str]; 2] = [
-        &["Region", "Second", "Units", "Price", "Double"],
-        &["ID", "Area", "Opened"],
+        &["Region", "Second/No.", "Units", "second no", "Double"],
+        &["ID", "Area.", "Opened"],
     ];
     let stored = [sales.as_slice(), &regions];
     let sum = PivotMeasure {

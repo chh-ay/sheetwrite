@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use sheetwrite_base::number_conversion::{f64_from_i64, usize_from_u32};
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::PackedValues;
 
 use super::{HANDLE_BYTES, LONGS, NO_HASH_TABLE, PAGE_BEGIN, PAGE_END, REALS, TEXTS};
@@ -20,8 +20,10 @@ const SYMBOL_COUNT: usize = 256;
 /// A code has 1 to 15 bits.
 const CODE_BITS_END: usize = 16;
 
+/// So many `units` of a whole number are one.
 pub(in crate::data_model) fn read_dictionary(
     file: &[u8],
+    units: u32,
     budget: &mut Budget,
 ) -> Result<PackedValues> {
     let mut fields = Fields(file);
@@ -31,26 +33,38 @@ pub(in crate::data_model) fn read_dictionary(
         return Err(ModelFault::Dictionary.into());
     }
 
-    match kind {
-        TEXTS => read_texts(&mut fields, budget).map(|texts| PackedValues::Texts(texts.into())),
-        LONGS | REALS => {
-            let count = fields.size()?;
-            let size = fields.i32()?;
-            budget.take(count, size_of::<f64>())?;
-            let mut numbers = Vec::new();
-            numbers.try_reserve_exact(count)?;
-            for _ in 0..count {
-                numbers.push(match (kind, size) {
-                    (REALS, 8) => f64::from_bits(fields.i64()?.cast_unsigned()),
-                    (LONGS, 4) => f64::from(fields.i32()?),
-                    (LONGS, 8) => f64_from_i64(fields.i64()?),
-                    _ => return Err(ModelFault::Dictionary.into()),
-                });
-            }
-            Ok(PackedValues::Numbers(numbers.into()))
+    if kind == TEXTS {
+        return read_texts(&mut fields, budget).map(|texts| PackedValues::Texts(texts.into()));
+    }
+
+    let count = fields.size()?;
+    let size = fields.i32()?;
+    budget.take(count, size_of::<i64>())?;
+    match (kind, size) {
+        (LONGS, 4) => read_all(count, || fields.i32().map(i64::from))
+            .map(|numbers| PackedValues::Longs { numbers, units }),
+        (LONGS, 8) => {
+            read_all(count, || fields.i64()).map(|numbers| PackedValues::Longs { numbers, units })
         }
+        (REALS, 8) => read_all(count, || {
+            let number = f64::from_bits(fields.i64()?.cast_unsigned());
+            let is_number = number.is_finite();
+            is_number
+                .then_some(number)
+                .ok_or_else(|| ModelFault::Dictionary.into())
+        })
+        .map(PackedValues::Numbers),
         _ => Err(ModelFault::Dictionary.into()),
     }
+}
+
+fn read_all<T>(count: usize, mut read: impl FnMut() -> Result<T>) -> Result<Box<[T]>> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(count)?;
+    for _ in 0..count {
+        values.push(read()?);
+    }
+    Ok(values.into())
 }
 
 /// Pages of texts, then a handle for each text with its place and page.
@@ -110,9 +124,10 @@ enum Page<'a> {
     Coded(Box<CodedPage<'a>>),
 }
 
-/// UTF-16 texts one after the other, each with a zero behind it.
+/// UTF-16 texts one after the other, each with a zero behind it. A handle has the place of the
+/// first unit.
 struct PlainPage<'a> {
-    unread: &'a [[u8; 2]],
+    units: &'a [[u8; 2]],
 }
 
 /// Huffman-coded texts without a mark between them, so each ends where the next begins.
@@ -157,20 +172,18 @@ impl<'a> Page<'a> {
     )]
     fn text(&mut self, offset: u32, budget: &mut Budget) -> Result<Rc<str>> {
         let read = match self {
-            Self::Plain(page) => page.next_text(),
+            Self::Plain(page) => page.text_at(usize_from_u32(offset)),
             Self::Coded(page) => {
                 let found = page.starts.binary_search(&offset);
                 let index = found.map_err(|_| ModelFault::Dictionary)?;
-                if let Some(known) = &page.texts[index] {
-                    return Ok(Rc::clone(known));
+                if page.texts[index].is_none() {
+                    page.texts[index] = page.decode(index);
                 }
-
-                let decoded = page.decode(index);
-                page.texts[index].clone_from(&decoded);
-                decoded
+                page.texts[index].clone()
             }
         };
         let text = read.ok_or(ModelFault::Dictionary)?;
+        // Also for a text that is there already, because a new file has it once for each handle.
         budget.take(text.len(), size_of::<u8>())?;
         Ok(text)
     }
@@ -181,17 +194,15 @@ impl<'a> PlainPage<'a> {
         let _room_left = fields.i64()?;
         let used_units = fields.size()?;
         let page_bytes = fields.size()?;
-        let units = fields.take(page_bytes)?.as_chunks().0;
-        let unread = units.get(..used_units).ok_or(ModelFault::Dictionary)?;
-        Ok(Self { unread })
+        let page = fields.take(page_bytes)?.as_chunks().0;
+        let units = page.get(..used_units).ok_or(ModelFault::Dictionary)?;
+        Ok(Self { units })
     }
 
-    /// Their order is that of the handles, which makes the offsets needless.
-    fn next_text(&mut self) -> Option<Rc<str>> {
-        let end = self.unread.iter().position(|unit| *unit == [0, 0])?;
-        let (text, rest) = self.unread.split_at(end);
-        self.unread = rest.split_first()?.1;
-        Some(text_from_utf16(text.iter().copied()).into())
+    fn text_at(&self, offset: usize) -> Option<Rc<str>> {
+        let rest = self.units.get(offset..)?;
+        let end = rest.iter().position(|unit| *unit == [0, 0])?;
+        Some(text_from_utf16(rest[..end].iter().copied()).into())
     }
 }
 

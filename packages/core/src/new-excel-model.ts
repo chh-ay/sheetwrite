@@ -8,7 +8,11 @@ import type {
 import { shownNumberFormat } from "./cell-look.js";
 import { availableEngine, type EngineFamily } from "./engine.js";
 import { numberFormatDateKind } from "./number-texts.js";
-import { slopModelChanges, type SlopModelTable } from "./store/data-model.slop.js";
+import {
+  slopEngineTables,
+  slopModelChanges,
+  type SlopModelTable,
+} from "./store/data-model.slop.js";
 import type { Column } from "./types/cell.js";
 import type { DataModel, StoredColumnType } from "./types/data-model.js";
 import type { SheetSnapshot, WorkbookSnapshot } from "./types/document.js";
@@ -144,13 +148,8 @@ export class NewExcelModel implements XlsxWrittenPart {
     model: DataModel | undefined,
     writtenQueries: readonly string[],
   ): ExcelModelPlan | { readonly refused: readonly string[] } {
-    const known = new (availableEngine().ExcelModelTables)();
+    const known = slopEngineTables(tables);
     try {
-      for (const { id, name, excelName, columns } of tables) {
-        const ids = columns.map((column) => column.id);
-        const names = columns.map((column) => column.name);
-        known.add(id, name, excelName, ids, names);
-      }
       const answer = this.#model.plan(this.rows, this.store, known, slopModelChanges(model), [
         ...writtenQueries,
       ]);

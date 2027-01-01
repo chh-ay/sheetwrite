@@ -12,7 +12,7 @@ use super::{USUAL_DATE_FORMAT, USUAL_LOGICAL_FORMAT};
 use crate::data_model::backup::write::FileGroup;
 use crate::data_model::file_names::new_partition;
 use crate::data_model::new_model::{
-    ColumnPlace, PlaceNames, PlacedColumn, PlacedHierarchy, PlacedModel, PlacedRelationship,
+    ColumnPlace, PlaceIds, PlacedColumn, PlacedHierarchy, PlacedModel, PlacedRelationship,
     PlacedTable, TableQuery,
 };
 use crate::data_model::table_store::write::Role;
@@ -275,7 +275,7 @@ fn write_attribute(attributes: &mut Element<'_>, table: &PlacedTable<'_>, index:
     let column = &table.columns[index];
     let mut attribute = attributes.child("Attribute").content();
     attribute.field("Name", column.name);
-    attribute.field("ID", column.name);
+    attribute.field("ID", column.id.as_str());
     attribute.fixed("<Description/>");
 
     let (format, format_text) = shown_format(column.column_type);
@@ -321,7 +321,7 @@ fn write_row_number_attribute(attributes: &mut Element<'_>, table: &PlacedTable<
     let mut relationships = attribute.child("AttributeRelationships").content();
     for column in &table.columns {
         let mut relationship = relationships.child("AttributeRelationship").content();
-        relationship.field("AttributeID", column.name);
+        relationship.field("AttributeID", column.id.as_str());
         let is_reserved = RESERVED.contains(&column.name.to_lowercase().as_str());
         let name = format!("{}{}", column.name, if is_reserved { "_" } else { "" });
         relationship.field("Name", name.as_str());
@@ -355,12 +355,12 @@ fn write_hierarchy(
 
     let mut levels = element.child("Levels").content();
     for level in &hierarchy.levels {
-        let name = table.columns[*level].name;
+        let column = &table.columns[*level];
         let mut written = levels.child("Level").content();
-        written.field("Name", name);
-        written.field("ID", name);
+        written.field("Name", column.name);
+        written.field("ID", column.name);
         written.fixed("<Description/>");
-        written.field("SourceAttributeID", name);
+        written.field("SourceAttributeID", column.id.as_str());
         written.fixed("<HideMemberIf>Never</HideMemberIf><Translations/>");
     }
 }
@@ -381,13 +381,13 @@ fn write_relationships(object: &mut Element<'_>, model: &PlacedModel<'_>, place:
             "<ddl300:ProcessingState>Processed</ddl300:ProcessingState>",
         ));
         let from = element.child("ddl300_300:FromRelationshipEnd");
-        write_end(from, "Many", model.names_of(relationship.foreign_key));
+        write_end(from, "Many", model.ids_of(relationship.foreign_key));
         let to = element.child("ddl300_300:ToRelationshipEnd");
-        write_end(to, "One", model.names_of(relationship.primary_key));
+        write_end(to, "One", model.ids_of(relationship.primary_key));
     }
 }
 
-fn write_end(tag: OpenTag<'_>, multiplicity: &str, key: PlaceNames<'_>) {
+fn write_end(tag: OpenTag<'_>, multiplicity: &str, key: PlaceIds<'_>) {
     let mut end = tag.content();
     end.fixed("<Role/>");
     end.field("ddl300_300:Multiplicity", multiplicity);
@@ -487,7 +487,7 @@ fn write_reached_columns(
     for (index, column) in table.columns.iter().enumerate() {
         let is_joined = joined == Some(index);
         let mut attribute = attributes.child("Attribute").content();
-        attribute.field("AttributeID", column.name);
+        attribute.field("AttributeID", column.id.as_str());
         attribute.field("Type", if is_joined { "Granularity" } else { "Regular" });
         attribute.fixed("<Enabled>true</Enabled>");
         let is_key = is_joined || column.role == Role::PrimaryKey;
@@ -547,7 +547,7 @@ fn write_related_dimension(
     attribute.end();
     attributes.end();
 
-    let between = model.names_of(relationship.foreign_key);
+    let between = model.ids_of(relationship.foreign_key);
     dimension.field("IntermediateCubeDimensionID", between.table);
     dimension.field("IntermediateGranularityAttributeID", between.column);
     let is_direct = relationship.foreign_key.table == from;
@@ -669,7 +669,7 @@ pub(in crate::data_model) fn write_view_table(
         let tag = columns
             .child("xs:element")
             .attribute("name", xml_name(column.name).as_str())
-            .attribute("msprop:FriendlyName", column.name)
+            .attribute("msprop:FriendlyName", column.id.as_str())
             .attribute("msprop:DbColumnName", column.name)
             .optional_attribute("type", schema_type)
             .attribute("minOccurs", 0_u8);

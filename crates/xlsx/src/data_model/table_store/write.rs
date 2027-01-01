@@ -15,7 +15,7 @@ use super::{classes as class, CALCULATED};
 use crate::data_model::column_files::packing::{
     id_of, NewColumn, NewSegment, NewValues, OrderLayout, BLANK_ID, SEGMENT_ROWS,
 };
-use crate::data_model::new_model::PlaceNames;
+use crate::data_model::new_model::PlaceIds;
 use crate::error::Result;
 use crate::xml::writer::Element;
 
@@ -69,8 +69,8 @@ pub(in crate::data_model) enum HelperRecords {
 
 pub(in crate::data_model) struct RelationshipEntry<'a> {
     pub(in crate::data_model) id: &'a str,
-    pub(in crate::data_model) foreign_key: PlaceNames<'a>,
-    pub(in crate::data_model) primary_key: PlaceNames<'a>,
+    pub(in crate::data_model) foreign_key: PlaceIds<'a>,
+    pub(in crate::data_model) primary_key: PlaceIds<'a>,
     pub(in crate::data_model) record_count: usize,
 }
 

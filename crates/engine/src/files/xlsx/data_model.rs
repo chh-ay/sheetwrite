@@ -22,6 +22,9 @@ pub struct ModelTable {
     pub excel_name: String,
     /// Without the calculated ones.
     pub columns: Vec<TableColumn>,
+    /// The names that the sheet's columns had when the file was opened. Every other column of
+    /// Excel's model is only there. Empty while a file is read.
+    pub names_at_opening: Vec<String>,
 }
 
 #[derive(Debug, Clone)]

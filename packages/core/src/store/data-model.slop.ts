@@ -1,7 +1,8 @@
 // Really wanted: `Workbook::edit` with `setObject` and `removeObject` for each object of the data model.
 
-import type { CellStore } from "@sheetwrite/wasm";
+import type { CellStore, ExcelModelTables } from "@sheetwrite/wasm";
 
+import { availableEngine } from "../engine.js";
 import type {
   DataModel,
   RelationshipStatus,
@@ -16,6 +17,20 @@ export interface SlopModelTable {
   readonly excelName: string;
   /** Without the calculated ones. */
   readonly columns: readonly { readonly id: string; readonly name: string }[];
+  /** What the sheet's columns were called when the file was opened. */
+  readonly namesAtOpening?: readonly string[];
+}
+
+/** The tables as the engine takes them. Somebody has to free them. */
+export function slopEngineTables(tables: readonly SlopModelTable[]): ExcelModelTables {
+  const known = new (availableEngine().ExcelModelTables)();
+  for (const { id, name, excelName, columns, namesAtOpening = [] } of tables) {
+    const ids = columns.map((column) => column.id);
+    const names = columns.map((column) => column.name);
+    // What names a table without a usable ID is told as a problem.
+    known.add(id, name, excelName, ids, names, [...namesAtOpening]);
+  }
+  return known;
 }
 
 const slop_column = ({ table, column }: TableColumnRef) => ({ tableId: table, columnId: column });

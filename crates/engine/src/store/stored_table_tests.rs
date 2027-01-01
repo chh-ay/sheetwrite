@@ -27,7 +27,7 @@ fn sales(units: Vec<i32>) -> StoredTable {
         PackedValues::Texts(Box::new(names)),
     );
     let scale = PackedValues::Scaled {
-        base: -2.0,
+        base: -2,
         magnitude: 1.0,
     };
     let column = |id: &str, rows: Option<PackedColumn>| StoredColumn {

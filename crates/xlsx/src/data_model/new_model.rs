@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use rustc_hash::FxHashSet;
 use sheetwrite_document::{PackedColumn, StoredColumnType};
 
 use super::definitions::{ColumnName, Definitions, FormulaDefinition, TableDefinition};
@@ -54,11 +55,13 @@ pub struct ColumnPlace {
     pub column: usize,
 }
 
+/// The column that numbers the rows, in a table of a sheet and in one that a query loads.
+const ROW_NUMBERS: [&str; 2] = ["RowNumber", "__XL_RowNumber"];
 /// Behind the numbers of the other objects.
 const FIRST_RELATIONSHIP: u64 = 1 << 32;
 
 #[derive(Clone, Copy)]
-pub(super) struct PlaceNames<'a> {
+pub(super) struct PlaceIds<'a> {
     pub(super) table: &'a str,
     pub(super) column: &'a str,
 }
@@ -84,6 +87,8 @@ pub struct PlacedTable<'a> {
 
 #[derive(Debug)]
 pub(super) struct PlacedColumn<'a> {
+    /// What the model calls it inside, as in the names of its files.
+    pub(super) id: String,
     pub(super) name: &'a str,
     pub(super) column_type: StoredColumnType,
     pub(super) formula: Option<&'a str>,
@@ -114,10 +119,13 @@ impl<'a> PlacedTable<'a> {
         query: Option<&'a TableQuery>,
         columns: impl Iterator<Item = (&'a str, StoredColumnType)>,
     ) -> Result<Self> {
+        let filler = if query.is_some() { "" } else { " " };
+        let mut ids = FxHashSet::default();
         let placed = columns.map(|(name, column_type)| {
             let mut calculated = definition.calculated_columns.iter();
             let formula = calculated.find(|column| column.name == name);
             PlacedColumn {
+                id: column_id(name, filler, &mut ids),
                 name,
                 column_type,
                 formula: formula.map(|column| column.formula.as_str()),
@@ -149,10 +157,11 @@ impl<'a> PlacedTable<'a> {
 
     /// The name of the column that numbers the rows.
     pub(super) const fn row_number(&self) -> &'static str {
+        let [of_sheet, of_query] = ROW_NUMBERS;
         if self.query.is_some() {
-            "__XL_RowNumber"
+            of_query
         } else {
-            "RowNumber"
+            of_sheet
         }
     }
 
@@ -198,13 +207,33 @@ impl<'a> PlacedModel<'a> {
         guid(id_from(self.first_id, number)).to_uppercase()
     }
 
-    pub(super) fn names_of(&self, place: ColumnPlace) -> PlaceNames<'a> {
+    pub(super) fn ids_of(&self, place: ColumnPlace) -> PlaceIds<'_> {
         let table = &self.tables[place.table];
-        PlaceNames {
+        PlaceIds {
             table: table.name,
-            column: table.columns[place.column].name,
+            column: &table.columns[place.column].id,
         }
     }
+}
+
+/// As Excel makes it: `Price/Unit` has the id `Price Unit` in a table of a sheet, where `filler` is a
+/// blank, and `PriceUnit` in one that a query loads. `taken` are the ids of the table so far, in
+/// lower case.
+fn column_id(name: &str, filler: &str, taken: &mut FxHashSet<String>) -> String {
+    let is_refused =
+        |character: char| character.is_control() || r#"\/:*?"<>|."#.contains(character);
+    let id = if name.contains(is_refused) {
+        name.replace(is_refused, filler).trim().to_owned()
+    } else {
+        name.to_owned()
+    };
+    let mut free = id.clone();
+    let mut number = 0;
+    while free.is_empty() || ROW_NUMBERS.contains(&&*free) || !taken.insert(free.to_lowercase()) {
+        number += 1;
+        free = format!("{id} {number}").trim().to_owned();
+    }
+    free
 }
 
 /// The ids of a model's objects count on from its own, so two workbooks never share one.

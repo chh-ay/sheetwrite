@@ -19,6 +19,8 @@ import { parseXml, type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "
 export interface RetainedModelConnections {
   /** The model connection's ID, which kept model pivot caches name. */
   readonly modelConnectionId: number | undefined;
+  /** The name of each connection whose query loads a model table, by its GUID in lower case. */
+  readonly queryNames: ReadonlyMap<string, string>;
   /** Those that aren't the model's: of queries that fill worksheet tables, and of outside sources. */
   readonly others: readonly XmlElement[];
 }
@@ -62,6 +64,7 @@ export function retainedModelConnections(
   if (!bytes) return undefined;
   const root = parseXml(bytes, graph.target, context);
   let model_connection: number | undefined;
+  const query_names = new Map<string, string>();
   const others: XmlElement[] = [];
   for (const connection of xmlChildren(root, "connection")) {
     const extension = x15_connection(connection);
@@ -77,7 +80,10 @@ export function retainedModelConnections(
     const type = xmlAttribute(connection, "type");
     const extension_id = extension && xmlAttribute(extension, "id");
     // The data source of a model table that a workbook query loads.
-    if (type === "100" && extension_id !== undefined) continue;
+    if (type === "100" && extension_id !== undefined) {
+      query_names.set(extension_id.toLowerCase(), xmlAttribute(connection, "name") ?? "");
+      continue;
+    }
     // Excel names each model table's connection extension after the worksheet table.
     if (type === "102" && extension && xmlChild(extension, "rangePr") && extension_id) continue;
     // The root's namespaces go along, because the export writes a root of its own.
@@ -86,6 +92,7 @@ export function retainedModelConnections(
   }
   return {
     modelConnectionId: Number.isSafeInteger(model_connection) ? model_connection : undefined,
+    queryNames: query_names,
     others,
   };
 }

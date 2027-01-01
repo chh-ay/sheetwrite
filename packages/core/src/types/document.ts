@@ -897,8 +897,9 @@ export interface XlsxSourceDataModel {
   /** The hidden names that name each worksheet table the model loads (`_xlcn.` names). */
   readonly names: readonly XlsxSourceDefinedName[];
   /**
-   * The names at import of the worksheet columns that the model's objects name by ID. Excel's
-   * model keeps the table of a deleted sheet, and nothing else knows its columns then.
+   * The names at import of the columns of each `worksheetTable`. Excel's model keeps the table of
+   * a deleted sheet, and nothing else knows its columns then. A column of the model that isn't
+   * here is only in the model.
    */
   readonly columns: readonly {
     readonly table: string;

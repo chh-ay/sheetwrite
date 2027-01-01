@@ -1,11 +1,18 @@
+use std::borrow::Cow;
+
 use sheetwrite_document::{
     CalculatedColumn, DateTable, DaxFormula, Hierarchy, HierarchyLevels, MadeBy, Measure,
-    ModelColumn, ModelName, ObjectChange, ObjectChanges, ObjectScope, OnDemandObject, Relationship,
+    ModelColumn, ModelName, ObjectChange, ObjectChanges, ObjectScope, OnDemandObject, PackedColumn,
+    PackedValues, Relationship, StoredColumnType,
 };
-use sheetwrite_xlsx::{ColumnName, FormulaDefinition, RelationshipDefinition};
+use sheetwrite_xlsx::{
+    ColumnName, FormulaDefinition, Limits, ModelReader, NewModel, PlacedTable,
+    RelationshipDefinition, TableDefinition,
+};
 
 use super::objects::{ExcelObject, ModelObject};
 use super::save::for_excel::definitions_for_excel;
+use super::save::{plan_model, ModelRows, OldModel};
 use super::*;
 
 fn id(text: &str) -> ObjectId {
@@ -41,6 +48,7 @@ fn tables() -> Vec<ModelTable> {
                 name: (*column).to_owned(),
             })
             .collect(),
+        names_at_opening: Vec::new(),
     };
     vec![
         table("t1", "Sales", "Sales", &["Region", "Units"]),
@@ -114,6 +122,54 @@ fn put(document: &mut Document, objects: Vec<OnDemandObject>) {
 
 fn messages(problems: &[Problem]) -> Vec<&str> {
     problems.iter().map(|one| one.message.as_str()).collect()
+}
+
+#[test]
+fn a_table_whose_rows_are_damaged_is_lost_by_name() {
+    let named = |name: &str| TableDefinition {
+        name: name.to_owned(),
+        ..TableDefinition::default()
+    };
+    let definitions = Definitions {
+        tables: vec![named("Sales"), named("Old")],
+        ..Definitions::default()
+    };
+    let texts = PackedValues::Texts(["MARKER one".into(), "two".into()].into());
+    let column = PackedColumn::new(StoredColumnType::Text, vec![3, 4], texts).unwrap();
+    let typed = || [("Region", StoredColumnType::Text)].into_iter();
+    let placed = definitions.tables.iter();
+    let model = NewModel {
+        id: 1 << 100,
+        definitions: &definitions,
+        tables: placed
+            .map(|table| PlacedTable::new(table, None, typed()).unwrap())
+            .collect(),
+        pivot_measures: &[],
+    };
+    let mut part = Vec::new();
+    let built = model.build(&|_| Ok(Cow::Borrowed(&column))).unwrap();
+    built
+        .write_to(|bytes| {
+            part.extend_from_slice(bytes);
+            Ok(())
+        })
+        .unwrap();
+
+    // The page of texts begins 28 bytes before its first text.
+    let marker: Vec<u8> = "MARKER".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut places = part.windows(marker.len());
+    let first = places.position(|bytes| bytes == marker).unwrap();
+    part[first - 28] ^= 0xFF;
+
+    let reader = ModelReader::open(part, &Limits::default()).unwrap();
+    let old = OldModel::read(reader).unwrap();
+    let planned = plan_model(Vec::new(), "[]", ModelRows::default(), Some(old), &[]);
+    let planned = planned.unwrap().unwrap().unwrap();
+    let losses = messages(planned.losses.as_slice());
+    assert_eq!(losses.len(), 1);
+    assert!(losses[0].ends_with("whose rows are damaged."), "{losses:?}");
+    assert_eq!(planned.tables.len(), 1);
+    planned.build(&[]).unwrap();
 }
 
 #[test]
@@ -191,7 +247,7 @@ fn an_object_of_a_file_that_cannot_be_used_costs_only_itself() {
         .collect();
     assert_eq!(
         measures,
-        ["measure-2=SUM(Sales[Units])", "measure-3=COUNTROWS(Loaded)"]
+        ["measure-2=SUM(Sales[Units])", "measure-4=COUNTROWS(Loaded)"]
     );
     assert_eq!(
         messages(&read.problems),
@@ -216,6 +272,7 @@ fn an_object_of_a_file_that_cannot_be_used_costs_only_itself() {
 fn everything_that_excel_cannot_hold_is_told() {
     let (mut tables, mut model) = (tables(), saved());
     tables[0].columns[1].name = "Units/day".to_owned();
+    tables[0].excel_name = "Sales/2024".to_owned();
     let region = OnDemandObject::Measure(Measure {
         id: id("m2"),
         name: name("region"),
@@ -229,7 +286,7 @@ fn everything_that_excel_cannot_hold_is_told() {
     assert_eq!(
         messages(&refused),
         [
-            "Units/day has a character that Excel doesn't take there, so Excel's data model can't hold it.",
+            "Sales/2024 has a character that Excel doesn't take there, so Excel's data model can't hold it.",
             "In $ has a dollar sign in its name or in a level's, so Excel's data model can't hold it.",
             "region is also the name of a column, so Excel's data model can't hold it.",
             "region names Gone, which isn't a table, so Excel's data model can't hold it.",

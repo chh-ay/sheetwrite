@@ -85,25 +85,11 @@ export async function modelFilledTables(
   return filled;
 }
 
-/** The worksheet columns that the model's objects and the pivots over it name, as they are called now. */
-function named_columns(
-  { sheets, workbook }: WorkbookSnapshot,
-  needs: XlsxSourceDataModel["needs"],
-): XlsxSourceDataModel["columns"] {
-  const { relationships = [], dateTables = [], hierarchies = [] } = workbook.dataModel ?? {};
-  const wanted = [
-    ...relationships.flatMap(({ from, to }) => [from, to]),
-    ...dateTables,
-    ...hierarchies.flatMap(({ table, levels }) => levels.map((column) => ({ table, column }))),
-    ...needs,
-  ];
-  return sheets
-    .flatMap((sheet) => sheet.tables ?? [])
-    .flatMap(({ id: table, columns }) => {
-      const ids = new Set(wanted.flatMap((one) => (one.table === table ? [one.column] : [])));
-      const named = columns.filter(({ id }) => ids.has(id));
-      return named.map(({ id: column, name }) => ({ table, column, name }));
-    });
+/** The columns of the worksheet tables that the model has, as they are called now. */
+function worksheet_columns(tables: ExcelModelTables["worksheet"]): XlsxSourceDataModel["columns"] {
+  return [...tables.values()].flatMap(({ id: table, columns }) =>
+    columns.map(({ id: column, name }) => ({ table, column, name })),
+  );
 }
 
 /**
@@ -190,7 +176,7 @@ export async function keepExcelModel(
           tables: kept_tables,
           relationships,
           names,
-          columns: named_columns(snapshot, needs),
+          columns: worksheet_columns(tables.worksheet),
           needs,
           pivots: [...pivotTables.values()].flatMap(({ pivot }) =>
             "model" in pivot.source ? [{ id: pivot.id }] : [],

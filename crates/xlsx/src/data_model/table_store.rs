@@ -8,9 +8,6 @@ pub(super) mod read;
 mod words;
 pub(super) mod write;
 
-/// Excel stores currency as whole numbers of ten-thousandths.
-pub(super) const UNITS_OF_CURRENCY: f64 = 10_000.0;
-
 /// The bit of `Settings` that a calculated column has.
 const CALCULATED: u32 = 2048;
 

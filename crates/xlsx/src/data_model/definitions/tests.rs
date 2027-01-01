@@ -84,6 +84,32 @@ fn what_is_not_read_is_counted() {
 }
 
 #[test]
+fn a_hidden_measure_and_a_level_with_its_own_name_are_counted() {
+    let property = |measure: &str, more: &str| {
+        format!("<CalculationProperty><CalculationReference>{measure}</CalculationReference><Visible>false</Visible>{more}</CalculationProperty>")
+    };
+    let script = format!(
+        "<Load><ObjectDefinition><MdxScript><Commands><Command><Text>CREATE MEASURE Sales[Secret]=1;</Text></Command></Commands><CalculationProperties>{}{}{}</CalculationProperties></MdxScript></ObjectDefinition></Load>",
+        property("[Secret]", ""),
+        property("Measures.[__No measures defined]", ""),
+        property("[Sum of Amount]", "<VisualizationProperties><IsSimpleMeasure>true</IsSimpleMeasure></VisualizationProperties>"),
+    );
+    let level = "<Level><Name>Day</Name><SourceAttributeID>Day_1</SourceAttributeID></Level>";
+    let renamed =
+        "<Level><Name>Year of sale</Name><SourceAttributeID>Year_1</SourceAttributeID></Level>";
+    let days = DAYS.replace("<Levels>", &format!("<Levels>{renamed}{level}"));
+
+    let read = read_definitions(&DefinitionFiles {
+        tables: vec![days.into_bytes()],
+        scripts: vec![script.into_bytes()],
+        ..DefinitionFiles::default()
+    })
+    .unwrap();
+    let expected = [(LeftOut::HiddenMeasure, 1), (LeftOut::LevelName, 1)];
+    assert_eq!(read.left_outs, LeftOuts::from(expected));
+}
+
+#[test]
 fn a_measure_ends_at_the_semicolon_that_ends_its_statement() {
     let script = "-- a comment; with one\nCREATE MEASURE 'It''s'[A]]b;c]=IF([x;y]=\"a;b\", 1 /* ; */, 2);\nCREATE MEASURE Days[Count]=COUNTROWS(Days)\n;";
 

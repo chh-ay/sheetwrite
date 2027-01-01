@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_document::{
     CalculatedColumn, ColumnId, DateTable, DaxFormula, Document, DocumentRefusal, Hierarchy,
     HierarchyLevels, MadeBy, Measure, ModelColumn, ModelName, ObjectChange, ObjectChanges,
@@ -39,10 +40,16 @@ pub(super) fn read_model<'a>(
     let mut reader = FromExcel {
         tables,
         saved,
+        saved_ids: ModelObject::all(saved)
+            .into_iter()
+            .map(|object| object.id().as_str())
+            .collect(),
+        last_numbers: FxHashMap::default(),
         read: ReadModel::default(),
     };
     for (position, found) in ExcelObject::all(definitions) {
-        if !reader.put(reader.object(found, position), &found) {
+        let object = reader.object(found, position);
+        if !reader.put(object, &found) {
             reader.read.unread.push(found);
         }
     }
@@ -60,11 +67,14 @@ type Translated<T> = Result<T, String>;
 struct FromExcel<'a> {
     tables: &'a [ModelTable],
     saved: &'a Document,
+    saved_ids: FxHashSet<&'a str>,
+    /// The number in the last new id of each kind.
+    last_numbers: FxHashMap<&'static str, u32>,
     read: ReadModel<'a>,
 }
 
-impl FromExcel<'_> {
-    fn object(&self, found: ExcelObject<'_>, position: u32) -> Translated<OnDemandObject> {
+impl<'a> FromExcel<'a> {
+    fn object(&mut self, found: ExcelObject<'_>, position: u32) -> Translated<OnDemandObject> {
         match found {
             ExcelObject::CalculatedColumn(column) => self.calculated_column(column, position),
             ExcelObject::Hierarchy(table, hierarchy) => self.hierarchy(table, hierarchy),
@@ -114,7 +124,7 @@ impl FromExcel<'_> {
     }
 
     fn calculated_column(
-        &self,
+        &mut self,
         column: &FormulaDefinition,
         position: u32,
     ) -> Translated<OnDemandObject> {
@@ -132,7 +142,11 @@ impl FromExcel<'_> {
         }))
     }
 
-    fn measure(&self, measure: &FormulaDefinition, position: u32) -> Translated<OnDemandObject> {
+    fn measure(
+        &mut self,
+        measure: &FormulaDefinition,
+        position: u32,
+    ) -> Translated<OnDemandObject> {
         let id = self.id_of(ObjectType::Measure, "measure", |saved| {
             matches!(saved, ModelObject::Measure(one)
                 if same_name(one.name.as_str(), &measure.name))
@@ -146,7 +160,10 @@ impl FromExcel<'_> {
         }))
     }
 
-    fn relationship(&self, relationship: &RelationshipDefinition) -> Translated<OnDemandObject> {
+    fn relationship(
+        &mut self,
+        relationship: &RelationshipDefinition,
+    ) -> Translated<OnDemandObject> {
         let foreign_key = self.column(&relationship.foreign_key)?;
         let primary_key = self.column(&relationship.primary_key)?;
         let id = self.id_of(ObjectType::Relationship, "relationship", |saved| {
@@ -170,7 +187,7 @@ impl FromExcel<'_> {
     }
 
     fn hierarchy(
-        &self,
+        &mut self,
         table_name: &str,
         hierarchy: &HierarchyDefinition,
     ) -> Translated<OnDemandObject> {
@@ -192,7 +209,7 @@ impl FromExcel<'_> {
         }))
     }
 
-    fn table(&self, excel_name: &str) -> Translated<&ModelTable> {
+    fn table(&self, excel_name: &str) -> Translated<&'a ModelTable> {
         let found = self.tables.iter().find(|one| one.excel_name == excel_name);
         found.ok_or_else(|| "names a table that isn't there".to_owned())
     }
@@ -231,9 +248,9 @@ impl FromExcel<'_> {
 
     /// The id of the saved object that `is_it` finds, or else one that no object of the type has.
     fn id_of(
-        &self,
+        &mut self,
         object_type: ObjectType,
-        kind: &str,
+        kind: &'static str,
         is_it: impl Fn(ModelObject<'_>) -> bool,
     ) -> Translated<ObjectId> {
         let mut saved = ModelObject::of_type(self.saved, object_type);
@@ -241,15 +258,14 @@ impl FromExcel<'_> {
             return Ok(known.id().clone());
         }
 
-        let is_free = |id: &ObjectId| {
-            let mut known = [self.saved, &self.read.document]
-                .into_iter()
-                .flat_map(|document| ModelObject::of_type(document, object_type));
-            known.all(|object| object.id() != id)
-        };
-        let mut ids = (1_u32..).filter_map(|number| ObjectId::new(&format!("{kind}-{number}")));
-        ids.find(is_free)
-            .ok_or_else(|| "is one too many".to_owned())
+        let last = self.last_numbers.entry(kind).or_default();
+        loop {
+            *last += 1;
+            let id = ObjectId::new(&format!("{kind}-{last}")).ok_or("is one too many")?;
+            if !self.saved_ids.contains(id.as_str()) {
+                return Ok(id);
+            }
+        }
     }
 }
 

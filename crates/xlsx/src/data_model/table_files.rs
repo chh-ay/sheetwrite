@@ -112,7 +112,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
         let packed = packed_rows(&values.ids);
         let stored = ValueColumn {
             table: table.name,
-            name: column.name,
+            name: &column.id,
             is_calculated: column.formula.is_some(),
             role: column.role,
             type_number: type_number(column.column_type),
@@ -121,7 +121,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
         };
         stored.write_into(list);
 
-        let of_column = format!("0.{}.{}", table.name, column.name);
+        let of_column = format!("0.{}.{}", table.name, column.id);
         self.add(format!("{of_column}.0.idf"), packed.file);
         // Excel writes no dictionary for a column of blanks.
         if values.values.count() > 0 {
@@ -129,7 +129,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
             self.add(format!("{of_column}.dictionary"), file);
         }
 
-        let store = format!("H${}${}", table.name, column.name);
+        let store = format!("H${}${}", table.name, column.id);
         let records = HelperRecords::InSegments(OrderLayout::of(&values));
         let helper = |name, settings| HelperColumn {
             name,
@@ -162,8 +162,8 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
             let rows = self.rows_of_keys(relationship)?;
             let entry = RelationshipEntry {
                 id: &relationship.id,
-                foreign_key: model.names_of(relationship.foreign_key),
-                primary_key: model.names_of(relationship.primary_key),
+                foreign_key: model.ids_of(relationship.foreign_key),
+                primary_key: model.ids_of(relationship.primary_key),
                 record_count: rows.len(),
             };
             entry.write_into(list);
@@ -222,11 +222,11 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
             let members = Members::of(&levels);
 
             let store = format!("U${}${}", table.name, hierarchy.name);
-            let names = hierarchy
+            let ids = hierarchy
                 .levels
                 .iter()
-                .map(|level| table.columns[*level].name);
-            let starts: Vec<_> = names.zip(members.level_starts.iter().copied()).collect();
+                .map(|level| table.columns[*level].id.as_str());
+            let starts: Vec<_> = ids.zip(members.level_starts.iter().copied()).collect();
             write_hierarchy(list, hierarchy.name, &store, &starts);
 
             let columns = [
@@ -260,17 +260,17 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
 #[derive(PartialEq, Eq, Hash)]
 enum Key {
     Text(String),
-    Number(u64),
+    Long(i64),
+    Real(u64),
 }
 
 impl Key {
     fn of(values: &NewValues<'_>, place: usize) -> Self {
         match values {
             NewValues::Texts(texts) => Self::Text(texts[place].to_lowercase()),
+            NewValues::Longs(numbers) => Self::Long(numbers[place]),
             // Adding 0 makes a negative zero positive.
-            NewValues::Longs(numbers) | NewValues::Reals(numbers) => {
-                Self::Number((numbers[place] + 0.0).to_bits())
-            }
+            NewValues::Reals(numbers) => Self::Real((numbers[place] + 0.0).to_bits()),
         }
     }
 }

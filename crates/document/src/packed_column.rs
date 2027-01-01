@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
-use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::number_conversion::{f64_from_i64, usize_from_u32};
 
 use crate::data_model::StoredColumnType;
 
@@ -21,8 +21,24 @@ pub enum PackedValues {
     Texts(Box<[Rc<str>]>),
     /// [`PackedColumn::FIRST_ID`] is the first number.
     Numbers(Box<[f64]>),
+    /// [`PackedColumn::FIRST_ID`] is the first number, and `units` of it are one. A file keeps
+    /// whole numbers here that no `f64` has.
+    Longs { numbers: Box<[i64]>, units: u32 },
     /// `id` is `(id + base) / magnitude`.
-    Scaled { base: f64, magnitude: f64 },
+    Scaled { base: i64, magnitude: f64 },
+}
+
+impl StoredColumnType {
+    /// How many of the whole numbers that Excel stores for such a column are one. `None` if it
+    /// stores texts or decimal numbers.
+    #[must_use]
+    pub const fn units(self) -> Option<u32> {
+        match self {
+            Self::WholeNumber | Self::Logical => Some(1),
+            Self::Currency => Some(10_000),
+            Self::Text | Self::Decimal | Self::Date => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,8 +59,11 @@ impl PackedColumn {
         let fits = match &values {
             PackedValues::Texts(texts) => ids_fit(&ids, texts.len()),
             PackedValues::Numbers(numbers) => ids_fit(&ids, numbers.len()),
+            PackedValues::Longs { numbers, units } => *units != 0 && ids_fit(&ids, numbers.len()),
             PackedValues::Scaled { base, magnitude } => {
-                base.is_finite() && magnitude.is_finite() && *magnitude != 0.0
+                base.checked_add(i64::from(i32::MAX)).is_some()
+                    && magnitude.is_finite()
+                    && *magnitude != 0.0
             }
         };
 
@@ -65,10 +84,12 @@ impl PackedColumn {
     pub fn with_number_type(self, column_type: StoredColumnType) -> Self {
         match self.values {
             PackedValues::Texts(_) => self,
-            PackedValues::Numbers(_) | PackedValues::Scaled { .. } => Self {
-                column_type,
-                ..self
-            },
+            PackedValues::Numbers(_) | PackedValues::Longs { .. } | PackedValues::Scaled { .. } => {
+                Self {
+                    column_type,
+                    ..self
+                }
+            }
         }
     }
 
@@ -118,7 +139,13 @@ impl PackedColumn {
                 Some(number) => *number,
                 None => return PackedValue::Blank,
             },
-            PackedValues::Scaled { base, magnitude } => (f64::from(id) + base) / magnitude,
+            PackedValues::Longs { numbers, units } => match numbers.get(index) {
+                Some(number) => f64_from_i64(*number) / f64::from(*units),
+                None => return PackedValue::Blank,
+            },
+            PackedValues::Scaled { base, magnitude } => {
+                f64_from_i64(i64::from(id) + base) / magnitude
+            }
         };
         match self.column_type {
             StoredColumnType::Logical => PackedValue::Logical(number != 0.0),
