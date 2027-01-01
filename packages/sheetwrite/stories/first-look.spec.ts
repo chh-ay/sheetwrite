@@ -1,0 +1,498 @@
+import { expect, type Page, test } from "@playwright/test";
+
+const ROW_HEIGHT = 21;
+const COLUMN_WIDTH = 92;
+const TITLE_HEIGHT = 24;
+const NUMBER_WIDTH = 48;
+
+const first = "#first .sheetwrite-grid";
+const second = "#second .sheetwrite-grid";
+
+async function openStory(page: Page, search = ""): Promise<void> {
+  await page.goto(`/${search}`);
+  await expect(page.locator("#status")).toContainText("is locked");
+  await nextFrame(page);
+}
+
+async function nextFrame(page: Page): Promise<void> {
+  await page.evaluate(() => firstLook!.nextFrame());
+}
+
+async function press(page: Page, grid: string, row: number, column: number): Promise<void> {
+  await page.locator(grid).click({ position: middleOf(row, column) });
+}
+
+function middleOf(row: number, column: number): { x: number; y: number } {
+  return {
+    x: NUMBER_WIDTH + (column + 0.5) * COLUMN_WIDTH,
+    y: TITLE_HEIGHT + (row + 0.5) * ROW_HEIGHT,
+  };
+}
+
+const textAt = (page: Page, row: number, column: number): Promise<string> =>
+  page.evaluate(([at, across]) => firstLook!.textAt(at!, across!), [row, column]);
+
+/** The text is copied with real keys, because a page can't fill every browser's clipboard. */
+async function copyText(page: Page, text: string): Promise<void> {
+  await page.locator("#source").fill(text);
+  await page.locator("#source").press("ControlOrMeta+a");
+  await page.locator("#source").press("ControlOrMeta+c");
+}
+
+/** What the canvas of the cells holds, as one text. */
+const pictureOf = (page: Page, grid: string): Promise<string> =>
+  page
+    .locator(`${grid} > canvas`)
+    .first()
+    .evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
+
+test("a refused entry can be edited again, and the one typed after it is entered", async ({
+  page,
+}) => {
+  await openStory(page);
+  await press(page, first, 2, 1);
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("5");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("6");
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => firstLook!.state.sending.map(({ text }) => text))).toEqual([
+    "5",
+    "6",
+  ]);
+
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  await expect(page.locator(first).getByRole("status")).toContainText("“5” was not entered.");
+  expect(await textAt(page, 2, 1)).toBe("301");
+  expect(await textAt(page, 3, 1)).toBe("6");
+  expect(await page.evaluate(() => firstLook!.state.sending.length)).toBe(0);
+
+  await page.keyboard.type("7");
+  await expect(page.locator(`${first} textarea`)).toHaveValue("7");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Edit again" }).click();
+  await expect(page.locator(`${first} textarea`)).toHaveValue("5");
+  expect(await page.evaluate(() => firstLook!.state.draft?.cell)).toEqual({ row: 2, column: 1 });
+});
+
+const moves = {
+  "a row is inserted above it": { action: "insertCells", target: "Data!1:1" },
+  "the rows are sorted": {
+    action: "sortRows",
+    // Without row 3, whose locked cell would refuse the sort.
+    target: "Data!A4:T20",
+    keys: [{ column: "A", by: { value: {} }, isDescending: true }],
+  },
+} as const;
+for (const [what, move] of Object.entries(moves)) {
+  test(`a typed formula is kept and not written when ${what}`, async ({ page }) => {
+    await openStory(page);
+    await press(page, first, 5, 3);
+    await page.keyboard.type("=A1*2");
+    await page.evaluate((edit) => firstLook!.workbook.edit([edit]), move);
+    const before = await page.evaluate(() =>
+      Array.from({ length: 21 }, (_, row) => firstLook!.textAt(row, 3)),
+    );
+
+    await page.keyboard.press("Enter");
+    const notice = page.locator(first).getByRole("status");
+    await expect(notice).toContainText("“=A1*2” was not entered, because the cells have moved");
+    expect(
+      await page.evaluate(() => Array.from({ length: 21 }, (_, row) => firstLook!.textAt(row, 3))),
+    ).toEqual(before);
+
+    await press(page, first, 8, 3);
+    await page.getByRole("button", { name: "Enter in the selected cell" }).click();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => textAt(page, 8, 3)).toBe(String(Number(await textAt(page, 0, 0)) * 2));
+  });
+}
+
+test("a formula whose answer comes late is made once", async ({ page }) => {
+  await openStory(page);
+  await press(page, first, 5, 3);
+  const revision = await page.evaluate(() => {
+    firstLook!.workbook.holdAnswers();
+    return firstLook!.workbook.revision;
+  });
+  await page.keyboard.type("=1+1");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => textAt(page, 5, 3)).toBe("2");
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  await expect.poll(() => page.evaluate(() => firstLook!.state.draft)).toBeNull();
+  expect(await page.evaluate(() => firstLook!.workbook.revision)).toBe(revision + 1);
+});
+
+test("what is typed in any way while a formula waits goes into the next cells", async ({
+  page,
+}) => {
+  await openStory(page);
+  await press(page, first, 5, 3);
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("89");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Tab");
+  await page.keyboard.insertText("dictated");
+  await press(page, first, 9, 9);
+  await page.keyboard.type("last");
+
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  await expect.poll(() => textAt(page, 6, 4)).toBe("dictated");
+  expect(await textAt(page, 6, 3)).toBe("8");
+  expect(await page.evaluate(() => firstLook!.state.draft)).toMatchObject({
+    text: "last",
+    cell: { row: 9, column: 9 },
+  });
+});
+
+test("a refused formula keeps its text when a cell is pointed at next", async ({ page }) => {
+  await openStory(page);
+  await press(page, first, 2, 1);
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=12345+67");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("=");
+  await press(page, first, 4, 3);
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  await expect(page.locator(`${first} textarea`)).toHaveValue("=12345+67");
+
+  await press(page, first, 7, 4);
+  const notices = page.locator(first).getByRole("status");
+  await expect(notices).toContainText("B3 is in a protected range");
+  await expect(page.locator(`${first} textarea`)).toHaveValue("=12345+67");
+});
+
+test("a paste and an undo keep their place among what is typed while a formula waits", async ({
+  page,
+}) => {
+  await openStory(page);
+  await copyText(page, "pasted");
+  await press(page, first, 5, 3);
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+v");
+  await page.keyboard.type("newer");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("undone");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+z");
+
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  await expect.poll(() => textAt(page, 6, 3)).toBe("newer");
+  await expect.poll(() => textAt(page, 7, 3)).toBe("803");
+  expect(await textAt(page, 5, 3)).toBe("2");
+});
+
+test("what was typed for a cell doesn't go into another one that took its place", async ({
+  page,
+}) => {
+  await openStory(page);
+  await press(page, first, 5, 3);
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("9001");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("9002");
+  await page.evaluate(() => {
+    void firstLook!.workbook.edit([{ action: "insertCells", target: "Data!1:1" }]);
+    firstLook!.workbook.releaseAnswers();
+  });
+  await expect.poll(() => page.evaluate(() => firstLook!.state.nextCell)).toBeNull();
+  await page.keyboard.press("Enter");
+
+  await expect(page.locator(first).getByRole("status")).toContainText("“9002” was not entered");
+  await expect(page.locator(first).getByRole("status")).toContainText("“9001” was not entered");
+  expect(await textAt(page, 6, 3)).toBe("2");
+  expect(await textAt(page, 7, 3)).toBe("703");
+});
+
+test("Tab and Enter show the cells in which the texts then stand", async ({ page }) => {
+  await openStory(page);
+  await press(page, first, 5, 3);
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+1");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("9");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("8");
+  await expect(page.locator(`${first} textarea`)).toHaveAccessibleName("Cell D7");
+
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  await expect.poll(() => textAt(page, 5, 4)).toBe("9");
+  expect(await page.evaluate(() => firstLook!.state.draft?.cell)).toEqual({ row: 6, column: 3 });
+});
+
+test("after a refused formula, the text typed behind it is offered", async ({ page }) => {
+  await openStory(page);
+  await press(page, first, 5, 3);
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("kept");
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  await expect(page.locator(`${first} textarea`)).toHaveValue("=1+");
+  await expect(page.locator(first).getByRole("status")).toContainText("“kept” was not entered");
+});
+
+test("a word of an input method is finished before the field changes", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Only Chromium lets a test compose a word.");
+  await openStory(page);
+  const session = await page.context().newCDPSession(page);
+  const word = { text: "にほ", selectionStart: 2, selectionEnd: 2 };
+
+  await press(page, first, 5, 3);
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("=1+)");
+  await page.keyboard.press("Enter");
+  await session.send("Input.imeSetComposition", word);
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  await nextFrame(page);
+  await session.send("Input.insertText", { text: "日本" });
+  await expect(page.locator(first).getByRole("status")).toContainText("“日本” was not entered");
+  await expect(page.locator(`${first} textarea`)).toHaveValue("=1+)");
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await session.send("Input.imeSetComposition", word);
+  await press(page, first, 8, 8);
+  await expect.poll(() => textAt(page, 5, 3)).toBe("にほ");
+  expect(await page.evaluate(() => firstLook!.state.draft)).toBeNull();
+
+  await press(page, first, 5, 3);
+  await session.send("Input.imeSetComposition", word);
+  const shown = page.evaluate(async () => {
+    const { status } = await firstLook!.first.show(firstLook!.other);
+    return status;
+  });
+  await session.send("Input.insertText", { text: "日本" });
+  expect(await shown).toBe("changed");
+  expect(await textAt(page, 5, 3)).toBe("日本");
+  expect(await page.evaluate(() => firstLook!.state.draft)).toBeNull();
+});
+
+test("a press selects its cell at once, before the text is answered", async ({ page }) => {
+  await openStory(page);
+  await press(page, first, 8, 1);
+  await page.evaluate(() => firstLook!.workbook.holdAnswers());
+  await page.keyboard.type("ab");
+  await press(page, first, 5, 3);
+  await page.keyboard.type("cd");
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+  await expect.poll(() => textAt(page, 5, 3)).toBe("cd");
+  expect(await textAt(page, 8, 1)).toBe("ab");
+});
+
+test("editing a refused text again keeps the text that is open, and its own cell", async ({
+  page,
+}) => {
+  await openStory(page);
+  await press(page, first, 2, 1);
+  await page.keyboard.type("42");
+  await page.keyboard.press("Enter");
+  const editAgain = page.getByRole("button", { name: "Edit again" });
+  await expect(editAgain).toBeVisible();
+
+  await page.keyboard.type("open");
+  await editAgain.click();
+  await expect(page.locator(`${first} textarea`)).toHaveValue("42");
+  expect(await textAt(page, 3, 1)).toBe("open");
+
+  await page.keyboard.press("Enter");
+  await expect(editAgain).toBeVisible();
+  await page.evaluate(() =>
+    firstLook!.workbook.edit([{ action: "insertCells", target: "Data!1:1" }]),
+  );
+  await expect(editAgain).toHaveCount(0);
+  await press(page, first, 8, 8);
+  await page.getByRole("button", { name: "Enter in the selected cell" }).click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => textAt(page, 8, 8)).toBe("42");
+  expect(await textAt(page, 2, 1)).toBe("201");
+});
+
+test("Tab, Tab, Enter goes back to the first column, and Escape, Tab leaves the grid", async ({
+  page,
+}) => {
+  await openStory(page);
+  await press(page, first, 4, 0);
+  for (const key of ["a", "Tab", "b", "Tab", "c", "Enter"]) await page.keyboard.press(key);
+  const activeCell = (): Promise<unknown> => page.evaluate(() => firstLook!.state.activeCell);
+  expect(await activeCell()).toEqual({ row: 5, column: 0 });
+
+  await page.keyboard.type("d");
+  await page.keyboard.press("ArrowRight");
+  expect(await activeCell()).toEqual({ row: 5, column: 1 });
+  expect(await textAt(page, 5, 0)).toBe("d");
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
+  await expect(page.locator(`${first} textarea`)).not.toBeFocused();
+});
+
+test("a text and a formula stay when the workbook throws", async ({ page }) => {
+  await openStory(page);
+  await page.evaluate(() =>
+    Object.assign(firstLook!.workbook, { editInTurn: () => Promise.reject(new Error("Stopped")) }),
+  );
+  await press(page, first, 5, 3);
+  await page.keyboard.type("5");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#first")).toContainText("“5” was not entered.");
+
+  await page.keyboard.type("=1+1");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#first")).toContainText("The change did not finish.");
+  await expect(page.locator(`${first} textarea`)).toHaveValue("=1+1");
+});
+
+test("a listener of the app that throws doesn't turn a made edit into a failed one", async ({
+  page,
+}) => {
+  await openStory(page);
+  const status = await page.evaluate(async () => {
+    firstLook!.workbook.subscribe(() => {
+      throw new Error("The app's own fault.");
+    });
+    return (
+      await firstLook!.workbook.edit([
+        { action: "writeCells", target: "Data!A1", values: "\uFEFFa" },
+      ])
+    ).status;
+  });
+  expect(status).toBe("changed");
+  expect(await textAt(page, 0, 0)).toBe("\uFEFFa");
+  await nextFrame(page);
+  expect(await textAt(page, 1, 0)).toBe("200");
+});
+
+test("a paste over a locked cell is refused, then fills the others, and one undo takes it back", async ({
+  page,
+}) => {
+  await openStory(page);
+  await copyText(page, "1\t2\n3\t4");
+  const block = (): Promise<string[]> =>
+    Promise.all([textAt(page, 1, 0), textAt(page, 1, 1), textAt(page, 2, 0), textAt(page, 2, 1)]);
+  const before = await block();
+
+  await press(page, first, 1, 0);
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(page.locator(first).getByRole("status")).not.toBeEmpty();
+  expect(await block()).toEqual(before);
+
+  await press(page, first, 7, 4);
+  await page.getByRole("button", { name: "Paste into the other cells" }).click();
+  await expect.poll(block).toEqual(["1", "2", "3", before[3]]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(block).toEqual(before);
+});
+
+for (const pixelRatio of [1, 1.5, 2]) {
+  for (const search of ["", "?frozen"]) {
+    test(`a scrolled picture equals a fresh one, at ${pixelRatio} pixels${search}`, async ({
+      browser,
+      baseURL,
+    }) => {
+      const viewport = { width: 1940, height: 1960 };
+      const page = await browser.newPage({ baseURL, deviceScaleFactor: pixelRatio, viewport });
+      await openStory(page, search);
+      await page.locator(first).hover({ position: middleOf(10, 5) });
+      for (const [right, down] of [
+        [0, ROW_HEIGHT],
+        [0, 250],
+        [0, -33],
+        [COLUMN_WIDTH, 0],
+        [300, 0],
+        [-45, 0],
+      ] as const) {
+        await page.mouse.wheel(right, down);
+        await nextFrame(page);
+      }
+
+      const scrolled = await pictureOf(page, first);
+      await page.evaluate(() =>
+        firstLook!.workbook.edit([{ action: "writeCells", target: "Data!CV2000", values: 1 }]),
+      );
+      await nextFrame(page);
+      expect(scrolled === (await pictureOf(page, first))).toBe(true);
+      await page.close();
+    });
+  }
+}
+
+for (const search of ["", "?frozen"]) {
+  test(`one scrolled row draws one row, and its neighbour does nothing${search}`, async ({
+    page,
+  }) => {
+    await openStory(page, search);
+    await page.locator(first).hover({ position: middleOf(10, 5) });
+    const untouched = await pictureOf(page, second);
+    await page.evaluate(() => firstLook!.countFromZero());
+
+    await page.mouse.wheel(0, ROW_HEIGHT);
+    await nextFrame(page);
+    const { views, texts } = await page.evaluate(() => firstLook!.workbook.counts);
+    expect(views).toBe(1);
+    // 20 cells and a row number, and the row that the strip's edge may cut.
+    expect(texts).toBeLessThanOrEqual(2 * 21);
+    expect((await pictureOf(page, second)) === untouched).toBe(true);
+  });
+}
+
+test("another workbook is shown only when the typed text is in the old one", async ({ page }) => {
+  await openStory(page);
+  await press(page, first, 2, 1);
+  await page.keyboard.type("5");
+  const showOther = (): Promise<string> =>
+    page.evaluate(async () => (await firstLook!.first.show(firstLook!.other)).status);
+  expect(await showOther()).toBe("refused");
+  await expect(page.locator(first).getByRole("status")).toContainText("“5” was not entered.");
+
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await press(page, first, 4, 1);
+  await page.keyboard.type("=1+2");
+  expect(await showOther()).toBe("changed");
+  expect(await textAt(page, 4, 1)).toBe("3");
+
+  await press(page, first, 4, 1);
+  await page.keyboard.type("9");
+  await page.keyboard.press("Enter");
+  await nextFrame(page);
+  expect(await textAt(page, 4, 1)).toBe("3");
+});
+
+test("a press points at cells while a formula waits for them, and else enters the text", async ({
+  page,
+}) => {
+  await openStory(page);
+  await press(page, first, 5, 4);
+  await page.keyboard.type("=SUM(");
+  const box = (await page.locator(first).boundingBox())!;
+  const [from, to] = [middleOf(0, 0), middleOf(1, 1)];
+  await page.mouse.move(box.x + from.x, box.y + from.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + to.x, box.y + to.y);
+  await page.mouse.up();
+  await expect(page.locator(`${first} textarea`)).toHaveValue("=SUM(A1:B2");
+  await press(page, first, 1, 0);
+  await expect(page.locator(`${first} textarea`)).toHaveValue("=SUM(A2");
+  await page.mouse.move(box.x + from.x, box.y + from.y);
+  await page.mouse.down();
+  await page.keyboard.press("Escape");
+  await page.mouse.move(box.x + to.x, box.y + to.y);
+  await page.mouse.up();
+  expect(await page.evaluate(() => firstLook!.state.draft)).toBeNull();
+
+  await page.keyboard.type("=SUM(A1:B2");
+  await page.keyboard.type(")");
+  await press(page, first, 9, 9);
+  await expect.poll(() => textAt(page, 5, 4)).toBe("602");
+  expect(await page.evaluate(() => firstLook!.state.activeCell)).toEqual({ row: 9, column: 9 });
+});
