@@ -8,10 +8,11 @@ use crate::edits::copied_parts::CopiedParts;
 use crate::edits::received_block::{ReceivedBlock, ReceivedBlocks};
 use crate::problem::{Problem, ProblemCode, Problems};
 use crate::record::{
-    checked_list, choice, entries_from_json, from_json, Choice, Fields, Input, Record, RecordError,
+    checked_list, choice, entries_from_json, from_json, Choice, Fields, Input, Record,
 };
 use crate::sort_keys::{CustomList, SortKeys};
-use crate::style::{place_in_style, Style};
+use crate::style::Style;
+use crate::unreadable::unreadable;
 
 choice! {
     EditAction {
@@ -176,6 +177,7 @@ pub enum Edit {
 
 const ACTION_CHARACTERS_MAX: usize = 64;
 
+const INVALID: ProblemCode = ProblemCode::InvalidEdit;
 const LIST_FORM: &str = r#"a list, such as [{"action": …}]"#;
 const EDIT_FORM: &str = r#"an object, such as {"action": …}"#;
 const OPTIONS_FORM: &str = r#"an object, such as {"onRefusedCell": "skip"}"#;
@@ -334,7 +336,7 @@ pub fn edits_with_blocks(text: &str, blocks: Vec<ReceivedBlock>) -> Result<Vec<E
     let mut unnamed = ReceivedBlocks::new(blocks);
     let read = |input: &mut Input<'_, '_>| Edit::read(input, &mut unnamed);
     let entries = entries_from_json(text, Edit::COUNT_MAX, read)
-        .map_err(|error| vec![unreadable("edits", LIST_FORM, &error)])?;
+        .map_err(|error| vec![unreadable(INVALID, "edits", LIST_FORM, &error)])?;
 
     let mut edits = Vec::with_capacity(entries.len());
     let mut problems = Vec::new();
@@ -346,7 +348,7 @@ pub fn edits_with_blocks(text: &str, blocks: Vec<ReceivedBlock>) -> Result<Vec<E
                 continue;
             }
             Ok(Err(unknown)) => unknown_edit(&place, &unknown),
-            Err(error) => unreadable(&place, EDIT_FORM, &error),
+            Err(error) => unreadable(INVALID, &place, EDIT_FORM, &error),
         };
         problems.push(problem.in_edit(u32_from_usize(index)));
     }
@@ -369,7 +371,7 @@ pub fn edits_with_blocks(text: &str, blocks: Vec<ReceivedBlock>) -> Result<Vec<E
 ///
 /// What is wrong with them.
 pub fn options_from_json<T: Record>(text: &str) -> Result<T, Problems> {
-    from_json(text).map_err(|error| vec![unreadable("options", OPTIONS_FORM, &error)])
+    from_json(text).map_err(|error| vec![unreadable(INVALID, "options", OPTIONS_FORM, &error)])
 }
 
 fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
@@ -381,53 +383,6 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
 
     let actions = EditAction::WORDS.join(", ");
     Problem::new(ProblemCode::UnknownEdit, message).with_hint(format!("The actions are {actions}."))
-}
-
-/// `place` holds something else than `form`, or something is wrong inside it.
-fn unreadable(place: &str, form: &str, error: &RecordError) -> Problem {
-    let invalid = |message: String| Problem::new(ProblemCode::InvalidEdit, message);
-    let at = |field: &str| {
-        let separator = if field.is_empty() { "" } else { "." };
-        format!("{place}{separator}{field}")
-    };
-
-    match error {
-        RecordError::NotJson => invalid("The text is not JSON.".to_owned()),
-        RecordError::NotLoaded => invalid(format!("{place} needs code that isn't loaded yet.")),
-        RecordError::MissingField(field) => invalid(format!("{} is missing.", at(field))),
-        RecordError::InvalidField(field) if field.is_empty() => {
-            invalid(format!("{place} is not {form}."))
-        }
-        RecordError::InvalidField(field) => invalid(format!(
-            "{} has a value that isn't allowed there, or is there twice.",
-            at(field)
-        )),
-        RecordError::Explained { field, reason } => invalid(format!("{} {reason}.", at(field))),
-        RecordError::InvalidAddress {
-            field,
-            error: reason,
-        } => Problem::new(
-            ProblemCode::InvalidAddress,
-            format!("{}: {reason}", at(field)),
-        )
-        .with_hint(reason.hint()),
-        RecordError::TooManyEntries { field, count_max } => {
-            invalid(format!("{} has more than {count_max} entries.", at(field)))
-        }
-        RecordError::UnknownField { field, known } => {
-            let name = field.rsplit('.').next().unwrap_or(field);
-            let in_style = place_in_style(name).filter(|_| known.contains(&"font"));
-            let hint = in_style.map_or_else(
-                || format!("The fields there are {}.", known.join(", ")),
-                |place| format!("In a style, it is {place}."),
-            );
-            Problem::new(
-                ProblemCode::UnknownField,
-                format!("{} doesn't exist.", at(field)),
-            )
-            .with_hint(hint)
-        }
-    }
 }
 
 #[cfg(test)]

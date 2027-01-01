@@ -1,0 +1,114 @@
+use super::*;
+use crate::document::Document;
+use crate::record::to_json;
+
+const ORDERS: &str = r#"{"version":1,"calculation":{"iterationsMax":100,"changeMax":0.001},"styles":[{},{"font":{"bold":true}}],"sheets":[{"sheetId":"s1","name":"Orders","rows":250001,"columns":6,"filledCells":1500000,"cells":["A1","A50002"],"rowsToCome":[{"firstIndex":200,"lastIndex":89999},{"firstIndex":90200,"lastIndex":250000}],"settings":{"frozen":{"rowCount":1}},"objects":[{"type":"note","object":{"id":"n1","cell":"B2","text":"Paid"}}]},{"sheetId":"s2","name":"Rates","visibility":"hidden","rows":1,"columns":1,"filledCells":0}],"objectPieces":2,"optional":["sheetwrite/undo"]}"#;
+
+fn read(text: &str) -> Result<DocumentHead, Box<Problem>> {
+    DocumentHead::from_json(text, OnDemandCode::Loaded)
+}
+
+/// A workbook with one sheet that has these fields, too.
+fn with_sheet(fields: &str) -> String {
+    format!(
+        r#"{{"version":1,"sheets":[{{"sheetId":"s1","name":"Data","rows":10,"columns":3,"filledCells":0,{fields}}}]}}"#
+    )
+}
+
+#[test]
+fn a_head_is_written_as_it_was_read() {
+    assert_eq!(to_json(&read(ORDERS).unwrap()), ORDERS);
+
+    let empty = r#"{"version":1}"#;
+    assert_eq!(to_json(&read(empty).unwrap()), empty);
+}
+
+#[test]
+fn an_empty_document_takes_all_that_a_head_says() {
+    let said = read(ORDERS).unwrap();
+    let mut document = Document::default();
+    let changes = said.clone().take_changes();
+    document.change_as_this_person(changes).unwrap();
+
+    let [orders, rates] = document.tabs().as_slice() else {
+        panic!("two sheets");
+    };
+    assert_eq!(
+        (orders.name.as_str(), rates.name.as_str()),
+        ("Orders", "Rates")
+    );
+    let shown = [orders, rates].map(|tab| tab.visibility);
+    assert_eq!(shown, [SheetVisibility::Visible, SheetVisibility::Hidden]);
+
+    let [sheet, _] = said.sheets.0.as_slice() else {
+        panic!("two sheets");
+    };
+    assert_eq!(document.settings(&orders.sheet_id), Some(&sheet.settings));
+    let StatedObject(note) = &sheet.objects.0[0];
+    let key = ObjectKey::of(note, &ObjectScope::Sheet(orders.sheet_id.clone()));
+    assert_eq!(document.objects().object(&key), Some(note));
+}
+
+#[test]
+fn a_wrong_head_is_refused_with_its_place() {
+    let note = r#"{"type":"note","object":{"id":"n1","cell":"B2","text":"Paid"}}"#;
+    let cases = [
+        ("{".to_owned(), "The text is not JSON."),
+        (
+            r#"{"sheets":[]}"#.to_owned(),
+            "document.version is missing.",
+        ),
+        (
+            r#"{"version":0}"#.to_owned(),
+            "document.version has to be 1 or more.",
+        ),
+        (
+            with_sheet(r#""color":1"#),
+            "document.sheets[0].color doesn't exist.",
+        ),
+        (
+            with_sheet(r#""cells":["A1","D1"]"#),
+            "document.sheets[0].cells: D1 is outside the sheet.",
+        ),
+        (
+            with_sheet(r#""cells":["A1","A11"]"#),
+            "document.sheets[0].cells: A11 is outside the sheet.",
+        ),
+        (
+            with_sheet(r#""cells":["A1","B2","A1"]"#),
+            "document.sheets[0].cells: A1 is there twice.",
+        ),
+        (
+            with_sheet(
+                r#""rowsToCome":[{"firstIndex":1,"lastIndex":4},{"firstIndex":4,"lastIndex":5}]"#,
+            ),
+            "document.sheets[0].rowsToCome has ranges that overlap or aren't in order.",
+        ),
+        (
+            with_sheet(r#""rowsToCome":[{"firstIndex":5,"lastIndex":4}]"#),
+            "document.sheets[0].rowsToCome has ranges that overlap or aren't in order.",
+        ),
+        (
+            with_sheet(r#""rowsToCome":[{"firstIndex":1,"lastIndex":10}]"#),
+            "document.sheets[0].rowsToCome has rows outside the sheet.",
+        ),
+        (
+            with_sheet(&format!(r#""objects":[{note},{note}]"#)),
+            "document.sheets[0].objects[1]: the note \"n1\" is there twice.",
+        ),
+        (
+            format!(r#"{{"version":1,"objects":[{note}]}}"#),
+            "document.objects[0]: a note can't be there.",
+        ),
+    ];
+    for (text, message) in cases {
+        assert_eq!(read(&text).unwrap_err().message, message, "{text}");
+    }
+}
+
+/// An older app says so, whatever else it doesn't know in the document.
+#[test]
+fn a_newer_document_is_refused_by_its_version_alone() {
+    let text = r#"{"future":{"a":[1]},"version":2,"sheets":"none"}"#;
+    assert_eq!(read(text).unwrap_err().code, ProblemCode::NewerDocument);
+}

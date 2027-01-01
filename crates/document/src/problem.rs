@@ -21,6 +21,10 @@ choice! {
         OldOrLockedWorkbook = "old-or-locked-workbook",
         DamagedFile = "damaged-file",
         InvalidWorkbook = "invalid-workbook",
+        /// Something is wrong in the parts of a document that an app or a file of our own gave.
+        InvalidDocument = "invalid-document",
+        /// The document has something that only a newer version of Sheetwrite knows.
+        NewerDocument = "newer-document",
         FileTooLarge = "file-too-large",
         TooLargeToSave = "too-large-to-save",
         InvalidAddress = "invalid-address",
@@ -155,6 +159,8 @@ impl ProblemCode {
             | Self::OldOrLockedWorkbook
             | Self::DamagedFile
             | Self::InvalidWorkbook
+            | Self::InvalidDocument
+            | Self::NewerDocument
             | Self::FileTooLarge
             | Self::TooLargeToSave
             | Self::InvalidAddress
@@ -267,6 +273,8 @@ impl ProblemCode {
             }
             Self::DamagedFile => "Download or export the file again.",
             Self::InvalidWorkbook => "Open the file in Excel and save it again.",
+            Self::InvalidDocument => "Correct this place, then open the document again.",
+            Self::NewerDocument => "Open it with a newer version of Sheetwrite.",
             Self::FileTooLarge => "Raise the limit if you trust the file.",
             Self::TooLargeToSave => "Save fewer sheets or rows.",
             Self::InvalidAddress => "Write cells as in Data!B2:C5.",
