@@ -253,6 +253,29 @@ describe("plain-value engine functions", () => {
     }
   });
 
+  it("packs the bytes that Rust writes for the same block", async () => {
+    const { loader } = await loaded();
+    const file = new URL(
+      "../../../crates/document/src/cell_block/bytes/version-1.hex",
+      import.meta.url,
+    );
+    const lines = (await readFile(file, "utf8")).split("\n");
+    const example = lines.flatMap((line) => line.split("#")[0].match(/[0-9a-f]{2}/g) ?? []);
+
+    const packed = loader.packCellBlock({
+      rows: 3,
+      cols: 2,
+      kinds: Uint8Array.of(1, 2, 0, 3, 0, 0),
+      numbers: Float64Array.of(1.5, 0, 0, 1, 0, 0),
+      texts: ["", "Zoë", "", "", "", ""],
+      styles: new Uint32Array(6).fill(7),
+      formulaOffsets: Uint32Array.of(4),
+      formulaSources: ["=A1"],
+    });
+
+    expect([...packed]).toEqual(example.map((byte) => Number.parseInt(byte, 16)));
+  });
+
   it("packs no block whose lists don't fit together", async () => {
     const { loader } = await loaded();
     const two_blanks = { rows: 2, cols: 1, kinds: Uint8Array.of(0, 0) };
@@ -266,6 +289,7 @@ describe("plain-value engine functions", () => {
       "a formula's kind": { kinds: Uint8Array.of(8, 0) },
       "too few numbers": { kinds: Uint8Array.of(1, 1), numbers: Float64Array.of(1) },
       "too few texts": { kinds: Uint8Array.of(2, 2), texts: ["a"] },
+      "too few styles": { styles: Uint32Array.of(1) },
       "half a boolean": { kinds: Uint8Array.of(3, 0), numbers: Float64Array.of(0.5, 0) },
     };
     for (const [name, misfit] of Object.entries(misfits)) {

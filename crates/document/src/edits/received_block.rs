@@ -136,6 +136,9 @@ fn fault_in(block: &CellBlock) -> Option<String> {
 
 fn fault_of(cell: BlockCell<'_>) -> Option<String> {
     if let BlockCell::Formula(formula) = cell {
+        if formula.array_area().is_some() {
+            return Some("was entered with Ctrl+Shift+Enter, which no edit can do yet".to_owned());
+        }
         if formula.saved().is_some() || formula.held_spill().is_some() {
             return Some("has the state of a calculated formula".to_owned());
         }
