@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
 import {
@@ -10,7 +10,7 @@ import {
   type GridReadyEvent,
   gridSizeStyle,
 } from "../src/adapter.js";
-import { engineGeneration, stopEngine } from "../src/engine.js";
+import * as engine from "../src/engine.js";
 import { buildGridController } from "../src/grid-controller.js";
 import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -81,7 +81,7 @@ for (const [retired_readiness, current_publication] of [
 }
 
 it("marks the host busy while the engine loads and clears it once the grid is ready", async () => {
-  stopEngine(new Error("engine unloaded for the test"), engineGeneration());
+  const is_loaded = spyOn(engine, "isEngineLoaded").mockReturnValue(false);
   const host = mountHost();
   const ready = Promise.withResolvers<void>();
   const controller = createAdapterGridController(
@@ -97,12 +97,13 @@ it("marks the host busy while the engine loads and clears it once the grid is re
   try {
     controller.mount(host, { options: { workbook: makeWorkbook(1) } });
     expect(host.getAttribute("aria-busy")).toBe("true");
+    is_loaded.mockRestore();
 
     await ready.promise;
     expect(host.hasAttribute("aria-busy")).toBe(false);
   } finally {
+    is_loaded.mockRestore();
     controller.unmount();
-    await initSheetwrite();
   }
 });
 

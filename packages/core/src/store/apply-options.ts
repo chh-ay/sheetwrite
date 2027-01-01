@@ -1,13 +1,12 @@
 import type { DocumentOp } from "../types/document.js";
 import type { EditOrigin } from "./applied-rows.js";
 import type { UnloadedIssue } from "./unloaded-cells.js";
+import type { UnreadCells } from "./unread-cells.js";
 
 /** How `StoreDataEngine.applyPatches` applies operations, and what it tells its caller. */
 export interface ApplyOptions {
   remoteLoad: boolean;
-  /** Takes back a refused transaction, which no limit of unsaved cells may stop. */
-  isRollback?: boolean;
-  /** An undo or redo, which no limit of unsaved cells may stop either. */
+  /** An undo or redo, which no limit of unsaved cells may stop. */
   isHistoryStep?: boolean;
   /**
    * A person's new edit here, which Excel's refusals stop: see `StoreDataEngine.forbid`.
@@ -25,4 +24,9 @@ export interface ApplyOptions {
   beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
   /** Gets what undoing `operation` needs besides the operation back. */
   afterApply?: (operation: DocumentOp, restores: readonly DocumentOp[]) => void;
+  /**
+   * Only for a rollback: the cells that it makes unread again, in the same engine edit. No limit of
+   * unsaved cells stops it.
+   */
+  unread?: UnreadCells;
 }
