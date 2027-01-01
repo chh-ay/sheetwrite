@@ -4,7 +4,7 @@ use sheetwrite_document::{
     CellInput, EditResult, EditStatus, MadeBy, ProblemCode, ProblemSeverity,
 };
 
-use super::pasted_texts::{content, give_format, paste, type_text};
+use super::pasted_texts::{content, format_code, give_format, paste, type_text};
 use super::{apply, store};
 use crate::store::CellStore;
 
@@ -166,6 +166,24 @@ fn a_number_behind_a_sign_is_still_a_number() {
     ] {
         for edit in [type_text(given), paste_as_formulas(given)] {
             assert_eq!(after(&edit).0, CellInput::Number(number), "{edit}");
+        }
+    }
+}
+
+#[test]
+fn a_cell_with_a_format_and_a_date_behind_a_sign_act_as_behind_an_equals_sign() {
+    for code in ["General", "0.00%", "$#,##0.00", "m/d/yyyy", "h:mm", "# ?/?"] {
+        for given in ["+12+15", "+1/2/2027", "+15-1-2027", "-2027-01-15", "+Total"] {
+            let typed = |text: &str| {
+                let mut store = store_with_words();
+                let style = format!(r#"{{"numberFormat":{{"code":"{code}"}}}}"#);
+                give_format(&mut store, "A1", &style);
+                apply(&mut store, &type_text(text));
+                (content(&store, "A1"), format_code(&store))
+            };
+            let expected = typed(&format!("={given}"));
+            assert_eq!(expected.0, formula(&format!("={given}")));
+            assert_eq!(typed(given), expected, "{given} in {code}");
         }
     }
 }

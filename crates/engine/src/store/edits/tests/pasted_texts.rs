@@ -57,7 +57,7 @@ pub(super) fn content(store: &CellStore, address: &str) -> CellInput<'static> {
 }
 
 /// Of A1, empty for General.
-fn format_code(store: &CellStore) -> String {
+pub(super) fn format_code(store: &CellStore) -> String {
     let style = store.styles_as_json(&[store.get_cell(0, 0, 0).style()]);
     let code = style.split_once(r#""code":""#).map(|(_, rest)| rest);
     let end = code.and_then(|rest| rest.split_once(r#""}"#));
