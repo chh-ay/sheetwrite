@@ -10,6 +10,7 @@ import { Engine } from "#workbook/engine";
 import type { EditResult } from "#workbook/types";
 import {
   type Beginning,
+  type ChangeListener,
   type PlannedEdit,
   Workbook,
   type WorkbookReader,
@@ -104,7 +105,7 @@ class StoryWorkbook extends Workbook {
     super.closeReader(reader);
   }
 
-  override subscribe(listener: () => void): () => void {
+  override subscribe(listener: ChangeListener): () => void {
     const stop = super.subscribe(listener);
     this.listeners += 1;
     return () => {

@@ -40,10 +40,10 @@ export class Engine {
 
   private constructor(instance: EngineInstance) {
     this.#instance = instance;
-    // A later error can take the place of the first one, so each call is looked at.
-    instance.onFailedCall((error) => {
-      this.#hasStopped ||= instance.firstPanic() !== undefined || isStop(error);
-    });
+    // Whatever gets here broke off a call in the middle of Rust's work. What Rust refuses on
+    // purpose is thrown after its call. If a function of the app is ever called from inside one
+    // and calls the engine itself, that refusal gets here too and is no stop.
+    instance.onFailedCall(() => (this.#hasStopped = true));
     this.store = new instance.CellStore();
   }
 
@@ -158,13 +158,6 @@ export class Engine {
     }
     this.#instance.retire();
   }
-}
-
-/** A mistake in Rust, or a stack that ran out. Firefox has an error of its own for the second. */
-function isStop(error: unknown): boolean {
-  if (error instanceof WebAssembly.RuntimeError) return true;
-  if (!(error instanceof Error) || !error.stack?.includes("wasm")) return false;
-  return /call stack|too much recursion/i.test(error.message);
 }
 
 /** The engine's number for a cell without a value. */

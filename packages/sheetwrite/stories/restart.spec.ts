@@ -185,8 +185,31 @@ test("a redo in which the engine stops isn't made, and nothing is left to redo",
     return [(await workbook.redo()).status, (await workbook.redo()).status];
   });
   expect(statuses).toEqual(["refused", "unchanged"]);
-  await expect(notices(page)).toContainText("2 changes made after that are missing");
+  // The change was undone already, so nothing is missing.
+  await expect(notices(page)).toBeEmpty();
   expect(await cellText(page, "G2")).toBe("Order 2");
+});
+
+test("an undo that needs a part of the engine which isn't loaded is a stop, and only one", async ({
+  page,
+}) => {
+  await openStory(page);
+  const undone = await page.evaluate(async () => {
+    const { workbook } = firstLook!;
+    await workbook.edit([{ action: "insertCells", target: "Data!2:3" }]);
+    workbook.merge("C1:D4");
+    return (await workbook.undo()).status;
+  });
+  expect(undone).toBe("refused");
+  await expect(notices(page)).toContainText(ONE_MISSING);
+
+  await pressCell(page, "D5");
+  await page.keyboard.type("after");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "D5")).toBe("after");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => cellText(page, "D5")).toBe("503");
+  expect(await engineCount(page)).toBe(2);
 });
 
 test("Ctrl+A and Ctrl+Space select without an engine, and Delete then changes nothing", async ({
@@ -270,6 +293,55 @@ test("an edit whose picture stops the engine doesn't stop the next one", async (
   await page.keyboard.press("Enter");
   await expect.poll(() => cellText(page, "D5")).toBe("good");
   expect(await engineCount(page)).toBe(2);
+});
+
+test("Ctrl+Z and Ctrl+Y without a step of one's own do nothing and say nothing", async ({
+  page,
+}) => {
+  await openStory(page);
+  await pressCell(page, "D5");
+  await page.keyboard.press("ControlOrMeta+z");
+  const redone = await page.evaluate(async () => (await firstLook!.workbook.redo()).status);
+  await nextFrame(page);
+  expect(redone).toBe("unchanged");
+  await expect(notices(page)).toBeEmpty();
+  expect(await cellText(page, "D5")).toBe("503");
+
+  await changeOnce(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => cellText(page, "G2")).toBe("Order 2");
+  await page.keyboard.press("ControlOrMeta+z");
+  await nextFrame(page);
+  await expect(notices(page)).toBeEmpty();
+  expect(await cellText(page, "D5")).toBe("503");
+});
+
+test("after two stops without a picture, one message says what is true now", async ({ page }) => {
+  await openStory(page);
+  await changeOnce(page);
+  await page.evaluate(async () => {
+    const { workbook } = firstLook!;
+    let stops = 0;
+    workbook.subscribe((reopened) => {
+      if (!reopened || stops === 1) return;
+      stops += 1;
+      workbook.stopEngine();
+    });
+    workbook.stopEngine();
+    await workbook.edit([]);
+    await workbook.edit([]);
+    await workbook.edit([]);
+  });
+  await expect.poll(() => engineCount(page)).toBe(3);
+  await expect(notices(page).locator("p")).toHaveCount(1);
+  await expect(notices(page)).toContainText(ONE_MISSING);
+
+  await changeOnce(page);
+  await page.evaluate(() => firstLook!.workbook.stopEngine());
+  await page.evaluate(() => firstLook!.workbook.edit([]));
+  await expect.poll(() => engineCount(page)).toBe(4);
+  await expect(notices(page).locator("p")).toHaveCount(1);
+  await expect(notices(page)).toContainText("2 changes made after that are missing");
 });
 
 test("a drag goes on over a stop", async ({ page }) => {
@@ -360,13 +432,15 @@ test("an engine that stops at every picture isn't opened for ever", async ({ pag
   await page.mouse.wheel(0, ROW_HEIGHT);
   await expect(notices(page)).toContainText("can't be opened again");
   await nextFrame(page);
-  expect(await engineCount(page)).toBe(3);
+  await expect(notices(page).locator("p")).toHaveCount(1);
+  const count = await engineCount(page);
 
   await pressCell(page, "D5");
   await page.keyboard.type("kept");
   await page.keyboard.press("Enter");
   await expect(notices(page)).toContainText("“kept” was not entered");
-  expect(await engineCount(page)).toBe(3);
+  expect(count).toBeLessThan(6);
+  expect(await engineCount(page)).toBe(count);
 });
 
 test("a workbook that is closed while its engine is opened again leaves none behind", async ({

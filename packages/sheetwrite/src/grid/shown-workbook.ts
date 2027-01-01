@@ -86,7 +86,7 @@ export class ShownWorkbook {
     this.#stopListening = workbook.subscribe((reopened) => {
       cellsChanged();
       const message = reopened && messageOf(reopened);
-      if (message) this.notices.add({ message, problems: [] });
+      if (message) this.notices.add({ message, problems: [], isAboutStop: true });
     });
 
     const { signal } = this.#end;

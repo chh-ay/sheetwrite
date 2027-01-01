@@ -52,10 +52,10 @@ export interface Beginning {
   open(): Promise<Engine>;
 }
 
-/** Told when the engine had stopped. `null` in place of a date: it can't be opened again. */
+/** Told when the engine had stopped. `null` in place of a date: it isn't opened again. */
 export interface Reopened {
   readonly writtenAt: Date | null;
-  /** The changes since then that are gone. */
+  /** All changes since then that are gone, also those from before an earlier stop. */
   readonly missingCount: number;
 }
 
@@ -67,8 +67,9 @@ export interface WorkbookReader {
   made: { readonly by: Engine; readonly reader: GridReader } | null;
 }
 
-/** An engine that stops twice without one picture in between would stop again and again. */
-const SWAPS_WITHOUT_PICTURE_MAX = 2;
+/** An engine that stops sooner than this has failed to start, whatever it still answered. */
+const START_MS = 1_000;
+const FAILED_STARTS_MAX = 3;
 
 export async function openWorkbook(content: {
   readonly sheets: readonly Omit<Sheet, "id">[];
@@ -85,13 +86,16 @@ export async function openWorkbook(content: {
 export class Workbook {
   #engine: Engine;
   readonly #beginning: Beginning;
+  /** What would be missing if the engine stopped now. */
   #changeCount = 0;
-  #swapsWithoutPicture = 0;
+  #openedAt = performance.now();
+  #failedStarts = 0;
+  #hasGivenUp = false;
   readonly #listeners = new Set<ChangeListener>();
   #lastTurn: Promise<unknown> = Promise.resolve();
   #isClosed = false;
   #moment: Moment;
-  /** For each edit that can be undone or redone, whether it moves cells. */
+  /** For each edit that can be undone or redone, whether that may move cells. */
   #undoable: boolean[] = [];
   #redoable: boolean[] = [];
   readonly #merges = new Map<string, { version: string; areas: readonly string[] }>();
@@ -158,39 +162,54 @@ export class Workbook {
       const result = this.#make((engine) => engine.edit(edits, options, blocks));
       const movesCells = edits.some(({ action }) => MOVES_CELLS[action]);
       if (result.status === "changed") {
-        // With one of these, Rust makes no undo step for it. What isn't listed counts as a move.
+        // With one of these, Rust makes no undo step for it, or joins it to an earlier one.
         const hasOwnStep = options.completes === undefined && options.permissions === undefined;
-        if (hasOwnStep) this.#undoable.push(movesCells);
-        else this.#undoable = [];
-        if (this.#undoable.length > UNDO_STEPS_MAX) this.#undoable.shift();
-        this.#redoable = [];
+        if (hasOwnStep) {
+          this.#undoable.push(movesCells);
+          if (this.#undoable.length > UNDO_STEPS_MAX) this.#undoable.shift();
+          this.#redoable = [];
+        } else {
+          this.#undoable.fill(true);
+          this.#redoable.fill(true);
+        }
       }
-      this.#announce(result, movesCells);
+      this.#announce(result, movesCells, 1);
       return result;
     });
   }
 
   undo(): Promise<EditResult> {
-    return this.#inTurn(() => {
-      const result = this.#make((engine) => engine.undo());
-      return this.#step(result, this.#undoable, this.#redoable);
-    });
+    return this.#inTurn(() =>
+      this.#step((engine) => engine.undo(), this.#undoable, this.#redoable, -1),
+    );
   }
 
   redo(): Promise<EditResult> {
-    return this.#inTurn(() => {
-      const result = this.#make((engine) => engine.redo());
-      return this.#step(result, this.#redoable, this.#undoable);
-    });
+    return this.#inTurn(() =>
+      this.#step((engine) => engine.redo(), this.#redoable, this.#undoable, 1),
+    );
   }
 
-  #step(result: EditResult, from: boolean[], to: boolean[]): EditResult {
+  /** What was done while the workbook was being filled is no step of the person's. */
+  #step(
+    take: (engine: Engine) => EditResult,
+    from: boolean[],
+    to: boolean[],
+    countBy: 1 | -1,
+  ): EditResult {
+    const movesCells = from.at(-1);
+    if (movesCells === undefined) return this.#notMade("unchanged");
+
+    const result = this.#make(take);
     if (result.status === "changed") {
-      // An edit from before this workbook was opened may have moved cells.
-      const movesCells = from.pop() ?? true;
+      from.pop();
       to.push(movesCells);
-      this.#announce(result, movesCells);
+      // An undo with a problem has left something of the change in the workbook.
+      const isWhole = countBy === 1 || result.problems.length === 0;
+      this.#announce(result, movesCells, isWhole ? countBy : 0);
     }
+    // Rust may have dropped the refused step, and then the next one stands in its place.
+    if (result.status === "refused") from.fill(true);
     return result;
   }
 
@@ -230,12 +249,10 @@ export class Workbook {
 
   /** What is in sight, at once. `null` while the engine has stopped. */
   view(own: WorkbookReader, sheetId: string, parts: Uint32Array): Uint8Array | null {
-    const packed = this.#ask((engine) => {
+    return this.#ask((engine) => {
       if (own.made?.by !== engine) own.made = { by: engine, reader: engine.openReader() };
       return engine.view(own.made.reader, sheetId, parts);
     });
-    if (packed) this.#swapsWithoutPicture = 0;
-    return packed;
   }
 
   /** For General numbers that are wider than their cells. `null` while the engine has stopped. */
@@ -252,15 +269,22 @@ export class Workbook {
 
   #inTurn<Answer>(call: () => Answer): Promise<Answer> {
     const turn = this.#lastTurn.then(() => {
-      const mustSwap = this.#engine.hasStopped && !this.#isClosed && this.#canSwap;
-      return mustSwap ? this.#swapEngine(this.#beginning).then(call) : call();
+      if (!this.#engine.hasStopped || this.#isClosed) return call();
+      if (this.#failedStarts <= FAILED_STARTS_MAX) {
+        return this.#swapEngine(this.#beginning).then(call);
+      }
+      this.#giveUp();
+      return call();
     });
     this.#lastTurn = turn.catch(() => undefined);
     return turn;
   }
 
-  get #canSwap(): boolean {
-    return this.#swapsWithoutPicture < SWAPS_WITHOUT_PICTURE_MAX;
+  #giveUp(): void {
+    if (this.#hasGivenUp) return;
+
+    this.#hasGivenUp = true;
+    this.#tell({ writtenAt: null, missingCount: this.#changeCount });
   }
 
   /**
@@ -280,19 +304,27 @@ export class Workbook {
 
   /** The one place for changes. The one in which the engine stops isn't made, and never again. */
   #make(change: (engine: Engine) => EditResult): EditResult {
+    if (this.#hasGivenUp) return this.#notMade("refused", [NOT_MADE]);
+
     try {
       return change(this.#engine);
     } catch (error) {
       this.#noteStop(error);
-      const { version } = this.#moment;
-      return { status: "refused", version, writtenCells: [], movedCells: [], problems: [NOT_MADE] };
+      return this.#notMade("refused", [NOT_MADE]);
     }
+  }
+
+  #notMade(status: "refused" | "unchanged", problems: readonly Problem[] = []): EditResult {
+    const { version } = this.#moment;
+    return { status, version, writtenCells: [], movedCells: [], problems };
   }
 
   /** Any other error is a wrong call, and goes on to its caller. */
   #noteStop(error: unknown): void {
     if (!this.#engine.hasStopped) throw error;
 
+    const hadStarted = performance.now() - this.#openedAt > START_MS;
+    this.#failedStarts = hadStarted ? 0 : this.#failedStarts + 1;
     reportError(error);
     void this.#inTurn(() => undefined);
   }
@@ -306,23 +338,23 @@ export class Workbook {
     this.#engine = await open();
     stopped.close();
 
-    this.#swapsWithoutPicture += 1;
+    this.#openedAt = performance.now();
     this.#sheets = sheets;
     this.#merges.clear();
     this.#undoable = [];
     this.#redoable = [];
     this.#moment = { version: this.#engine.version, moveCount: this.#moment.moveCount + 1 };
-    const missingCount = this.#changeCount;
-    this.#changeCount = 0;
-    this.#tell({ writtenAt: this.#canSwap ? writtenAt : null, missingCount });
+    this.#tell({ writtenAt, missingCount: this.#changeCount });
   }
 
-  #announce({ status, version }: EditResult, movesCells: boolean): void {
+  #announce({ status, version }: EditResult, movesCells: boolean, countBy: number): void {
     if (status !== "changed") return;
 
-    this.#changeCount += 1;
+    this.#changeCount += countBy;
     this.#moment = { version, moveCount: this.#moment.moveCount + Number(movesCells) };
-    this.#sheets = this.#sheets.map((sheet) => this.#engine.withSize(sheet));
+    this.#sheets = this.#sheets.map(
+      (sheet) => this.#ask((engine) => engine.withSize(sheet)) ?? sheet,
+    );
     this.#tell();
   }
 

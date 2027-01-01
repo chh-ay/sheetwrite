@@ -33,7 +33,10 @@ export class Notices {
   add(content: NoticeContent): void {
     this.#lastId += 1;
     const notice: Notice = { ...content, id: this.#lastId };
-    this.#state.update(({ notices }) => ({ notices: [...notices, notice] }));
+    this.#state.update(({ notices }) => {
+      const others = notices.filter(({ isAboutStop }) => !(isAboutStop && notice.isAboutStop));
+      return { notices: [...others, notice] };
+    });
   }
 
   draw(): void {
