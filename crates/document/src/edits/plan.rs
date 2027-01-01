@@ -797,10 +797,11 @@ impl Planner<'_> {
         parts: &[Area],
         content: NewContent<'_>,
     ) -> Vec<OpenCells> {
-        let parts = parts.iter();
-        parts
-            .flat_map(|&area| self.open_cells(sheet, area, content))
-            .collect()
+        let mut open = Vec::new();
+        for &area in parts {
+            open.extend(self.open_cells(sheet, area, content));
+        }
+        open
     }
 
     /// The parts of the area that take the new content. Reports the others, which

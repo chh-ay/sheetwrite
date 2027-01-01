@@ -10,6 +10,7 @@ use crate::edits::merge_plan::merge;
 use crate::edits::plan::Planner;
 use crate::edits::target::{Refusal, Target};
 use crate::edits::validation::NewContent;
+use crate::edits::workbook::EditedSheet;
 use crate::merge::Merge;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -53,23 +54,7 @@ impl Planner<'_> {
             Brought::Values(_) | Brought::Typed => {}
             Brought::OneCell if matches!(staying.as_slice(), [only] if only.area.area().covers(target.area)) =>
                 {}
-            Brought::OneCell | Brought::Cells => {
-                let given = &self.options.permissions;
-                let mut closed = Vec::new();
-                let mut kept = Vec::new();
-                for own in staying {
-                    let removed = EditedObject::Removed(DocumentObject::Merge(own.clone()));
-                    match AllowedChange::object(Some(sheet), removed, self.workbook, given) {
-                        Ok(allowed) => self.list.changes.push(allowed.change),
-                        Err(problems) => {
-                            closed.extend(problems);
-                            kept.push(own);
-                        }
-                    }
-                }
-                self.refuse(closed);
-                staying = kept;
-            }
+            Brought::OneCell | Brought::Cells => self.take_apart(sheet, &mut staying),
             Brought::OnlyContent => {
                 if let Some(first) = staying.first() {
                     let place = target.reference(first.area.area());
@@ -96,6 +81,23 @@ impl Planner<'_> {
             shown: target.area.without_all(&covered),
             covered,
         })
+    }
+
+    /// Leaves the merges in the list that a lock keeps, and reports why.
+    fn take_apart(&mut self, sheet: &EditedSheet, merges: &mut Vec<Merge>) {
+        let given = &self.options.permissions;
+        let mut closed = Vec::new();
+        merges.retain(|own| {
+            let removed = EditedObject::Removed(DocumentObject::Merge(own.clone()));
+            let asked = AllowedChange::object(Some(sheet), removed, self.workbook, given);
+            let stays = asked.is_err();
+            match asked {
+                Ok(allowed) => self.list.changes.push(allowed.change),
+                Err(problems) => closed.extend(problems),
+            }
+            stays
+        });
+        self.refuse(closed);
     }
 
     fn report_covered(&mut self, target: &Target<'_>, covered: &[Area], content: NewContent<'_>) {

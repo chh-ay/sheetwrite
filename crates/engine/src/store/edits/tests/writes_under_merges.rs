@@ -99,8 +99,8 @@ fn new_content_does_to_merged_cells_what_it_does_in_excel() {
         let merges = store.sheet_objects(0, "merge").unwrap();
         assert_eq!(merges.contains("\"m\""), case.stays_merged, "{}", case.edit);
 
-        if let Some(made) = made {
-            store.make_undo(&made.changes.undo).unwrap();
+        if let Some(edit) = made {
+            store.make_undo(&edit.changes.undo).unwrap();
             let back = check(&mut store, &write("Data!A1:A6", below));
             assert_eq!(back.status, EditStatus::Unchanged, "undo of {}", case.edit);
             let merges = store.sheet_objects(0, "merge").unwrap();
