@@ -262,16 +262,16 @@ impl ChangesInSteps<'_> {
                     InPlaceChange::Objects(_) | InPlaceChange::FollowedObjects(_) => None,
                 })
                 .collect();
-            let checked = self
-                .store
-                .checked(&side_by_side, UnsavedLimit::OfWholeEdit)?;
-            self.store.grow_for(&checked)?;
-            let before = self.store.changes_back(&checked)?;
-            self.store.note_marks(&checked, marks);
             let origin = match made_by {
                 MadeBy::ThisPerson | MadeBy::Undo => Origin::Own,
                 MadeBy::Peer => Origin::Others,
             };
+            let checked = self
+                .store
+                .checked(&side_by_side, UnsavedLimit::OfWholeEdit, origin)?;
+            self.store.grow_for(&checked)?;
+            let before = self.store.changes_back(&checked)?;
+            self.store.note_marks(&checked, marks);
             self.store.write_checked(checked, origin, self.revision)?;
             back.extend(before.into_iter().map(InPlaceChange::from));
         }

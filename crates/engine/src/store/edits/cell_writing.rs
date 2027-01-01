@@ -5,7 +5,7 @@
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::Area;
-use sheetwrite_document::{BlockCell, BlockSize, CellBlock, CellOffset, ScatteredCells, SheetId};
+use sheetwrite_document::{BlockCell, BlockSize, CellBlock, CellOffset, SheetId, StyleRuns};
 
 use super::held_cells::{cells_of, Place};
 use super::made_changes::{place, styled_cells, CellWrite, WrittenCells};
@@ -22,7 +22,8 @@ use crate::types::{
 #[cfg(test)]
 mod tests;
 
-/// Whose cells are written. It decides which of them wait to be saved afterwards.
+/// Whose cells are written. It decides which of them wait to be saved afterwards, and what happens
+/// to a cell that isn't loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Origin {
     /// They wait to be saved.
@@ -30,7 +31,13 @@ pub(super) enum Origin {
     /// Somebody else's confirmed edit. A cell with his content and his format holds just what the
     /// server has, so it doesn't wait any more. With only one of them, a cell that waits goes on
     /// waiting for the same save: its mark doesn't tell which of the two waits.
+    ///
+    /// A cell that isn't loaded takes only both together. With one of them it stays as it is,
+    /// because the other isn't known here. The rows from the source bring both.
     Others,
+    /// What the cells held before an edit that is taken back. The caller restores the marks. A
+    /// cell that isn't loaded wasn't loaded before the edit either.
+    Back,
     /// Rows from the app's source. A cell that waits to be saved keeps what it has.
     Source,
 }
@@ -153,9 +160,10 @@ impl CellStore {
             origin,
         } = reserved;
         let revision = match origin {
-            Origin::Own => self.edit.next_cell_revision(),
+            Origin::Own | Origin::Back => self.edit.next_cell_revision(),
             Origin::Others | Origin::Source => None,
         };
+        let leaves_unknown = matches!(origin, Origin::Others | Origin::Back);
 
         match cells {
             WrittenCells::Block(area, block) if origin == Origin::Source => {
@@ -175,23 +183,27 @@ impl CellStore {
             }
             WrittenCells::Block(area, block) => {
                 self.note_results_at(sheet, cells_of(area));
-                self.write_block(sheet, area, block, revision);
+                if leaves_unknown && !is_whole(block) && !self.is_area_loaded(sheet, area) {
+                    let cells = cells_of(area).zip(offsets_of(block));
+                    self.write_each(sheet, cells, block, revision, true);
+                } else {
+                    self.write_block(sheet, area, block, revision);
+                }
             }
             WrittenCells::Scattered(all) | WrittenCells::Followed(all) => {
-                self.note_results_at(sheet, all.places().iter().copied().map(place));
-                self.write_scattered(sheet, all, revision);
+                let places = || all.places().iter().copied().map(place);
+                self.note_results_at(sheet, places());
+                let block = all.block();
+                let only_known = leaves_unknown && !is_whole(block);
+                let cells = places().zip(offsets_of(block));
+                self.write_each(sheet, cells, block, revision, only_known);
             }
             WrittenCells::Cleared(area) => {
                 let filled = self.filled_cells(sheet_id, area).collect();
                 self.clear_filled(sheet, filled, revision);
             }
             WrittenCells::Styles(styles) => {
-                let cells = &mut self.sheets[sheet].cells;
-                for (at, style) in styled_cells(styles) {
-                    let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
-                    let is_written = cells.write_style(row, column, style, revision);
-                    assert!(is_written, "room for the style is reserved");
-                }
+                self.write_styles(sheet, styles, revision, leaves_unknown);
             }
         }
 
@@ -200,8 +212,34 @@ impl CellStore {
         }
     }
 
+    fn write_styles(
+        &mut self,
+        sheet: SheetHandle,
+        styles: &StyleRuns,
+        revision: Option<u64>,
+        only_known: bool,
+    ) {
+        let cells = &mut self.sheets[sheet].cells;
+        for (at, style) in styled_cells(styles) {
+            let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
+            if !only_known || cells.is_loaded(row, column) {
+                let is_written = cells.write_style(row, column, style, revision);
+                assert!(is_written, "room for the style is reserved");
+            }
+        }
+    }
+
+    fn is_area_loaded(&self, sheet: SheetHandle, area: Area) -> bool {
+        let (first, last) = (place(area.first()), place(area.last()));
+        self.sheets[sheet].cells.range_fully_loaded(
+            usize_from_u32(first.0),
+            usize_from_u32(first.1),
+            usize_from_u32(last.0),
+            usize_from_u32(last.1),
+        )
+    }
+
     fn mark_whole_cells_saved(&mut self, sheet: SheetHandle, cells: &WrittenCells<'_>) {
-        let is_whole = |block: &CellBlock| block.content().is_some() && block.styles().is_some();
         let storage = &mut self.sheets[sheet].cells;
         match *cells {
             WrittenCells::Block(area, block) if is_whole(block) => {
@@ -306,23 +344,28 @@ impl CellStore {
         self.unload(sheet, &not_loaded);
     }
 
-    fn write_scattered(
+    /// `only_known` leaves cells that aren't loaded as they are.
+    fn write_each(
         &mut self,
         sheet: SheetHandle,
-        cells: &ScatteredCells,
+        cells: impl Iterator<Item = (Place, CellOffset)>,
+        block: &CellBlock,
         revision: Option<u64>,
+        only_known: bool,
     ) {
         let mut not_loaded = Vec::new();
 
-        for (row, &cell_pos) in (0..).zip(cells.places()) {
-            let at = place(cell_pos);
-            let offset = CellOffset { row, column: 0 };
-            if is_not_loaded(cells.block(), offset) {
+        for (at, offset) in cells {
+            let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
+            if only_known && !self.sheets[sheet].cells.is_loaded(row, column) {
+                continue;
+            }
+            if is_not_loaded(block, offset) {
                 not_loaded.push(at);
                 continue;
             }
 
-            let (cell, source) = self.stored_cell(sheet, at, cells.block(), offset);
+            let (cell, source) = self.stored_cell(sheet, at, block, offset);
             self.write_one(sheet, at, cell, source, WriteMode::Edit { revision });
         }
 
@@ -418,6 +461,10 @@ fn offsets_of(block: &CellBlock) -> impl Iterator<Item = CellOffset> + use<> {
     let BlockSize { rows, columns } = block.size();
     (0..columns.get())
         .flat_map(move |column| (0..rows.get()).map(move |row| CellOffset { row, column }))
+}
+
+fn is_whole(block: &CellBlock) -> bool {
+    block.content().is_some() && block.styles().is_some()
 }
 
 fn is_not_loaded(block: &CellBlock, offset: CellOffset) -> bool {

@@ -69,7 +69,7 @@ impl CellStore {
                 }
             })
             .collect::<Result<_, _>>()?;
-        self.checked(&only_cells, UnsavedLimit::OfThisList)?;
+        self.checked(&only_cells, UnsavedLimit::OfThisList, Origin::Own)?;
         Ok(())
     }
 
@@ -77,12 +77,15 @@ impl CellStore {
         &self,
         changes: &[&'c CellChange],
         limit: UnsavedLimit,
+        origin: Origin,
     ) -> Result<CheckedChanges<'c>, ChangeRefusal> {
         let writes: Vec<_> = changes
             .iter()
             .map(|&change| self.cell_write(change))
             .collect::<Result<_, _>>()?;
-        self.check_kept_content(&writes)?;
+        if origin == Origin::Own {
+            self.check_kept_content(&writes)?;
+        }
         let room = self
             .room_for(&writes, limit)
             .map_err(ChangeRefusal::NoRoom)?;
@@ -137,7 +140,7 @@ impl CellStore {
         let Ok(write) = self.cell_write(change) else {
             unreachable!("the change was made on this sheet")
         };
-        self.write(ReservedWrite::new(write, Origin::Own));
+        self.write(ReservedWrite::new(write, Origin::Back));
     }
 
     pub(super) fn stop_noting(&mut self) {

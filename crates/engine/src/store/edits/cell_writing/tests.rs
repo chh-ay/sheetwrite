@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, ScatteredCells,
-    SheetId,
+    BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellChange, CellOffset, CellSource, Change,
+    ChangeRefusal, MoveChange, ScatteredCells, SheetId, StyleRuns,
 };
 
 use super::{offsets_of, CellWrite, ReservedWrite, WrittenCells};
@@ -198,6 +198,281 @@ fn a_source_has_to_know_its_own_cells() {
         };
         assert!(ReservedWrite::from_source(write).is_none());
     }
+}
+
+fn is_loaded(store: &CellStore, (row, column): (usize, usize)) -> bool {
+    store.sheets[SHEET].cells.is_loaded(row, column)
+}
+
+/// One half of a cell would leave the other a guess. The edit isn't refused, or the sync stops for
+/// everybody who has loaded only some of the rows.
+#[test]
+fn half_a_cell_from_somebody_else_leaves_it_not_loaded() {
+    let sheet = SheetId::new("s1").unwrap();
+    let listed = |half| {
+        Change::Cells(CellChange::ScatteredCells {
+            sheet: sheet.clone(),
+            cells: ScatteredCells::new(vec![at(1, 1)], half).unwrap(),
+        })
+    };
+    let runs = StyleRuns::new(area((1, 1), (1, 1)).area, [Some(7)]).unwrap();
+    for (name, half) in [
+        ("format", cells((1, 1), colour(7))),
+        ("content", cells((1, 1), number(2.0, None))),
+        ("listed format", listed(colour(7))),
+        ("listed content", listed(number(2.0, None))),
+        (
+            "formats as runs",
+            Change::Cells(CellChange::Styles {
+                sheet: sheet.clone(),
+                styles: runs,
+            }),
+        ),
+    ] {
+        for is_taken_back in [false, true] {
+            let mut store = store(Some(100));
+            let before = seen(&store);
+            let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+            let edit = [half.clone()];
+            steps.make_confirmed(&edit).unwrap();
+            if is_taken_back {
+                steps.take_back_to(0);
+            }
+            steps.finish().unwrap();
+
+            assert_eq!(seen(&store), before, "{name}");
+            assert!(!is_loaded(&store, (1, 1)), "{name}");
+            assert!(unsaved(&store).is_empty(), "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_whole_cell_from_somebody_else_is_known_until_it_is_taken_back() {
+    let mut store = store(Some(100));
+    let edit = [cells((1, 1), number(2.0, Some(7)))];
+    store.make_confirmed(&edit).unwrap();
+    assert!(is_loaded(&store, (1, 1)));
+    assert_eq!(store.get_cell(0, 1, 1).num(), 2.0);
+    assert_eq!(store.cell_style_id(0, 1, 1), 7);
+
+    let mut store = self::store(Some(100));
+    let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+    steps.make_confirmed(&edit).unwrap();
+    steps.take_back_to(0);
+    steps.finish().unwrap();
+    assert!(!is_loaded(&store, (1, 1)));
+}
+
+/// Somebody colours a column of which I have loaded one cell.
+#[test]
+fn a_format_over_loaded_and_unloaded_cells_reaches_only_the_loaded_ones() {
+    for is_taken_back in [false, true] {
+        let mut store = store(Some(100));
+        let page = number(5.0, Some(3));
+        arrive(
+            &mut store,
+            WrittenCells::Block(area((1, 1), (1, 1)).area, &page),
+        );
+        let before = seen(&store);
+
+        let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+        let edit = [cells((0, 1), formats(ROWS, 1, 7))];
+        steps.make_confirmed(&edit).unwrap();
+        if is_taken_back {
+            steps.take_back_to(0);
+        }
+        steps.finish().unwrap();
+
+        let style = if is_taken_back { 3 } else { 7 };
+        assert_eq!(store.cell_style_id(0, 1, 1), style);
+        assert_eq!(store.get_cell(0, 1, 1).num(), 5.0);
+        let loaded = (0..ROWS).filter(|&row| is_loaded(&store, (row, 1)));
+        assert_eq!(loaded.collect::<Vec<_>>(), [1]);
+        if is_taken_back {
+            assert_eq!(seen(&store), before);
+        }
+    }
+}
+
+fn formats(rows: usize, columns: usize, style: u32) -> CellBlock {
+    let count = |number: usize| u32::try_from(number).unwrap();
+    let size = BlockSize::new(count(rows), count(columns)).unwrap();
+    let mut built = CellBlockBuilder::new(size, BlockParts::Styles).unwrap();
+    for row in 0..count(rows) {
+        for column in 0..count(columns) {
+            built.set_style(CellOffset { row, column }, style).unwrap();
+        }
+    }
+    built.finish()
+}
+
+fn places_to_come(store: &CellStore) -> Vec<CellPos> {
+    let rows = store.sheets[SHEET].cells.row_count();
+    let all = (0..rows).flat_map(|row| (0..COLUMNS).map(move |column| (row, column)));
+    let missing = all.filter(|&place| !is_loaded(store, place));
+    missing.map(|(row, column)| at(row, column)).collect()
+}
+
+/// A removed row brings one in at the end that nobody has loaded yet.
+fn load_blanks(store: &mut CellStore) {
+    let places = places_to_come(store);
+    if !places.is_empty() {
+        let blanks = block(
+            places.len(),
+            1,
+            &vec![Content::Blank; places.len()],
+            Some(0),
+        );
+        let rest = ScatteredCells::new(places, blanks).unwrap();
+        arrive(store, WrittenCells::Scattered(&rest));
+    }
+}
+
+/// Rows as the source has them after all edits, for the cells that aren't loaded.
+fn load_the_rest(store: &mut CellStore, source: &CellStore) {
+    let places = places_to_come(store);
+    if places.is_empty() {
+        return;
+    }
+
+    let whole = BlockParts::ContentAndStyles;
+    let rest = source.scattered_before(SHEET, places, whole).unwrap();
+    arrive(store, WrittenCells::Scattered(&rest));
+}
+
+/// Without a formula that could read itself: one that has waited for rows goes on waiting then, in
+/// today's loading too.
+const CONTENTS_WITHOUT_CIRCLES: [Content; 6] = [
+    Content::Blank,
+    Content::Number(1.0),
+    Content::Number(2.5),
+    Content::Text("a"),
+    Content::Bool(true),
+    Content::Formula("=SEQUENCE(2,2)"),
+];
+
+fn random_edit(random: &mut Random) -> Change {
+    match random.below(6) {
+        0 => {
+            let first = (random.below(ROWS), random.below(COLUMNS));
+            let rows = 1 + random.below(ROWS - first.0);
+            let style = u32::try_from(1 + random.below(4)).unwrap();
+            cells(first, formats(rows, 1, style))
+        }
+        1 => {
+            let first = u32::try_from(random.below(4)).unwrap();
+            let lines = Lines::new(Axis::Row, first, 1).unwrap();
+            let shift = if random.below(2) == 0 {
+                LineShift::Insert(lines)
+            } else {
+                LineShift::Remove(lines)
+            };
+            Change::Move(MoveChange::Shift {
+                sheet: SheetId::new("s1").unwrap(),
+                shift: Shift::Lines(shift),
+            })
+        }
+        kind => {
+            let first = (random.below(ROWS), random.below(COLUMNS));
+            let rows = 1 + random.below(ROWS - first.0);
+            let columns = 1 + random.below(COLUMNS - first.1);
+            if kind == 2 {
+                let last = (first.0 + rows - 1, first.1 + columns - 1);
+                return Change::Cells(CellChange::ClearCells(area(first, last)));
+            }
+
+            let contents: Vec<_> = (0..rows * columns)
+                .map(|_| CONTENTS_WITHOUT_CIRCLES[random.below(CONTENTS_WITHOUT_CIRCLES.len())])
+                .collect();
+            let style = (random.below(3) == 0).then(|| u32::try_from(random.below(4)).unwrap());
+            cells(first, block(rows, columns, &contents, style))
+        }
+    }
+}
+
+fn add_total(store: &mut CellStore) {
+    let report = store.add_sheet(1, 1);
+    store.set_sheet_name(report, "s2", "Report");
+    store.set_formula(report, 0, 0, "=SUM(Data!A:E)", 0);
+    store.recompute(report);
+}
+
+fn total(store: &CellStore) -> (u8, f64, Option<String>) {
+    let cell = store.get_cell(1, 0, 0);
+    (cell.kind(), cell.num(), cell.string())
+}
+
+#[test]
+fn rows_that_come_after_the_edits_end_as_if_they_had_always_been_there() {
+    let mut random = Random(11);
+    let mut half_known = 0;
+    for round in 0..400 {
+        let mut all = loaded();
+        let mut late = store(Some(100));
+        add_total(&mut all);
+        add_total(&mut late);
+        let (rows, columns) = (1 + random.below(ROWS), 1 + random.below(COLUMNS));
+        let first_page = area((0, 0), (rows - 1, columns - 1)).area;
+        let whole = BlockParts::ContentAndStyles;
+        let page = all.block_before(SHEET, first_page, whole).unwrap();
+        arrive(&mut late, WrittenCells::Block(first_page, &page));
+
+        let mut edits = Vec::new();
+        for _ in 0..4 {
+            let edit = [random_edit(&mut random)];
+            // A sheet with a source ends where its source does, also after a row is removed.
+            match late.make_confirmed(&edit).map(drop) {
+                Ok(()) => {}
+                Err(ChangeRefusal::OutsideSheet(_)) => continue,
+                Err(refused) => panic!("round {round}: {refused:?}"),
+            }
+            all.make_confirmed(&edit).unwrap();
+            edits.extend(edit);
+        }
+        half_known += usize::from((0..ROWS).any(|row| !is_loaded(&late, (row, 0))));
+
+        load_blanks(&mut all);
+        load_the_rest(&mut late, &all);
+        let pairs = seen(&late).into_iter().zip(seen(&all));
+        let differ: Vec<_> = pairs.filter(|(late, all)| late != all).collect();
+        assert!(
+            differ.is_empty(),
+            "round {round}, {rows} rows and {columns} columns first: {differ:#?} after {edits:?}"
+        );
+        assert_eq!(total(&late), total(&all), "round {round} after {edits:?}");
+        assert!(unsaved(&late).is_empty(), "round {round}");
+    }
+    assert!(
+        half_known > 100,
+        "only {half_known} rounds had rows to come"
+    );
+}
+
+/// A list may name a place twice: the last one counts, and the mark goes back to the first save.
+#[test]
+fn a_place_named_twice_in_one_list_goes_back_to_its_first_mark() {
+    let mut store = loaded();
+    let mine = store.make_own(&[cells((1, 1), number(1.0, None))]).unwrap();
+    let before = seen(&store);
+
+    let contents = [Content::Number(8.0), Content::Number(9.0)];
+    let twice = vec![at(1, 1), at(1, 1)];
+    let list = ScatteredCells::new(twice, block(2, 1, &contents, None)).unwrap();
+    let edit = [Change::Cells(CellChange::ScatteredCells {
+        sheet: SheetId::new("s1").unwrap(),
+        cells: list,
+    })];
+
+    let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+    steps.make_own(&edit).unwrap();
+    assert_eq!(steps.store().get_cell(0, 1, 1).num(), 9.0);
+    steps.take_back_to(0);
+    steps.finish().unwrap();
+
+    assert_eq!(seen(&store), before);
+    store.acknowledge_revision(mine.revision);
+    assert!(unsaved(&store).is_empty());
 }
 
 /// The app saves my edit, and then the cell has to count as saved.
