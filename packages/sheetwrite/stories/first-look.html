@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>First look</title>
+    <link rel="stylesheet" href="/grid.css" />
+    <style>
+      body {
+        margin: 16px;
+        font: 14px system-ui, sans-serif;
+      }
+
+      /* 20 columns of 92 px and 40 rows of 21 px, with their headers. */
+      .host {
+        width: 1888px;
+        height: 864px;
+        margin-block: 8px 24px;
+        border: 1px solid #e1e4e8;
+      }
+    </style>
+  </head>
+  <body>
+    <label>Text to copy <textarea id="source" rows="2"></textarea></label>
+    <p id="status">Starting the engine.</p>
+    <div id="first" class="host"></div>
+    <div id="second" class="host"></div>
+    <script type="module" src="/first-look.js"></script>
+  </body>
+</html>

@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#workbook/*": "./src/workbook/*.ts"
+    "#*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@sheetwrite/wasm": "workspace:*"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
