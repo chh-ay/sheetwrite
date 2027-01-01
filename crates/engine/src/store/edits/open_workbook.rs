@@ -9,13 +9,14 @@ use sheetwrite_document::{
     AlreadyClosed, BlockError, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, CopiedCells,
     CopiedStyles, DocumentObject, EditPart, EditableWorkbook, EditedSheet, EditedWorkbook,
     FillRule, FinishedEdit, Formula, FormulaReference, FormulaReferences, LockState, MadeBy,
-    MoveChange, NewIds, NoCells, NoOrder, NoTyping, ObjectChanges, ObjectId, ObjectKey,
+    MoveChange, NewIds, NewNames, NoCells, NoOrder, NoTyping, ObjectChanges, ObjectId, ObjectKey,
     ObjectScope, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
-    RowsToRemove, RuleAnswer, RuleValue, SeriesCells, SheetArea, SheetId, SheetProtection,
-    SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook,
-    WhenMade,
+    RowsToRemove, RuleAnswer, RuleValue, SavedTables, SeriesCells, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoPart,
+    UndoableWorkbook, WhenMade,
 };
 
+use super::header_names::with_new_names;
 use crate::calc::parse;
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
@@ -543,6 +544,19 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         self.read(|store| merges_beside(store.objects.document().objects(), moved))
     }
 
+    fn saved_tables(&self) -> SavedTables {
+        self.read(CellStore::saved_tables)
+    }
+
+    fn with_new_names(
+        &self,
+        formula: &str,
+        cell: Option<(&SheetId, CellPos)>,
+        renamed: &[NewNames],
+    ) -> String {
+        with_new_names(formula, cell, renamed)
+    }
+
     fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {
         let steps = self.steps.get_mut();
         steps.make_part(&part.into_part(), MadeBy::Undo)?;
@@ -572,6 +586,10 @@ const fn table(object: &DocumentObject) -> Option<&Table> {
 }
 
 impl CellStore {
+    pub(crate) fn saved_tables(&self) -> SavedTables {
+        SavedTables::of(self.objects.document().objects())
+    }
+
     /// How many edits were made since the workbook was opened.
     pub(crate) const fn local_revision(&self) -> u32 {
         self.edit.commit_count

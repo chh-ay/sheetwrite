@@ -7,11 +7,11 @@ mod undone_objects;
 pub(super) use moves::Judged;
 pub use undo::AllowedUndo;
 
-use sheetwrite_base::{Area, CellPos, Col, Cut, Row, Shift};
+use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
 use crate::cell_block::builder::BlockError;
 use crate::cell_block::CellBlock;
-use crate::change::{BlockCells, CellChange, Change, MoveChange};
+use crate::change::{BlockCells, CellChange, Change, MoveChange, RespellFormula};
 use crate::document::without_cells::{without_cells, WithoutCells};
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
@@ -23,7 +23,7 @@ use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::FormulaReferences;
-use crate::ids::{ObjectScope, SheetId};
+use crate::ids::ObjectScope;
 use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::patch::ObjectPatch;
@@ -35,9 +35,6 @@ use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetAction;
 use crate::style_runs::StyleRuns;
-
-/// The new text of the formula in a cell, `None` when it stays.
-pub type RespellFormula<'r> = dyn Fn(&SheetId, CellPos, &str) -> Option<String> + 'r;
 
 /// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
 #[derive(Debug)]
@@ -85,15 +82,8 @@ impl AllowedChange {
     ///
     /// When there is no room for the texts.
     pub fn with_formulas(mut self, respell: &RespellFormula<'_>) -> Result<Self, BlockError> {
-        if let Change::Cells(CellChange::Block { sheet, cells }) = &mut self.change {
-            let first = cells.area().first();
-            cells.respell_formulas(&|at, text| {
-                let cell = CellPos {
-                    row: Row::new(first.row.index() + at.row)?,
-                    col: Col::new(first.col.index() + at.column)?,
-                };
-                respell(sheet, cell, text)
-            })?;
+        if let Change::Cells(cells @ CellChange::Block { .. }) = &mut self.change {
+            cells.respell_formulas(respell)?;
         }
 
         Ok(self)
