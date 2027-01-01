@@ -17,6 +17,7 @@ use crate::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
 use crate::edits::edit::{EditAction, FillKind, FillRule};
 use crate::edits::locks::allowed_change::{RestylableCells, WritableCells};
 use crate::edits::locks::closed_cells::{refused_on_sheet, Asked, FormatWish};
+use crate::edits::merged_cells::Brought;
 use crate::edits::problems::not_loaded_problem;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::{CopiedCells, EditedSheet, SeriesCells};
@@ -400,7 +401,14 @@ impl Planner<'_> {
         let styles =
             asked.and_then(|(parts, styles)| self.new_styles(target, pasted.action, parts, styles));
         if taken.content.is_some() {
-            return self.paste(target, pasted, styles);
+            let is_one_cell = pasted.copied.size == BlockSize::ONE_CELL;
+            // By what was asked for: a protected sheet can leave the styles out.
+            let brought = match (taken.styles, pasted.action) {
+                (None | Some(CopiedStyles::OnlyNumberFormats), _) => Brought::OnlyContent,
+                (Some(_), EditAction::CopyCells) if is_one_cell => Brought::OneCell,
+                (Some(_), _) => Brought::Cells,
+            };
+            return self.paste(target, pasted, brought, styles);
         }
         if pasted.action != EditAction::FillCells {
             return self.give_styles(target, styles);
@@ -493,9 +501,18 @@ impl Planner<'_> {
         &mut self,
         target: &Target<'_>,
         pasted: &Pasted<'_>,
+        brought: Brought<'_>,
         styles: Option<NewStyles<'_>>,
     ) -> Result<bool, Refusal> {
-        let open = self.ask_locks(target).open();
+        let cells = self.by_merges(target, brought)?;
+        let mut open = Vec::new();
+        for &area in &cells.shown {
+            open.extend(self.ask_locks(&Target { area, ..*target }).open());
+        }
+        for &area in &cells.covered {
+            self.give_styles_under_merge(&Target { area, ..*target }, styles)?;
+        }
+
         let mut is_all_there = super::is_whole(&open, target.area);
         for writable in self.writable(target, open)? {
             let area = writable.open().area();
@@ -529,6 +546,18 @@ impl Planner<'_> {
         }
 
         Ok(is_there && is_shown)
+    }
+
+    /// A merge's border and fill come from all of its cells.
+    pub(super) fn give_styles_under_merge(
+        &mut self,
+        covered: &Target<'_>,
+        styles: Option<NewStyles<'_>>,
+    ) -> Result<(), Refusal> {
+        if styles.is_some() {
+            self.give_styles(covered, styles)?;
+        }
+        Ok(())
     }
 
     /// As [`Self::paste_parts`]. Without new styles, the sheet doesn't allow them.

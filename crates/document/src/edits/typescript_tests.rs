@@ -12,6 +12,7 @@ use super::result::{EditResult, EditStatus, NewPlace};
 use crate::address::A1Reference;
 use crate::cell_block::builder::{BlockParts, CellBlockBuilder};
 use crate::cell_block::BlockSize;
+use crate::object::change::ObjectChanges;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{write_list, Field, ObjectWriter, Record, TypeScript};
 use crate::style::Style;
@@ -51,6 +52,7 @@ fn declare_result(types: &mut TypeScript) {
             source: cells.clone(),
             target: cells,
         }],
+        changed_objects: ObjectChanges::default(),
         problems: vec![Problem::new(ProblemCode::NoChange, "Nothing changed.")],
     };
 

@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use sheetwrite_base::a1_notation::write_column_letters;
 use sheetwrite_base::{Area, Axis, Cut, LineShift, Lines, PartShift, Shift};
 
-use super::AllowedChange;
+use super::{AllowedChange, EditedObject};
 use crate::address::A1Reference;
 use crate::block_area::cells_not_left_alone;
 use crate::change::row_sort::RowSort;
@@ -21,7 +21,7 @@ use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, Prote
 use crate::formula::EndFromCell;
 use crate::ids::ObjectScope;
 use crate::moved_cells::{LeftBehind, MovedCells};
-use crate::object::change::{ObjectChange, ObjectChanges};
+use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
@@ -118,6 +118,7 @@ impl AllowedChange {
     }
 }
 
+/// Only the keys are written: somebody else can have renamed the table when this is undone.
 fn keys_in_table(
     target: &Target<'_>,
     keys: &SortKeys,
@@ -131,11 +132,12 @@ fn keys_in_table(
     })?;
     let sorted = table.sorted_by(keys).filter(|sorted| sorted != table)?;
 
-    let put = ObjectChange::Put {
-        scope: ObjectScope::Sheet(sheet_id.clone()),
-        object: DocumentObject::Table(Box::new(sorted)),
-    };
-    ObjectChanges::new(vec![put]).map(|changes| Change::Document(changes.into()))
+    let scope = ObjectScope::Sheet(sheet_id.clone());
+    let before = DocumentObject::Table(Box::new((*table).clone()));
+    let after = DocumentObject::Table(Box::new(sorted));
+    let patch = ObjectPatch::between(scope.clone(), &before, after.into())?;
+    let changed = EditedObject::Changed { before, patch };
+    Some(Change::Document(changed.into_changes(scope)))
 }
 
 fn none_or(refused: Vec<RefusedCells>) -> Judged<()> {

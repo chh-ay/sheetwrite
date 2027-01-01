@@ -5,7 +5,10 @@ use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs, ParseTexts};
 use crate::edits::cell_styles::CellStyles;
 use crate::edits::copied_parts::CopiedParts;
+use crate::edits::plan::query_result::GivenQueryResult;
 use crate::edits::received_block::{ReceivedBlock, ReceivedBlocks};
+use crate::ids::ObjectId;
+use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, Problems};
 use crate::record::{
     checked_list, choice, entries_from_json, from_json, Choice, Fields, Input, Record, RecordError,
@@ -21,16 +24,20 @@ choice! {
         ClearCells = "clearCells",
         EnterText = "enterText",
         SetCellStyle = "setCellStyle",
+        MergeCells = "mergeCells",
         InsertCells = "insertCells",
         DeleteCells = "deleteCells",
         MoveCells = "moveCells",
         SortRows = "sortRows",
         SetColumnLayout = "setColumnLayout",
         SetRowLayout = "setRowLayout",
-        SetSheetObject = "setSheetObject",
-        RemoveSheetObject = "removeSheetObject",
-        SetDefinedName = "setDefinedName",
-        RemoveDefinedName = "removeDefinedName",
+        SetObject = "setObject",
+        RemoveObject = "removeObject",
+        SetQueryResult = "setQueryResult",
+        CreateTable = "createTable",
+        TableToCells = "tableToCells",
+        ResizeTable = "resizeTable",
+        SetTableRows = "setTableRows",
         AddSheet = "addSheet",
         UpdateSheetSettings = "updateSheetSettings",
         RemoveSheet = "removeSheet",
@@ -41,12 +48,16 @@ choice! {
 choice! {
     ClearedPart {
         Content = "content",
+        /// Conditional formats too.
         Styles = "styles",
+        Notes = "notes",
+        Links = "links",
+        ValidationRules = "validationRules",
     }
 }
 
 checked_list! {
-    ClearedParts of ClearedPart, up to 2
+    ClearedParts of ClearedPart, up to 5
 }
 
 impl ClearedParts {
@@ -110,6 +121,24 @@ choice! {
     }
 }
 
+/// An object that is new or changes. Without a sheet, it belongs to the workbook.
+#[derive(Clone, Debug)]
+pub struct GivenObject {
+    pub(super) sheet_name: Option<String>,
+    pub(super) object_type: ObjectType,
+    /// `None` makes a new object.
+    pub(super) id: Option<ObjectId>,
+    /// A JSON object: all fields of a new object, or only those that change.
+    pub(super) fields: Box<str>,
+}
+
+#[derive(Clone, Debug)]
+pub struct NamedObject {
+    pub(super) sheet_name: Option<String>,
+    pub(super) object_type: ObjectType,
+    pub(super) id: ObjectId,
+}
+
 #[derive(Clone, Debug)]
 pub enum Edit {
     /// A target of one cell is the first cell of a block.
@@ -122,7 +151,10 @@ pub enum Edit {
     },
     /// Reads the text as if someone typed it in each of the cells. A formula is
     /// written for the first one.
-    EnterText { target: A1Reference, text: String },
+    EnterText {
+        target: A1Reference,
+        text: String,
+    },
     /// Changes only what the style names. The rest stays as each cell shows it.
     SetCellStyle {
         target: A1Reference,
@@ -146,8 +178,39 @@ pub enum Edit {
     },
     ClearCells {
         target: A1Reference,
-        /// Only the content without it, as Excel's Delete key does.
+        /// Only the content without it, as Excel's Delete key does. Links go with it.
         parts: Option<ClearedParts>,
+    },
+    /// Leaves the first content of the area, in its first cell.
+    MergeCells {
+        target: A1Reference,
+    },
+    SetObject(GivenObject),
+    RemoveObject(NamedObject),
+    /// Writes what a refresh has brought into the query's table.
+    SetQueryResult(Box<GivenQueryResult>),
+    /// Leaves the cells as they are. Formulas that name the table read the same cells.
+    TableToCells {
+        name: String,
+    },
+    /// Without a header row, the cells move down to make room for one.
+    CreateTable {
+        target: A1Reference,
+        has_header_row: bool,
+        /// `Table1` or the next free number without one.
+        name: Option<String>,
+    },
+    /// Names new columns by what their header cells show, and writes the names that are missing.
+    ResizeTable {
+        name: String,
+        /// With the header and the totals row.
+        target: A1Reference,
+    },
+    /// Shows or hides the header and the totals row. What isn't named stays.
+    SetTableRows {
+        name: String,
+        header: Option<bool>,
+        totals: Option<bool>,
     },
     /// Whole rows and columns need no `shift`.
     InsertCells {
@@ -190,6 +253,34 @@ enum UnknownAction {
 
 impl Edit {
     pub const COUNT_MAX: usize = 10_000;
+
+    /// Whether a part of it alone would be wrong, such as the cleared cells of a merge that
+    /// isn't made. Then a refused cell refuses the list, also when others are skipped.
+    pub(super) const fn is_one_whole(&self) -> bool {
+        match self {
+            Self::MergeCells { .. }
+            | Self::SetQueryResult(_)
+            | Self::TableToCells { .. }
+            | Self::CreateTable { .. }
+            | Self::ResizeTable { .. }
+            | Self::SetTableRows { .. } => true,
+            // These ask every lock before they change anything.
+            Self::InsertCells { .. }
+            | Self::DeleteCells { .. }
+            | Self::MoveCells { .. }
+            | Self::SortRows { .. }
+            | Self::SetObject(_)
+            | Self::RemoveObject(_)
+            | Self::NotSupported(_)
+            // Each cell stands for itself.
+            | Self::WriteCells { .. }
+            | Self::EnterText { .. }
+            | Self::SetCellStyle { .. }
+            | Self::CopyCells { .. }
+            | Self::FillCells { .. }
+            | Self::ClearCells { .. } => false,
+        }
+    }
 
     #[expect(
         clippy::too_many_lines,
@@ -275,6 +366,63 @@ impl Edit {
                     style: fields.field("style"),
                 }
             }
+            EditAction::MergeCells => {
+                let fields = Fields::open(input, &["action", "target"]);
+                Self::MergeCells {
+                    target: fields.field("target"),
+                }
+            }
+            EditAction::SetObject => {
+                let fields = Fields::open(input, &["action", "sheetName", "type", "id", "object"]);
+                Self::SetObject(GivenObject {
+                    sheet_name: fields.field("sheetName"),
+                    object_type: fields.field("type"),
+                    id: fields.field("id"),
+                    fields: fields.read("object", |object| object.raw_object()),
+                })
+            }
+            EditAction::RemoveObject => {
+                let fields = Fields::open(input, &["action", "sheetName", "type", "id"]);
+                Self::RemoveObject(NamedObject {
+                    sheet_name: fields.field("sheetName"),
+                    object_type: fields.field("type"),
+                    id: fields.field("id"),
+                })
+            }
+            EditAction::SetQueryResult => {
+                let known = ["action", "id", "definitions", "columnNames", "rows"];
+                let fields = Fields::open(input, &known);
+                Self::SetQueryResult(Box::new(GivenQueryResult::read(&fields, blocks)))
+            }
+            EditAction::TableToCells => {
+                let fields = Fields::open(input, &["action", "name"]);
+                Self::TableToCells {
+                    name: fields.field("name"),
+                }
+            }
+            EditAction::CreateTable => {
+                let fields = Fields::open(input, &["action", "target", "hasHeaderRow", "name"]);
+                Self::CreateTable {
+                    target: fields.field("target"),
+                    has_header_row: fields.field("hasHeaderRow"),
+                    name: fields.field("name"),
+                }
+            }
+            EditAction::ResizeTable => {
+                let fields = Fields::open(input, &["action", "name", "target"]);
+                Self::ResizeTable {
+                    name: fields.field("name"),
+                    target: fields.field("target"),
+                }
+            }
+            EditAction::SetTableRows => {
+                let fields = Fields::open(input, &["action", "name", "header", "totals"]);
+                Self::SetTableRows {
+                    name: fields.field("name"),
+                    header: fields.field("header"),
+                    totals: fields.field("totals"),
+                }
+            }
             EditAction::InsertCells => {
                 let fields = Fields::open(input, &["action", "target", "shift"]);
                 Self::InsertCells {
@@ -309,10 +457,6 @@ impl Edit {
             }
             EditAction::SetColumnLayout
             | EditAction::SetRowLayout
-            | EditAction::SetSheetObject
-            | EditAction::RemoveSheetObject
-            | EditAction::SetDefinedName
-            | EditAction::RemoveDefinedName
             | EditAction::AddSheet
             | EditAction::UpdateSheetSettings
             | EditAction::RemoveSheet
@@ -395,7 +539,7 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
 }
 
 /// `place` holds something else than `form`, or something is wrong inside it.
-fn unreadable(place: &str, form: &str, error: &RecordError) -> Problem {
+pub(super) fn unreadable(place: &str, form: &str, error: &RecordError) -> Problem {
     let invalid = |message: String| Problem::new(ProblemCode::InvalidEdit, message);
     let at = |field: &str| {
         let separator = if field.is_empty() { "" } else { "." };

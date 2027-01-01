@@ -4,7 +4,8 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     apply_edits, edits_from_json, from_json, Change, DocumentChanges, DocumentObject, EditOptions,
-    EditResult, EditStatus, ObjectType, OnRefusedCell, ProblemCode, SettingsChange, SheetId,
+    EditResult, EditStatus, NewIds, ObjectType, OnRefusedCell, ProblemCode, SettingsChange,
+    SheetId,
 };
 
 use super::{apply, check, codes, open, put, store, write};
@@ -384,7 +385,9 @@ fn rows_are_deleted_all_or_not_at_all() {
         on_refused_cell: OnRefusedCell::Skip,
         ..EditOptions::default()
     };
-    let (result, _) = open(&mut store, |workbook| apply_edits(list, workbook, &options));
+    let (result, _) = open(&mut store, &NewIds::new(1), |workbook| {
+        apply_edits(list, workbook, &options)
+    });
     assert_eq!(codes(&result)[0].0, ProblemCode::Protected);
     assert_eq!(whole_store(&store)[1..], before[1..]);
 }
@@ -516,6 +519,10 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
             &[
                 ("note", r#"{"id":"n1","cell":"H12","text":"last"}"#),
                 ("merge", r#"{"id":"m1","area":"D5:D6"}"#),
+                (
+                    "protectedRange",
+                    r#"{"id":"r1","areas":["F12"],"lockedWhen":"=FALSE"}"#,
+                ),
                 (
                     "sparklineGroup",
                     r#"{"id":"g1","sparklineType":"line","sparklines":[{"cell":"G12","source":{"name":"Totals"}}]}"#,

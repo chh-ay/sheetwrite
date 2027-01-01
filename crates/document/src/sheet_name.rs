@@ -1,4 +1,4 @@
-use sheetwrite_base::sheet_name_key;
+use sheetwrite_base::{sheet_name_key, SheetNameKey};
 
 use crate::record::{write_string, Input, Record};
 use crate::text_rules::is_within;
@@ -8,7 +8,7 @@ use crate::text_rules::is_within;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetName {
     text: Box<str>,
-    key: Box<str>,
+    key: SheetNameKey,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +49,7 @@ impl SheetName {
     pub fn kept(name: &str) -> Self {
         Self {
             text: Box::from(name),
-            key: sheet_name_key(name).into_boxed_str(),
+            key: sheet_name_key(name),
         }
     }
 
@@ -60,7 +60,7 @@ impl SheetName {
 
     /// What [`sheet_name_key`] gives for the name.
     #[must_use]
-    pub const fn key(&self) -> &str {
+    pub const fn key(&self) -> &SheetNameKey {
         &self.key
     }
 }
@@ -77,7 +77,7 @@ impl Record for SheetName {
         let name = input.string();
         input.checked(Self::new(&name).ok(), || Self {
             text: Box::default(),
-            key: Box::default(),
+            key: sheet_name_key(""),
         })
     }
 

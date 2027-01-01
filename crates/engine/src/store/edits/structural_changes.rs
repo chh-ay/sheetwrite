@@ -7,20 +7,24 @@
 mod pushed_cells;
 mod sorts_and_cuts;
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use rustc_hash::FxHashSet;
 use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    BlockParts, CellChange, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange, MadeBy,
-    MoveChange, MovePart, NoRoom, ObjectChanges, SheetId,
+    BlockError, BlockParts, BlockSize, CellBlockBuilder, CellChange, CellOffset, CellSource,
+    ChangeRefusal, DocumentChanges, EditPart, InPlaceChange, MadeBy, MoveChange, MovePart,
+    NewFormula, NoRoom, ObjectChanges, ScatteredCells, SheetId,
 };
 
 use crate::cell_area::{area_between, cell_at};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
-use crate::store::lost_formulas::MoveLosses;
-use crate::store::objects::{status_of_move, REFUSED_BY_OBJECT};
-use crate::store::{CellStore, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
+use crate::store::lost_formulas::{CellBefore, MoveLosses};
+use crate::store::objects::REFUSED_BY_OBJECT;
+use crate::store::tables::WithoutTable;
+use crate::store::{CellStore, BLOCK_RESOURCE_LIMIT};
 
 const fn is_cut(moved: &MoveChange) -> bool {
     matches!(
@@ -37,7 +41,7 @@ pub(super) struct MadeMove<'p> {
     /// The move back, with what it doesn't restore behind it.
     pub(super) back: MovePart,
     /// What still has to be made behind the move.
-    pub(super) left: &'p [InPlaceChange],
+    pub(super) left: Cow<'p, [InPlaceChange]>,
 }
 
 /// A move back that brings back everything by itself.
@@ -52,8 +56,9 @@ pub(super) const fn back_by(moved: MoveChange) -> MovePart {
 impl CellStore {
     /// Makes only the move of the part.
     ///
-    /// When the document refuses a cut, it is made together with the objects behind it: a
-    /// table can only be cut onto another one if that one goes.
+    /// When the document refuses a cut, it is made together with the objects that come or go
+    /// behind it: a table can only be cut onto another one if that one goes. Objects that only
+    /// change are there either way, so their new fields still follow.
     pub(super) fn make_move_of<'p>(
         &mut self,
         part: &'p MovePart,
@@ -66,9 +71,22 @@ impl CellStore {
                 [InPlaceChange::Objects(behind) | InPlaceChange::FollowedObjects(behind), left @ ..],
             ) if is_cut(&part.moved) && behind.tabs.is_empty() && behind.settings.is_empty() => {
                 let back = self.make_move(&part.moved, &behind.objects, made_by)?;
-                Ok(MadeMove { back, left })
+                let patches = DocumentChanges {
+                    patches: behind.patches.clone(),
+                    ..DocumentChanges::default()
+                };
+                let changed =
+                    (!patches.is_empty()).then_some(InPlaceChange::FollowedObjects(patches));
+                let after_the_move = changed.into_iter().chain(left.iter().cloned());
+                Ok(MadeMove {
+                    back,
+                    left: after_the_move.collect(),
+                })
             }
-            (made, left) => Ok(MadeMove { back: made?, left }),
+            (made, left) => Ok(MadeMove {
+                back: made?,
+                left: Cow::Borrowed(left),
+            }),
         }
     }
 
@@ -104,25 +122,27 @@ impl CellStore {
     /// Writes what making a part gave. The part is made, so this can't be refused.
     pub(super) fn write_part_back(&mut self, back: &EditPart) {
         match back {
-            EditPart::InPlace(changes) => self.write_in_place_back(changes),
+            EditPart::InPlace(changes) => {
+                self.write_in_place_back(changes, WithoutTable::ItsCells);
+            }
             EditPart::Move(part) => {
-                self.write_in_place_back(&part.before);
-                let made = self.make_move_of(part, MadeBy::Undo);
+                self.write_in_place_back(&part.before, WithoutTable::Nothing);
+                let made = self.make_move_of(part, MadeBy::TakingBack);
                 let left = match made {
                     Ok(own) => own.left,
                     Err(refusal) => unreachable!("a move that was made goes back: {refusal:?}"),
                 };
-                self.write_in_place_back(left);
+                self.write_in_place_back(&left, WithoutTable::Nothing);
             }
         }
     }
 
-    fn write_in_place_back(&mut self, changes: &[InPlaceChange]) {
+    fn write_in_place_back(&mut self, changes: &[InPlaceChange], without: WithoutTable) {
         for change in changes {
             match change {
                 InPlaceChange::Cells(cells) => self.write_cells_back(cells),
                 InPlaceChange::Objects(objects) | InPlaceChange::FollowedObjects(objects) => {
-                    let made = self.make_document_change(objects, MadeBy::Undo);
+                    let made = self.make_document_change(objects, MadeBy::TakingBack, without);
                     assert!(made.is_ok(), "objects that were there come back: {made:?}");
                 }
             }
@@ -192,17 +212,44 @@ impl CellStore {
         places
     }
 
+    /// Returns what takes it back: the objects first, then the formulas that they don't
+    /// restore.
     pub(super) fn make_document_change(
         &mut self,
         changes: &DocumentChanges,
         made_by: MadeBy,
-    ) -> Result<DocumentChanges, ChangeRefusal> {
+        without: WithoutTable,
+    ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         if !changes.tabs.is_empty() {
             return Err(ChangeRefusal::NotMadeHere);
         }
 
-        self.change_document(changes.clone(), made_by)
-            .map_err(ChangeRefusal::Document)
+        let undo = self
+            .change_document(changes.clone(), made_by, without)
+            .map_err(ChangeRefusal::Document)?;
+        let mut back = vec![undo.changes.into()];
+        back.extend(self.formulas_back(undo.lost_formulas)?);
+        Ok(back)
+    }
+
+    /// Formulas that the change back doesn't restore, as they were.
+    fn formulas_back(&self, lost: Vec<CellBefore>) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
+        let mut by_sheet: BTreeMap<u32, Vec<CellBefore>> = BTreeMap::new();
+        for cell in lost {
+            by_sheet.entry(cell.at.sheet.raw()).or_default().push(cell);
+        }
+
+        let mut changes = Vec::with_capacity(by_sheet.len());
+        for (sheet, cells) in by_sheet {
+            // Nobody can undo an edit on a sheet that is gone.
+            if let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) {
+                changes.push(InPlaceChange::Cells(CellChange::FollowedFormulas {
+                    sheet: sheet_id.clone(),
+                    cells: scattered_formulas(&cells)?,
+                }));
+            }
+        }
+        Ok(changes)
     }
 
     fn make_line_shift(
@@ -242,27 +289,29 @@ impl CellStore {
         let losses = self.shift_losses(sheet, shift);
         back.after.extend(self.formulas_before(&losses)?);
 
-        let status = match shift {
-            LineShift::Insert(lines) => {
-                status_of_move(self.shift_lines(sheet, lines, true, made_by).map(drop))
+        let (lines, is_insert) = match shift {
+            LineShift::Insert(lines) => (lines, true),
+            LineShift::Remove(lines) => (lines, false),
+            LineShift::Move(moved) => {
+                let status = self.move_lines(sheet, moved, made_by);
+                return self.finish_move(status, back);
             }
-            LineShift::Remove(lines) => {
-                status_of_move(self.shift_lines(sheet, lines, false, made_by).map(drop))
-            }
-            LineShift::Move(moved) => self.move_lines(sheet, moved, made_by),
         };
-        if status != BLOCK_OK {
-            return Err(self.why_not_moved(status));
-        }
-
-        back.after.extend(self.objects_back());
-        Ok(back)
+        let kept: FxHashSet<[u32; 3]> = losses.cells().as_chunks().0.iter().copied().collect();
+        let is_new = |cell: &CellBefore| {
+            let (row, column) = cell.at.local();
+            !kept.contains(&[cell.at.sheet.raw(), row, column])
+        };
+        let moved = self
+            .shift_lines(sheet, lines, is_insert, made_by)
+            .map(|lost| lost.into_iter().filter(is_new).collect());
+        self.finish_with_lost(moved, back)
     }
 
-    /// The objects that the last move changed and that the move back doesn't restore.
+    /// What the move back doesn't restore of the objects that the last move changed.
     fn objects_back(&mut self) -> Option<InPlaceChange> {
-        let objects = self.take_objects_back()?;
-        Some(InPlaceChange::FollowedObjects(objects.into()))
+        let changes = self.take_moved_objects()?.into_way_back();
+        (!changes.is_empty()).then_some(InPlaceChange::FollowedObjects(changes))
     }
 
     fn move_lines(&mut self, sheet: SheetHandle, moved: LineMove, made_by: MadeBy) -> u32 {
@@ -381,3 +430,25 @@ mod exact_tests;
 mod tests;
 #[cfg(test)]
 mod with_objects_tests;
+
+fn scattered_formulas(cells: &[CellBefore]) -> Result<ScatteredCells, BlockError> {
+    let row_count = u32::try_from(cells.len()).ok();
+    let size = row_count.and_then(|count| BlockSize::new(count, 1));
+    let mut block = CellBlockBuilder::new(size.ok_or(BlockError::TooLarge)?, BlockParts::Content)?;
+    let mut places = Vec::with_capacity(cells.len());
+
+    for (row, cell) in (0..).zip(cells) {
+        let text = block.add_text(&cell.source)?;
+        let formula = block.add_formula(NewFormula {
+            text,
+            held_spill: None,
+            saved: None,
+        })?;
+        block.set_content(CellOffset { row, column: 0 }, CellSource::Formula(formula))?;
+
+        let (sheet_row, sheet_column) = cell.at.local();
+        places.extend(cell_at(sheet_row, sheet_column));
+    }
+
+    ScatteredCells::new(places, block.finish()).ok_or(BlockError::TooLarge)
+}

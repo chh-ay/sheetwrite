@@ -6,9 +6,8 @@ use sheetwrite_document::{FileProblems, Loss, ProblemCode};
 use crate::date_system::DateSystem;
 use crate::error::Result;
 use crate::input::Input;
-use crate::number::parse_flag;
 use crate::package::CONTENT_TYPES_ENTRY;
-use crate::spreadsheet::has_flag;
+use crate::spreadsheet::{flag_or, has_flag};
 use crate::subjects::{self, Handling, Subject};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -96,10 +95,7 @@ pub(crate) fn add_workbook_element(problems: &mut FileProblems, tag: StartTag<'_
                 problems.report(loss, None);
             }
 
-            let has_full_precision = tag
-                .attribute(b"fullPrecision")
-                .is_none_or(|flag| parse_flag(flag.bytes()));
-            if !has_full_precision {
+            if !flag_or(tag, b"fullPrecision", true) {
                 let loss =
                     changes_results("Calculation with displayed precision can't be read here.");
                 problems.report(loss, None);

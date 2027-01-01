@@ -96,8 +96,8 @@ impl CellStore {
             .last_cell(sheet)
             .ok_or(ChangeRefusal::Fault("the last cell of a sheet"))?;
         let objects = ObjectMove::ShiftPart(part, last_cell);
-        let status = self.make_cell_move(&edit, objects, made_by);
-        self.finish_move(status, back)
+        let moved = self.make_cell_move(&edit, objects, made_by);
+        self.finish_with_lost(moved, back)
     }
 
     /// Content that is pushed past the last stored line would be lost, and a delete needs

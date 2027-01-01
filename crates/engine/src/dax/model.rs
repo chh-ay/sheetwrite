@@ -273,7 +273,7 @@ impl<'s> Model<'s> {
     pub(crate) fn table_by_name(&self, name: &str) -> Option<TableIndex> {
         self.tables
             .iter()
-            .position(|table| crate::calc::same_name(&table.name, name))
+            .position(|table| sheetwrite_base::same_name(&table.name, name))
             .map(u32_from_usize)
     }
 
@@ -285,7 +285,7 @@ impl<'s> Model<'s> {
         self.table(table)
             .columns
             .iter()
-            .position(|column| crate::calc::same_name(&column.name, name))
+            .position(|column| sheetwrite_base::same_name(&column.name, name))
             .map(|column| ColumnId {
                 table,
                 column: u32_from_usize(column),

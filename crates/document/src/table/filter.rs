@@ -3,22 +3,29 @@ use sheetwrite_base::Axis;
 
 use crate::column_id::ColumnId;
 use crate::filter::FilterCondition;
-use crate::record::{checked_list, record};
-use crate::sorted_positions::are_different;
+use crate::record::{record, ById, Keyed};
 
 record! {
     /// The buttons in the header row of a table. Which rows it hides is in the
     /// settings of the sheet.
+    #[derive(Default)]
     TableFilter {
         columns: TableFilterColumns = "columns",
     }
 }
 
-checked_list! {
-    /// Only columns with a condition or without a button. One that the table
-    /// doesn't have is without effect.
-    #[derive(Default)]
-    TableFilterColumns of TableFilterColumn, up to usize_from_u32(Axis::Column.length()), if have_own_ids
+/// Only columns with a condition or without a button. One that the table
+/// doesn't have is without effect.
+pub type TableFilterColumns = ById<TableFilterColumn>;
+
+impl Keyed for TableFilterColumn {
+    type Key = ColumnId;
+
+    const COUNT_MAX: usize = usize_from_u32(Axis::Column.length());
+
+    fn key(&self) -> &ColumnId {
+        &self.column_id
+    }
 }
 
 record! {
@@ -29,16 +36,14 @@ record! {
     }
 }
 
-fn have_own_ids(columns: &[TableFilterColumn]) -> bool {
-    let id_of = |position: usize| columns.get(position).map(|column| &column.column_id);
-
-    are_different(columns.len(), &|one, other| id_of(one).cmp(&id_of(other)))
-}
-
 impl TableFilter {
+    pub(crate) fn hides_rows(&self) -> bool {
+        let mut columns = self.columns.as_slice().iter();
+        columns.any(|column| column.condition.is_some())
+    }
     /// The buttons stay, also the hidden ones.
     pub(super) fn without_conditions_on(&self, column_ids: &[ColumnId]) -> Self {
-        let columns = self.columns.as_slice().iter().filter_map(|column| {
+        let columns = self.columns.with_each(|column| {
             if !column_ids.contains(&column.column_id) {
                 return Some(column.clone());
             }
@@ -49,8 +54,6 @@ impl TableFilter {
             })
         });
 
-        Self {
-            columns: TableFilterColumns(columns.collect()),
-        }
+        Self { columns }
     }
 }

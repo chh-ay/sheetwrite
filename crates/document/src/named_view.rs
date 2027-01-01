@@ -17,7 +17,7 @@ record! {
     /// A way to look at a sheet that somebody saved by name, as a sheet view in
     /// Excel. Who shows it sorts and filters without changing what others see;
     /// the cells are the same for everybody.
-    NamedView {
+    NamedView changed by field {
         id: ObjectId = "id",
         name: ShortText = "name",
         filters: ViewFilters = "filters",
@@ -104,6 +104,8 @@ fn have_own_columns(conditions: &[TableCondition]) -> bool {
 }
 
 impl FollowsCells for NamedView {
+    const PLACE_FIELDS: &'static [&'static str] = &[];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

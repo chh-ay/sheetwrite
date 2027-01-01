@@ -74,6 +74,11 @@ impl FileProblems {
         }
     }
 
+    /// For one that is complete, with its place.
+    pub fn add_complete(&mut self, problem: Problem) {
+        self.found.push(problem);
+    }
+
     #[must_use]
     pub fn as_slice(&self) -> &[Problem] {
         &self.found
