@@ -17,7 +17,7 @@ export interface Selection {
   readonly activeArea: number;
   /** Typing goes there, and the active area is extended from it. */
   readonly activeCell: Cell;
-  /** The corner that the pointer and Shift move. */
+  /** Where the area was extended last, so that it can be brought into sight. */
   readonly corner: Cell;
   /** Where Tab began in this row; Enter goes back to this column. */
   readonly enterColumn: number | null;
@@ -58,12 +58,31 @@ export function extendTo(cell: Cell, whole?: Whole): Step {
   };
 }
 
+/** An arrow moves one edge, and only in its own direction, as in Excel (recorded, question 150). */
 export function extendBy(down: number, right: number): Step {
-  return (selection, sheet, shownAt) => {
-    const { row, column } = selection.corner;
-    const corner = nearestOnSheet({ row: row + down, column: column + right }, sheet);
-    return extendTo(corner)(selection, sheet, shownAt);
+  return (selection, { rowCount, columnCount }) => {
+    const { activeCell } = selection;
+    const { first, last, whole } = activeAreaOf(selection);
+    const rows = movedEdge(first.row, last.row, activeCell.row, down, rowCount);
+    const columns = movedEdge(first.column, last.column, activeCell.column, right, columnCount);
+    const area = {
+      first: { row: rows.first, column: columns.first },
+      last: { row: rows.last, column: columns.last },
+      whole,
+    };
+    const corner = { row: rows.moved, column: columns.moved };
+    return { ...withActiveArea(selection, area), corner };
   };
+}
+
+/** The edge across from the active cell moves. Between the edges, the one in the arrow's way does. */
+function movedEdge(first: number, last: number, active: number, by: number, count: number) {
+  if (by === 0) return { first, last, moved: active };
+
+  const isLast =
+    active === first && active === last ? by > 0 : active !== last && (active === first || by > 0);
+  const moved = Math.min(Math.max((isLast ? last : first) + by, 0), count - 1);
+  return isLast ? { first, last: moved, moved } : { first: moved, last, moved };
 }
 
 export function arrow(down: number, right: number): Step {
@@ -181,8 +200,7 @@ function walk(
     activeCell = nextIn(ownCells(activeArea), null, along, direction);
   }
 
-  const corner = activeArea === selection.activeArea ? selection.corner : areas[activeArea]!.last;
-  return { ...selection, activeArea, activeCell, corner };
+  return { ...selection, activeArea, activeCell };
 }
 
 /** The cell after `cell`, or the first one of all; `null` when there is none left. */

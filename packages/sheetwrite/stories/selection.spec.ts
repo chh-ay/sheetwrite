@@ -141,10 +141,36 @@ test("Shift and an arrow extend the selection, and typing goes into its first ce
   await page.keyboard.press("Enter");
   expect(await selected(page)).toEqual(["B5:C6", "B6"]);
   await expect.poll(() => cellText(page, "B5")).toBe("7");
+});
 
-  // Assumed and not recorded in Excel yet: it extends from the active cell to the old corner.
-  await page.keyboard.press("Shift+ArrowDown");
-  expect(await selected(page)).toEqual(["B6:C7", "B6"]);
+/** Recorded in Excel with real keys, after B2:C4 was dragged (question 150). */
+for (const [moves, keys, cells] of [
+  [["Tab"], ["ArrowDown"], "B6:C9"],
+  [["Tab"], ["ArrowUp"], "B6:C7"],
+  [["Tab"], ["ArrowRight"], "C6:C8"],
+  [["Tab", "Enter"], ["ArrowDown", "ArrowUp"], "B5:C9"],
+] as const) {
+  test(`Shift and ${keys.join(", ")} after ${moves.join(", ")} move one edge`, async ({ page }) => {
+    await openStory(page);
+    await drag(page, placeOf("B6"), placeOf("C8"));
+    for (const move of moves) await page.keyboard.press(move);
+    const [, active] = await selected(page);
+    for (const key of keys) await page.keyboard.press(`Shift+${key}`);
+    expect(await selected(page)).toEqual([cells, active]);
+  });
+}
+
+test("in a pressed row, typing goes into the first cell in sight", async ({ page }) => {
+  await openStory(page);
+  await page.locator(first).hover({ position: placeOf("B5") });
+  await page.mouse.wheel(20 * COLUMN_WIDTH, 0);
+  await nextFrame(page);
+  await page.locator(first).click({ position: number(4) });
+  expect(await selected(page)).toEqual(["5:5", "U5"]);
+  await page.keyboard.type("x");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "U5")).toBe("x");
+  expect(await selected(page)).toEqual(["5:5", "V5"]);
 });
 
 test("whole rows and columns are selected by their headers and by keys", async ({ page }) => {
