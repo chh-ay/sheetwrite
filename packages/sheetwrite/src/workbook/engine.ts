@@ -57,6 +57,10 @@ export class Engine {
     return JSON.parse(this.store.undo("{}"));
   }
 
+  redo(): EditResult {
+    return JSON.parse(this.store.redo("{}"));
+  }
+
   openReader(): GridReader {
     return new this.#instance.GridReader();
   }

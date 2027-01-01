@@ -1,29 +1,44 @@
-import type { Editor, Move } from "#grid/editor";
+import { commandOfKey, keyName } from "#grid/commands";
+import type { Editor } from "#grid/editor";
+import { arrow, enter, extendBy, type Step, tab } from "#grid/selection";
 
 /** Safari ends the word before it sends the Enter that took it, and only this number tells. */
 const KEY_OF_INPUT_METHOD = 229;
 
-const MOVES: Readonly<Record<string, Move>> = {
-  Enter: { by: "enter", down: 1, right: 0 },
-  "Shift+Enter": { by: "enter", down: -1, right: 0 },
-  Tab: { by: "tab", down: 0, right: 1 },
-  "Shift+Tab": { by: "tab", down: 0, right: -1 },
-  ArrowDown: { by: "arrow", down: 1, right: 0 },
-  ArrowUp: { by: "arrow", down: -1, right: 0 },
-  ArrowRight: { by: "arrow", down: 0, right: 1 },
-  ArrowLeft: { by: "arrow", down: 0, right: -1 },
+/** They enter what is typed, and then go on. */
+const MOVES: Readonly<Record<string, Step>> = {
+  Enter: enter(1),
+  "Shift+Enter": enter(-1),
+  Tab: tab(1),
+  "Shift+Tab": tab(-1),
+};
+
+/** In a formula and in a text that was opened again, these move the caret. */
+const ARROWS: Readonly<Record<string, Step>> = {
+  ArrowDown: arrow(1, 0),
+  ArrowUp: arrow(-1, 0),
+  ArrowRight: arrow(0, 1),
+  ArrowLeft: arrow(0, -1),
+};
+
+/** In any open text, these mark letters. */
+const EXTENSIONS: Readonly<Record<string, Step>> = {
+  "Shift+ArrowDown": extendBy(1, 0),
+  "Shift+ArrowUp": extendBy(-1, 0),
+  "Shift+ArrowRight": extendBy(0, 1),
+  "Shift+ArrowLeft": extendBy(0, -1),
 };
 
 /** Gives keys to the editor or to the grid. What is only typed stays the browser's. */
 export class Keyboard {
   readonly #editor: Editor;
-  readonly #undo: () => void;
+  readonly #run: (commandId: string) => void;
   /** An Escape that had nothing to end lets the next Tab leave the grid. */
   #mayLeave = false;
 
-  constructor(editor: Editor, undo: () => void) {
+  constructor(editor: Editor, run: (commandId: string) => void) {
     this.#editor = editor;
-    this.#undo = undo;
+    this.#run = run;
   }
 
   press(event: KeyboardEvent): void {
@@ -34,23 +49,36 @@ export class Keyboard {
     if (event.key !== "Shift") this.#mayLeave = false;
     if (event.key === "Tab" && mayLeave) return;
 
-    const hasModifier = event.ctrlKey || event.altKey || event.metaKey;
-    const move = MOVES[(event.shiftKey ? "Shift+" : "") + event.key];
-    if (hasModifier) {
-      // Alt+Enter and Ctrl+Enter have meanings of their own, which aren't built yet.
-      if (event.key === "Enter") event.preventDefault();
-      const isUndo = event.key.toLowerCase() === "z" && !event.altKey && !event.shiftKey;
-      if (isUndo && !this.#editor.openDraft) {
-        event.preventDefault();
-        // A refused formula has changed nothing that could be taken back.
-        this.#editor.inOrder(this.#undo, () => {});
-      }
-    } else if (move && !(move.by === "arrow" && this.#editor.keepsArrows)) {
-      event.preventDefault();
-      void this.#editor.enter(move);
-    } else if (event.key === "Escape") {
-      this.#mayLeave = !this.#editor.openDraft;
-      this.#editor.cancel();
+    if (this.#isTaken(event)) event.preventDefault();
+  }
+
+  #isTaken(event: KeyboardEvent): boolean {
+    const editor = this.#editor;
+    const isTyping = editor.openDraft !== null;
+    const name = keyName(event);
+
+    const move = MOVES[name] ?? (editor.keepsArrows ? undefined : ARROWS[name]);
+    if (move) {
+      void editor.enter(move);
+      return true;
     }
+    if (name === "Mod+Enter") {
+      void editor.enter(undefined, true);
+      return true;
+    }
+    if (name === "Escape") {
+      this.#mayLeave = !isTyping;
+      editor.cancel();
+      return false;
+    }
+    // Alt+Enter will write a new line.
+    if (isTyping) return event.key === "Enter";
+
+    const extension = EXTENSIONS[name];
+    const command = commandOfKey(event);
+    if (extension) editor.extend(extension);
+    else if (command) this.#run(command);
+    else if (name === "Backspace") editor.openEmpty();
+    return extension !== undefined || command !== undefined || event.key === "Enter";
   }
 }
