@@ -380,6 +380,7 @@ impl CellStore {
     ) {
         let waits = &mut results.spill_pass().waits;
         waits.note_ended_loop();
+        waits.has_spill_loop |= !open.spills.is_empty();
         let areas = open.spills.iter().filter_map(|&id| waits.wanted(id));
         let wanted = Some(areas.collect());
         let formulas = open.formulas;

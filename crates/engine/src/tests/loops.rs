@@ -527,8 +527,44 @@ fn loops_through_spills_are_those_that_excel_reports() {
     }
 }
 
-/// Changing C1 has A1 read another cell than before, although no formula changes. The
-/// array of A1 stays the same, so nothing tells B1 that a loop closes.
+#[test]
+fn a_loop_through_cells_that_a_spill_held_before_is_not_kept() {
+    let formulas = [
+        (
+            0,
+            0,
+            "=SEQUENCE(MAX(1,MIN(4,N(IF(L1,IFERROR(ROWS(C1#),0),3)))))",
+        ),
+        (0, 1, "=IFS(K1=1,3,TRUE,SUM(INDIRECT(\"B1:B\"&(L1+1))))"),
+        (0, 2, "=SUM(F3:A2)"),
+        (0, 3, "=IF(K1,SUM(B1:B2),A1)"),
+        (0, 4, "=SUM(OFFSET(D1,0,0,J1+1,1))"),
+        (0, 5, "=SEQUENCE(MAX(1,MIN(4,N(SUM(OFFSET(C1,J1,0))))))"),
+        (1, 4, "=F2+1"),
+        (1, 5, "=E2"),
+    ];
+    let sheet_with = |chosen: f64| {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(12, 6);
+        for (column, number) in [(9, 1.0), (10, 0.0), (11, chosen)] {
+            store.set_number(sheet, 0, column, number, 0);
+        }
+        enter(&mut store, sheet, &formulas);
+        (store, sheet)
+    };
+
+    // With L1, A1 reads C1, and C1 read the cells that A1 still fills.
+    let (mut kept, sheet) = sheet_with(0.0);
+    kept.set_number(sheet, 0, 11, 2.0, 0);
+    kept.commit_sources();
+    let (mut new, _) = sheet_with(2.0);
+    assert_eq!(kept.circular_references(), new.circular_references());
+    for column in 0..6 {
+        let values = [&kept, &new].map(|store| shown(store, sheet, 0, column));
+        assert_eq!(values[0], values[1], "column {column}");
+    }
+}
+
 #[test]
 fn a_refused_spill_that_gets_its_cells_can_close_a_loop() {
     let formulas = [
@@ -561,6 +597,8 @@ fn a_refused_spill_that_gets_its_cells_can_close_a_loop() {
     assert!(!kept.circular_references().is_empty());
 }
 
+/// Changing C1 has A1 read another cell than before, although no formula changes. The
+/// array of A1 stays the same, so nothing tells B1 that a loop closes.
 #[test]
 fn a_value_that_switches_a_branch_can_close_a_loop() {
     let mut store = CellStore::new();

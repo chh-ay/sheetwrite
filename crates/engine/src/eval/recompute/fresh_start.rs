@@ -51,7 +51,10 @@ impl CellStore {
             let starts_again = if is_fresh {
                 self.joined_the_circle(known, affected, results)
             } else {
-                self.has_spill_circle(affected, results)
+                // A circle that this run found can rest on cells that a spill held before,
+                // also if the spill gives a single value now.
+                results.spill_pass().waits.has_spill_loop
+                    || self.has_spill_circle(affected, results)
             };
             if !starts_again {
                 return;

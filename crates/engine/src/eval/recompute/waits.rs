@@ -109,6 +109,8 @@ pub(crate) struct Waits {
     sent_by: FormulaMap<Vec<FormulaId>>,
 
     groups: Groups,
+    /// Whether a loop ended that a formula is in which runs as a spill.
+    pub(super) has_spill_loop: bool,
     /// Loops within the groups that are swept as one.
     loops: Groups,
     /// Formulas in a loop, whose result stays until their group starts again.
