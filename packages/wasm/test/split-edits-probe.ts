@@ -1,10 +1,10 @@
 // Edits a workbook without objects while no split-off code is there, in a process of its own: see
 // families-probe.ts.
-import { CellStore, families, load } from "../loader-node.mjs";
+import { CellStore, families, load, packCellBlock } from "../loader-node.mjs";
 
 await load();
 const store = new CellStore();
-const sheet = store.addSheet(2, 20);
+const sheet = store.addSheet(4, 20);
 store.setSheetName(sheet, "s", "Data");
 
 const edit_options = JSON.stringify({
@@ -32,6 +32,25 @@ const tell = (answer: string): void => {
 };
 const edit = (one: object): void => tell(store.edit(JSON.stringify([one]), edit_options, []));
 
+// C1:D3, column by column: 1.5, "é", TRUE, blank, =C1*2 and "b".
+const block = packCellBlock({
+  rows: 3,
+  cols: 2,
+  kinds: Uint8Array.of(1, 2, 3, 0, 0, 2),
+  numbers: Float64Array.of(1.5, 0, 1, 0, 0, 0),
+  texts: [undefined, "é", undefined, undefined, undefined, "b"],
+  formulaOffsets: Uint32Array.of(4),
+  formulaSources: ["=C1*2"],
+});
+const write = { action: "writeCells", target: "Data!C1:D3", values: { block: 0 } };
+const written = JSON.parse(store.edit(JSON.stringify([write]), edit_options, [block]));
+const pasted = [0, 1, 2, 3, 4, 5].map((place) => {
+  const cell = store.getCell(sheet, place % 3, 2 + Math.floor(place / 3));
+  const shown = cell.string ?? (cell.kind === 0 ? null : cell.num);
+  cell.free();
+  return shown;
+});
+
 edit({ action: "enterText", target: "Data!A1", text: "7" });
 edit({ action: "enterText", target: "Data!A5", text: "=SUM(A1:A3)" });
 edit({ action: "insertCells", target: "Data!2:2" });
@@ -43,4 +62,4 @@ tell(store.redo(undo_options));
 const loaded = (["objects", "lambda", "pivot"] as const).filter((name) =>
   families.isResident(name),
 );
-console.log(JSON.stringify({ steps, loaded }));
+console.log(JSON.stringify({ paste: written.status, pasted, steps, loaded }));
