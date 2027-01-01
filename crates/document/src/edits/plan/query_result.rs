@@ -662,20 +662,21 @@ fn shown_columns(
     ids.map(|id| id.copied().cloned()).collect()
 }
 
-/// The names of the result as headers. None can be that of an own column.
+/// The names of the result as headers. One that an own column has gets a number, and then it's
+/// neither that of another column of the result.
 fn headers_of(plan: &ColumnPlan, names: &[ColumnName]) -> Vec<String> {
-    let own: BTreeSet<_> = plan
-        .own_headers
-        .iter()
-        .flatten()
-        .map(|header| name_key(header))
-        .collect();
+    let own_headers = plan.own_headers.iter().flatten();
+    let own: BTreeSet<_> = own_headers.map(|header| name_key(header)).collect();
+    let of_result = names.iter().map(|name| name_key(name.as_str()));
+    let mut taken: BTreeSet<_> = of_result.chain(own.iter().cloned()).collect();
 
     let texts = names.iter().map(|name| {
-        let numbered = (2_u32..).map(|number| format!("{}{number}", name.as_str()));
-        let mut tried = std::iter::once(name.as_str().to_owned()).chain(numbered);
-        tried
-            .find(|other| !own.contains(&name_key(other)))
+        if !own.contains(&name_key(name.as_str())) {
+            return name.as_str().to_owned();
+        }
+        let mut numbered = (2_u32..).map(|number| format!("{}{number}", name.as_str()));
+        numbered
+            .find(|other| taken.insert(name_key(other)))
             .unwrap_or_default()
     });
     texts.collect()

@@ -1,7 +1,7 @@
 //! A query's result in its table, as recorded in Excel 16.0 (build 20625).
 
 use sheetwrite_document::{
-    apply_edits, edits_from_json, EditOptions, EditStatus, NewIds, OnRefusedCell, ProblemCode,
+    apply_edits, edits_from_json, EditOptions, EditStatus, NewIds, OnRefusedCell, ProblemCode, Undo,
 };
 
 use super::{apply, codes, open, put, store, write};
@@ -293,14 +293,176 @@ fn new_columns_anywhere_leave_the_cells_beside_alone() {
         ];
         assert_eq!(grid(&store)[..2], expected, "{names:?}");
         assert_eq!(shown(&store, 0, 0, 0), count, "{names:?}");
-        let after = whole_store(&store);
-
-        // The first line counts the edits.
-        let redo = store.make_undo(&made_edit.unwrap().changes.undo).unwrap();
-        assert_eq!(whole_store(&store)[1..], before[1..], "undo of {names:?}");
-        store.make_undo(&redo.undo).unwrap();
-        assert_eq!(whole_store(&store)[1..], after[1..], "redo of {names:?}");
+        check_way_back(
+            &mut store,
+            &before,
+            &made_edit.unwrap().changes.undo,
+            &edits,
+        );
     }
+}
+
+/// The undo of a refresh that was just made, its redo, and a refresh after another undo.
+fn check_way_back(store: &mut CellStore, before: &[String], undo: &Undo, edits: &str) {
+    let after = whole_store(store);
+    let shown_after = grid(store);
+
+    let redo = store.make_undo(undo).unwrap().undo;
+    assert_eq!(
+        but_for_counts(whole_store(store)),
+        but_for_counts(before.to_vec()),
+        "undo of {edits}"
+    );
+    let second_undo = store.make_undo(&redo).unwrap().undo;
+    assert_eq!(
+        but_for_counts(whole_store(store)),
+        but_for_counts(after),
+        "redo of {edits}"
+    );
+
+    store.make_undo(&second_undo).unwrap();
+    made(store, edits);
+    assert_eq!(
+        grid(store),
+        shown_after,
+        "a refresh after the undo of {edits}"
+    );
+}
+
+/// The first line counts the edits, and a table remembers how many columns it has had. An undo
+/// takes neither back.
+fn but_for_counts(lines: Vec<String>) -> Vec<String> {
+    let number = r#","lastRemovedNumber":"#;
+    let without = |line: String| {
+        let mut parts = line.split(number);
+        let first = parts.next().unwrap_or_default().to_owned();
+        parts.fold(first, |start, rest| {
+            start + rest.trim_start_matches(|digit: char| digit.is_ascii_digit())
+        })
+    };
+    lines.into_iter().skip(1).map(without).collect()
+}
+
+/// It stays right after the column to its left, whichever columns of the query go.
+#[test]
+fn an_own_column_between_those_of_the_query_outlives_them() {
+    for (names, expected) in [
+        (&["Class", "Meal"][..], " Own Class Meal"),
+        (&["Name", "Class"], " Name Own Class"),
+        (&["X", "Class"], " Own X Class"),
+        (&["X", "Y"], " Own X Y"),
+    ] {
+        let mut store = store_with_result();
+        let insert = r#"[{"action":"insertCells","target":"Data!C2:C4","shift":"right"}]"#;
+        made(&mut store, insert);
+        made(
+            &mut store,
+            &write("Data!C2:C4", r#"[["Own"],["o1"],["o2"]]"#),
+        );
+        let before = whole_store(&store);
+
+        let row = |number: u32| -> Vec<_> {
+            names.iter().map(|name| format!("{name}{number}")).collect()
+        };
+        let edits = refresh(names, &format!("[{:?},{:?}]", row(1), row(2)));
+        let (result, made_edit) = apply(&mut store, &edits);
+
+        assert_eq!(codes(&result), [], "{names:?}");
+        assert_eq!(grid(&store)[0], expected);
+        for (line, own) in [(1, "o1"), (2, "o2")] {
+            assert!(
+                grid(&store)[line].contains(own),
+                "{names:?}: {:?}",
+                grid(&store)
+            );
+        }
+        check_way_back(
+            &mut store,
+            &before,
+            &made_edit.unwrap().changes.undo,
+            &edits,
+        );
+    }
+}
+
+/// The saved query still names the column that was deleted.
+#[test]
+fn a_column_added_after_a_deleted_one_is_a_persons_own() {
+    let mut store = store_with_result();
+    made(
+        &mut store,
+        r#"[{"action":"deleteCells","target":"Data!D2:D4","shift":"left"}]"#,
+    );
+    made(&mut store, &resize("B2:D4"));
+    made(
+        &mut store,
+        &write("Data!D2:D4", r#"[["Paid"],["p1"],["p2"]]"#),
+    );
+
+    made(&mut store, &refresh(&NAMES, TWO_ROWS));
+    assert_eq!(
+        grid(&store),
+        [
+            " Name Class Meal Paid",
+            " Ana 2b Soup p1",
+            " Ben 2a Rice p2"
+        ]
+    );
+    made(&mut store, &refresh(&["Name"], r#"[["Ana"],["Ben"]]"#));
+    assert_eq!(grid(&store), [" Name Paid", " Ana p1", " Ben p2"]);
+}
+
+fn resize(area: &str) -> String {
+    format!(r#"[{{"action":"resizeTable","name":"Signups","target":"Data!{area}"}}]"#)
+}
+
+fn column_numbers(store: &CellStore) -> Vec<u32> {
+    let table = store.sheet_objects(0, "table").unwrap();
+    let ids = table.split(r#""id":"column-"#).skip(1);
+    ids.map(|rest| rest.split('"').next().unwrap().parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn no_column_gets_the_number_of_one_that_was_there() {
+    let mut store = store_with_result();
+    let (_, added) = apply(&mut store, &resize("B2:E4"));
+    assert_eq!(column_numbers(&store), [1, 2, 3, 4]);
+
+    // Others add one more and remove it before this person's undo.
+    made(&mut store, &resize("B2:F4"));
+    made(&mut store, &resize("B2:E4"));
+    store.make_undo(&added.unwrap().changes.undo).unwrap();
+    assert_eq!(column_numbers(&store), [1, 2, 3]);
+    made(&mut store, &resize("B2:E4"));
+    assert_eq!(column_numbers(&store), [1, 2, 3, 6]);
+
+    let (_, removed) = apply(&mut store, &resize("B2:D4"));
+    store.make_undo(&removed.unwrap().changes.undo).unwrap();
+    assert_eq!(
+        column_numbers(&store),
+        [1, 2, 3, 6],
+        "the same one comes back"
+    );
+
+    // Somebody puts the whole table, and doesn't know of the removed ones.
+    made(&mut store, &resize("B2:D4"));
+    let number = r#""lastRemovedNumber":6,"#;
+    change_table(&mut store, &[(number, "")]);
+    assert!(store.sheet_objects(0, "table").unwrap().contains(number));
+    made(
+        &mut store,
+        &refresh(&["Name", "Class", "Meal", "Age"], "[]"),
+    );
+    assert_eq!(column_numbers(&store), [1, 2, 3, 7]);
+}
+
+/// Neither becomes the same as another header of the table.
+#[test]
+fn a_taken_header_gets_a_number_that_no_other_one_has() {
+    let mut store = store_with_own_column();
+    made(&mut store, &refresh(&["Len", "Len2"], r#"[["a","b"]]"#));
+    assert_eq!(grid(&store)[0], " Len3 Len2 Len");
 }
 /// The formula goes on reading the column, and a column that was deleted comes back.
 #[test]

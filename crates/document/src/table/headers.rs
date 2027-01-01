@@ -87,11 +87,14 @@ fn cut(text: &str, units_max: usize) -> &str {
     too_far.map_or(text, |(at, _)| &text[..at])
 }
 
-/// New columns go on from the header to their left.
-pub(super) fn insert_columns(columns: &mut Vec<TableColumn>, at: usize, count: u32) {
+/// New columns go on from the header to their left, and from `last_number`.
+pub(super) fn insert_columns(
+    columns: &mut Vec<TableColumn>,
+    at: usize,
+    count: u32,
+    last_number: &mut u32,
+) {
     let mut taken = TakenNames::of(columns.iter());
-    let mut next_id = columns.len();
-
     let mut left = at
         .checked_sub(1)
         .and_then(|position| columns.get(position))
@@ -106,7 +109,7 @@ pub(super) fn insert_columns(columns: &mut Vec<TableColumn>, at: usize, count: u
         let name = taken.take(from_left.unwrap_or_else(|| taken.plain()));
 
         inserted.push(TableColumn {
-            id: free_id(columns, &mut next_id),
+            id: next_id(last_number),
             name: name.clone(),
             formula: None,
             hidden_total: None,
@@ -119,20 +122,18 @@ pub(super) fn insert_columns(columns: &mut Vec<TableColumn>, at: usize, count: u
 
 impl TableColumns {
     /// Of two equal names, the second gets a number, and the same one each time.
-    pub(super) fn renewed(&self, names: &[&str]) -> Option<Self> {
+    pub(super) fn renewed(&self, names: &[&str], mut last_number: u32) -> Option<Self> {
         let texts: Vec<_> = names
             .iter()
             .map(|name| cut(name, HEADER_UNITS_MAX))
             .collect();
-        let old = self.as_slice();
-        let own = old
-            .iter()
-            .map(|column| (name_key(column.name.as_str()), column));
-        let old_by_name: BTreeMap<_, _> = own.collect();
+        let own = self.as_slice().iter();
+        let old_by_name: BTreeMap<_, _> = own
+            .map(|column| (name_key(column.name.as_str()), column))
+            .collect();
 
         let mut taken = TakenNames(texts.iter().map(|text| name_key(text)).collect());
         let mut used = TakenNames(BTreeSet::new());
-        let mut next_id = old.len();
         let renewed = texts.into_iter().map(|text| {
             let unused = used.free(text).unwrap_or_else(|| {
                 let other = taken.instead_of(text);
@@ -146,7 +147,7 @@ impl TableColumns {
                     ..column.clone()
                 },
                 None => TableColumn {
-                    id: free_id(old, &mut next_id),
+                    id: next_id(&mut last_number),
                     name,
                     formula: None,
                     hidden_total: None,
@@ -159,14 +160,9 @@ impl TableColumns {
 }
 
 /// Every peer makes the same one.
-fn free_id(columns: &[TableColumn], last_number: &mut usize) -> ColumnId {
-    loop {
-        *last_number += 1;
-        let id = ColumnId::numbered(*last_number);
-        if columns.iter().all(|column| column.id != id) {
-            return id;
-        }
-    }
+fn next_id(last_number: &mut u32) -> ColumnId {
+    *last_number += 1;
+    ColumnId::numbered(*last_number)
 }
 
 fn name_columns(columns: &mut [TableColumn], typed: &[(usize, &str)]) {

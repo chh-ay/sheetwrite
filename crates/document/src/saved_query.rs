@@ -100,6 +100,19 @@ impl SavedQuery {
     /// The most that one workbook holds.
     pub const COUNT_MAX: usize = 1_024;
 
+    /// Whether it names other columns of its table than `before` did. Only a refresh may do that:
+    /// it overwrites the columns that are named, and the others are a person's own.
+    pub(crate) fn names_other_columns(&self, before: Option<&Self>) -> bool {
+        let Some(output) = &self.output else {
+            return false;
+        };
+        let known = before
+            .and_then(|query| query.output.as_ref())
+            .filter(|own| own.table_id == output.table_id);
+
+        output.columns.as_ref() != known.and_then(|own| own.columns.as_ref())
+    }
+
     pub fn joined_query_ids(&self) -> impl Iterator<Item = &ObjectId> {
         let steps = self.steps.as_slice().iter();
         steps.filter_map(|entry| match &entry.step {

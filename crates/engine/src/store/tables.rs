@@ -172,6 +172,7 @@ impl CellStore {
                 has_totals: totals_row,
                 had_totals: false,
                 columns: table_columns(&column_ids, &column_names)?,
+                last_removed_number: None,
                 style: None,
                 filter: None,
                 sort_keys: None,

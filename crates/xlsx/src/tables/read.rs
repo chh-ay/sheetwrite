@@ -173,6 +173,7 @@ impl Parsed {
             has_totals: self.has_totals,
             had_totals: self.had_totals && !self.has_totals,
             columns: TableColumns::new(columns)?,
+            last_removed_number: None,
             style: self.style,
             // Its buttons are in the header.
             filter: filter.filter(|_| !self.hides_header),
