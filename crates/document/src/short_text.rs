@@ -63,4 +63,9 @@ impl Record for KeptText {
     fn write(&self, out: &mut String) {
         write_string(out, self.as_str());
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "string".to_owned()
+    }
 }

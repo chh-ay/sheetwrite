@@ -25,7 +25,7 @@ use crate::object::change::ObjectKey;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
-use crate::record::record;
+use crate::record::options;
 use crate::sheet_area::SheetArea;
 use crate::undo_step::already_closed::AlreadyClosed;
 use crate::undo_step::undo::UndoPart;
@@ -59,7 +59,7 @@ impl From<ChangeRefusal> for NotMade {
     }
 }
 
-record! {
+options! {
     UndoOptions {
         on_refused_cell: OnRefusedCell = "onRefusedCell",
         /// For this call, besides those of the workbook.

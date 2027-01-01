@@ -598,7 +598,9 @@ impl UndoOfEdit {
         Ok(())
     }
 
-    /// Returns the lines for the edit that was made before this one.
+    /// Returns the lines for the edit that was made before this one. Inside its one caller, it
+    /// made a function too large for browsers to optimize.
+    #[inline(never)]
     fn go_past_lines(
         &mut self,
         sheet: &SheetId,
