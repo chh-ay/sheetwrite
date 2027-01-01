@@ -11,6 +11,8 @@ use crate::store::edits::tests::apply;
 use crate::tests::support::formula_text;
 use crate::workbook::Workbook;
 
+mod their_fields;
+
 const NOTE: &str = r#"{"id":"o","cell":"B2","text":"Old"}"#;
 const LINK: &str = r#"{"id":"o","areas":["B2"],"target":{"web":"https://example.com/"}}"#;
 const RULE: &str =

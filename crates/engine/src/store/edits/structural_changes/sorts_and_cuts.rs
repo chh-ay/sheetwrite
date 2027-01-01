@@ -44,7 +44,7 @@ impl CellStore {
                 self.take_back_sorted(sort, &parts[..index], &objects);
                 return Err(refusal);
             }
-            objects.splice(0..0, self.objects_back());
+            objects.splice(0..0, self.objects_back(&back.moved));
         }
 
         back.after.splice(0..0, objects);
@@ -63,7 +63,7 @@ impl CellStore {
         for &(sheet, area) in sorted {
             let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::TakingBack);
             assert_eq!(status, BLOCK_OK, "a sort that was made goes back");
-            _ = self.objects_back();
+            _ = self.take_moved_objects();
         }
         self.write_in_place_back(objects, WithoutTable::Nothing);
     }
@@ -184,7 +184,8 @@ impl CellStore {
 
         // First, so that the move back can be made together with them, and because formulas name
         // a table's columns as they were.
-        back.after.splice(0..0, self.objects_back());
+        let objects = self.objects_back(&back.moved);
+        back.after.splice(0..0, objects);
         Ok(back)
     }
 }

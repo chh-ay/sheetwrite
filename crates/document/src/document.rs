@@ -172,6 +172,30 @@ impl MovedObjects {
             .is_some_and(|all| !all.lists.is_empty());
         self.previous.is_empty() && self.not_restored_by_moving_back.is_empty() && !has_shifted
     }
+
+    /// What an undo has to change after it has moved the cells back. Of an object that is there
+    /// then, only the fields that are still wrong: others can have changed the rest since.
+    #[must_use]
+    pub fn into_way_back(self) -> DocumentChanges {
+        let mut objects = self.not_restored_by_moving_back;
+        let mut patches = Vec::new();
+        for (key, returned) in self.after_moving_back.iter() {
+            let original = objects.get(key).cloned().flatten();
+            let Some((left, before)) = returned.zip(original) else {
+                continue;
+            };
+            if let Some(patch) = ObjectPatch::between(key.scope.clone(), left, before) {
+                objects.remove(key);
+                patches.push(patch);
+            }
+        }
+
+        DocumentChanges {
+            objects,
+            patches,
+            ..DocumentChanges::default()
+        }
+    }
 }
 
 /// The tabs change before the objects, as in [`DocumentChanges`].

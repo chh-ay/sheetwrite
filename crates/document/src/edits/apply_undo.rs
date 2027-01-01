@@ -8,6 +8,7 @@ use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
+use crate::document::without_cells::RuledCells;
 use crate::document::DocumentChanges;
 use crate::edits::allowed_change::AllowedUndo;
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
@@ -408,12 +409,15 @@ fn make_parts(
     Ok(all)
 }
 
-fn cells_ruled_by(theirs: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec<SheetArea> {
+fn cells_ruled_by(theirs: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec<RuledCells> {
     let rules = theirs
         .iter()
         .filter(|key| key.object_type == ObjectType::ValidationRule);
     rules
-        .flat_map(|key| workbook.cells_of_object(key))
+        .map(|key| RuledCells {
+            rule: key.clone(),
+            cells: workbook.cells_of_object(key),
+        })
         .collect()
 }
 
@@ -429,9 +433,13 @@ fn leave_out_ruled_cells(
         return Ok(Vec::new());
     }
 
-    let after_move = part
-        .moved()
-        .map(|moved| places_after(&[moved], ruled.clone()));
+    let after_move = part.moved().map(|moved| {
+        let rules = ruled.iter().map(|own| RuledCells {
+            rule: own.rule.clone(),
+            cells: places_after(&[moved], own.cells.clone()),
+        });
+        rules.collect()
+    });
     let mut left_out = Vec::new();
     for (changes, ruled) in part
         .in_place_lists()

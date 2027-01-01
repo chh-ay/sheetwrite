@@ -22,12 +22,18 @@ pub(crate) enum WithoutCells {
     Gone,
 }
 
+/// Where a validation rule is that others have set or changed.
+pub(crate) struct RuledCells {
+    pub(crate) rule: ObjectKey,
+    pub(crate) cells: Vec<SheetArea>,
+}
+
 impl DocumentChanges {
     /// Leaves cells out of the validation rules that it puts somewhere, because others have set
-    /// one there: a cell has at most one. Returns the cells.
+    /// another one there: a cell has at most one. Returns the cells.
     pub(crate) fn leave_out_ruled_cells(
         &mut self,
-        ruled: &[SheetArea],
+        ruled: &[RuledCells],
         formulas: &dyn FormulaReferences,
     ) -> Result<Vec<SheetArea>, ObjectRefusal> {
         let mut left_out = Vec::new();
@@ -73,12 +79,15 @@ impl DocumentChanges {
     }
 }
 
-fn ruled_cells_of(key: &ObjectKey, rule: &DocumentObject, ruled: &[SheetArea]) -> Vec<SheetArea> {
+fn ruled_cells_of(key: &ObjectKey, rule: &DocumentObject, ruled: &[RuledCells]) -> Vec<SheetArea> {
     let (ObjectScope::Sheet(sheet), Some(own)) = (&key.scope, areas_of(rule)) else {
         return Vec::new();
     };
 
-    let on_sheet = ruled.iter().filter(|cells| cells.sheet_id == *sheet);
+    let others = ruled.iter().filter(|other| other.rule != *key);
+    let on_sheet = others
+        .flat_map(|other| &other.cells)
+        .filter(|cells| cells.sheet_id == *sheet);
     let met = on_sheet.flat_map(|cells| {
         let areas = own.as_slice().iter();
         areas.filter_map(|area| area.intersection(cells.area))

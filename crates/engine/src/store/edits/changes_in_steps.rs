@@ -6,7 +6,8 @@ use std::iter::from_fn;
 
 use sheetwrite_document::{
     AllowedChange, CellChange, Change, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange,
-    MadeBy, MovePart, NewIds, ObjectChanges, ObjectKey, SheetId, StyleTable, Undo, UndoPart,
+    MadeBy, MovePart, NewIds, ObjectChanges, ObjectKey, ObjectPatch, SheetId, StyleTable, Undo,
+    UndoPart,
 };
 
 use super::carried_along::CarriedAlong;
@@ -269,7 +270,8 @@ impl ChangesInSteps<'_> {
                 back.moved = Some(made.back);
                 let left_to_do = back.moved.iter().flat_map(|own| &own.after);
                 for objects in left_to_do.filter_map(InPlaceChange::as_objects) {
-                    let lost = self.store.write_lost_references(&objects.objects, made_by);
+                    let before = objects.objects_before();
+                    let lost = self.store.write_lost_references(&before, made_by);
                     let undo = lost.map_err(ChangeRefusal::Document)?;
                     let step = undo.map(InPlaceChange::FollowedObjects);
                     back.after.extend(step.map(BackStep::OfUndo));
@@ -324,15 +326,12 @@ impl ChangesInSteps<'_> {
                     InPlaceChange::Objects(_) | InPlaceChange::FollowedObjects(_) => None,
                 })
                 .collect();
-            let given_later: Vec<_> = later
-                .iter()
-                .filter_map(|change| match change {
-                    InPlaceChange::Cells(_) => None,
-                    InPlaceChange::Objects(objects) | InPlaceChange::FollowedObjects(objects) => {
-                        Some(objects.objects.iter())
-                    }
+            let objects_later = later.iter().filter_map(InPlaceChange::as_objects);
+            let given_later: Vec<_> = objects_later
+                .flat_map(|own| {
+                    let whole = own.objects.iter().map(|(key, _)| key.clone());
+                    whole.chain(own.patches.iter().map(ObjectPatch::key))
                 })
-                .flat_map(|objects| objects.map(|(key, _)| key))
                 .collect();
             let named = self
                 .store

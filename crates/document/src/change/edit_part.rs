@@ -86,7 +86,7 @@ impl MovePart {
     /// of the other, which goes with it.
     fn take_joined_rules(&mut self, taken: &[ObjectKey]) {
         let mut lists = self.after.iter_mut().filter_map(|change| match change {
-            InPlaceChange::FollowedObjects(changes) => Some(&mut changes.objects),
+            InPlaceChange::FollowedObjects(changes) => Some(changes),
             InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => None,
         });
         let Some(behind) = lists.next() else {
@@ -97,11 +97,15 @@ impl MovePart {
                 key.object_type,
                 ObjectType::ConditionalFormat | ObjectType::ValidationRule
             );
-            let has_extended = behind
-                .iter()
-                .any(|(own, object)| object.is_some() && own.is_in(&key.scope, key.object_type));
+            let is_like_it = |own: &ObjectKey| own.is_in(&key.scope, key.object_type);
+            let has_extended = {
+                let mut objects = behind.objects.iter();
+                let mut patches = behind.patches.iter();
+                objects.any(|(own, object)| object.is_some() && is_like_it(own))
+                    || patches.any(|patch| is_like_it(&patch.key()))
+            };
             if is_rule && has_extended {
-                behind.insert(key.clone(), None);
+                behind.objects.insert(key.clone(), None);
             }
         }
     }

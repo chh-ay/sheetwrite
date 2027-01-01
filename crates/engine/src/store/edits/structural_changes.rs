@@ -293,10 +293,16 @@ impl CellStore {
         self.finish_with_lost(moved, back)
     }
 
-    /// The objects that the last move changed and that the move back doesn't restore.
-    fn objects_back(&mut self) -> Option<InPlaceChange> {
-        let objects = self.take_objects_back()?;
-        Some(InPlaceChange::FollowedObjects(objects.into()))
+    /// What the move `back` doesn't restore of the objects that the last move changed. A cut can
+    /// be made together with them, so it needs them whole: see [`Self::make_move_of`].
+    fn objects_back(&mut self, back: &MoveChange) -> Option<InPlaceChange> {
+        let moved = self.take_moved_objects()?;
+        let changes = if is_cut(back) {
+            DocumentChanges::from(moved.not_restored_by_moving_back)
+        } else {
+            moved.into_way_back()
+        };
+        (!changes.is_empty()).then_some(InPlaceChange::FollowedObjects(changes))
     }
 
     fn move_lines(&mut self, sheet: SheetHandle, moved: LineMove, made_by: MadeBy) -> u32 {

@@ -65,7 +65,7 @@ impl CellStore {
     pub(super) fn headers_named_by<'c>(
         &self,
         changes: impl IntoIterator<Item = &'c CellChange>,
-        given_later: &[&ObjectKey],
+        given_later: &[ObjectKey],
     ) -> Result<NamedHeaders, BlockError> {
         let has_own_names = |sheet_id: &SheetId, at: CellPos| {
             given_later.iter().any(|key| {
