@@ -250,6 +250,44 @@ fn the_first_total_is_a_sum_only_for_a_column_of_numbers() {
 }
 
 #[test]
+fn a_header_row_is_not_taken_from_the_table_above() {
+    let mut store = store();
+    let values = r#"[["Name","Count"],[null,null],["pen",2],["pad",3]]"#;
+    assert_eq!(
+        codes(&apply(&mut store, &write("Data!A1:B4", values)).0),
+        []
+    );
+    let above = r#"{"id":"t2","name":"Above","area":"A1:B2","columns":[{"id":"c","name":"Name"},{"id":"d","name":"Count"}]}"#;
+    let headless = r#"{"id":"t1","name":"Sales","area":"A3:B4","hideHeader":true,"columns":[{"id":"a","name":"Item"},{"id":"b","name":"Units"}]}"#;
+    put(&mut store, &[("table", above), ("table", headless)]);
+
+    make(&mut store, &set_rows(r#""header":true"#));
+
+    let pushed_down = [
+        "Name|Count|",
+        "||",
+        "Item|Units|",
+        "pen||",
+        "pad||",
+        "||",
+        "||",
+    ];
+    assert_eq!(cells(&store), pushed_down);
+}
+
+#[test]
+fn a_header_stays_while_its_filter_hides_rows() {
+    let mut store = store_with_table();
+    let filtered = r#"{"id":"t1","name":"Sales","area":"A1:B3","filter":{"columns":[{"columnId":"b","condition":{"top":{"count":1}}}]},"columns":[{"id":"a","name":"Item"},{"id":"b","name":"Units"}]}"#;
+    put(&mut store, &[("table", filtered)]);
+
+    let refused = check(&mut store, &set_rows(r#""header":false"#));
+
+    let header = (ProblemCode::InvalidEdit, "Data!A1:B1".to_owned());
+    assert_eq!(codes(&refused), [header]);
+}
+
+#[test]
 fn rows_that_cant_change_are_named() {
     let mut store = store_with_table();
     for (edits, expected) in [
