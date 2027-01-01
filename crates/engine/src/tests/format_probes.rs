@@ -165,7 +165,7 @@ fn f6_texts_that_look_like_something_else() {
             }
         }
         store.recompute(sheet);
-        let area = format!("A1:A{}", cells.len());
+        let area = if cells.len() == 1 { "A1".to_owned() } else { format!("A1:A{}", cells.len()) };
         let duplicates = colored(&mut store, sheet, cells.len(), &area, "duplicate");
         let unique = colored(&mut store, sheet, cells.len(), &area, "unique");
         let neither: Vec<_> = (1..=cells.len()).filter(|row| !duplicates.contains(row) && !unique.contains(row)).collect();
@@ -185,7 +185,7 @@ fn f7_blank_cells_and_changes() {
         store.recompute(sheet);
         (store, sheet)
     };
-    for areas in ["A1:A3", "A1:A4", "A1:A1048576", "A1:C3"] {
+    for areas in ["A1:A3", "A1:A4", "A:A", "A1:C3"] {
         let (mut store, sheet) = new_store();
         let duplicates = colored(&mut store, sheet, 3, areas, "duplicate");
         println!("== {areas}: duplicate {duplicates:?}");
