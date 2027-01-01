@@ -72,6 +72,14 @@ impl InPlaceChange {
     }
 }
 
+impl MovePart {
+    #[must_use]
+    pub fn brings_content_back(&self) -> bool {
+        let mut cells = self.after.iter().filter_map(InPlaceChange::as_cells);
+        cells.any(|own| own.parts().has_content())
+    }
+}
+
 impl EditPart {
     /// The changes of one edit. What stands beside a move belongs to it.
     #[must_use]
@@ -186,9 +194,9 @@ impl EditPart {
         });
     }
 
-    pub(crate) fn changes_object(&self, key: &ObjectKey) -> bool {
-        let mut changes = self.in_place().filter_map(InPlaceChange::as_objects);
-        changes.any(|own| own.objects.get(key).is_some())
+    pub(crate) fn changed_objects(&self) -> impl Iterator<Item = &ObjectKey> {
+        let changes = self.in_place().filter_map(InPlaceChange::as_objects);
+        changes.flat_map(|own| own.objects.iter().map(|(key, _)| key))
     }
 
     /// Somebody else has changed this object since. Returns whether the part changes it, too.

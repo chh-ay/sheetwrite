@@ -9,6 +9,7 @@ use super::*;
 
 mod each_change;
 mod moved_rows;
+mod older_merges;
 mod redo;
 
 const BOLD: &str = r#"{"font":{"bold":true}}"#;

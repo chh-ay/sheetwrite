@@ -3,6 +3,7 @@
 pub(crate) mod already_closed;
 mod marks;
 pub(crate) mod undo;
+pub(crate) mod when_made;
 
 use std::borrow::Borrow;
 use std::collections::BTreeSet;
@@ -111,6 +112,8 @@ pub(crate) struct PartsLeft {
     /// Objects that don't come back, because others changed them, too.
     pub objects: Vec<ObjectKey>,
     pub has_gone: bool,
+    /// Something was made since the step, so merges can stand in its way.
+    pub has_met_others: bool,
 }
 
 impl From<Vec<OthersChange>> for PassingChanges {
@@ -241,7 +244,10 @@ impl UndoStep {
     }
 
     pub(crate) fn left(&self) -> Result<LeftOfStep, BlockError> {
-        let mut all = PartsLeft::default();
+        let mut all = PartsLeft {
+            has_met_others: self.has_met_others,
+            ..PartsLeft::default()
+        };
         for edit in &self.edits {
             match edit.left()? {
                 LeftOfStep::Parts(own) => {
@@ -468,11 +474,7 @@ impl UndoOfEdit {
     ) -> Result<(), BlockError> {
         let mut read = MarkedAreas::of(&[cells]);
         let mut parts = Vec::with_capacity(self.undo.parts().len());
-        for UndoPart {
-            part,
-            already_closed,
-        } in self.undo.parts()
-        {
+        for UndoPart { part, when_made } in self.undo.parts() {
             let left_behind = &mut self.left_behind;
             let rest = match part {
                 EditPart::InPlace(changes) => {
@@ -491,7 +493,7 @@ impl UndoOfEdit {
             if !rest.is_empty() {
                 parts.push(UndoPart {
                     part: rest,
-                    already_closed: already_closed.clone(),
+                    when_made: when_made.clone(),
                 });
             }
         }
@@ -582,7 +584,7 @@ impl UndoOfEdit {
             if !part.is_empty() {
                 left.parts.push(UndoPart {
                     part,
-                    already_closed: own.already_closed.clone(),
+                    when_made: own.when_made.clone(),
                 });
             }
         }
@@ -667,22 +669,23 @@ fn cells_outside(cells: Vec<SheetArea>, gone: &SheetArea) -> Vec<SheetArea> {
     left
 }
 
-/// Merges that were there before all of `theirs`. One gives way when it comes into a table or
-/// meets another merge.
+/// The merges on the sheets where these moves put cells in other places. A sort takes its rows
+/// along with what is on them.
 #[must_use]
-pub fn older_merges_beside(objects: &Objects, theirs: &[ObjectKey]) -> Vec<ObjectKey> {
-    let covering = theirs.iter().filter(|key| can_cover_cells(key));
-    let scopes: BTreeSet<_> = covering.map(|key| &key.scope).collect();
-    if scopes.is_empty() {
+pub fn merges_beside(objects: &Objects, moves: &[&MoveChange]) -> Vec<ObjectKey> {
+    let moved = moves.iter().filter_map(|own| own.as_moved_cells());
+    let sheets: BTreeSet<SheetId> = moved
+        .flat_map(|own| own.sheet_ids().into_iter().cloned().collect::<Vec<_>>())
+        .collect();
+    if sheets.is_empty() {
         return Vec::new();
     }
 
-    let newer: BTreeSet<_> = theirs.iter().collect();
     let merges = objects.of_types(&[ObjectType::Merge]);
-    merges
-        .filter(|(scope, _)| scopes.contains(scope))
+    let on_sheets = merges
+        .filter(|(scope, _)| matches!(scope, ObjectScope::Sheet(sheet) if sheets.contains(sheet)));
+    on_sheets
         .map(|(scope, merge)| ObjectKey::of(merge, scope))
-        .filter(|key| !newer.contains(key))
         .collect()
 }
 
@@ -1002,18 +1005,15 @@ fn part_after(
     has_gone: &mut bool,
     formulas: &dyn FormulaReferences,
 ) -> Result<Vec<UndoPart>, BlockError> {
-    let mut already_closed = own.already_closed.clone();
+    let mut when_made = own.when_made.clone();
     for (sheet, edit) in passing.earlier.iter().filter_map(lines_of) {
-        already_closed.follow_lines(sheet, edit);
+        when_made.follow_lines(sheet, edit);
     }
 
     let moving = match &own.part {
         EditPart::InPlace(changes) => {
             let part = EditPart::InPlace(in_place_after(changes, passing, has_gone, formulas)?);
-            let left = (!part.is_empty()).then_some(UndoPart {
-                part,
-                already_closed,
-            });
+            let left = (!part.is_empty()).then_some(UndoPart { part, when_made });
             return Ok(left.into_iter().collect());
         }
         EditPart::Move(moving) => moving,
@@ -1024,21 +1024,24 @@ fn part_after(
     let moves = passing.pass(Change::Move(moving.moved.clone()), formulas)?;
     *has_gone |= passing.is_shortened && moved_lines(&moving.moved).is_some();
     passing.is_shortened |= was_shortened;
+    for (sheet, edit) in passing.earlier.iter().filter_map(lines_of) {
+        when_made.follow_lines_behind_move(sheet, edit);
+    }
     let mut parts: Vec<UndoPart> = Vec::with_capacity(moves.len());
     for change in moves {
         let Change::Move(moved) = change else {
             unreachable!("a move stays a move")
         };
-        let next_closed = {
-            let mut closed = already_closed.clone();
+        let when_next_made = {
+            let mut next = when_made.clone();
             if let MoveChange::Shift {
                 sheet,
                 shift: Shift::Lines(edit),
             } = &moved
             {
-                closed.follow_lines(sheet, *edit);
+                next.follow_lines(sheet, *edit);
             }
-            closed
+            next
         };
         parts.push(UndoPart {
             part: EditPart::Move(MovePart {
@@ -1046,7 +1049,7 @@ fn part_after(
                 moved,
                 after: Vec::new(),
             }),
-            already_closed: std::mem::replace(&mut already_closed, next_closed),
+            when_made: std::mem::replace(&mut when_made, when_next_made),
         });
     }
     if parts.is_empty() {

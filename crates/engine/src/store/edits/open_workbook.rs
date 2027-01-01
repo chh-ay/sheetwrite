@@ -5,14 +5,14 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    cells_of_object, covered_cells, objects_that_hold, older_merges_beside, AllowedChange,
-    AllowedUndo, AlreadyClosed, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, CopiedCells,
-    CopiedStyles, DocumentObject, EditPart, EditableWorkbook, EditedSheet, EditedWorkbook,
-    FillRule, Formula, FormulaReference, FormulaReferences, LockState, MadeBy, MoveChange, NoCells,
-    NoOrder, NoTyping, ObjectKey, ObjectScope, ObjectType, OnDemandObject, Permissions,
-    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SeriesCells,
-    SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells,
-    UndoList, UndoPart, UndoableWorkbook, ValidationRule,
+    cells_of_object, covered_cells, merges_beside, objects_that_hold, AllowedChange, AllowedUndo,
+    AlreadyClosed, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, CopiedCells, CopiedStyles,
+    DocumentObject, EditPart, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
+    FormulaReference, FormulaReferences, LockState, MadeBy, MoveChange, NoCells, NoOrder, NoTyping,
+    ObjectKey, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SeriesCells, SheetArea,
+    SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    UndoPart, UndoableWorkbook, ValidationRule, WhenMade,
 };
 
 use crate::calc::parse;
@@ -75,8 +75,8 @@ impl<'s> OpenWorkbook<'s> {
     }
 
     /// Asked while the part is the newest one: an undo meets its cells where they are now.
-    /// Nearly every workbook closes nothing, and then this costs nothing.
-    fn note_already_closed(&mut self) {
+    /// Nearly every workbook closes nothing and has no merges, and then this costs nothing.
+    fn note_when_made(&mut self) {
         let steps = self.steps.get_mut();
         let document = steps.store().objects.document();
         let closes_cells = document.closes_cells() || steps.store().pivots.is_some();
@@ -87,20 +87,25 @@ impl<'s> OpenWorkbook<'s> {
         // An array can fill cells only once they are sorted.
         let is_sorted_spill = can_have_spills
             && matches!(&newest.part, EditPart::Move(own) if matches!(own.moved, MoveChange::Permute(_)));
-        if !closes_cells && !is_sorted_spill {
+        let can_be_closed = closes_cells || is_sorted_spill;
+        let can_be_hidden =
+            matches!(&newest.part, EditPart::Move(own) if own.brings_content_back());
+        if !can_be_closed && !can_be_hidden {
             return;
         }
 
         // The questions read the workbook, so the part can't stay in it meanwhile.
         let part = std::mem::replace(&mut newest.part, EditPart::InPlace(Vec::new()));
-        let already_closed = AlreadyClosed::right_after(&part, self);
+        let closed = if can_be_closed {
+            AlreadyClosed::right_after(&part, self)
+        } else {
+            AlreadyClosed::default()
+        };
+        let when_made = WhenMade::right_after(closed, &part, self);
         let Some(newest) = self.steps.get_mut().newest_undo() else {
             unreachable!("questions don't change the steps")
         };
-        *newest = UndoPart {
-            part,
-            already_closed,
-        };
+        *newest = UndoPart { part, when_made };
     }
 }
 
@@ -422,7 +427,7 @@ impl EditableWorkbook for OpenWorkbook<'_> {
                 steps.take_back_to(part_count);
                 return Err(refusal);
             }
-            self.note_already_closed();
+            self.note_when_made();
         }
         Ok(())
     }
@@ -465,14 +470,14 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         })
     }
 
-    fn older_merges_beside(&self, theirs: &[ObjectKey]) -> Vec<ObjectKey> {
-        self.read(|store| older_merges_beside(store.objects.document().objects(), theirs))
+    fn merges_beside(&self, moves: &[&MoveChange]) -> Vec<ObjectKey> {
+        self.read(|store| merges_beside(store.objects.document().objects(), moves))
     }
 
     fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {
         let steps = self.steps.get_mut();
         steps.make_part(&part.into_part(), MadeBy::Undo)?;
-        self.note_already_closed();
+        self.note_when_made();
         Ok(())
     }
 }

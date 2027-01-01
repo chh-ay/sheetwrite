@@ -3,7 +3,7 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::Area;
 
-use super::already_closed::AlreadyClosed;
+use super::when_made::WhenMade;
 use crate::area_index::AreaIndex;
 use crate::cell_block::builder::BlockParts;
 use crate::change::edit_part::{EditPart, InPlaceChange};
@@ -18,16 +18,15 @@ use crate::sheet_area::SheetArea;
 #[derive(Clone, Debug)]
 pub struct UndoPart {
     pub part: EditPart,
-    /// What stopped it already, right after its part was made. Its cells are where they are
-    /// when its turn comes.
-    pub already_closed: AlreadyClosed,
+    /// What stopped it or hid its cells already.
+    pub when_made: WhenMade,
 }
 
 impl From<EditPart> for UndoPart {
     fn from(part: EditPart) -> Self {
         Self {
             part,
-            already_closed: AlreadyClosed::default(),
+            when_made: WhenMade::default(),
         }
     }
 }
@@ -213,7 +212,7 @@ impl Undo {
     fn count_bytes(&mut self) {
         let parts = self.parts.iter();
         self.byte_length = parts
-            .map(|own| own.part.byte_length() + own.already_closed.byte_length())
+            .map(|own| own.part.byte_length() + own.when_made.byte_length())
             .sum();
     }
 }
