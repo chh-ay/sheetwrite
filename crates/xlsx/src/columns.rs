@@ -99,7 +99,7 @@ fn overlapped(entries: &[Entry]) -> LineRuns<ColumnSettings> {
         for place in &mut settled[places] {
             let before = place.take();
             let mut own = settings.clone();
-            if let Some(locked) = before.filter(|before| is_locked(before) && !is_locked(&own)) {
+            if let Some(locked) = before.filter(|style| is_locked(style) && !is_locked(&own)) {
                 own.format = locked.format;
             }
             *place = Some(own);

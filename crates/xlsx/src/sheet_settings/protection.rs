@@ -144,8 +144,8 @@ impl PasswordWords {
         }
 
         let written = words.into_iter().zip(kept);
-        written.fold(tag, |tag, (word, text)| {
-            tag.optional_attribute(word, text.as_ref().map(ShortText::as_str))
+        written.fold(tag, |so_far, (word, text)| {
+            so_far.optional_attribute(word, text.as_ref().map(ShortText::as_str))
         })
     }
 
