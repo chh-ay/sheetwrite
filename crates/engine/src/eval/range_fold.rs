@@ -286,8 +286,9 @@ impl CellStore {
         let RawCells { kinds, payloads } = sources.raw();
 
         // A single column is one contiguous run of storage: fold it as a
-        // slice when it holds only numbers and empty cells.
-        if columns == 1 {
+        // slice when it holds only numbers and empty cells. One cell is
+        // cheaper by itself.
+        if columns == 1 && rows > 1 {
             let start = data.cells.index(row_start, col_start);
             let column = kinds
                 .get(start..start + rows)
