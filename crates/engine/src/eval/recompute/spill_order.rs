@@ -450,7 +450,8 @@ impl CellStore {
         self.send_all_back(vec![(id, cause)], affected, results);
     }
 
-    /// Those that use a result of `formulas`, each with the one that it uses.
+    /// Those that use a result of `formulas`, or a cell that one of them filled, each with
+    /// the one that it uses.
     pub(super) fn users_of(
         &self,
         formulas: &[FormulaId],
@@ -458,9 +459,10 @@ impl CellStore {
     ) -> Vec<(FormulaId, FormulaId)> {
         let mut users = Vec::new();
         for &id in formulas {
-            let cell = self.formula_slots.location(id);
-            let readers = self.readers_of(cell.as_slice(), spill_pass).into_iter();
-            let all = readers.chain(spill_pass.waits.waiting_for(id));
+            let cells = cells_in(self.result_cells(id).as_slice());
+            let readers = self.readers_of(&cells, spill_pass).into_iter();
+            let others = readers.filter(|&reader| reader != id);
+            let all = others.chain(spill_pass.waits.waiting_for(id));
             users.extend(all.map(|user| (user, id)));
         }
         users

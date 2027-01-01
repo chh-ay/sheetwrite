@@ -759,6 +759,56 @@ fn a_second_reader_gets_nothing_kept_from_before_a_spill() {
     }
 }
 
+/// As recorded in Excel, in each order of typing and opened again. A spill that reads its
+/// own value has no size, so a formula that reads the cell below it is in no loop.
+#[test]
+fn loops_through_spills_are_those_that_excel_reports() {
+    type Case = (&'static [TypedCell], [&'static str; 6], &'static [u32]);
+    let cases: [Case; 3] = [
+        (
+            &[
+                (0, 3, "=1"),
+                (0, 2, "=A2"),
+                (0, 1, "=D3+1"),
+                (0, 0, "=SEQUENCE(SUM(A1:E1))"),
+            ],
+            ["0", "1", "0", "1", "", ""],
+            &[1, 0, 0, 0],
+        ),
+        (
+            &[
+                (0, 2, "=3"),
+                (0, 3, "=SUM(A2:B2)+1"),
+                (0, 1, "=SEQUENCE(SUM(B1:E1))"),
+            ],
+            ["", "0", "3", "1", "", ""],
+            &[1, 0, 0, 1],
+        ),
+        (
+            &[
+                (0, 4, "=SEQUENCE(2,1,SUM(F2:F3),0)"),
+                (0, 5, "=SEQUENCE(2,1,INDEX(E1:E3,2),0)"),
+            ],
+            ["", "", "", "", "0", "0"],
+            &[2, 0, 0, 4, 0, 0, 5],
+        ),
+    ];
+    for (formulas, values, loops) in cases {
+        for typed in orders(formulas) {
+            for count in [1, typed.len()] {
+                let mut store = CellStore::new();
+                let sheet = store.add_sheet(8, 14);
+                for cells in typed.chunks(count) {
+                    enter(&mut store, sheet, cells);
+                }
+                let row = [0, 1, 2, 3, 4, 5].map(|column| shown(&store, sheet, 0, column));
+                assert_eq!(row, values, "{count} at a time: {typed:?}");
+                assert_eq!(store.circular_references(), loops, "{typed:?}");
+            }
+        }
+    }
+}
+
 /// Changing C1 has A1 read another cell than before, although no formula changes. The
 /// array of A1 stays the same, so nothing tells B1 that a loop closes.
 #[test]

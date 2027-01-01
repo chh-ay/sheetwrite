@@ -136,10 +136,21 @@ impl CellStore {
         };
         let own = rank(key.local());
         let holders = data.spill.holders_over(range.rect());
+        let held_before = &spill_pass.held_before;
         let all_give_way = holders.iter().all(|&anchor| {
             // A pivot table's output has no formula, and gives way to no spill.
-            rank(anchor).is_some_and(|holder| own < Some(holder))
-                && !(self.keeps_spill_holders && spill_pass.held_before.met(anchor, range, data))
+            let Some(holder) = rank(anchor) else {
+                return false;
+            };
+            if self.keeps_spill_holders {
+                if held_before.met(anchor, range, data) {
+                    return false;
+                }
+                if held_before.lost(key.local(), range, anchor, data) {
+                    return true;
+                }
+            }
+            own < Some(holder)
         });
         spill_pass.held_before.marked = Some(marked);
         if !all_give_way {
@@ -190,15 +201,26 @@ impl HeldBefore {
             return false;
         };
         let resized = data.formulas.id(anchor).and_then(|id| self.resized.get(id));
-        let Some(before) = resized.copied().unwrap_or(Some(range)) else {
-            return false;
-        };
-
-        // Where all three meet, they share the cell that the last of them starts at.
-        let ranges = [before, range, wanted];
-        let first = ranges.iter().fold((0, 0), |(row, column), range| {
-            (range.anchor.0.max(row), range.anchor.1.max(column))
-        });
-        ranges.iter().all(|range| range.contains(first))
+        let before = resized.copied().unwrap_or(Some(range));
+        before.is_some_and(|before| share_a_cell([before, range, wanted]))
     }
+
+    /// Whether the spill of `anchor` held before the pass one of the cells `wanted` that
+    /// the spill of `holder` has now.
+    fn lost(&self, anchor: CellKey, wanted: SpillRange, holder: CellKey, data: &SheetData) -> bool {
+        let id = data.formulas.id(anchor);
+        let before = id.and_then(|id| self.resized.get(id)).copied().flatten();
+        let now = data.spill.attempt(holder);
+        before
+            .zip(now)
+            .is_some_and(|(before, now)| share_a_cell([before, now, wanted]))
+    }
+}
+
+/// Where all three meet, they share the cell that the last of them starts at.
+fn share_a_cell(ranges: [SpillRange; 3]) -> bool {
+    let first = ranges.iter().fold((0, 0), |(row, column), range| {
+        (range.anchor.0.max(row), range.anchor.1.max(column))
+    });
+    ranges.iter().all(|range| range.contains(first))
 }

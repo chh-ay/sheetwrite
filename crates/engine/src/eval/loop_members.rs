@@ -134,9 +134,11 @@ impl CellStore {
         start: LoopStart,
         pass: &mut EvalPass<'_>,
     ) -> Option<CellRange> {
-        let array = self
-            .search_run(anchor.id, start, Default::default(), pass)
-            .array?;
+        let run = self.search_run(anchor.id, start, Default::default(), pass);
+        if run.read.contains(anchor.id) {
+            return None;
+        }
+        let array = run.array?;
         let range = SpillRange::new(anchor.key.local(), array.rows, array.columns)?;
         self.if_free(anchor.key.sheet, range)
     }
