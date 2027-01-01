@@ -14,15 +14,8 @@ pub struct NewModel<'a> {
     pub id: u128,
     pub definitions: &'a Definitions,
     /// One for each of [`Definitions::tables`].
-    pub tables: &'a [NewTable],
+    pub tables: Vec<PlacedTable<'a>>,
     pub pivot_measures: &'a [PivotMeasure],
-}
-
-#[derive(Debug)]
-pub struct NewTable {
-    /// The names of all columns, also of the calculated ones, and their types.
-    pub columns: Vec<(String, StoredColumnType)>,
-    pub query: Option<TableQuery>,
 }
 
 /// The query that loads a table.
@@ -79,7 +72,9 @@ pub(super) struct PlacedModel<'a> {
     pub(super) pivot_measures: &'a [PivotMeasure],
 }
 
-pub(super) struct PlacedTable<'a> {
+/// A table whose definitions name their columns by place.
+#[derive(Debug)]
+pub struct PlacedTable<'a> {
     pub(super) name: &'a str,
     pub(super) columns: Vec<PlacedColumn<'a>>,
     pub(super) hierarchies: Vec<PlacedHierarchy<'a>>,
@@ -87,6 +82,7 @@ pub(super) struct PlacedTable<'a> {
     pub(super) query: Option<&'a TableQuery>,
 }
 
+#[derive(Debug)]
 pub(super) struct PlacedColumn<'a> {
     pub(super) name: &'a str,
     pub(super) column_type: StoredColumnType,
@@ -94,6 +90,7 @@ pub(super) struct PlacedColumn<'a> {
     pub(super) role: Role,
 }
 
+#[derive(Debug)]
 pub(super) struct PlacedHierarchy<'a> {
     pub(super) name: &'a str,
     pub(super) levels: Vec<usize>,
@@ -106,7 +103,50 @@ pub(super) struct PlacedRelationship {
     pub(super) is_active: bool,
 }
 
-impl PlacedTable<'_> {
+impl<'a> PlacedTable<'a> {
+    /// `columns` are the names and types of all columns, also of the calculated ones.
+    ///
+    /// # Errors
+    ///
+    /// `definition` names a column that isn't there.
+    pub fn new(
+        definition: &'a TableDefinition,
+        query: Option<&'a TableQuery>,
+        columns: impl Iterator<Item = (&'a str, StoredColumnType)>,
+    ) -> Result<Self> {
+        let placed = columns.map(|(name, column_type)| {
+            let mut calculated = definition.calculated_columns.iter();
+            let formula = calculated.find(|column| column.name == name);
+            PlacedColumn {
+                name,
+                column_type,
+                formula: formula.map(|column| column.formula.as_str()),
+                role: Role::Plain,
+            }
+        });
+        let mut table = Self {
+            name: &definition.name,
+            columns: placed.collect(),
+            hierarchies: Vec::new(),
+            date_column: None,
+            query,
+        };
+        if let Some(column) = &definition.date_column {
+            let place = table.place_of(column)?;
+            table.columns[place].role = Role::PrimaryKey;
+            table.date_column = Some(place);
+        }
+        for hierarchy in &definition.hierarchies {
+            let places = hierarchy.levels.iter().map(|level| table.place_of(level));
+            let levels = places.collect::<Result<_>>()?;
+            table.hierarchies.push(PlacedHierarchy {
+                name: &hierarchy.name,
+                levels,
+            });
+        }
+        Ok(table)
+    }
+
     /// The name of the column that numbers the rows.
     pub(super) const fn row_number(&self) -> &'static str {
         if self.query.is_some() {
@@ -124,12 +164,8 @@ impl PlacedTable<'_> {
 
 impl<'a> PlacedModel<'a> {
     /// Fails for a name that no table or column has.
-    pub(super) fn new(model: &NewModel<'a>) -> Result<Self> {
-        let mut tables = Vec::with_capacity(model.tables.len());
-        for (definition, table) in model.definitions.tables.iter().zip(model.tables) {
-            tables.push(placed_table(definition, table)?);
-        }
-
+    pub(super) fn new(model: NewModel<'a>) -> Result<Self> {
+        let mut tables = model.tables;
         let mut relationships = Vec::with_capacity(model.definitions.relationships.len());
         for (number, relationship) in (0_u64..).zip(&model.definitions.relationships) {
             let foreign_key = place_of(&tables, &relationship.foreign_key)?;
@@ -181,50 +217,6 @@ fn guid(id: u128) -> String {
     let [second, third, fourth] = [80, 64, 48].map(|shift| id >> shift & 0xffff);
     let (first, last) = (id >> 96, id & 0xffff_ffff_ffff);
     format!("{first:08x}-{second:04x}-{third:04x}-{fourth:04x}-{last:012x}")
-}
-
-fn placed_table<'a>(
-    definition: &'a TableDefinition,
-    table: &'a NewTable,
-) -> Result<PlacedTable<'a>> {
-    let formula_of = |name: &str| {
-        let mut calculated = definition.calculated_columns.iter();
-        let column = calculated.find(|column| column.name == name)?;
-        Some(column.formula.as_str())
-    };
-    let columns = table.columns.iter().map(|(name, column_type)| {
-        let is_key = definition.date_column.as_ref() == Some(name);
-        PlacedColumn {
-            name,
-            column_type: *column_type,
-            formula: formula_of(name),
-            role: if is_key {
-                Role::PrimaryKey
-            } else {
-                Role::Plain
-            },
-        }
-    });
-    let mut placed = PlacedTable {
-        name: &definition.name,
-        columns: columns.collect(),
-        hierarchies: Vec::new(),
-        date_column: None,
-        query: table.query.as_ref(),
-    };
-
-    if let Some(column) = &definition.date_column {
-        placed.date_column = Some(placed.place_of(column)?);
-    }
-    for hierarchy in &definition.hierarchies {
-        let places = hierarchy.levels.iter().map(|level| placed.place_of(level));
-        let levels = places.collect::<Result<_>>()?;
-        placed.hierarchies.push(PlacedHierarchy {
-            name: &hierarchy.name,
-            levels,
-        });
-    }
-    Ok(placed)
 }
 
 fn place_of(tables: &[PlacedTable<'_>], name: &ColumnName) -> Result<ColumnPlace> {

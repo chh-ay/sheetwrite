@@ -12,6 +12,7 @@ use std::fmt;
 use rustc_hash::FxHashSet;
 
 use self::script::read_script;
+use self::words::{is_usual, UsualElements};
 use crate::error::Result;
 use crate::xml::reader::{Token, XmlReader};
 
@@ -117,27 +118,36 @@ pub(super) struct DefinitionFiles {
     pub(super) scripts: Vec<Vec<u8>>,
 }
 
-pub(super) fn read_definitions(files: &DefinitionFiles) -> Result<(Definitions, LeftOuts)> {
+#[derive(Debug, Default)]
+pub struct ReadDefinitions {
+    pub definitions: Definitions,
+    /// Excel's id of each table, which stays when somebody renames it.
+    pub table_ids: Vec<String>,
+    pub left_outs: LeftOuts,
+}
+
+pub(super) fn read_definitions(files: &DefinitionFiles) -> Result<ReadDefinitions> {
     let mut definitions = Definitions::default();
     let mut left_outs = LeftOuts::new();
     let left_out = &mut left_outs;
+    let usual = &UsualElements::new();
 
     let mut active = FxHashSet::default();
     for xml in &files.measure_groups {
-        walk(xml, left_out, &mut |path, text, _| {
+        walk(xml, usual, left_out, &mut |path, text, _| {
             if let [.., "RelationshipID"] = path {
                 active.insert(text.to_owned());
             }
         })?;
     }
     for xml in &files.cubes {
-        walk(xml, left_out, &mut read_cube)?;
+        walk(xml, usual, left_out, &mut read_cube)?;
     }
 
     let mut tables = Vec::with_capacity(files.tables.len());
     for xml in &files.tables {
         let mut table = OpenTable::default();
-        walk(xml, left_out, &mut |path, text, left_out| {
+        walk(xml, usual, left_out, &mut |path, text, left_out| {
             table.read(path, text, left_out);
         })?;
         tables.push(table);
@@ -150,37 +160,52 @@ pub(super) fn read_definitions(files: &DefinitionFiles) -> Result<(Definitions, 
             }
         }
     }
+    let table_ids = tables.iter().map(|table| table.id.clone()).collect();
     definitions.tables = tables.into_iter().map(OpenTable::finish).collect();
 
     for xml in &files.scripts {
-        walk(xml, left_out, &mut |path, text, left_out| match path {
-            [.., "Command", "Text"] => read_script(text, &mut definitions.measures, left_out),
-            [.., "CalculationProperty", "FormatString"] if !matches!(text, "" | "''") => {
-                leave_out(left_out, LeftOut::MeasureFormat);
-            }
-            _ => {}
-        })?;
+        walk(
+            xml,
+            usual,
+            left_out,
+            &mut |path, text, left_out| match path {
+                [.., "Command", "Text"] => read_script(text, &mut definitions.measures, left_out),
+                [.., "CalculationProperty", "FormatString"] if !matches!(text, "" | "''") => {
+                    leave_out(left_out, LeftOut::MeasureFormat);
+                }
+                _ => {}
+            },
+        )?;
     }
-    Ok((definitions, left_outs))
+    Ok(ReadDefinitions {
+        definitions,
+        table_ids,
+        left_outs,
+    })
 }
 
 /// Takes the path and the text of an element when it ends.
 type ReadElement<'r> = dyn FnMut(&[&str], &str, &mut LeftOuts) + 'r;
 
 /// The text of an element with others in it is empty.
-fn walk(xml: &[u8], left_out: &mut LeftOuts, read: &mut ReadElement<'_>) -> Result<()> {
+fn walk(
+    xml: &[u8],
+    usual: &UsualElements,
+    left_out: &mut LeftOuts,
+    read: &mut ReadElement<'_>,
+) -> Result<()> {
     let mut reader = XmlReader::new(xml, "xl/model/item.data");
     let mut path = Vec::new();
-    let mut usual = Vec::new();
+    let mut usual_texts = Vec::new();
     let mut text = String::new();
 
     loop {
         match reader.next_token()? {
             Token::Start(tag) => {
                 text.clear();
-                if let Some((name, ordinary)) = words::known(tag.local_name()) {
+                if let Some((name, usual_text)) = usual.find(tag.local_name()) {
                     path.push(name);
-                    usual.push(ordinary);
+                    usual_texts.push(usual_text);
                 } else {
                     let unknown = String::from_utf8_lossy(tag.local_name()).into_owned();
                     leave_out(left_out, LeftOut::Element(unknown));
@@ -193,8 +218,8 @@ fn walk(xml: &[u8], left_out: &mut LeftOuts, read: &mut ReadElement<'_>) -> Resu
                 read(&path, value, left_out);
                 note_what_people_set(&path, value, left_out);
 
-                let ended = path.pop().zip(usual.pop());
-                if let Some((name, _)) = ended.filter(|(_, ordinary)| !ordinary.is(value)) {
+                let ended = path.pop().zip(usual_texts.pop());
+                if let Some((name, _)) = ended.filter(|(_, usual)| !is_usual(usual, value)) {
                     leave_out(left_out, LeftOut::Element(name.to_owned()));
                 }
                 text.clear();

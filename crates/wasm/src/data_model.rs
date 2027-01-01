@@ -129,7 +129,7 @@ impl ExcelModel {
         tables: &ExcelModelTables,
         saved: &str,
     ) -> Result<Option<Vec<String>>, JsError> {
-        let (definitions, _) = self.0.definitions()?;
+        let definitions = self.0.definitions()?.definitions;
         let Some(read) = model_from_excel(&definitions, &tables.0, saved) else {
             return Ok(None);
         };

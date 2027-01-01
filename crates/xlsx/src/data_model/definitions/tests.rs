@@ -23,13 +23,15 @@ fn read(measure_groups: &[&str], script: &str) -> (Definitions, LeftOuts) {
     let commands = format!(
         "<Load><ObjectDefinition><MdxScript><Commands><Command><Text>{script}</Text></Command></Commands></MdxScript></ObjectDefinition></Load>"
     );
-    read_definitions(&DefinitionFiles {
+    let read = read_definitions(&DefinitionFiles {
         tables: vec![TABLES.into(), DAYS.into()],
         measure_groups: measure_groups.iter().map(|xml| (*xml).into()).collect(),
         cubes: Vec::new(),
         scripts: vec![commands.into_bytes()],
     })
-    .unwrap()
+    .unwrap();
+    assert_eq!(read.table_ids, ["Sales_1", "Days_1"]);
+    (read.definitions, read.left_outs)
 }
 
 fn measures(script: &str) -> Vec<[String; 3]> {
@@ -115,12 +117,4 @@ fn the_hidden_measures_of_a_kpi_belong_to_it() {
 
     let used = format!("{script}CREATE MEASURE 'Sales'[Left]=[_Total Goal]-[Total];");
     assert_eq!(names(&used), ["Total", "Left", "_Total Goal"]);
-}
-
-/// The search for a word needs them in the order of their names.
-#[test]
-fn every_word_is_found() {
-    for (word, _) in words::WORDS {
-        assert!(words::known(word.as_bytes()).is_some(), "{word}");
-    }
 }

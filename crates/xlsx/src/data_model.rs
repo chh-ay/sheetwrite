@@ -20,7 +20,7 @@ use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 use self::backup::read::Backup;
 use self::column_files::dictionary::read_dictionary;
 use self::column_files::segments::read_ids;
-use self::definitions::{read_definitions, DefinitionFiles, Definitions, LeftOuts};
+use self::definitions::{read_definitions, DefinitionFiles, ReadDefinitions};
 use self::table_store::read::{read_table_store, ColumnLayout, ValuesPlace};
 use self::table_store::UNITS_OF_CURRENCY;
 use crate::error::{Error, ModelFault, Result};
@@ -180,7 +180,7 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
     }
 
     /// Reads what the model has besides the rows of its tables.
-    pub fn definitions(&self) -> Result<(Definitions, LeftOuts)> {
+    pub fn definitions(&self) -> Result<ReadDefinitions> {
         let mut files = DefinitionFiles::default();
         for (index, path) in self.backup.paths().enumerate() {
             let list = if path.ends_with(file_names::TABLE) {

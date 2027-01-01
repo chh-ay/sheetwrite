@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use sheetwrite_xlsx::{
-    Definitions, Error, KnownTable, LeftOut, ModelReader, TableLayout, TableSource,
+    Definitions, Error, LeftOut, ModelReader, ReadDefinitions, TableLayout, TableSource,
 };
 
 use crate::calc::same_name;
@@ -17,18 +17,28 @@ pub struct OldModel {
 
 #[derive(Debug)]
 pub(super) struct OldTable {
-    pub(super) known: KnownTable,
+    pub(super) name: String,
+    pub(super) source: TableSource,
     pub(super) layout: TableLayout,
 }
 
 impl OldModel {
     pub fn read(reader: ModelReader<Vec<u8>>) -> Result<Self, Error> {
-        let (definitions, left_outs) = reader.definitions()?;
-        let known = reader.known_tables()?.into_iter().map(|known| {
-            let layout = reader.table(&known.id)?;
-            Ok(OldTable { known, layout })
+        let ReadDefinitions {
+            definitions,
+            table_ids,
+            left_outs,
+        } = reader.definitions()?;
+        let sources = reader.table_sources(&table_ids)?;
+        let known = definitions.tables.iter().zip(&table_ids).zip(sources);
+        let tables = known.map(|((table, id), source)| {
+            Ok(OldTable {
+                name: table.name.clone(),
+                source,
+                layout: reader.table(id)?,
+            })
         });
-        let tables = known.collect::<Result<_, Error>>()?;
+        let tables = tables.collect::<Result<_, Error>>()?;
         let left_out = left_outs
             .iter()
             .map(|(what, count)| format!("{} ({count})", kind_name(what)))
@@ -44,7 +54,7 @@ impl OldModel {
     /// The names of the queries that load its tables.
     pub fn queries(&self) -> impl Iterator<Item = &str> {
         self.tables.iter().filter_map(|table| {
-            if let TableSource::Query(query) = &table.known.source {
+            if let TableSource::Query(query) = &table.source {
                 Some(query.name.as_str())
             } else {
                 None
@@ -55,7 +65,7 @@ impl OldModel {
     /// With its place.
     pub(super) fn table(&self, name: &str) -> Option<(usize, &OldTable)> {
         let mut tables = self.tables.iter().enumerate();
-        tables.find(|(_, table)| same_name(&table.known.name, name))
+        tables.find(|(_, table)| same_name(&table.name, name))
     }
 }
 

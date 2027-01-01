@@ -13,7 +13,7 @@ use sheetwrite_document::{
 pub use sheetwrite_xlsx::{BuiltModel, PivotMeasure, Summary, TableQuery};
 use sheetwrite_xlsx::{
     ColumnName, ColumnPlace, Definitions, Error, FormulaDefinition, ModelReader, NewModel,
-    NewTable, RelationshipDefinition, TableDefinition, TableLayout, TableSource,
+    PlacedTable, RelationshipDefinition, TableDefinition, TableLayout, TableSource,
 };
 
 use self::for_excel::definitions_for_excel;
@@ -143,7 +143,7 @@ fn plan(
     add_calculated_columns(&mut tables, &definitions, &objects, &models, &mut rows)?;
     if let Some(file) = &old {
         for (place, table) in file.tables.iter().enumerate() {
-            if names.iter().any(|name| same_name(name, &table.known.name)) {
+            if names.iter().any(|name| same_name(name, &table.name)) {
                 continue;
             }
             match plan_old_table(place, table, written_queries) {
@@ -154,7 +154,7 @@ fn plan(
                     });
                     tables.push(planned);
                 }
-                None => lose(&mut losses, &format!("the table {}", table.known.name)),
+                None => lose(&mut losses, &format!("the table {}", table.name)),
             }
         }
         let unread = read_model(&file.definitions, &models, document).unread;
@@ -208,7 +208,7 @@ fn plan_table(
     written_queries: &[String],
     losses: &mut FileProblems,
 ) -> Result<Option<PlannedTable>, Refused> {
-    let source = known.map(|(_, table)| &table.known.source);
+    let source = known.map(|(_, table)| &table.source);
     let old_query = match source {
         Some(TableSource::Query(query)) => Some(query),
         Some(TableSource::Sheet | TableSource::Other) | None => None,
@@ -293,19 +293,19 @@ fn plan_column(
 /// A table that nothing in the workbook names any more. It stays if Excel can load it.
 fn plan_old_table(
     place: usize,
-    OldTable { known, layout }: &OldTable,
+    table: &OldTable,
     written_queries: &[String],
 ) -> Option<PlannedTable> {
-    let query = match &known.source {
+    let query = match &table.source {
         TableSource::Query(query) if written_queries.contains(&query.name) => Some(query.clone()),
         TableSource::Sheet => None,
         TableSource::Query(_) | TableSource::Other => return None,
     };
     Some(PlannedTable {
         id: None,
-        name: known.name.clone(),
+        name: table.name.clone(),
         query,
-        columns: old_columns(place, layout),
+        columns: old_columns(place, &table.layout),
     })
 }
 
@@ -588,7 +588,7 @@ impl PlannedColumn {
         Ok(())
     }
 
-    /// For the id of the model. All rows, and the first values.
+    /// For the id of the model: all rows, and the values of the first ones.
     fn hash_content(&self, hasher: &mut FxHasher) {
         const ROWS_MAX: u32 = 1_000;
         self.id.hash(hasher);
@@ -622,11 +622,16 @@ impl PlannedModel {
     ///
     /// The old model's rows can't be read.
     pub fn build(&self, pivot_measures: &[PivotMeasure]) -> Result<BuiltModel, Error> {
-        let tables: Vec<NewTable> = self.tables.iter().map(PlannedTable::for_file).collect();
+        let tables = self.definitions.tables.iter().zip(&self.tables);
+        let placed = tables.map(|(definition, table)| {
+            let columns = table.columns.iter();
+            let columns = columns.map(|column| (column.name.as_str(), column.column_type));
+            PlacedTable::new(definition, table.query.as_ref(), columns)
+        });
         let model = NewModel {
             id: self.id(),
             definitions: &self.definitions,
-            tables: &tables,
+            tables: placed.collect::<Result<_, Error>>()?,
             pivot_measures,
         };
         model.build(&|place: ColumnPlace| {
@@ -645,7 +650,8 @@ impl PlannedModel {
         })
     }
 
-    /// The same workbook gives the same file, and another one has another id.
+    /// The same workbook gives the same file. Another one has another id, unless it differs only in
+    /// the values of late rows.
     fn id(&self) -> u128 {
         let half = |seed: u64| {
             let mut hasher = FxHasher::default();
@@ -669,16 +675,6 @@ impl PlannedTable {
         self.id.hash(hasher);
         for column in &self.columns {
             column.hash_content(hasher);
-        }
-    }
-
-    fn for_file(&self) -> NewTable {
-        let columns = self.columns.iter();
-        NewTable {
-            columns: columns
-                .map(|column| (column.name.clone(), column.column_type))
-                .collect(),
-            query: self.query.clone(),
         }
     }
 }

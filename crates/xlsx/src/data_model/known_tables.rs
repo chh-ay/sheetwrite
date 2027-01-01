@@ -1,4 +1,4 @@
-//! Which tables a model has, and what loads each of them.
+//! What loads each table of a model.
 
 use rustc_hash::FxHashMap;
 
@@ -7,14 +7,6 @@ use super::source_cipher::sealed_query;
 use super::{file_names, ModelReader};
 use crate::error::Result;
 use crate::xml::reader::{Token, XmlReader};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KnownTable {
-    /// Excel's id of it, which stays when somebody renames the table.
-    pub id: String,
-    pub name: String,
-    pub source: TableSource,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TableSource {
@@ -26,11 +18,11 @@ pub enum TableSource {
 }
 
 impl<B: AsRef<[u8]>> ModelReader<B> {
-    pub fn known_tables(&self) -> Result<Vec<KnownTable>> {
+    /// Takes [`ReadDefinitions::table_ids`](super::definitions::ReadDefinitions::table_ids).
+    pub fn table_sources(&self, table_ids: &[String]) -> Result<Vec<TableSource>> {
         let mut key_file = Vec::new();
         let mut sources = Vec::new();
         let mut source_of_table = FxHashMap::default();
-        let mut tables = Vec::new();
         for (index, path) in self.backup.paths().enumerate() {
             if path.ends_with(file_names::KEY) {
                 key_file = self.file(index)?;
@@ -41,12 +33,10 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
                 let words = ["MeasureGroupID", "DataSourceID"];
                 let [table, source] = first_texts(&self.file(index)?, words)?;
                 source_of_table.insert(table, source);
-            } else if path.ends_with(file_names::TABLE) {
-                tables.push(first_texts(&self.file(index)?, ["ID", "Name"])?);
             }
         }
 
-        let source_of = |table: &str| {
+        let source_of = |table: &String| {
             let Some(id) = source_of_table.get(table).filter(|id| !id.is_empty()) else {
                 return TableSource::Sheet;
             };
@@ -60,11 +50,7 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
             });
             query.map_or(TableSource::Other, TableSource::Query)
         };
-        let known = tables.into_iter().map(|[id, name]| {
-            let source = source_of(&id);
-            KnownTable { id, name, source }
-        });
-        Ok(known.collect())
+        Ok(table_ids.iter().map(source_of).collect())
     }
 }
 

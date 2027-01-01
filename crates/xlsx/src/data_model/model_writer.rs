@@ -55,7 +55,7 @@ impl NewModel<'_> {
     /// # Errors
     ///
     /// A definition names a table or a column that the model doesn't have, or `rows_of` fails.
-    pub fn build(&self, rows_of: &RowsOf<'_>) -> Result<BuiltModel> {
+    pub fn build(self, rows_of: &RowsOf<'_>) -> Result<BuiltModel> {
         let model = PlacedModel::new(self)?;
         let database_folder = format!("{}.0.db", model.id);
         let mut writer = GroupWriter {

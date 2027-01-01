@@ -12,7 +12,7 @@ use crate::data_model::definitions::{
     TableDefinition,
 };
 use crate::data_model::known_tables::TableSource;
-use crate::data_model::new_model::{ColumnPlace, NewTable, PivotMeasure, Summary};
+use crate::data_model::new_model::{ColumnPlace, PivotMeasure, PlacedTable, Summary};
 use crate::{Limits, ModelReader};
 
 /// `ids` are the places of the values, and 2 is a blank.
@@ -84,14 +84,7 @@ fn definitions() -> Definitions {
     }
 }
 
-fn heads(names: &[&str], columns: &[PackedColumn]) -> Vec<(String, StoredColumnType)> {
-    let named = names.iter().zip(columns);
-    named
-        .map(|(name, column)| ((*name).to_owned(), column.column_type()))
-        .collect()
-}
-
-fn written(model: &NewModel<'_>, rows: &[&[PackedColumn]]) -> ModelReader<Vec<u8>> {
+fn written(model: NewModel<'_>, rows: &[&[PackedColumn]]) -> ModelReader<Vec<u8>> {
     let rows_of = |place: ColumnPlace| Ok(Cow::Borrowed(&rows[place.table][place.column]));
     let mut part = Vec::new();
     let built = model.build(&rows_of).unwrap();
@@ -127,42 +120,43 @@ fn a_written_model_reads_back_as_it_was() {
         connection: r#"Query - Regions; "all""#.to_owned(),
         data_source: "0a000000-0000-4000-8000-000000000001".to_owned(),
     };
-    let tables = [
-        NewTable {
-            columns: heads(&["Region", "Second", "Units", "Price", "Double"], &sales),
-            query: None,
-        },
-        NewTable {
-            columns: heads(&["ID", "Area", "Opened"], &regions),
-            query: Some(query.clone()),
-        },
+    let names: [&[&str]; 2] = [
+        &["Region", "Second", "Units", "Price", "Double"],
+        &["ID", "Area", "Opened"],
     ];
-    let model = NewModel {
-        id: 0x0a00_0000_0000_4000_8000_0000_0000_0000,
-        definitions: &known,
-        tables: &tables,
-        pivot_measures: &[PivotMeasure {
-            name: "Sum of Units".to_owned(),
-            column: column_name("Sales", "Units"),
-            summary: Summary::Sum,
-        }],
-    };
     let stored = [sales.as_slice(), &regions];
-    let mut reader = written(&model, &stored);
-    let (read, left_out) = reader.definitions().unwrap();
-    assert_eq!(read, known);
-    assert!(left_out.is_empty(), "{left_out:?}");
+    let sum = PivotMeasure {
+        name: "Sum of Units".to_owned(),
+        column: column_name("Sales", "Units"),
+        summary: Summary::Sum,
+    };
+    let model = |id| {
+        let table = |place: usize, loaded_by| {
+            let types = stored[place].iter().map(PackedColumn::column_type);
+            let columns = names[place].iter().copied().zip(types);
+            PlacedTable::new(&known.tables[place], loaded_by, columns).unwrap()
+        };
+        NewModel {
+            id,
+            definitions: &known,
+            tables: vec![table(0, None), table(1, Some(&query))],
+            pivot_measures: std::slice::from_ref(&sum),
+        }
+    };
+    let mut reader = written(model(0x0a00_0000_0000_4000_8000_0000_0000_0000), &stored);
+    let read = reader.definitions().unwrap();
+    assert_eq!(read.definitions, known);
+    assert!(read.left_outs.is_empty(), "{:?}", read.left_outs);
     assert!(reader.is_from_sheetwrite());
 
-    let known_tables = reader.known_tables().unwrap();
-    let sources: Vec<_> = known_tables.iter().map(|table| &table.source).collect();
-    assert_eq!(sources, [&TableSource::Sheet, &TableSource::Query(query)]);
+    let sources = reader.table_sources(&read.table_ids).unwrap();
+    let by_query = TableSource::Query(query.clone());
+    assert_eq!(sources, [TableSource::Sheet, by_query]);
 
-    for (table, columns) in tables.iter().zip(stored) {
-        let name = &known.tables[usize::from(table.query.is_some())].name;
-        let layout = reader.table(name).unwrap();
+    for (place, columns) in stored.into_iter().enumerate() {
+        let layout = reader.table(&known.tables[place].name).unwrap();
         for (index, (column, _)) in layout.columns().enumerate() {
-            let place = table.columns.iter().position(|(known, _)| known == column);
+            let place = names[place].iter().position(|known| *known == column);
             let expected = &columns[place.unwrap()];
             let found = reader.column(&layout, index).unwrap();
             assert_eq!(found.column_type(), expected.column_type(), "{column}");
@@ -172,11 +166,7 @@ fn a_written_model_reads_back_as_it_was() {
         }
     }
 
-    let other_id = NewModel {
-        id: 0x0b00_0000_0000_4000_8000_0000_0000_0000,
-        ..model
-    };
-    let other = written(&other_id, &stored);
+    let other = written(model(0x0b00_0000_0000_4000_8000_0000_0000_0000), &stored);
     let mut shared = ids_of(&reader);
     shared.retain(|id| ids_of(&other).contains(id));
     let query_id = "0A000000-0000-4000-8000-000000000001".to_owned();

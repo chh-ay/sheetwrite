@@ -2,224 +2,76 @@
 //! or that says something else than it always does, is something that a person made and that a model
 //! written anew doesn't have.
 
-use Ordinary::{Any, Empty, Only};
+use rustc_hash::FxHashMap;
 
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Ordinary {
-    Any,
-    /// Nothing, or other elements.
-    Empty,
-    Only(&'static str),
-}
+/// What an element always says: nothing or other elements, the text after `=`, or, for `*`, anything.
+/// `Currency` is the sign in a column's format, which counts as a lost format by its text. One text
+/// has no addresses in it, so that only the module for data models carries it.
+const USUAL: &str = "
+Actions AggregateFunction=Count AggregationDesignFileList AggregationPrefix
+AggregationStorage=Regular AggregationUsage=Default AllMemberAggregationUsage=Default
+AllMemberName AllMemberTranslations AllowDuplicateNames=true Annotation Annotations
+AssemblyFileList=* AssociatedMeasureGroupID Attribute AttributeAllMemberName
+AttributeAllMemberTranslations AttributeHierarchyDisplayFolder=* AttributeHierarchyEnabled=true
+AttributeHierarchyOptimizedState=FullyOptimized AttributeHierarchyOrdered=true
+AttributeHierarchyProcessingState=Processed AttributeHierarchyVisible=* AttributeID=*
+AttributeRelationship AttributeRelationships Attributes BackColor CacheVersion=* CalcVersion=*
+CalculationProperties CalculationProperty CalculationReference=* CalculationType=Member
+Cardinality=* Collation=* ColumnID=* Command Commands CreatedTimestamp=* Cube CubeDimensionID=*
+CubeID=* Currency CurrentStorageMode=InMemory CurrentStringStoresCompatibilityLevel=*
+DataAggregation=DataAndCacheAggregatable DataFileList=* DataIDVersion=* DataSize=*
+DataSourceViewID=* DataType=* DataVersion=* DatabaseID=* DefaultAggregateFunction=* DefaultMeasure
+DefaultMember DefaultScript=true DependsOnDimensionID=* Description=* Dimension DimensionID=*
+Dimensions DiscretizationBucketCount=0 DiscretizationMethod=None DisplayFolder=* Enabled=*
+ErrorConfiguration EstimatedCount=* EstimatedRows=* EstimatedSize=* Expression=* FontFlags
+FontName FontSize ForceRebuildInterval=-PT1S ForeColor Format FormatString=* FromRelationshipEnd
+GroupingBehavior=EncourageGrouping HideMemberIf=Never Hierarchies Hierarchy HierarchyID=*
+HierarchyUniqueNameStyle=IncludeDimensionName ID=* IgnoreUnrelatedDimensions=true
+IncDataIDVersion=* InferredDatatype=* InstanceSelection=None IntermediateCubeDimensionID=*
+IntermediateGranularityAttributeID=* InternalStringStoresCompatibilityLevel=*
+InvalidXmlCharacters=Remove IsAggregatable=true IsSimpleMeasure=true KeyColumn KeyColumns
+KeyDuplicate=ReportAndStop KeyErrorAction=ConvertToUnknown KeyErrorLimit=*
+KeyErrorLimitAction=StopProcessing KeyErrorLogFile KeyNotFound=IgnoreError
+KeyUniquenessGuarantee=false Kpis Language=* LastBindingChange=* LastProcessed=*
+LastSchemaUpdate=* LastUpdate=* Latency=-PT1S Level Levels Load Materialization=Regular
+MdxMissingMemberMode=Default MdxScript Measure MeasureExpression MeasureGroup
+MeasureGroupFileList=* Measures MemberKeysUnique=NotUnique MemberNamesUnique=false
+MemberUniqueNameStyle=Native MembersWithData=NonLeafDataVisible MembersWithDataCaption
+MiningModelID Multiplicity=* Name=* NameColumn NamingTemplate NamingTemplateTranslations
+NonEmptyBehavior NotificationTechnique=Client NullKeyConvertedToUnknown=IgnoreError
+NullKeyNotAllowed=ReportAndStop NullProcessing=* ObjectDefinition ObjectID=* ObjectVersion=*
+OnlineMode=Immediate OptimizedState=FullyOptimized Optionality=Mandatory OrderBy=*
+OrderByAttributeID=* OrderByKey=false Ordinal=* OverrideBehavior=None ParentObject
+PartitionFileList=* PermissionFileList=* PersistLocation=* PerspectiveFileList=* ProactiveCaching
+ProcessingMode=Regular ProcessingPriority=0 ProcessingState=Processed RaggedHoleState=None
+Relationship RelationshipID=* RelationshipType=Flexible Relationships Role
+ScriptCacheProcessingMode=Regular ScriptErrorHandlingMode=IgnoreNone ShareDimensionStorage=Shared
+SilenceInterval=-PT1S SilenceOverrideInterval=-PT1S Source SourceAttributeID=* StorageLocation
+StorageMode=InMemory StringStoresCompatibilityLevel=* StructureType=* StructureVersion=*
+System=false TableID=* Text=* ToRelationshipEnd Translations Type=* UnknownMember=AutomaticNull
+UnknownMemberName=* UnknownMemberTranslations Usage=* Value=* Visible=* VisualizationProperties
+WriteEnabled=false
+";
 
-/// In the order of their names.
-pub(super) const WORDS: [(&str, Ordinary); 192] = [
-    ("Actions", Empty),
-    ("AggregateFunction", Only("Count")),
-    ("AggregationDesignFileList", Empty),
-    ("AggregationPrefix", Empty),
-    ("AggregationStorage", Only("Regular")),
-    ("AggregationUsage", Only("Default")),
-    ("AllMemberAggregationUsage", Only("Default")),
-    ("AllMemberName", Empty),
-    ("AllMemberTranslations", Empty),
-    ("AllowDuplicateNames", Only("true")),
-    ("Annotation", Empty),
-    ("Annotations", Empty),
-    ("AssemblyFileList", Any),
-    ("AssociatedMeasureGroupID", Empty),
-    ("Attribute", Empty),
-    ("AttributeAllMemberName", Empty),
-    ("AttributeAllMemberTranslations", Empty),
-    ("AttributeHierarchyDisplayFolder", Any),
-    ("AttributeHierarchyEnabled", Only("true")),
-    ("AttributeHierarchyOptimizedState", Only("FullyOptimized")),
-    ("AttributeHierarchyOrdered", Only("true")),
-    ("AttributeHierarchyProcessingState", Only("Processed")),
-    ("AttributeHierarchyVisible", Any),
-    ("AttributeID", Any),
-    ("AttributeRelationship", Empty),
-    ("AttributeRelationships", Empty),
-    ("Attributes", Empty),
-    ("BackColor", Empty),
-    ("CacheVersion", Any),
-    ("CalcVersion", Any),
-    ("CalculationProperties", Empty),
-    ("CalculationProperty", Empty),
-    ("CalculationReference", Any),
-    ("CalculationType", Only("Member")),
-    ("Cardinality", Any),
-    ("Collation", Any),
-    ("ColumnID", Any),
-    ("Command", Empty),
-    ("Commands", Empty),
-    ("CreatedTimestamp", Any),
-    ("Cube", Empty),
-    ("CubeDimensionID", Any),
-    ("CubeID", Any),
-    // The sign in a column's format, which counts as a lost format by its text.
-    ("Currency", Empty),
-    ("CurrentStorageMode", Only("InMemory")),
-    ("CurrentStringStoresCompatibilityLevel", Any),
-    ("DataAggregation", Only("DataAndCacheAggregatable")),
-    ("DataFileList", Any),
-    ("DataIDVersion", Any),
-    ("DataSize", Any),
-    ("DataSourceViewID", Any),
-    ("DataType", Any),
-    ("DataVersion", Any),
-    ("DatabaseID", Any),
-    ("DefaultAggregateFunction", Any),
-    ("DefaultMeasure", Empty),
-    ("DefaultMember", Empty),
-    ("DefaultScript", Only("true")),
-    ("DependsOnDimensionID", Any),
-    ("Description", Any),
-    ("Dimension", Empty),
-    ("DimensionID", Any),
-    ("Dimensions", Empty),
-    ("DiscretizationBucketCount", Only("0")),
-    ("DiscretizationMethod", Only("None")),
-    ("DisplayFolder", Any),
-    ("Enabled", Any),
-    ("ErrorConfiguration", Empty),
-    ("EstimatedCount", Any),
-    ("EstimatedRows", Any),
-    ("EstimatedSize", Any),
-    ("Expression", Any),
-    ("FontFlags", Empty),
-    ("FontName", Empty),
-    ("FontSize", Empty),
-    ("ForceRebuildInterval", Only("-PT1S")),
-    ("ForeColor", Empty),
-    ("Format", Empty),
-    ("FormatString", Any),
-    ("FromRelationshipEnd", Empty),
-    ("GroupingBehavior", Only("EncourageGrouping")),
-    ("HideMemberIf", Only("Never")),
-    ("Hierarchies", Empty),
-    ("Hierarchy", Empty),
-    ("HierarchyID", Any),
-    ("HierarchyUniqueNameStyle", Only("IncludeDimensionName")),
-    ("ID", Any),
-    ("IgnoreUnrelatedDimensions", Only("true")),
-    ("IncDataIDVersion", Any),
-    ("InferredDatatype", Any),
-    ("InstanceSelection", Only("None")),
-    ("IntermediateCubeDimensionID", Any),
-    ("IntermediateGranularityAttributeID", Any),
-    ("InternalStringStoresCompatibilityLevel", Any),
-    ("InvalidXmlCharacters", Only("Remove")),
-    ("IsAggregatable", Only("true")),
-    ("IsSimpleMeasure", Only("true")),
-    ("KeyColumn", Empty),
-    ("KeyColumns", Empty),
-    ("KeyDuplicate", Only("ReportAndStop")),
-    ("KeyErrorAction", Only("ConvertToUnknown")),
-    ("KeyErrorLimit", Any),
-    ("KeyErrorLimitAction", Only("StopProcessing")),
-    ("KeyErrorLogFile", Empty),
-    ("KeyNotFound", Only("IgnoreError")),
-    ("KeyUniquenessGuarantee", Only("false")),
-    ("Kpis", Empty),
-    ("Language", Any),
-    ("LastBindingChange", Any),
-    ("LastProcessed", Any),
-    ("LastSchemaUpdate", Any),
-    ("LastUpdate", Any),
-    ("Latency", Only("-PT1S")),
-    ("Level", Empty),
-    ("Levels", Empty),
-    ("Load", Empty),
-    ("Materialization", Only("Regular")),
-    ("MdxMissingMemberMode", Only("Default")),
-    ("MdxScript", Empty),
-    ("Measure", Empty),
-    ("MeasureExpression", Empty),
-    ("MeasureGroup", Empty),
-    ("MeasureGroupFileList", Any),
-    ("Measures", Empty),
-    ("MemberKeysUnique", Only("NotUnique")),
-    ("MemberNamesUnique", Only("false")),
-    ("MemberUniqueNameStyle", Only("Native")),
-    ("MembersWithData", Only("NonLeafDataVisible")),
-    ("MembersWithDataCaption", Empty),
-    ("MiningModelID", Empty),
-    ("Multiplicity", Any),
-    ("Name", Any),
-    ("NameColumn", Empty),
-    ("NamingTemplate", Empty),
-    ("NamingTemplateTranslations", Empty),
-    ("NonEmptyBehavior", Empty),
-    ("NotificationTechnique", Only("Client")),
-    ("NullKeyConvertedToUnknown", Only("IgnoreError")),
-    ("NullKeyNotAllowed", Only("ReportAndStop")),
-    ("NullProcessing", Any),
-    ("ObjectDefinition", Empty),
-    ("ObjectID", Any),
-    ("ObjectVersion", Any),
-    ("OnlineMode", Only("Immediate")),
-    ("OptimizedState", Only("FullyOptimized")),
-    ("Optionality", Only("Mandatory")),
-    ("OrderBy", Any),
-    ("OrderByAttributeID", Any),
-    ("OrderByKey", Only("false")),
-    ("Ordinal", Any),
-    ("OverrideBehavior", Only("None")),
-    ("ParentObject", Empty),
-    ("PartitionFileList", Any),
-    ("PermissionFileList", Any),
-    ("PersistLocation", Any),
-    ("PerspectiveFileList", Any),
-    ("ProactiveCaching", Empty),
-    ("ProcessingMode", Only("Regular")),
-    ("ProcessingPriority", Only("0")),
-    ("ProcessingState", Only("Processed")),
-    ("RaggedHoleState", Only("None")),
-    ("Relationship", Empty),
-    ("RelationshipID", Any),
-    ("RelationshipType", Only("Flexible")),
-    ("Relationships", Empty),
-    ("Role", Empty),
-    ("ScriptCacheProcessingMode", Only("Regular")),
-    ("ScriptErrorHandlingMode", Only("IgnoreNone")),
-    ("ShareDimensionStorage", Only("Shared")),
-    ("SilenceInterval", Only("-PT1S")),
-    ("SilenceOverrideInterval", Only("-PT1S")),
-    ("Source", Empty),
-    ("SourceAttributeID", Any),
-    ("StorageLocation", Empty),
-    ("StorageMode", Only("InMemory")),
-    ("StringStoresCompatibilityLevel", Any),
-    ("StructureType", Any),
-    ("StructureVersion", Any),
-    ("System", Only("false")),
-    ("TableID", Any),
-    ("Text", Any),
-    ("ToRelationshipEnd", Empty),
-    ("Translations", Empty),
-    ("Type", Any),
-    ("UnknownMember", Only("AutomaticNull")),
-    ("UnknownMemberName", Any),
-    ("UnknownMemberTranslations", Empty),
-    ("Usage", Any),
-    ("Value", Any),
-    ("Visible", Any),
-    ("VisualizationProperties", Empty),
-    ("WriteEnabled", Only("false")),
-];
+pub(super) struct UsualElements(FxHashMap<&'static str, &'static str>);
 
-pub(super) fn known(name: &[u8]) -> Option<(&'static str, Ordinary)> {
-    let found = WORDS.binary_search_by(|(word, _)| word.as_bytes().cmp(name));
-    found.ok().map(|place| WORDS[place])
-}
-
-impl Ordinary {
-    pub(super) fn is(self, text: &str) -> bool {
-        match self {
-            Self::Any => true,
-            Self::Empty => text.is_empty(),
-            Self::Only(word) => text.is_empty() || text == word,
-        }
+impl UsualElements {
+    pub(super) fn new() -> Self {
+        let words = USUAL.split_ascii_whitespace();
+        Self(
+            words
+                .map(|word| word.split_once('=').unwrap_or((word, "")))
+                .collect(),
+        )
     }
+
+    /// The same name, and what the element always says.
+    pub(super) fn find(&self, name: &[u8]) -> Option<(&'static str, &'static str)> {
+        let found = self.0.get_key_value(std::str::from_utf8(name).ok()?);
+        found.map(|(name, usual)| (*name, *usual))
+    }
+}
+
+pub(super) fn is_usual(usual: &str, text: &str) -> bool {
+    usual == "*" || text.is_empty() || text == usual
 }
