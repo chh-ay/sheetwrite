@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use sheetwrite_document::{refusal_answer, write_string, ObjectWriter};
 use sheetwrite_engine::files::xlsx::save::{
-    plan_model, BuiltModel, ModelRows, OldModel, PivotMeasure, PlannedModel, Summary, TableQuery,
-    WantedTable,
+    plan_model, BuiltModel, ModelRows, OldModel, PivotMeasure, PlannedModel, PlannedTable, Summary,
+    TableQuery, WantedTable,
 };
 use sheetwrite_engine::files::xlsx::ColumnName;
 use wasm_bindgen::prelude::*;
@@ -83,9 +83,10 @@ impl NewExcelModel {
     /// `ExcelModel`.
     #[wasm_bindgen(constructor)]
     pub fn new(old: Option<Vec<u8>>, unpacked_bytes_max: usize) -> Result<Self, JsError> {
-        let old = old.map(|part| OldModel::read(open_model(part, unpacked_bytes_max)?));
         Ok(Self {
-            old: old.transpose()?,
+            old: old
+                .map(|part| OldModel::read(open_model(part, unpacked_bytes_max)?))
+                .transpose()?,
             ..Self::default()
         })
     }
@@ -100,8 +101,8 @@ impl NewExcelModel {
 
     /// Decides the names and types of the new model, and says them as JSON: `{"refused":[…]}` if
     /// Excel can't hold it, else its `tables`, `relationships` and `measures`, and in `losses` what
-    /// only the old model had. `written_queries` are all queries that the file will have. `undefined` while code for it
-    /// isn't loaded.
+    /// only the old model had. `written_queries` are all queries that the file will have.
+    /// `undefined` while code for it isn't loaded.
     #[wasm_bindgen(js_name = plan)]
     pub fn plan(
         &mut self,
@@ -111,26 +112,25 @@ impl NewExcelModel {
         changes: &str,
         written_queries: Vec<String>,
     ) -> Result<Option<String>, JsError> {
-        let mut rows = rows.0.borrow_mut();
-        rows.take_from(&store.0);
-        let Rows::Taken(rows) = &mut *rows else {
+        let mut state = rows.0.borrow_mut();
+        state.take_from(&store.0);
+        let Rows::Taken(taken) = &mut *state else {
             return Ok(None);
         };
-        let Some(rows) = rows.take() else {
+        let Some(model_rows) = taken.take() else {
             return Ok(None);
         };
 
-        let planned = plan_model(
+        let Some(plan) = plan_model(
             tables.0.clone(),
             changes,
-            rows,
+            model_rows,
             self.old.take(),
             &written_queries,
-        );
-        let Some(planned) = planned else {
+        ) else {
             return Ok(None);
         };
-        let answer = match planned.map_err(|error| JsError::new(&refusal_answer(&error)))? {
+        let answer = match plan.map_err(|error| JsError::new(&refusal_answer(&error)))? {
             Ok(model) => {
                 let answer = described(&model);
                 self.planned = Some(model);
@@ -138,11 +138,7 @@ impl NewExcelModel {
             }
             Err(problems) => {
                 let reasons = problems.iter().map(|problem| text(&problem.message));
-                let mut answer = String::new();
-                let mut object = ObjectWriter::open(&mut answer);
-                object.json("refused", &list(reasons));
-                object.close();
-                answer
+                object(|out| out.json("refused", &list(reasons)))
             }
         };
         Ok(Some(answer))
@@ -159,30 +155,17 @@ impl NewExcelModel {
         pivot_measures: Vec<String>,
         queries: Vec<String>,
     ) -> Result<(), JsError> {
-        let (measures, _) = pivot_measures.as_chunks::<4>();
-        let measures = measures.iter().map(|[name, table, column, summary]| {
-            let summary = match summary.as_str() {
-                "Sum" => Summary::Sum,
-                "Count" => Summary::Count,
-                "Average" => Summary::Average,
-                "Min" => Summary::Min,
-                "Max" => Summary::Max,
-                _ => return Err(JsError::new("unknown summary of a pivot")),
-            };
-            Ok(PivotMeasure {
-                name: name.clone(),
-                column: ColumnName {
-                    table: table.clone(),
-                    column: column.clone(),
-                },
-                summary,
-            })
-        });
-        let measures = measures.collect::<Result<Vec<_>, _>>()?;
-        let planned = self.planned.take();
-        let mut planned = planned.ok_or_else(|| JsError::new("the data model has no plan"))?;
-        let (queries, _) = queries.as_chunks::<4>();
-        for [table, name, connection, data_source] in queries {
+        let measures = pivot_measures
+            .as_chunks()
+            .0
+            .iter()
+            .map(pivot_measure)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut planned = self
+            .planned
+            .take()
+            .ok_or_else(|| JsError::new("the data model has no plan"))?;
+        for [table, name, connection, data_source] in queries.as_chunks().0 {
             let query = TableQuery {
                 name: name.clone(),
                 connection: connection.clone(),
@@ -202,10 +185,29 @@ impl NewExcelModel {
         name: &str,
         content_type: &str,
     ) -> Result<(), JsValue> {
-        let built = self.built.as_ref();
-        let built = built.ok_or_else(|| JsError::new("the data model isn't built"))?;
+        let Some(built) = &self.built else {
+            return Err(JsError::new("the data model isn't built").into());
+        };
         file.add_data_model(name, content_type, built)
     }
+}
+
+fn pivot_measure([name, table, column, summary]: &[String; 4]) -> Result<PivotMeasure, JsError> {
+    Ok(PivotMeasure {
+        name: name.clone(),
+        column: ColumnName {
+            table: table.clone(),
+            column: column.clone(),
+        },
+        summary: match summary.as_str() {
+            "Sum" => Summary::Sum,
+            "Count" => Summary::Count,
+            "Average" => Summary::Average,
+            "Min" => Summary::Min,
+            "Max" => Summary::Max,
+            _ => return Err(JsError::new("unknown summary of a pivot")),
+        },
+    })
 }
 
 fn text(text: &str) -> String {
@@ -227,32 +229,7 @@ fn object(fill: impl FnOnce(&mut ObjectWriter<'_>)) -> String {
 }
 
 fn described(model: &PlannedModel) -> String {
-    let tables = model.tables.iter().map(|table| {
-        object(|out| {
-            if let Some(id) = &table.id {
-                out.string("id", id);
-            }
-            out.string("name", &table.name);
-            if let Some(query) = &table.query {
-                let query = object(|out| {
-                    out.string("name", &query.name);
-                    out.string("connection", &query.connection);
-                    out.string("dataSource", &query.data_source);
-                });
-                out.json("query", &query);
-            }
-            let columns = table.columns.iter().map(|column| {
-                object(|out| {
-                    if let Some(id) = &column.id {
-                        out.string("id", id);
-                    }
-                    out.string("name", &column.name);
-                    out.string("type", type_name(column.column_type));
-                })
-            });
-            out.json("columns", &list(columns));
-        })
-    });
+    let tables = model.tables.iter().map(described_table);
     let relationships = model.definitions.relationships.iter().map(|relationship| {
         object(|out| {
             out.string("fromTable", &relationship.foreign_key.table);
@@ -277,6 +254,37 @@ fn described(model: &PlannedModel) -> String {
         out.json("tables", &list(tables));
         out.json("relationships", &list(relationships));
         out.json("measures", &list(measures));
-        out.json("losses", &list(model.losses.iter().map(|loss| text(loss))));
+        let losses = model.losses.as_slice().iter();
+        out.json("losses", &list(losses.map(|loss| text(&loss.message))));
+    })
+}
+
+fn described_table(table: &PlannedTable) -> String {
+    let columns = table.columns.iter().map(|column| {
+        object(|out| {
+            if let Some(id) = &column.id {
+                out.string("id", id);
+            }
+            out.string("name", &column.name);
+            out.string("type", type_name(column.column_type));
+        })
+    });
+    object(|out| {
+        if let Some(id) = &table.id {
+            out.string("id", id);
+        }
+        out.string("name", &table.name);
+        if let Some(query) = &table.query {
+            out.json("query", &described_query(query));
+        }
+        out.json("columns", &list(columns));
+    })
+}
+
+fn described_query(query: &TableQuery) -> String {
+    object(|out| {
+        out.string("name", &query.name);
+        out.string("connection", &query.connection);
+        out.string("dataSource", &query.data_source);
     })
 }

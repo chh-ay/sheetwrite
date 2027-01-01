@@ -101,6 +101,8 @@ choice! {
         ModelObjectNotLoaded = "model-object-not-loaded",
         /// Excel can't hold the data model as it is, so a file has only this program's own copy.
         ModelNotWritten = "model-not-written",
+        /// The data model in a file is written anew and doesn't have something that the old one had.
+        ModelPartLost = "model-part-lost",
         /// Another workbook with the same file name as one before it.
         LinkedWorkbookNotLoaded = "linked-workbook-not-loaded",
         /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
@@ -203,6 +205,7 @@ impl ProblemCode {
             | Self::TableNotLoaded
             | Self::ModelObjectNotLoaded
             | Self::ModelNotWritten
+            | Self::ModelPartLost
             | Self::LinkedWorkbookNotLoaded
             | Self::LinkedValuesNotLoaded
             | Self::SpillNeedsRoom
@@ -321,6 +324,7 @@ impl ProblemCode {
             Self::TableNotLoaded => "Make the table again from its cells.",
             Self::ModelObjectNotLoaded => "Make it again in the data model.",
             Self::ModelNotWritten => "Change it in the data model, and save again.",
+            Self::ModelPartLost => "Keep a copy of the old file, or make it again in Excel.",
             Self::LinkedWorkbookNotLoaded => "Rename one of the files, and link it again in Excel.",
             Self::LinkedValuesNotLoaded => "Copy the values you need into this workbook.",
             Self::SpillNeedsRoom => "Make the formula return fewer rows or columns.",

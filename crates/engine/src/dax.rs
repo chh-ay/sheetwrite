@@ -71,11 +71,14 @@ pub enum DaxFault {
 /// Names of tables, columns and measures are not resolved.
 fn check_syntax(text: &str) -> Result<(), DaxFault> {
     let syntax = parser::parse(text).map_err(|_error| DaxFault::Unreadable)?;
-    let unknown = syntax.nodes.iter().find_map(|node| match node {
-        parser::Node::Call { name, .. } if !bind::is_function_name(name) => Some(name.to_string()),
-        _ => None,
-    });
-    unknown.map_or(Ok(()), |name| Err(DaxFault::UnknownFunction(name)))
+    for node in &syntax.nodes {
+        if let parser::Node::Call { name, .. } = node {
+            if !bind::is_function_name(name) {
+                return Err(DaxFault::UnknownFunction(name.to_string()));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `None` while the module isn't loaded.

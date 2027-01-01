@@ -1607,7 +1607,7 @@ it("names a currency column that becomes a decimal one in a changed data model",
   await toXlsxWorkbook(store, { onWarning: on_warning });
   store.dispose();
   expect(warnings.flatMap(({ lost }) => lost ?? [])).toEqual([
-    "In Excel's data model: The type Currency of Orders[Amount], which becomes a decimal number",
+    "Excel's data model loses the type Currency of Orders[Amount], which becomes a decimal number.",
   ]);
 });
 it("names a key performance indicator that a changed data model loses", async () => {
@@ -1633,7 +1633,7 @@ it("names a key performance indicator that a changed data model loses", async ()
   expect(store.applyTransaction({ patches: [{ op: "setMeasure", measure }] }).status).toBe(
     "applied",
   );
-  expect(await lost_now()).toEqual(["In Excel's data model: Key performance indicators (1)"]);
+  expect(await lost_now()).toEqual(["Excel's data model loses key performance indicators (1)."]);
   store.dispose();
 });
 

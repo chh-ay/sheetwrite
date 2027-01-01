@@ -43,6 +43,10 @@ pub(crate) struct ModelObjects {
 }
 
 impl ModelObjects {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "the lists have no other types"
+    )]
     fn of(document: &Document) -> Self {
         let mut all = Self::default();
         let scope = ObjectScope::Workbook;
@@ -81,6 +85,7 @@ impl ModelObjects {
 /// # Errors
 ///
 /// `saved` breaks a rule of the document. Without its ids, other objects would lose this model's.
+#[must_use]
 pub fn model_from_excel(
     definitions: &Definitions,
     tables: &[ModelTable],
@@ -90,11 +95,11 @@ pub fn model_from_excel(
         return None;
     }
 
-    let mut document = Document::default();
-    Some(document.change_from_json(saved).map(|_| {
+    let mut before = Document::default();
+    Some(before.change_from_json(saved).map(|_| {
         let ReadModel {
             document, problems, ..
-        } = opened_model(definitions, tables, &ModelObjects::of(&document));
+        } = opened_model(definitions, tables, &ModelObjects::of(&before));
         (document, problems)
     }))
 }
@@ -102,8 +107,8 @@ pub fn model_from_excel(
 const UNREADABLE_DAX: &str = "has a formula that can't be read";
 
 /// The text again, or what is wrong with it, as the rest of a sentence.
-fn checked_dax(text: Option<String>) -> Result<String, String> {
-    let text = text.ok_or(UNREADABLE_DAX)?;
+fn checked_dax(formula: Option<String>) -> Result<String, String> {
+    let text = formula.ok_or(UNREADABLE_DAX)?;
     match check_dax_syntax(&text) {
         Some(Ok(())) => Ok(text),
         Some(Err(DaxFault::UnknownFunction(name))) => Err(format!(

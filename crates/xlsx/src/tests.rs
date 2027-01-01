@@ -62,7 +62,8 @@ fn read_everything(file: &[u8]) -> Result<usize> {
         let is_xml = [".xml", ".rels", ".vml"]
             .iter()
             .any(|extension| name.ends_with(extension));
-        if !is_xml {
+        // Other programs' own data, which is kept as bytes. Power Pivot writes it in UTF-16.
+        if !is_xml || name.starts_with("customXml/") {
             continue;
         }
 

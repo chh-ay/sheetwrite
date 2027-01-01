@@ -156,34 +156,32 @@ impl ForExcel<'_> {
             .filter(|column| column.table_id == table.id)
             .collect();
         own.sort_by_key(|column| column.position);
-        let calculated_columns = own.into_iter();
-        let calculated_columns = calculated_columns
-            .filter_map(|column| self.calculated_column(column, table))
-            .collect();
-
-        let mut date_column = None;
-        for DateTable { id, column_id } in date_tables {
-            if *id == table.id {
-                date_column = self.column_name(table, column_id);
-                if date_column.is_none() {
-                    let subject = Subject {
-                        object_type: ObjectType::DateTable,
-                        id,
-                        name: &table.excel_name,
-                    };
-                    self.refuse(subject, "is marked by a column that isn't there");
-                }
-            }
-        }
-        let hierarchies = hierarchies.iter();
+        let mut marks = date_tables.iter().filter(|mark| mark.id == table.id);
         TableDefinition {
             name: table.excel_name.clone(),
-            calculated_columns,
+            calculated_columns: own
+                .into_iter()
+                .filter_map(|column| self.calculated_column(column, table))
+                .collect(),
             hierarchies: hierarchies
+                .iter()
                 .filter_map(|one| self.hierarchy(one, table))
                 .collect(),
-            date_column,
+            date_column: marks.next().and_then(|mark| self.date_column(mark, table)),
         }
+    }
+
+    fn date_column(&mut self, mark: &DateTable, table: &ModelTable) -> Option<String> {
+        let name = self.column_name(table, &mark.column_id);
+        if name.is_none() {
+            let subject = Subject {
+                object_type: ObjectType::DateTable,
+                id: &mark.id,
+                name: &table.excel_name,
+            };
+            self.refuse(subject, "is marked by a column that isn't there");
+        }
+        name
     }
 
     fn calculated_column(
@@ -283,8 +281,9 @@ impl ForExcel<'_> {
             name: name.as_str(),
         };
         self.check_name(subject);
-        let columns = levels.as_slice().iter();
-        let columns: Vec<String> = columns
+        let columns: Vec<String> = levels
+            .as_slice()
+            .iter()
             .filter_map(|level| self.column_name(table, level))
             .collect();
         // Excel lists the levels between dollar signs.

@@ -70,19 +70,12 @@ impl FromExcel<'_> {
     fn read(&mut self, definitions: &Definitions) {
         // Hierarchies can name calculated columns, so those come first.
         for table in &definitions.tables {
+            let calculated_columns = self.read_calculated_columns(table);
             self.read.unread.tables.push(TableDefinition {
                 name: table.name.clone(),
+                calculated_columns,
                 ..TableDefinition::default()
             });
-            for (position, column) in (0..).zip(&table.calculated_columns) {
-                let what = || format!("The calculated column {}[{}]", column.table, column.name);
-                let read = self.calculated_column(column, position, &what);
-                if let Some(object) = self.allowed(read, &what, OnDemandObject::CalculatedColumn) {
-                    self.read.objects.calculated_columns.push(object);
-                } else if let Some(unread) = self.read.unread.tables.last_mut() {
-                    unread.calculated_columns.push(column.clone());
-                }
-            }
         }
 
         for (index, table) in definitions.tables.iter().enumerate() {
@@ -129,6 +122,20 @@ impl FromExcel<'_> {
         }
     }
 
+    /// Gives back those that can't be used.
+    fn read_calculated_columns(&mut self, table: &TableDefinition) -> Vec<FormulaDefinition> {
+        let mut unread = Vec::new();
+        for (position, column) in (0..).zip(&table.calculated_columns) {
+            let what = || format!("The calculated column {}[{}]", column.table, column.name);
+            let read = self.calculated_column(column, position, &what);
+            match self.allowed(read, &what, OnDemandObject::CalculatedColumn) {
+                Some(object) => self.read.objects.calculated_columns.push(object),
+                None => unread.push(column.clone()),
+            }
+        }
+        unread
+    }
+
     /// Adds the saved objects of tables that Excel's model doesn't have. If it has the table,
     /// somebody deleted the object in Excel. A measure stays in both cases, because an older
     /// version may have saved it only beside the model.
@@ -166,9 +173,9 @@ impl FromExcel<'_> {
             );
             self.read.objects.relationships.extend(kept);
         }
-        let measures = saved.measures.iter().filter(|saved| {
+        let measures = saved.measures.iter().filter(|measure| {
             let mut of_file = definitions.measures.iter();
-            !of_file.any(|one| same_name(saved.name.as_str(), &one.name))
+            !of_file.any(|one| same_name(measure.name.as_str(), &one.name))
         });
         for measure in measures {
             let what = || format!("The measure {}", measure.name.as_str());
@@ -342,9 +349,9 @@ impl FromExcel<'_> {
                 DaxName::Table(table) | DaxName::TableOrVariable(table) => table,
                 DaxName::Column { .. } | DaxName::MeasureOrColumn(_) => return None,
             };
-            let found = self.tables.iter();
-            let mut found = found.filter(|one| same_name(&one.excel_name, table));
-            found.next().map(|one| one.name.clone())
+            let mut tables = self.tables.iter();
+            let found = tables.find(|one| same_name(&one.excel_name, table))?;
+            Some(found.name.clone())
         });
         checked_dax(named)
             .and_then(|text| DaxFormula::new(&text).ok_or_else(|| UNREADABLE_DAX.to_owned()))
@@ -380,6 +387,10 @@ impl ModelObjects {
     }
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "most refusals are about sheets and cells, which a model hasn't"
+)]
 const fn reason(refusal: &DocumentRefusal) -> &'static str {
     match refusal {
         DocumentRefusal::Object(ObjectRefusal::NameTaken(_)) => "has the name of another one",

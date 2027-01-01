@@ -7,7 +7,8 @@ use std::hash::{Hash, Hasher};
 
 use rustc_hash::FxHasher;
 use sheetwrite_document::{
-    ChangeError, Document, PackedColumn, Problem, ProblemCode, StoredColumnType,
+    ChangeError, Document, FileProblems, PackedColumn, PackedValue, Problem, ProblemCode,
+    StoredColumnType,
 };
 pub use sheetwrite_xlsx::{BuiltModel, PivotMeasure, Summary, TableQuery};
 use sheetwrite_xlsx::{
@@ -21,7 +22,7 @@ pub use self::model_rows::{ModelRows, WantedTable};
 pub use self::old_model::OldModel;
 use self::old_model::OldTable;
 use super::from_excel::read_model;
-use super::{ModelObjects, ModelTable};
+use super::{ModelObjects, ModelTable, TableColumn};
 use crate::calc::same_name;
 use crate::families::{is_loaded, is_resident, Module};
 
@@ -35,7 +36,7 @@ pub struct PlannedModel {
     pub definitions: Definitions,
     pub tables: Vec<PlannedTable>,
     /// What the old model has and this one hasn't.
-    pub losses: Vec<String>,
+    pub losses: FileProblems,
     old: Option<RefCell<ModelReader<Vec<u8>>>>,
     old_layouts: Vec<TableLayout>,
 }
@@ -74,6 +75,7 @@ type Refused = Vec<Problem>;
 /// # Errors
 ///
 /// `changes` break a rule of the document.
+#[must_use]
 pub fn plan_model(
     tables: Vec<ModelTable>,
     changes: &str,
@@ -96,90 +98,38 @@ fn refused(message: String) -> Refused {
     vec![Problem::new(ProblemCode::ModelNotWritten, message)]
 }
 
+/// `what` was in the old model and isn't in the new one.
+fn lose(losses: &mut FileProblems, what: &str) {
+    let message = format!("Excel's data model loses {what}.");
+    losses.report((ProblemCode::ModelPartLost, &message), None);
+}
+
+/// The ids of a table and a column, by which [`ModelRows`] has the rows.
+fn ids(table: &ModelTable, column: &str) -> (String, String) {
+    (table.id.as_str().to_owned(), column.to_owned())
+}
+
 fn plan(
-    saved: Vec<ModelTable>,
+    workbook_tables: Vec<ModelTable>,
     objects: &ModelObjects,
     mut rows: ModelRows,
     old: Option<OldModel>,
     written_queries: &[String],
 ) -> Result<PlannedModel, Refused> {
-    let is_written = |query: &TableQuery| written_queries.contains(&query.name);
-    let old_source = |place: usize| Some(&old.as_ref()?.tables[place].known.source);
-    let mut losses = Vec::new();
+    let names: Vec<String> = workbook_tables
+        .iter()
+        .map(|table| table.excel_name.clone())
+        .collect();
+    let mut losses = FileProblems::default();
     let mut tables = Vec::new();
     let mut models = Vec::new();
-    for table in saved {
-        let place = old.as_ref().and_then(|old| old.table(&table.excel_name));
-        let layout = place.and_then(|place| Some(&old.as_ref()?.tables[place].layout));
-        let source = place.and_then(old_source);
-        let before = match source {
-            Some(TableSource::Query(query)) => Some(query),
-            Some(TableSource::Sheet | TableSource::Other) | None => None,
-        };
-        let query = before.filter(|query| is_written(query)).cloned();
-        let id = table.id.as_str().to_owned();
-        let has_rows = table.columns.iter().any(|column| {
-            let ids = (id.clone(), column.id.as_str().to_owned());
-            rows.columns.contains_key(&ids)
-        });
-        // As in Excel, a table whose sheet is deleted keeps the rows that the model has.
-        if !has_rows && query.is_none() && source != Some(&TableSource::Sheet) {
-            losses.push(match before {
-                Some(before) => format!(
-                    "The table {}, whose query {} is no longer in the workbook",
-                    table.name, before.name
-                ),
-                None => format!("The table {}, which isn't loaded by a query", table.name),
-            });
-            continue;
+    for model in workbook_tables {
+        let known = old.as_ref().and_then(|file| file.table(&model.excel_name));
+        let planned = plan_table(&model, known, &mut rows, written_queries, &mut losses)?;
+        if let Some(table) = planned {
+            tables.push(table);
+            models.push(model);
         }
-        if let (Some(before), None) = (before, &query) {
-            losses.push(format!(
-                "The query {} of the table {}",
-                before.name, table.name
-            ));
-        }
-
-        let mut columns = Vec::with_capacity(table.columns.len());
-        for column in &table.columns {
-            let ids = (id.clone(), column.id.as_str().to_owned());
-            let found = layout.and_then(|layout| {
-                let mut columns = layout.columns().enumerate();
-                columns.find(|(_, (name, _))| same_name(name, &column.name))
-            });
-            let raw = rows.columns.remove(&ids);
-            let (rows, column_type) = match (raw, found, place) {
-                (Some(raw), found, _) => {
-                    let known = found.map(|(_, (_, column_type))| column_type);
-                    let known = known.filter(|known| raw.fits(*known));
-                    let column_type = known.unwrap_or_else(|| raw.own_type());
-                    (Rows::Raw(raw), column_type)
-                }
-                (None, Some((index, (_, column_type))), Some(place)) => {
-                    (Rows::Old(place, index), column_type)
-                }
-                (None, _, _) => {
-                    let message = format!(
-                        "The rows of {}[{}] aren't there, so Excel gets no data model.",
-                        table.name, column.name
-                    );
-                    return Err(refused(message));
-                }
-            };
-            columns.push(PlannedColumn {
-                id: Some(column.id.as_str().to_owned()),
-                name: column.name.clone(),
-                column_type,
-                rows,
-            });
-        }
-        tables.push(PlannedTable {
-            id: Some(id),
-            name: table.excel_name.clone(),
-            query,
-            columns,
-        });
-        models.push(table);
     }
     if tables.is_empty() {
         return Err(refused(
@@ -189,28 +139,45 @@ fn plan(
 
     let mut definitions = definitions_for_excel(objects, &models)?;
     add_calculated_columns(&mut tables, &definitions, objects, &models, &mut rows)?;
-    if let Some(old) = &old {
-        add_old_tables(
-            old,
-            written_queries,
-            &mut tables,
-            &mut definitions,
-            &mut losses,
-        );
-        let unread = read_model(&old.definitions, &models, objects).unread;
+    if let Some(file) = &old {
+        for (place, table) in file.tables.iter().enumerate() {
+            if names.iter().any(|name| same_name(name, &table.known.name)) {
+                continue;
+            }
+            match plan_old_table(place, table, written_queries) {
+                Some(planned) => {
+                    definitions.tables.push(TableDefinition {
+                        name: planned.name.clone(),
+                        ..TableDefinition::default()
+                    });
+                    tables.push(planned);
+                }
+                None => lose(&mut losses, &format!("the table {}", table.known.name)),
+            }
+        }
+        let unread = read_model(&file.definitions, &models, objects).unread;
         add_unread(unread, &tables, &mut definitions, &mut losses);
-        losses.extend(old.left_out.iter().cloned());
+        for what in &file.left_out {
+            lose(&mut losses, what);
+        }
     }
     check_keys(&mut tables, &definitions)?;
-    losses.extend(tables.iter().flat_map(PlannedTable::lost_types));
-    for column in tables.iter_mut().flat_map(|table| &mut table.columns) {
-        column.pack()?;
+    for table in &mut tables {
+        for column in &mut table.columns {
+            if column.column_type == StoredColumnType::Currency {
+                // How Excel stores this type isn't recorded yet.
+                let name = format!("{}[{}]", table.name, column.name);
+                let what = format!("the type Currency of {name}, which becomes a decimal number");
+                lose(&mut losses, &what);
+            }
+            column.pack()?;
+        }
     }
 
-    let (old, old_layouts) = match old {
-        Some(old) => {
-            let layouts = old.tables.into_iter().map(|table| table.layout);
-            (Some(RefCell::new(old.reader)), layouts.collect())
+    let (reader, old_layouts) = match old {
+        Some(file) => {
+            let layouts = file.tables.into_iter().map(|table| table.layout);
+            (Some(RefCell::new(file.reader)), layouts.collect())
         }
         None => (None, Vec::new()),
     };
@@ -218,8 +185,121 @@ fn plan(
         definitions,
         tables,
         losses,
-        old,
+        old: reader,
         old_layouts,
+    })
+}
+
+/// `known` is the same table in the old model, with its place there. `None` for a table that Excel
+/// couldn't load any more.
+fn plan_table(
+    model: &ModelTable,
+    known: Option<(usize, &OldTable)>,
+    rows: &mut ModelRows,
+    written_queries: &[String],
+    losses: &mut FileProblems,
+) -> Result<Option<PlannedTable>, Refused> {
+    let source = known.map(|(_, table)| &table.known.source);
+    let old_query = match source {
+        Some(TableSource::Query(query)) => Some(query),
+        Some(TableSource::Sheet | TableSource::Other) | None => None,
+    };
+    let query = old_query.filter(|query| written_queries.contains(&query.name));
+    let mut columns = model.columns.iter();
+    let has_rows = columns.any(|column| {
+        let key = ids(model, column.id.as_str());
+        rows.columns.contains_key(&key)
+    });
+    // As in Excel, a table whose sheet is deleted keeps the rows that the model has.
+    if !has_rows && query.is_none() && source != Some(&TableSource::Sheet) {
+        let why = match old_query {
+            Some(gone) => format!("whose query {} is no longer in the workbook", gone.name),
+            None => "which isn't loaded by a query".to_owned(),
+        };
+        lose(losses, &format!("the table {}, {why}", model.name));
+        return Ok(None);
+    }
+    if let (Some(gone), None) = (old_query, query) {
+        lose(
+            losses,
+            &format!("the query {} of the table {}", gone.name, model.name),
+        );
+    }
+
+    let planned = model
+        .columns
+        .iter()
+        .map(|column| plan_column(model, column, known, rows))
+        .collect::<Result<_, _>>()?;
+    Ok(Some(PlannedTable {
+        id: Some(model.id.as_str().to_owned()),
+        name: model.excel_name.clone(),
+        query: query.cloned(),
+        columns: planned,
+    }))
+}
+
+/// The rows come from the sheet, or else from the old model.
+fn plan_column(
+    model: &ModelTable,
+    column: &TableColumn,
+    known: Option<(usize, &OldTable)>,
+    rows: &mut ModelRows,
+) -> Result<PlannedColumn, Refused> {
+    let in_old = known.and_then(|(place, table)| {
+        let mut columns = table.layout.columns().enumerate();
+        let (index, (_, column_type)) =
+            columns.find(|(_, (name, _))| same_name(name, &column.name))?;
+        Some((Rows::Old(place, index), column_type))
+    });
+    let (source, column_type) = match rows.columns.remove(&ids(model, column.id.as_str())) {
+        Some(raw) => {
+            let column_type = in_old
+                .map(|(_, old_type)| old_type)
+                .filter(|old_type| raw.fits(*old_type))
+                .unwrap_or_else(|| raw.own_type());
+            (Rows::Raw(raw), column_type)
+        }
+        None => in_old.ok_or_else(|| {
+            refused(format!(
+                "The rows of {}[{}] aren't there, so Excel gets no data model.",
+                model.name, column.name
+            ))
+        })?,
+    };
+    Ok(PlannedColumn {
+        id: Some(column.id.as_str().to_owned()),
+        name: column.name.clone(),
+        column_type,
+        rows: source,
+    })
+}
+
+/// A table that nothing in the workbook names any more. It stays if Excel can load it.
+fn plan_old_table(
+    place: usize,
+    OldTable { known, layout }: &OldTable,
+    written_queries: &[String],
+) -> Option<PlannedTable> {
+    let query = match &known.source {
+        TableSource::Query(query) if written_queries.contains(&query.name) => Some(query.clone()),
+        TableSource::Sheet => None,
+        TableSource::Query(_) | TableSource::Other => return None,
+    };
+    let columns = layout
+        .columns()
+        .enumerate()
+        .map(|(index, (name, column_type))| PlannedColumn {
+            id: None,
+            name: name.to_owned(),
+            column_type,
+            rows: Rows::Old(place, index),
+        });
+    Some(PlannedTable {
+        id: None,
+        name: known.name.clone(),
+        query,
+        columns: columns.collect(),
     })
 }
 
@@ -236,11 +316,8 @@ fn add_calculated_columns(
             let object = known
                 .find(|one| one.table_id == model.id && one.name.as_str() == column.name)
                 .map(|one| one.id.as_str().to_owned());
-            let ids = (
-                model.id.as_str().to_owned(),
-                object.clone().unwrap_or_default(),
-            );
-            let raw = rows.columns.remove(&ids).ok_or_else(|| {
+            let key = ids(model, object.as_deref().unwrap_or_default());
+            let raw = rows.columns.remove(&key).ok_or_else(|| {
                 refused(format!(
                     "The calculated column {}[{}] has no values, so Excel gets no data model.",
                     column.table, column.name
@@ -255,52 +332,6 @@ fn add_calculated_columns(
         }
     }
     Ok(())
-}
-
-/// Tables that a query loads stay, even if nothing on a sheet shows them any more.
-fn add_old_tables(
-    old: &OldModel,
-    written_queries: &[String],
-    tables: &mut Vec<PlannedTable>,
-    definitions: &mut Definitions,
-    losses: &mut Vec<String>,
-) {
-    for (place, OldTable { known, layout }) in old.tables.iter().enumerate() {
-        if tables
-            .iter()
-            .any(|table| same_name(&table.name, &known.name))
-        {
-            continue;
-        }
-        let query = match &known.source {
-            TableSource::Query(query) if written_queries.contains(&query.name) => Some(query),
-            TableSource::Sheet => None,
-            TableSource::Query(_) | TableSource::Other => {
-                let loss = format!("The table {}", known.name);
-                if !losses.iter().any(|one| one.starts_with(&loss)) {
-                    losses.push(loss);
-                }
-                continue;
-            }
-        };
-        let columns = layout.columns().enumerate();
-        let columns = columns.map(|(index, (name, column_type))| PlannedColumn {
-            id: None,
-            name: name.to_owned(),
-            column_type,
-            rows: Rows::Old(place, index),
-        });
-        tables.push(PlannedTable {
-            id: None,
-            name: known.name.clone(),
-            query: query.cloned(),
-            columns: columns.collect(),
-        });
-        definitions.tables.push(TableDefinition {
-            name: known.name.clone(),
-            ..TableDefinition::default()
-        });
-    }
 }
 
 fn has_column(tables: &[PlannedTable], name: &ColumnName) -> bool {
@@ -319,7 +350,7 @@ fn add_unread(
     unread: Definitions,
     tables: &[PlannedTable],
     definitions: &mut Definitions,
-    losses: &mut Vec<String>,
+    losses: &mut FileProblems,
 ) {
     for table in unread.tables {
         let Some(known) = definitions
@@ -333,10 +364,8 @@ fn add_unread(
             let mut now = known.calculated_columns.iter();
             if !now.any(|one| same_name(&one.name, &column.name)) {
                 // Its values aren't in the file in a form that can be read.
-                losses.push(format!(
-                    "The calculated column {}[{}]",
-                    column.table, column.name
-                ));
+                let what = format!("the calculated column {}[{}]", column.table, column.name);
+                lose(losses, &what);
             }
         }
         for hierarchy in table.hierarchies {
@@ -354,7 +383,8 @@ fn add_unread(
             if hierarchy.levels.iter().all(has_level) {
                 known.hierarchies.push(hierarchy);
             } else {
-                losses.push(format!("The hierarchy {}[{}]", table.name, hierarchy.name));
+                let what = format!("the hierarchy {}[{}]", table.name, hierarchy.name);
+                lose(losses, &what);
             }
         }
         if let (Some(column), None) = (table.date_column, &known.date_column) {
@@ -365,7 +395,10 @@ fn add_unread(
             if has_column(tables, &name) {
                 known.date_column = Some(name.column);
             } else {
-                losses.push(format!("The mark of the date table {}", table.name));
+                lose(
+                    losses,
+                    &format!("the mark of the date table {}", table.name),
+                );
             }
         }
     }
@@ -385,10 +418,8 @@ fn add_unread(
         if has_column(tables, foreign_key) && has_column(tables, primary_key) {
             definitions.relationships.push(relationship);
         } else {
-            losses.push(format!(
-                "The relationship from {}[{}] to {}[{}]",
-                foreign_key.table, foreign_key.column, primary_key.table, primary_key.column
-            ));
+            let what = format!("the relationship from {foreign_key} to {primary_key}");
+            lose(losses, &what);
         }
     }
     for measure in unread.measures {
@@ -405,7 +436,7 @@ fn add_unread(
         if is_free && tables.iter().any(|one| one.name == *table) {
             definitions.measures.push(measure);
         } else {
-            losses.push(format!("The measure {name}"));
+            lose(losses, &format!("the measure {name}"));
         }
     }
 }
@@ -432,81 +463,85 @@ fn check_keys(tables: &mut [PlannedTable], definitions: &Definitions) -> Result<
         ))
     };
     for relationship in &definitions.relationships {
-        let names = [&relationship.foreign_key, &relationship.primary_key];
-        let [foreign, primary] = names.map(|name| place_of(tables, name));
-        let (Some(foreign), Some(primary)) = (foreign, primary) else {
+        let names = (&relationship.foreign_key, &relationship.primary_key);
+        let places = place_of(tables, names.0).zip(place_of(tables, names.1));
+        let Some((foreign, primary)) = places else {
             continue;
         };
-        let [from, to] = names.map(|name| format!("{}[{}]", name.table, name.column));
-        tables[primary.0].columns[primary.1].check_key(&to)?;
 
-        let types =
-            [foreign, primary].map(|(table, column)| tables[table].columns[column].column_type);
-        if types[0] == types[1] {
-            continue;
-        }
-        let common = [types[1], types[0], StoredColumnType::Decimal]
-            .into_iter()
-            .find(|wanted| {
-                types.into_iter().all(is_number)
-                    && [foreign, primary].into_iter().all(|(table, column)| {
-                        let column = &tables[table].columns[column];
-                        match &column.rows {
-                            Rows::Raw(raw) => raw.fits(*wanted),
-                            Rows::Packed(_) | Rows::Old(..) => {
-                                [column.column_type, StoredColumnType::Decimal].contains(wanted)
-                            }
-                        }
-                    })
-            });
-        let Some(common) = common else {
-            return Err(refused(format!(
-                "The relationship from {from} to {to} joins values of different types, so Excel's data model can't hold it."
-            )));
-        };
+        let primary_column = &tables[primary.0].columns[primary.1];
+        primary_column.check_key(names.1)?;
+        let common = tables[foreign.0].columns[foreign.1]
+            .common_type(primary_column)
+            .ok_or_else(|| {
+                let (from, to) = names;
+                refused(format!(
+                    "The relationship from {from} to {to} joins values of different types, so Excel's data model can't hold it."
+                ))
+            })?;
         for (table, column) in [foreign, primary] {
             tables[table].columns[column].column_type = common;
         }
     }
 
     for definition in &definitions.tables {
-        let Some(column) = &definition.date_column else {
+        let Some(date_column) = &definition.date_column else {
             continue;
         };
         let name = ColumnName {
             table: definition.name.clone(),
-            column: column.clone(),
+            column: date_column.clone(),
         };
         if let Some((table, place)) = place_of(tables, &name) {
-            let described = format!("{}[{column}]", definition.name);
             let column = &tables[table].columns[place];
             if column.column_type != StoredColumnType::Date {
                 return Err(refused(format!(
-                    "{described} marks a date table and doesn't hold only dates, so Excel's data model can't hold it."
+                    "{name} marks a date table and doesn't hold only dates, so Excel's data model can't hold it."
                 )));
             }
-            column.check_key(&described)?;
+            column.check_key(&name)?;
         }
     }
     Ok(())
 }
 
 impl PlannedColumn {
+    /// The type that both keys of a relationship can have.
+    fn common_type(&self, primary: &Self) -> Option<StoredColumnType> {
+        let types = [primary.column_type, self.column_type];
+        if types[0] == types[1] {
+            return Some(types[0]);
+        }
+
+        let are_numbers = types.into_iter().all(is_number);
+        let mut choices = types.into_iter().chain([StoredColumnType::Decimal]);
+        choices.find(|wanted| are_numbers && self.can_be(*wanted) && primary.can_be(*wanted))
+    }
+
+    fn can_be(&self, wanted: StoredColumnType) -> bool {
+        match &self.rows {
+            Rows::Raw(raw) => raw.fits(wanted),
+            Rows::Packed(_) | Rows::Old(..) => {
+                [self.column_type, StoredColumnType::Decimal].contains(&wanted)
+            }
+        }
+    }
+
     /// Rows of the old model were keys before.
-    fn check_key(&self, described: &str) -> Result<(), Refused> {
+    fn check_key(&self, name: &ColumnName) -> Result<(), Refused> {
         match &self.rows {
             Rows::Raw(raw) if !raw.is_key() => Err(refused(format!(
-                "{described} is a key and has an empty cell or the same value twice, so Excel's data model can't hold it."
+                "{name} is a key and has an empty cell or the same value twice, so Excel's data model can't hold it."
             ))),
             Rows::Raw(_) | Rows::Packed(_) | Rows::Old(..) => Ok(()),
         }
     }
 
     fn pack(&mut self) -> Result<(), Refused> {
-        let Rows::Raw(raw) = &mut self.rows else {
+        let Rows::Raw(unpacked) = &mut self.rows else {
             return Ok(());
         };
-        let raw = std::mem::take(raw);
+        let raw = std::mem::take(unpacked);
         if raw.has_error {
             return Err(refused(format!(
                 "The column {} shows an error in a cell, so Excel's data model can't hold it.",
@@ -525,14 +560,32 @@ impl PlannedColumn {
         self.rows = Rows::Packed(packed);
         Ok(())
     }
+
+    /// For the id of the model. All rows, and the first values.
+    fn hash_content(&self, hasher: &mut FxHasher) {
+        const ROWS_MAX: u32 = 1_000;
+        self.id.hash(hasher);
+        let Rows::Packed(packed) = &self.rows else {
+            return;
+        };
+        packed.ids().hash(hasher);
+        for row in 0..ROWS_MAX {
+            match packed.value(row) {
+                PackedValue::Blank => {}
+                PackedValue::Text(text) => text.hash(hasher),
+                PackedValue::Number(number) => number.to_bits().hash(hasher),
+                PackedValue::Logical(is_true) => is_true.hash(hasher),
+            }
+        }
+    }
 }
 
 impl PlannedModel {
     /// The table with this name in the model is loaded by `query`.
     pub fn set_query(&mut self, table: &str, query: TableQuery) {
         let mut tables = self.tables.iter_mut();
-        if let Some(table) = tables.find(|one| one.name == table) {
-            table.query = Some(query);
+        if let Some(loaded) = tables.find(|one| one.name == table) {
+            loaded.query = Some(query);
         }
     }
 
@@ -554,10 +607,10 @@ impl PlannedModel {
             match (&column.rows, &self.old) {
                 (Rows::Packed(packed), _) => Ok(Cow::Borrowed(packed)),
                 (Rows::Old(table, index), Some(old)) => {
-                    let mut old = old.borrow_mut();
+                    let mut reader = old.borrow_mut();
                     // The columns read before are freed by now.
-                    old.forget_used_bytes();
-                    let rows = old.column(&self.old_layouts[*table], *index)?;
+                    reader.forget_used_bytes();
+                    let rows = reader.column(&self.old_layouts[*table], *index)?;
                     Ok(Cow::Owned(rows.with_number_type(column.column_type)))
                 }
                 (Rows::Raw(_) | Rows::Old(..), _) => unreachable!("a planned model has its rows"),
@@ -570,18 +623,9 @@ impl PlannedModel {
         let half = |seed: u64| {
             let mut hasher = FxHasher::default();
             seed.hash(&mut hasher);
-            format!("{:?}", self.definitions).hash(&mut hasher);
+            self.definitions.hash(&mut hasher);
             for table in &self.tables {
-                table.id.hash(&mut hasher);
-                for column in &table.columns {
-                    column.id.hash(&mut hasher);
-                    if let Rows::Packed(packed) = &column.rows {
-                        packed.ids().hash(&mut hasher);
-                        for row in 0..u32::try_from(packed.ids().len().min(1_000)).unwrap_or(0) {
-                            format!("{:?}", packed.value(row)).hash(&mut hasher);
-                        }
-                    }
-                }
+                table.hash_content(&mut hasher);
             }
             hasher.finish()
         };
@@ -594,16 +638,11 @@ impl PlannedModel {
 }
 
 impl PlannedTable {
-    /// How Excel stores its currency type isn't recorded yet, so the new model has decimals.
-    fn lost_types(&self) -> impl Iterator<Item = String> + '_ {
-        let columns = self.columns.iter();
-        let currencies = columns.filter(|column| column.column_type == StoredColumnType::Currency);
-        currencies.map(|column| {
-            format!(
-                "The type Currency of {}[{}], which becomes a decimal number",
-                self.name, column.name
-            )
-        })
+    fn hash_content(&self, hasher: &mut FxHasher) {
+        self.id.hash(hasher);
+        for column in &self.columns {
+            column.hash_content(hasher);
+        }
     }
 
     fn for_file(&self) -> NewTable {

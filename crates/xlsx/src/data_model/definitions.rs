@@ -7,6 +7,7 @@ pub(super) mod table_objects;
 mod words;
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use rustc_hash::FxHashSet;
 
@@ -14,7 +15,7 @@ use self::script::read_script;
 use crate::error::Result;
 use crate::xml::reader::{Token, XmlReader};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Definitions {
     pub tables: Vec<TableDefinition>,
     pub relationships: Vec<RelationshipDefinition>,
@@ -22,7 +23,7 @@ pub struct Definitions {
     pub measures: Vec<FormulaDefinition>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TableDefinition {
     pub name: String,
     pub calculated_columns: Vec<FormulaDefinition>,
@@ -32,7 +33,7 @@ pub struct TableDefinition {
 }
 
 /// A measure or a calculated column.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FormulaDefinition {
     pub table: String,
     pub name: String,
@@ -40,24 +41,31 @@ pub struct FormulaDefinition {
     pub formula: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct HierarchyDefinition {
     pub name: String,
     /// The columns, outermost first.
     pub levels: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RelationshipDefinition {
     pub foreign_key: ColumnName,
     pub primary_key: ColumnName,
     pub is_inactive: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ColumnName {
     pub table: String,
     pub column: String,
+}
+
+/// `Sales[Amount]`, for a person.
+impl fmt::Display for ColumnName {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(out, "{}[{}]", self.table, self.column)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

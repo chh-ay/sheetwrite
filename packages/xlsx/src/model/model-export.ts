@@ -196,13 +196,8 @@ function extension_xml(tables: readonly ModelTable[], plan: ExcelModelPlan): str
   );
 }
 
-function model_loss(context: XlsxCodecContext, what: string, reason: string): void {
-  emitWarning(context, {
-    code: "model-loss",
-    message: `Excel's data model loses this, because ${reason}: ${what}.`,
-    lost: `In Excel's data model: ${what}`,
-    part: "xl/model/item.data",
-  });
+function model_loss(context: XlsxCodecContext, lost: string): void {
+  emitWarning(context, { code: "model-loss", message: lost, lost, part: "xl/model/item.data" });
 }
 
 function excel_model_part(snapshot: WorkbookSnapshot): string | undefined {
@@ -300,7 +295,7 @@ export function prepareDataModel(
   const bytes = source && part !== undefined ? retainedPartBytes(source, part) : undefined;
   const refuse = (reason: string) => {
     for (const table of snapshot.workbook.dataModel?.storedTables ?? []) {
-      model_loss(context, `The table ${table.name}`, "Excel can't hold the model as it is now");
+      model_loss(context, `Excel's data model loses the table ${table.name}.`);
     }
     if (part !== undefined)
       excelModelLost(context, part, "Excel can't hold the model as it is now");
@@ -324,7 +319,7 @@ export function prepareDataModel(
   const plan = model.plan(tables, snapshot.workbook.dataModel, written);
   if ("refused" in plan) return refuse(plan.refused.join(" "));
 
-  for (const loss of plan.losses) model_loss(context, loss, "it was changed and is written anew");
+  for (const loss of plan.losses) model_loss(context, loss);
   const filled = new Set(
     (snapshot.workbook.queries ?? []).flatMap((query) =>
       query.output ? [query.output.table] : [],

@@ -54,21 +54,26 @@ impl ExcelModelTables {
         column_ids: Vec<String>,
         column_names: Vec<String>,
     ) -> bool {
-        let columns = column_ids.iter().zip(column_names).map(|(id, name)| {
-            let id = ColumnId::new(id)?;
-            Some(TableColumn { id, name })
+        let read_columns = column_ids
+            .iter()
+            .zip(column_names)
+            .map(|(column_id, column_name)| {
+                Some(TableColumn {
+                    id: ColumnId::new(column_id)?,
+                    name: column_name,
+                })
+            })
+            .collect();
+        let (Some(table_id), Some(columns)) = (ObjectId::new(id), read_columns) else {
+            return false;
+        };
+        self.0.push(ModelTable {
+            id: table_id,
+            name,
+            excel_name,
+            columns,
         });
-        let table = ObjectId::new(id)
-            .zip(columns.collect())
-            .map(|(id, columns)| ModelTable {
-                id,
-                name,
-                excel_name,
-                columns,
-            });
-        let is_table = table.is_some();
-        self.0.extend(table);
-        is_table
+        true
     }
 }
 

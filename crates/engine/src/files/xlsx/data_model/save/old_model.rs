@@ -52,28 +52,29 @@ impl OldModel {
         })
     }
 
-    pub(super) fn table(&self, name: &str) -> Option<usize> {
-        let mut tables = self.tables.iter();
-        tables.position(|table| same_name(&table.known.name, name))
+    /// With its place.
+    pub(super) fn table(&self, name: &str) -> Option<(usize, &OldTable)> {
+        let mut tables = self.tables.iter().enumerate();
+        tables.find(|(_, table)| same_name(&table.known.name, name))
     }
 }
 
 fn kind_name(what: &LeftOut) -> Cow<'static, str> {
     let name = match what {
-        LeftOut::ColumnFormat => "Formats of columns",
-        LeftOut::MeasureFormat => "Formats of measures",
-        LeftOut::HiddenColumn => "Hidden columns, which will be visible",
-        LeftOut::HiddenTable => "Hidden tables, which will be visible",
-        LeftOut::SortColumn => "Columns sorted by another column",
-        LeftOut::DefaultSummary => "Default summaries of columns",
-        LeftOut::Description => "Descriptions",
-        LeftOut::DisplayFolder => "Display folders",
-        LeftOut::Perspective => "Perspectives",
-        LeftOut::Role => "Roles",
-        LeftOut::BrokenRelationship => "Relationships that lead nowhere",
-        LeftOut::Statement(text) if text.contains("KPI") => "Key performance indicators",
+        LeftOut::ColumnFormat => "formats of columns",
+        LeftOut::MeasureFormat => "formats of measures",
+        LeftOut::HiddenColumn => "the mark of hidden columns, which will be visible",
+        LeftOut::HiddenTable => "the mark of hidden tables, which will be visible",
+        LeftOut::SortColumn => "the order of columns sorted by another column",
+        LeftOut::DefaultSummary => "default summaries of columns",
+        LeftOut::Description => "descriptions",
+        LeftOut::DisplayFolder => "display folders",
+        LeftOut::Perspective => "perspectives",
+        LeftOut::Role => "roles",
+        LeftOut::BrokenRelationship => "relationships that lead nowhere",
+        LeftOut::Statement(text) if text.contains("KPI") => "key performance indicators",
         LeftOut::Statement(text) | LeftOut::Element(text) => {
-            return Cow::Owned(format!("Settings that Sheetwrite doesn't know ({text})"))
+            return Cow::Owned(format!("settings that Sheetwrite doesn't know ({text})"))
         }
     };
     Cow::Borrowed(name)

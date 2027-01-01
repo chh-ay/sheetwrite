@@ -293,12 +293,13 @@ impl CellStore {
 
     /// The columns of a table on a sheet, by their ids.
     pub(crate) fn key_columns_of(&self, table_id: &str) -> Vec<(String, KeyColumn)> {
-        let table = self.table_by_id(table_id);
-        let columns = table.into_iter().flat_map(|table| {
-            let columns = table.columns.iter();
-            columns.map(|column| (column.id.to_string(), KeyColumn::at(table, column)))
-        });
-        columns.collect()
+        let Some(table) = self.table_by_id(table_id) else {
+            return Vec::new();
+        };
+        let columns = table.columns.iter();
+        columns
+            .map(|column| (column.id.clone(), KeyColumn::at(table, column)))
+            .collect()
     }
 
     /// `None` for a cell without a number format of its own, and for a stored column.

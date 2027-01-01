@@ -7,6 +7,7 @@ use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 
 use crate::eval::{fold_case_into, text_from_value};
 use crate::families::{is_resident, Module};
+use crate::store::relationships::KeyColumn;
 use crate::store::CellStore;
 use crate::types::Value;
 
@@ -70,12 +71,11 @@ impl RawColumnBuilder {
             Value::Text(text) => {
                 self.folded.clear();
                 fold_case_into(text, &mut self.folded);
-                match self.texts.get(self.folded.as_str()) {
-                    Some(id) => *id,
-                    None => {
-                        self.texts.insert(self.folded.clone(), new_id);
-                        new_id
-                    }
+                if let Some(id) = self.texts.get(self.folded.as_str()) {
+                    *id
+                } else {
+                    self.texts.insert(self.folded.clone(), new_id);
+                    new_id
                 }
             }
         };
@@ -87,6 +87,17 @@ impl RawColumnBuilder {
 }
 
 impl RawColumn {
+    fn on_sheet(store: &CellStore, column: KeyColumn, is_date_column: bool) -> Self {
+        let mut raw = RawColumnBuilder::default();
+        for row in 0..column.rows() {
+            let value = store.key_value(column, row);
+            let shows_date = matches!(value, Value::Number(_))
+                && store.key_shows_date(column, row).unwrap_or(is_date_column);
+            raw.push(value, shows_date);
+        }
+        raw.column
+    }
+
     /// The type that Excel gives a column of these values.
     pub(super) fn own_type(&self) -> StoredColumnType {
         let is_logical = |value: &Value| matches!(value, Value::Bool(_));
@@ -152,18 +163,15 @@ impl RawColumn {
             Err(_) => id,
         };
         let ids = self.ids.into_iter().map(new_id).collect();
-        let texts = texts
-            .column
-            .values
-            .into_iter()
-            .filter_map(|value| match value {
-                Value::Text(text) => Some(text),
-                _ => None,
-            });
+        let values = texts.column.values.into_iter();
+        let distinct = values.filter_map(|value| match value {
+            Value::Text(text) => Some(text),
+            Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
+        });
         PackedColumn::new(
             column_type,
             ids,
-            PackedValues::Texts(texts.collect::<Box<[Rc<str>]>>()),
+            PackedValues::Texts(distinct.collect::<Box<[Rc<str>]>>()),
         )
     }
 }
@@ -180,21 +188,14 @@ impl ModelRows {
         let mut columns = FxHashMap::default();
         for wanted in tables {
             for (id, column) in store.key_columns_of(&wanted.id) {
-                let is_date_column = wanted.date_columns.contains(&id);
-                let mut raw = RawColumnBuilder::default();
-                for row in 0..column.rows() {
-                    let value = store.key_value(column, row);
-                    let shows_date = matches!(value, Value::Number(_))
-                        && store.key_shows_date(column, row).unwrap_or(is_date_column);
-                    raw.push(value, shows_date);
-                }
-                columns.insert((wanted.id.clone(), id), raw.column);
+                let raw = RawColumn::on_sheet(store, column, wanted.date_columns.contains(&id));
+                columns.insert((wanted.id.clone(), id), raw);
             }
         }
         for column in calculated {
             let mut raw = RawColumnBuilder::default();
-            let values = store.calculated_column_values(column);
-            for value in values.iter().flat_map(|values| values.iter()) {
+            let values = store.calculated_column_values(column).unwrap_or_default();
+            for value in &*values {
                 raw.push(value.clone(), false);
             }
             let ids = (

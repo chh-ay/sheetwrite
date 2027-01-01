@@ -340,9 +340,9 @@ impl CellStore {
     pub(super) fn calculated_column_output(&self, position: usize) -> PivotOutput {
         let mut output = PivotOutput::default();
         let calculated = self.calculated_columns();
-        let column = calculated.get(position);
-        let values = column.and_then(|column| self.calculated_column_values(column));
-        for value in values.iter().flat_map(|values| values.iter()) {
+        let column = calculated.get(position).copied();
+        let values = column.and_then(|found| self.calculated_column_values(found));
+        for value in &*values.unwrap_or_default() {
             output.push(value);
         }
         output
