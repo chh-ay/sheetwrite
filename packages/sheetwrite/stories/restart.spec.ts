@@ -181,6 +181,85 @@ test("both grids on a workbook go on, and the app's own listener can't prevent i
   expect(reported.filter((message) => message === "the app's own").length).toBeGreaterThan(1);
 });
 
+test("an edit whose picture stops the engine doesn't stop the next one", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "D5");
+  await page.evaluate(() => {
+    const { workbook } = firstLook!;
+    const stopOnce = workbook.subscribe(() => {
+      stopOnce();
+      workbook.stopEngine();
+    });
+  });
+  await page.keyboard.type("bad");
+  await page.keyboard.press("Enter");
+  await expect(notices(page)).toContainText(ONE_MISSING);
+  expect([await engineCount(page), await cellText(page, "D5")]).toEqual([2, "503"]);
+
+  await pressCell(page, "D5");
+  await page.keyboard.type("good");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "D5")).toBe("good");
+  expect(await engineCount(page)).toBe(2);
+});
+
+test("a drag goes on over a stop", async ({ page }) => {
+  await openStory(page);
+  const box = (await page.locator(first).boundingBox())!;
+  const moveTo = (cell: string) =>
+    page.mouse.move(box.x + placeOf(cell).x, box.y + placeOf(cell).y, { steps: 2 });
+  await moveTo("B4");
+  await page.mouse.down();
+  await moveTo("C5");
+  await page.evaluate(() => {
+    firstLook!.workbook.holdEngine();
+    firstLook!.workbook.stopEngine();
+  });
+  await moveTo("D6");
+  await page.evaluate(() => firstLook!.workbook.releaseEngine());
+  await page.evaluate(() => firstLook!.workbook.edit([]));
+  await moveTo("E7");
+  await page.mouse.up();
+  expect(await page.evaluate(() => firstLook!.selected)).toEqual(["B4:E7", "B4"]);
+});
+
+test("a Japanese word goes on over a stop", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium lets a test compose a word");
+  await openStory(page);
+  await pressCell(page, "D5");
+  const session = await page.context().newCDPSession(page);
+  await session.send("Input.imeSetComposition", {
+    text: "にほ",
+    selectionStart: 2,
+    selectionEnd: 2,
+  });
+  await page.evaluate(() => firstLook!.workbook.stopEngine());
+  await page.evaluate(() => firstLook!.workbook.edit([]));
+  await expect.poll(() => engineCount(page)).toBe(2);
+  await nextFrame(page);
+  await session.send("Input.imeSetComposition", {
+    text: "にほん",
+    selectionStart: 3,
+    selectionEnd: 3,
+  });
+  await session.send("Input.insertText", { text: "日本" });
+  expect(await field(page).inputValue()).toBe("日本");
+});
+
+test("a grid that changes to another workbook loses no text over a stop", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "D5");
+  await page.keyboard.type("precious");
+  const status = await page.evaluate(async () => {
+    const { workbook, other, first } = firstLook!;
+    workbook.stopEngine();
+    return (await first.show(other)).status;
+  });
+  expect(status).toBe("refused");
+  await expect(notices(page)).toContainText("“precious” was not entered");
+  expect(await page.evaluate(() => firstLook!.first.workbook === firstLook!.workbook)).toBe(true);
+});
+
 test("an app that edits while the workbook is being opened again gets one answer", async ({
   page,
 }) => {

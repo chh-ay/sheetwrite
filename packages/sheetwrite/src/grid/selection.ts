@@ -56,7 +56,8 @@ export function press(cell: Cell, whole: Whole): Step {
 
 function pressedCell(cell: Cell, merges: readonly Area[], chosenAt: Moment): Selection {
   const pressed = oneCell(cell, merges, chosenAt);
-  return { ...pressed, cameTo: pressed.activeCell };
+  // What one presses is in sight already, so nothing scrolls. A key shows the first cell.
+  return { ...pressed, cameTo: pressed.activeCell, corner: cell };
 }
 
 /** With Ctrl, the other areas stay selected. */
@@ -226,7 +227,7 @@ export function oneCell(cell: Cell, merges: readonly Area[], chosenAt: Moment): 
     ...active,
     areas: [active.activeBlock],
     activeArea: 0,
-    corner: cell,
+    corner: active.activeCell,
     enterColumn: null,
     chosenAt,
   };

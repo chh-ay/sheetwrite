@@ -267,6 +267,22 @@ test("with merged cells, drags take them whole and Enter meets them once", async
   expect(seen.join()).toBe("B3,B4,B5,B6,C2,C3,C6,D2,D6,E2,E3,E4,E5,E6,B2,B3");
 });
 
+test("an arrow into tall merged cells shows their first row, as recorded in Excel", async ({
+  page,
+}) => {
+  await openStory(page);
+  await mergeCells(page, "B2:D30");
+  await page.locator(first).hover({ position: placeOf("F5") });
+  await page.mouse.wheel(0, 9 * ROW_HEIGHT);
+  await nextFrame(page);
+  await pressCell(page, "E6");
+  await page.keyboard.press("ArrowLeft");
+  expect(await selected(page)).toEqual(["B2:D30", "B2"]);
+  await nextFrame(page);
+  await pressCell(page, "F1");
+  expect(await selected(page)).toEqual(["F2", "F2"]);
+});
+
 test("typing into a merged cell goes into its first cell, and the field covers it", async ({
   page,
 }) => {
