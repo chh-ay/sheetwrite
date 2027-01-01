@@ -331,11 +331,8 @@ impl ProblemCode {
             Self::LiveDataFormula => "Enter the formula again in Excel.",
             Self::GettingData => "Wait until the data is there, and save again.",
             Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
-            Self::PasswordNeeded | Self::WrongPassword => {
-                "Ask whoever protected the sheet for the password."
-            }
-            Self::UnsupportedPassword => "Take the protection off in Excel.",
-            Self::DamagedPassword => "Take the protection off in Excel, or use a copy from before.",
+            Self::PasswordNeeded | Self::WrongPassword => "Ask whoever protected the sheet for it.",
+            Self::UnsupportedPassword | Self::DamagedPassword => "Use Excel, or an earlier copy.",
         }
     }
 }

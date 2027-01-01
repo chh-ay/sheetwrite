@@ -50,17 +50,8 @@ struct WrittenCell {
 pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let source = &asked.calculation.source;
     let target = SaveTarget::of(source, &asked.save)?;
-    let sources = [Some(&asked.edits), asked.password_file.as_ref()];
-    let is_typed = |path: &PathBuf| path.as_os_str() == STANDARD_INPUT;
-    if sources.iter().all(|path| path.is_some_and(is_typed)) {
-        let message = "The edits and the password can't both come from standard input.";
-        let problem = Problem::new(ProblemCode::FileAccess, message);
-        return Err(Failure::new(ExitStatus::WrongArguments, vec![problem]));
-    }
-    let edits = read_edits(&asked.edits)?;
+    let (edits, password) = read_input(asked)?;
     let mut workbook = WorkbookFile::open_for_edit(source)?;
-    let password_file = asked.password_file.as_deref();
-    let password = password_file.map(read_password).transpose()?;
     unlock(&mut workbook, &asked.unlock, password.as_deref())?;
 
     let refused = |problems| Failure::new(ExitStatus::Refused, problems);
@@ -73,7 +64,8 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     }
 
     let start = Start::of(&asked.calculation);
-    let mut cells = open(&workbook, &start).map_err(refused)?;
+    let typed = typed_cells(&workbook, &edits);
+    let mut cells = open(&workbook, &typed, &start).map_err(refused)?;
     let (result, changed) = cells.edit_cells(edits, &EditOptions::default());
     let problems = result.problems.into_iter().map(with_own_hint);
     let mut list = listed(problems.collect());
@@ -135,6 +127,37 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         missing_zone: calculation.missing_zone,
         saved_to,
     })
+}
+
+/// The edits, and the password if a file for it is named.
+fn read_input(asked: &EditArguments) -> Result<(Vec<Edit>, Option<String>), Failure> {
+    let sources = [Some(&asked.edits), asked.password_file.as_ref()];
+    let is_typed = |path: &PathBuf| path.as_os_str() == STANDARD_INPUT;
+    if sources.iter().all(|path| path.is_some_and(is_typed)) {
+        let message = "The edits and the password can't both come from standard input.";
+        let problem = Problem::new(ProblemCode::FileAccess, message);
+        return Err(Failure::new(ExitStatus::WrongArguments, vec![problem]));
+    }
+
+    let edits = read_edits(&asked.edits)?;
+    let password_file = asked.password_file.as_deref();
+    let password = password_file.map(read_password).transpose()?;
+    Ok((edits, password))
+}
+
+/// What a typed text means depends on the format of its cell. A sheet that isn't there is refused
+/// with its edit.
+fn typed_cells(workbook: &WorkbookFile, edits: &[Edit]) -> Vec<(usize, Area)> {
+    let targets = edits.iter().filter_map(|edit| {
+        let Edit::EnterText { target, .. } = edit else {
+            return None;
+        };
+        let place = workbook.place_of_sheet(target.sheet_name()?).ok()?;
+        Some((place, target.areas()))
+    });
+    targets
+        .flat_map(|(place, areas)| areas.iter().map(move |area| (place, *area)))
+        .collect()
 }
 
 /// The engine can't know how this program opens a protected sheet.

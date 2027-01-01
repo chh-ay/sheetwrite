@@ -9,6 +9,10 @@ mod support;
 #[path = "edits/files.rs"]
 mod files;
 
+#[cfg(test)]
+#[path = "edits/locks.rs"]
+mod locks;
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::{fs, io};

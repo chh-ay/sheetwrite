@@ -490,7 +490,7 @@ pub(crate) fn store_before_edits(
     start: &Start,
 ) -> Result<CellStore, Vec<Problem>> {
     let mut store = empty_store(workbook, &sizes_of_sheets(workbook), start)?;
-    fill_store(&mut store, workbook, |sheet| {
+    fill_store(&mut store, workbook, |_, sheet| {
         let cells = sheet.cells_before_edits();
         cells.map(|(at, cell)| (at, cell, NO_STYLE))
     })?;
@@ -498,12 +498,14 @@ pub(crate) fn store_before_edits(
 }
 
 /// The same with what the cells look like, on which locks and typed text depend. No edit has
-/// changed a cell yet.
+/// changed a cell yet. Formats that count for neither can be missing.
 pub(crate) fn store_with_formats(
     workbook: &WorkbookFile,
+    typed: &[(usize, Area)],
     start: &Start,
 ) -> Result<CellStore, Vec<Problem>> {
-    let mut store = empty_store(workbook, &sizes_with_formats(workbook), start)?;
+    let sizes = sizes_with_formats(workbook, typed);
+    let mut store = empty_store(workbook, &sizes, start)?;
     if let Some(plain) = workbook.formats.first() {
         store.set_plain(plain.clone());
     }
@@ -511,9 +513,11 @@ pub(crate) fn store_with_formats(
     let styles: Vec<u32> = formats.map(|format| store.add_style(format)).collect();
     let style_of = |format| styles.get(usize_from_u32(format));
 
-    fill_store(&mut store, workbook, |sheet| {
+    fill_store(&mut store, workbook, |index, sheet| {
+        let size = sizes[index];
         let cells = sheet.formatted_cells();
-        cells.map(|(at, cell, format)| {
+        let held = cells.filter(move |(at, _, _)| size.holds(*at));
+        held.map(|(at, cell, format)| {
             let style = style_of(format);
             (at, cell, style.copied().unwrap_or(NO_STYLE))
         })
@@ -567,16 +571,16 @@ fn empty_store(
     Ok(store)
 }
 
-/// `cells_of` gives the cells of a sheet, each with the number of its style.
+/// `cells_of` gives the cells of a sheet and takes its place, each with the number of its style.
 fn fill_store<'a, C: Iterator<Item = (CellPos, BlockCell<'a>, u32)>>(
     store: &mut CellStore,
     workbook: &'a WorkbookFile,
-    cells_of: impl Fn(&'a FileSheet) -> C,
+    cells_of: impl Fn(usize, &'a FileSheet) -> C,
 ) -> Result<(), Vec<Problem>> {
     store.begin_page_load();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         let handle = u32_from_usize(index);
-        for (at, cell, style) in cells_of(sheet) {
+        for (at, cell, style) in cells_of(index, sheet) {
             if !set_cell(store, handle, at, cell, style) {
                 let place = sheet.location_of(at);
                 let reason = format!("There is no room for the formula in {place}.");
