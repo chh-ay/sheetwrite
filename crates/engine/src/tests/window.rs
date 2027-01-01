@@ -480,6 +480,94 @@ fn duplicate_and_unique_values_are_those_that_excel_colors() {
     }
 }
 
+/// A cell that isn't loaded is never blank, and it can hold the double of a value.
+#[test]
+fn a_value_is_unique_only_once_its_whole_range_is_loaded() {
+    for (state, half_loaded, loaded) in [
+        ("duplicate", [1, 1, 0, 0], [1, 1, 1, 0]),
+        ("unique", [0, 0, 0, 0], [0, 0, 0, 1]),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_paged_sheet(1, 8, 4, 1 << 20, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+        put_formats(
+            &mut store,
+            sheet,
+            &[("A1:A8", &format!(r#""condition":{{"is":"{state}"}}"#))],
+        );
+        let mut load = |first: usize, texts: [&str; 4]| {
+            store.begin_page_load();
+            for (row, text) in (first..).zip(texts) {
+                store.set_string(sheet, row, 0, text, 0);
+            }
+            store.commit_sources();
+            decode_window(store.get_window(sheet, 0, 4, &[0])).cond_matches
+        };
+
+        assert_eq!(load(0, ["a", "a", "b", ""]), half_loaded, "{state}");
+        assert_eq!(load(4, ["b", "x", "y", "z"]), loaded, "{state}");
+    }
+}
+
+/// On the numbers 1 to 5. Their average is 3.
+#[test]
+fn an_average_counts_as_its_rule_says() {
+    for (average, expected) in [
+        ("{}", "00011"),
+        (r#"{"below":true}"#, "11000"),
+        (r#"{"orEqual":true}"#, "00111"),
+        (r#"{"below":true,"orEqual":true}"#, "11100"),
+        (r#"{"deviations":1}"#, "00001"),
+        (r#"{"below":true,"deviations":1}"#, "10000"),
+    ] {
+        let (mut store, sheet) = one_to_five();
+        let marked = marks(&mut store, sheet, &format!(r#"{{"average":{average}}}"#));
+        assert_eq!(&marked[..5], expected, "{average}");
+    }
+}
+
+/// The same place in memory can hold another rule after each change.
+#[test]
+fn a_changed_rule_reads_its_range_again() {
+    let (mut store, sheet) = one_to_five();
+    let conditions = [
+        (r#"{"top":{"count":1}}"#, "00001"),
+        (r#"{"top":{"count":2,"least":true}}"#, "11000"),
+        (r#"{"average":{}}"#, "00011"),
+    ];
+    for (condition, expected) in conditions.into_iter().cycle().take(60) {
+        let marked = marks(&mut store, sheet, condition);
+        assert_eq!(&marked[..5], expected, "{condition}");
+    }
+}
+
+/// Their ids go the other way, and the first one stops the other.
+#[test]
+fn rules_are_applied_by_priority() {
+    let (mut store, sheet) = one_to_five();
+    store.set_sheet_name(sheet, "s1", "Data");
+    let rule = |id: &str, fields: &str, above: u32| {
+        format!(
+            r#"{{"type":"conditionalFormat","sheetId":"s1","put":{{"id":"{id}","areas":["A1:A5"],{fields},"style":{{}},"condition":{{"cellValue":{{"greater":{above}}}}}}}}}"#
+        )
+    };
+
+    let last = rule("a", r#""priority":2"#, 0);
+    let first = rule("b", r#""priority":1,"stop":true"#, 3);
+    store.change_objects(&format!("[{last},{first}]"));
+
+    let window = decode_window(store.get_window(sheet, 0, 5, &[0]));
+    assert_eq!(window.cond_matches, [2, 2, 2, 1, 1]);
+}
+
+fn one_to_five() -> (CellStore, u32) {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 10);
+    for (row, number) in [1.0, 2.0, 3.0, 4.0, 5.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 0, number, 0);
+    }
+    (store, sheet)
+}
+
 /// Each condition that is tested as the formula that Excel defines it by, on a number, a text,
 /// a blank cell, spaces, an error and a date.
 #[test]

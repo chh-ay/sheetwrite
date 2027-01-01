@@ -274,7 +274,10 @@ impl ShownCell<'_> {
     ) -> bool {
         let is_number = self.kind == KIND_NUMBER;
         let range = || stats.expect("`RangeStats::read` reads the range of this rule");
-        let occurrences = || Some(range().count_equal_to(&self.counted_value()?));
+        let counts = |is_met: fn(Occurrences) -> bool| {
+            let value = self.counted_value();
+            value.is_some_and(|own| is_met(range().occurrences_of(&own)))
+        };
 
         match &rule.test {
             Test::CellValue(constants) => constants.pass(|op, value| self.compares(op, value)),
@@ -282,8 +285,8 @@ impl ShownCell<'_> {
             Test::Top(_) | Test::Average(_) => {
                 is_number && range().number_holds(self.cells.number(self.slot))
             }
-            Test::Duplicate => occurrences().is_some_and(|count| count > 1),
-            Test::Unique => occurrences() == Some(1),
+            Test::Duplicate => counts(|found| found.count > 1),
+            Test::Unique => counts(|found| found.count == 1 && found.is_final),
             Test::Scale(_) => is_number,
             Test::Formula(formula) => {
                 let covered = CoveredCell::new(indexes(self.target), indexes(rule.first_cell));
@@ -390,9 +393,20 @@ pub(super) enum RangeStats {
         or_equal: bool,
     },
     /// What a Duplicate or Unique rule counts among.
-    Counts(CountedValues),
+    Counts {
+        values: CountedValues,
+        is_loaded: bool,
+    },
     /// A scale: each threshold's value, NaN when the range has no number.
     Thresholds(Vec<f64>),
+}
+
+/// How often a value is in the range of a rule.
+#[derive(Clone, Copy)]
+struct Occurrences {
+    count: u32,
+    /// Cells that aren't loaded can have it, too.
+    is_final: bool,
 }
 
 impl RangeStats {
@@ -415,7 +429,7 @@ impl RangeStats {
                 low: average.is_below,
                 or_equal: average.includes_average,
             },
-            Test::Duplicate | Test::Unique => Self::Counts(counted_values(store, sheet, rule)),
+            Test::Duplicate | Test::Unique => counted_values(store, sheet, rule),
             Test::Scale(points) => {
                 Self::Thresholds(scale_thresholds(store, sheet, rule, points, results))
             }
@@ -438,21 +452,23 @@ impl RangeStats {
                 };
                 past || (*or_equal && number == *bound)
             }
-            Self::Counts(_) | Self::Thresholds(_) => false,
+            Self::Counts { .. } | Self::Thresholds(_) => false,
         }
     }
 
-    /// How often a Duplicate or Unique rule finds `value` in its range.
-    fn count_equal_to(&self, value: &Value) -> u32 {
-        match self {
-            Self::Counts(counted) => counted.count_equal_to(value),
-            Self::Bound { .. } | Self::Thresholds(_) => 0,
-        }
+    /// What a Duplicate or Unique rule finds of `value` in its range.
+    fn occurrences_of(&self, value: &Value) -> Occurrences {
+        let (count, is_final) = match self {
+            Self::Counts { values, is_loaded } => (values.count_equal_to(value), *is_loaded),
+            Self::Bound { .. } | Self::Thresholds(_) => (0, true),
+        };
+        Occurrences { count, is_final }
     }
 }
 
-fn counted_values(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> CountedValues {
+fn counted_values(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> RangeStats {
     let mut found = FoundValues::default();
+    let mut is_loaded = true;
     let mut visited_count = 0_u64;
     visit_rule_values(store, sheet, rule, &mut |value| {
         visited_count += 1;
@@ -461,7 +477,7 @@ fn counted_values(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> C
             Shown::Logical(logical) => found.logicals.push(logical),
             Shown::Text(text) => found.add_text(text),
             Shown::Error(error) => found.add_error(error),
-            Shown::NotLoaded => {}
+            Shown::NotLoaded => is_loaded = false,
         }
     });
 
@@ -478,7 +494,10 @@ fn counted_values(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> C
         })
         .sum();
     found.has_blank = visited_count < cell_count;
-    CountedValues::new(found)
+    RangeStats::Counts {
+        values: CountedValues::new(found),
+        is_loaded,
+    }
 }
 
 /// The value a range cell shows, as range statistics read it.
