@@ -53,8 +53,9 @@ export class Viewport {
       left: NUMBER_WIDTH + this.columnCount * COLUMN_WIDTH - this.width,
       top: TITLE_HEIGHT + this.rowCount * ROW_HEIGHT - this.height,
     };
-    const left = Math.min(Math.max(this.scrollLeft + right, 0), most.left);
-    const top = Math.min(Math.max(this.scrollTop + down, 0), most.top);
+    // A sheet smaller than the grid has less than nothing to scroll.
+    const left = Math.max(Math.min(this.scrollLeft + right, most.left), 0);
+    const top = Math.max(Math.min(this.scrollTop + down, most.top), 0);
     this.scrollLeft = this.pixels(left) / this.pixelRatio;
     this.scrollTop = this.pixels(top) / this.pixelRatio;
   }
