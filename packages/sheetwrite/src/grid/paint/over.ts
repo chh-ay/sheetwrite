@@ -35,19 +35,21 @@ export class OverPainter {
     this.#drawSelection(state);
   }
 
-  /** What somebody has entered is seen at once, also when its answer takes longer. */
-  #drawWaiting({ cell, text, look, block }: WaitingText): void {
-    // A cell under a header or a frozen pane must not shine through.
-    const pane = this.#viewport.paneOf(cell);
-    if (!pane) return;
-
+  /**
+   * What somebody has entered is seen at once, also when its answer takes longer. As the cells, it's
+   * drawn in each pane for itself, because frozen lines can cut through a merged cell.
+   */
+  #drawWaiting({ text, look, block }: WaitingText): void {
     const { background } = this.#looks.theme;
-    const box = this.#viewport.boxOfBlock(block);
-    this.#pen.clipped(pane, () => {
-      const inside = { ...box, width: box.width - 1, height: box.height - 1 };
-      this.#pen.fill(inside, look.fill ?? background);
-      this.#pen.text(text, box, look, "left");
-    });
+    for (const region of this.#viewport.regions()) {
+      if (region.holds !== "cells") continue;
+      const box = this.#viewport.boxIn(region, block);
+      this.#pen.clipped(region.box, () => {
+        const inside = { ...box, width: box.width - 1, height: box.height - 1 };
+        this.#pen.fill(inside, look.fill ?? background);
+        this.#pen.text(text, box, look, "left");
+      });
+    }
   }
 
   #drawSelection(state: GridState): void {

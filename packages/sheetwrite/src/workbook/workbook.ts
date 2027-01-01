@@ -49,14 +49,17 @@ export class Workbook {
   #undoable: boolean[] = [];
   #redoable: boolean[] = [];
   readonly #merges = new Map<string, { revision: number; areas: readonly string[] }>();
+  #sheets: readonly Sheet[];
 
-  constructor(
-    engine: Engine,
-    readonly sheets: readonly Sheet[],
-  ) {
+  constructor(engine: Engine, sheets: readonly Sheet[]) {
     this.#engine = engine;
+    this.#sheets = sheets;
     this.#revision = engine.revision;
     this.#lastMoveRevision = this.#revision;
+  }
+
+  get sheets(): readonly Sheet[] {
+    return this.#sheets;
   }
 
   sheetWithId(sheetId: string): Sheet {
@@ -143,7 +146,7 @@ export class Workbook {
     return () => this.#listeners.delete(listener);
   }
 
-  /** The addresses of a sheet's merged cells, such as `C3:D5`. The list is new after a change. */
+  /** The addresses of a sheet's merged cells, such as `C3:D5`. Another list when they changed. */
   mergesOf(sheetId: string): readonly string[] {
     const known = this.#merges.get(sheetId);
     if (known?.revision === this.#revision) return known.areas;
@@ -213,6 +216,7 @@ export class Workbook {
 
     this.#revision = localRevision;
     if (movesCells) this.#lastMoveRevision = localRevision;
+    this.#sheets = this.#sheets.map((sheet) => this.#engine.withSize(sheet));
     for (const listener of this.#listeners) {
       // The edit is made, so a listener that throws must not look like a refusal to its caller.
       try {

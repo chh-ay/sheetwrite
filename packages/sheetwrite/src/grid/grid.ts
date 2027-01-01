@@ -126,6 +126,7 @@ export class Grid implements FramePart {
   #open(workbook: Workbook): ShownWorkbook {
     const shown = new ShownWorkbook(workbook, this.#parts, this.#viewport, () => {
       this.#painter.forgetCells();
+      this.#viewport.updateSheet(workbook.sheetWithId(shown.state.current.sheetId));
       orderFrame(this);
     });
     this.#painter.clear();

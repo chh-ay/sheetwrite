@@ -34,6 +34,7 @@ export class Engine {
   #formatter: NumberFormatter | undefined;
   /** The engine's numbers for the sheets, by their ids. */
   readonly #sheets = new Map<string, number>();
+  readonly #merges = new Map<string, { json: string; areas: readonly string[] }>();
 
   private constructor(instance: EngineInstance) {
     this.#instance = instance;
@@ -58,6 +59,15 @@ export class Engine {
     }
   }
 
+  /** Inserted rows and columns make a sheet larger. */
+  withSize(sheet: Sheet): Sheet {
+    const number = this.#sheets.get(sheet.id);
+    if (number === undefined) return sheet;
+    const [rowCount, columnCount] = [this.store.rowCount(number), this.store.colCount(number)];
+    const isSame = rowCount === sheet.rowCount && columnCount === sheet.columnCount;
+    return isSame ? sheet : { ...sheet, rowCount, columnCount };
+  }
+
   edit(edits: readonly Edit[], options: EditOptions, blocks: Uint8Array[]): EditResult {
     return JSON.parse(this.store.edit(JSON.stringify(edits), JSON.stringify(options), blocks));
   }
@@ -76,12 +86,20 @@ export class Engine {
     return JSON.parse(this.store.redo("{}"));
   }
 
-  /** The addresses of a sheet's merged cells, such as `C3:D5`. */
-  mergesOf(sheetId: string): string[] {
+  /**
+   * The addresses of a sheet's merged cells, such as `C3:D5`. While they're the same, so is the
+   * list: with thousands of them, taking it apart costs more than a typed number.
+   */
+  mergesOf(sheetId: string): readonly string[] {
     const sheet = this.#sheets.get(sheetId);
-    const json = sheet === undefined ? undefined : this.store.sheetObjects(sheet, "merge");
-    const merges: { readonly area: string }[] = json ? JSON.parse(json) : [];
-    return merges.map(({ area }) => area);
+    const json = (sheet !== undefined && this.store.sheetObjects(sheet, "merge")) || "[]";
+    const last = this.#merges.get(sheetId);
+    if (last?.json === json) return last.areas;
+
+    const merges: { readonly area: string }[] = JSON.parse(json);
+    const areas = merges.map(({ area }) => area);
+    this.#merges.set(sheetId, { json, areas });
+    return areas;
   }
 
   /**
