@@ -49,8 +49,8 @@ impl CellStore {
         }
     }
 
-    /// Takes everything from the formulas of the pass, and from all that they reach, that
-    /// an earlier pass or run left.
+    /// Takes everything from the formulas of the pass, from all that they reach, and from
+    /// the loops that they read, that an earlier pass or run left.
     #[cold]
     #[inline(never)]
     fn forget_earlier(&mut self, affected: &mut FormulaWork, results: &mut FormulaResults) {
@@ -62,14 +62,21 @@ impl CellStore {
         }
         self.select_readers(0, affected);
         let mut place = 0;
-        while let Some(id) = affected.id_at(place) {
-            place += 1;
-            if let Some(known) = self.circular.take_spill_loop_of(id) {
-                let live = |id: &FormulaId| self.formula_slots.get(*id).is_some();
-                let selected = affected.len();
-                affected.extend(known.formulas.into_iter().filter(live));
-                self.select_readers(selected, affected);
+        loop {
+            while let Some(id) = affected.id_at(place) {
+                place += 1;
+                if let Some(known) = self.circular.take_spill_loop_of(id) {
+                    let live = |id: &FormulaId| self.formula_slots.get(*id).is_some();
+                    let selected = affected.len();
+                    affected.extend(known.formulas.into_iter().filter(live));
+                    self.select_readers(selected, affected);
+                }
             }
+            self.select_loops_read(affected, results.spill_pass());
+            if affected.len() == place {
+                break;
+            }
+            self.select_readers(place, affected);
         }
 
         for id in affected.ids() {
@@ -78,6 +85,20 @@ impl CellStore {
         }
         results.spill_pass().start_again();
         results.unfinished = Default::default();
+    }
+
+    /// Adds the formulas of known loops that one in `affected` reads. What reads a loop
+    /// that is found in this pass goes on to see what else it reads.
+    fn select_loops_read(&self, affected: &mut FormulaWork, spill_pass: &mut SpillPass) {
+        let known = self.circular.formulas().ids();
+        let outside: Vec<FormulaId> = known.filter(|&id| !affected.contains(id)).collect();
+        for id in outside {
+            let cell = self.formula_slots.location(id);
+            let readers = self.readers_of(cell.as_slice(), spill_pass);
+            if readers.iter().any(|&reader| affected.contains(reader)) {
+                affected.insert(id);
+            }
+        }
     }
 
     /// Whether the cells that a spill fills or wants lead back to it, by what the
