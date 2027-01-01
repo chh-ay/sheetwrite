@@ -5,11 +5,11 @@ mod backup;
 mod column_files;
 pub(crate) mod definitions;
 mod file_names;
-pub(crate) mod known_tables;
 pub(crate) mod model_writer;
 pub(crate) mod new_model;
 mod source_cipher;
 mod table_files;
+pub(crate) mod table_sources;
 mod table_store;
 #[cfg(test)]
 mod tests;

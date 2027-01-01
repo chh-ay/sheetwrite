@@ -50,11 +50,11 @@ pub use data_model::definitions::{
     ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, LeftOut, LeftOuts,
     ReadDefinitions, RelationshipDefinition, TableDefinition,
 };
-pub use data_model::known_tables::TableSource;
 pub use data_model::model_writer::BuiltModel;
 pub use data_model::new_model::{
     ColumnPlace, NewModel, PivotMeasure, PlacedTable, RowsOf, Summary, TableQuery,
 };
+pub use data_model::table_sources::TableSource;
 pub use data_model::{ModelReader, TableLayout};
 pub use date_system::DateSystem;
 pub use defined_names::DefinedName;

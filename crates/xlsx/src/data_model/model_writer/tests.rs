@@ -11,8 +11,8 @@ use crate::data_model::definitions::{
     ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, RelationshipDefinition,
     TableDefinition,
 };
-use crate::data_model::known_tables::TableSource;
 use crate::data_model::new_model::{ColumnPlace, PivotMeasure, PlacedTable, Summary};
+use crate::data_model::table_sources::TableSource;
 use crate::{Limits, ModelReader};
 
 /// `ids` are the places of the values, and 2 is a blank.
