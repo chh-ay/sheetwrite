@@ -2,7 +2,8 @@
 
 use super::{CellChange, Change, MoveChange};
 use crate::document::DocumentChanges;
-use crate::object::change::ObjectKey;
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 
 /// What takes a part back is a part again.
@@ -78,29 +79,43 @@ impl InPlaceChange {
     }
 }
 
+/// Where two of them are equal, one takes the cells of the other, which goes.
+pub(crate) const fn is_joined_when_equal(key: &ObjectKey) -> bool {
+    matches!(
+        key.object_type,
+        ObjectType::ConditionalFormat | ObjectType::ValidationRule
+    )
+}
+
+/// Leaves out the objects of `is_out`. Returns whether one was there. A rule that goes does so
+/// because others have taken its cells, so rules of its kind stay in together or not at all.
+fn leave_out_objects(changes: &mut ObjectChanges, is_out: impl Fn(&ObjectKey) -> bool) -> bool {
+    let out: Vec<ObjectKey> = changes
+        .iter()
+        .filter(|(key, _)| is_out(key))
+        .map(|(key, _)| key.clone())
+        .collect();
+    let joined: Vec<ObjectKey> = changes
+        .iter()
+        .filter(|(key, now)| now.is_none() && is_joined_when_equal(key))
+        .map(|(key, _)| key.clone())
+        .collect();
+    let is_in_group = |key: &ObjectKey| {
+        let is_like = |own: &&ObjectKey| own.is_in(&key.scope, key.object_type);
+        joined.iter().any(|own| is_like(&own)) && out.iter().any(|own| is_like(&own))
+    };
+    changes.retain(|key, _| !out.contains(key) && !is_in_group(key));
+    !out.is_empty()
+}
+
 impl MovePart {
-    /// New cells extend the rules above them. Where two are equal by then, one takes the cells
-    /// of the other, which goes with it.
-    fn take_joined_rules(&mut self, taken: &[ObjectKey]) {
+    /// The objects that the move had changed.
+    pub(crate) fn objects_behind(&mut self) -> Option<&mut ObjectChanges> {
         let mut lists = self.after.iter_mut().filter_map(|change| match change {
             InPlaceChange::FollowedObjects(changes) => Some(&mut changes.objects),
             InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => None,
         });
-        let Some(behind) = lists.next() else {
-            return;
-        };
-        for key in taken {
-            let is_rule = matches!(
-                key.object_type,
-                ObjectType::ConditionalFormat | ObjectType::ValidationRule
-            );
-            let has_extended = behind
-                .iter()
-                .any(|(own, object)| object.is_some() && own.is_in(&key.scope, key.object_type));
-            if is_rule && has_extended {
-                behind.insert(key.clone(), None);
-            }
-        }
+        lists.next()
     }
 
     #[must_use]
@@ -226,10 +241,28 @@ impl EditPart {
                 false
             }
         });
-        if own.moved.inserts_cells() {
-            own.take_joined_rules(&taken);
-        }
         taken
+    }
+
+    /// Of those, the ones that only followed a move.
+    pub fn followed_objects(&self) -> impl Iterator<Item = (&ObjectKey, Option<&DocumentObject>)> {
+        let changes = self.in_place().filter_map(|change| match change {
+            InPlaceChange::FollowedObjects(changes) => Some(&changes.objects),
+            InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => None,
+        });
+        changes.flat_map(ObjectChanges::iter)
+    }
+
+    /// The move takes these objects along from where they are by now.
+    pub(crate) fn leave_out_followed(&mut self, is_out: impl Fn(&ObjectKey) -> bool) {
+        let Self::Move(own) = self else {
+            return;
+        };
+        if let Some(behind) = own.objects_behind() {
+            leave_out_objects(behind, is_out);
+        }
+        own.after
+            .retain(|change| change.as_objects().is_none_or(|own| !own.is_empty()));
     }
 
     pub(crate) fn changed_objects(&self) -> impl Iterator<Item = &ObjectKey> {
@@ -243,9 +276,13 @@ impl EditPart {
         for changes in self.in_place_lists() {
             changes.retain_mut(|change| match change {
                 InPlaceChange::Cells(_) => true,
-                InPlaceChange::Objects(changes) | InPlaceChange::FollowedObjects(changes) => {
+                InPlaceChange::Objects(changes) => {
                     is_in_it |= changes.objects.iter().any(|(own, _)| own == key);
                     changes.objects.remove(key);
+                    !changes.is_empty()
+                }
+                InPlaceChange::FollowedObjects(changes) => {
+                    is_in_it |= leave_out_objects(&mut changes.objects, |own| own == key);
                     !changes.is_empty()
                 }
             });

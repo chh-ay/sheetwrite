@@ -9,7 +9,7 @@ use sheetwrite_document::{
     AlreadyClosed, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, CopiedCells, CopiedStyles,
     DocumentObject, EditPart, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
     FormulaReference, FormulaReferences, LockState, MadeBy, MoveChange, NoCells, NoOrder, NoTyping,
-    ObjectKey, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
+    ObjectChanges, ObjectKey, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
     ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SeriesCells, SheetArea,
     SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
     UndoPart, UndoableWorkbook, ValidationRule, WhenMade,
@@ -90,7 +90,9 @@ impl<'s> OpenWorkbook<'s> {
         let can_be_closed = closes_cells || is_sorted_spill;
         let can_be_hidden =
             matches!(&newest.part, EditPart::Move(own) if own.brings_content_back());
-        if !can_be_closed && !can_be_hidden {
+        let has_followed =
+            newest.part.moves_cells() && newest.part.followed_objects().next().is_some();
+        if !can_be_closed && !can_be_hidden && !has_followed {
             return;
         }
 
@@ -457,6 +459,13 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         self.read(|store| {
             let object = store.objects.document().objects().object(key);
             object.map_or_else(Vec::new, |own| cells_of_object(key, own))
+        })
+    }
+
+    fn objects_now(&self, keys: &[&ObjectKey]) -> ObjectChanges {
+        self.read(|store| {
+            let objects = store.objects.document().objects();
+            objects.as_they_are(keys.iter().copied())
         })
     }
 

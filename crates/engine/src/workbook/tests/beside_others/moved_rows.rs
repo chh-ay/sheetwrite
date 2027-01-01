@@ -43,6 +43,38 @@ fn a_step_is_not_made_in_half_when_somebody_has_parted_rows_that_it_moves() {
 }
 
 #[test]
+fn an_object_that_somebody_has_moved_stays_there_when_i_take_my_deletion_back() {
+    let table = r#"{"id":"o9","name":"Theirs","area":"A2:C3","columns":[
+        {"id":"a","name":"a"},{"id":"b","name":"b"},{"id":"c","name":"c"}]}"#;
+    let rule = r#"{"id":"o9","areas":["A2:C3"],"priority":1,"condition":{"formula":"=TRUE"}}"#;
+    for (kind, json, deleted, to, area) in [
+        ("table", table, "A:A", at(5, 0), r#""B6:C7""#),
+        (
+            "conditionalFormat",
+            rule,
+            "B:B",
+            at(0, 0),
+            r#""A1:A2","C1:C2""#,
+        ),
+    ] {
+        let mut workbook = empty();
+        put_as_other(&mut workbook, kind, json);
+        make(
+            &mut workbook,
+            &format!(r#"{{"action":"deleteCells","target":"Data!{deleted}"}}"#),
+        );
+        cut_as_other(&mut workbook, Area::new(at(1, 0), at(2, 1)), to);
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        assert_eq!(undone.status, EditStatus::Changed, "{kind}");
+        let after = workbook.store().sheet_objects(0, kind).unwrap();
+        assert!(after.contains(area), "{after}");
+        assert!(!undone.problems.is_empty(), "{kind}");
+    }
+}
+
+#[test]
 fn rows_that_somebody_has_deleted_are_missing_with_a_word_when_the_rest_goes_back() {
     let mut workbook = after_two_moves();
     assert_eq!(column_a(&workbook), [8., 1., 6., 7., 2., 3., 4., 5., 0.]);

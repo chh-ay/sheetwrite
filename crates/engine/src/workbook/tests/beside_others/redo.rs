@@ -1,6 +1,5 @@
 //! A redo makes its moves again, and they take formulas and objects along by themselves.
 
-use super::older_merges::push_down_as_other;
 use super::*;
 
 const DELETE_ROWS_3_AND_4: &str = r#"{"action":"deleteCells","target":"Data!3:4"}"#;
@@ -132,6 +131,52 @@ fn equal_rules_keep_all_of_their_cells_in_a_redo() {
             }
         }
     }
+}
+
+/// My insert joins both rules. After its undo, somebody changes or removes one of them. The
+/// redo doesn't join them again, and no cell loses its rule.
+#[test]
+fn a_redo_loses_no_rule_when_somebody_has_changed_one_of_two_equal_ones() {
+    let changed = r#""priority":1,"condition":{"formula":"=FALSE"}"#;
+    let format = r#""priority":1,"condition":{"formula":"=TRUE"}"#;
+    for (id, is_removed, kept) in [
+        ("r1", false, "D2:D3"),
+        ("r1", true, "D2:D3"),
+        ("r2", false, "B2:B3"),
+        ("r2", true, "B2:B3"),
+    ] {
+        let mut workbook = with_numbers_in_d();
+        for (id, area) in [("r1", "B2:B3"), ("r2", "D2:D3")] {
+            let rule = format!(r#"{{"id":"{id}","areas":["{area}"],{format}}}"#);
+            put_as_other(&mut workbook, "conditionalFormat", &rule);
+        }
+        make(
+            &mut workbook,
+            r#"{"action":"insertCells","target":"Data!4:4"}"#,
+        );
+        workbook.undo(&UndoOptions::default());
+        if is_removed {
+            remove_as_other(&mut workbook, "conditionalFormat", id);
+        } else {
+            let area = if id == "r1" { "B2:B3" } else { "D2:D3" };
+            let rule = format!(r#"{{"id":"{id}","areas":["{area}"],{changed}}}"#);
+            put_as_other(&mut workbook, "conditionalFormat", &rule);
+        }
+
+        workbook.redo(&UndoOptions::default());
+
+        let rules = objects(&workbook, "conditionalFormat");
+        let count = rules.matches(r#""id""#).count();
+        assert!(rules.contains(kept), "{id}, {is_removed}: {rules}");
+        assert_eq!(count, if is_removed { 1 } else { 2 }, "{rules}");
+    }
+}
+
+fn remove_as_other(workbook: &mut Workbook, object_type: &str, id: &str) {
+    let change = format!(r#"[{{"type":"{object_type}","sheetId":"s1","remove":"{id}"}}]"#);
+    let removed: ObjectChanges = from_json(&change).unwrap();
+    let change = Change::Document(DocumentChanges::from(removed));
+    workbook.make_confirmed(vec![change]).unwrap();
 }
 
 /// They make it while my rows 5 and 6 are in, so it can begin or end there.

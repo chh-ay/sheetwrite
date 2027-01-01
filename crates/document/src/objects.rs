@@ -185,6 +185,16 @@ impl Objects {
         is_found
     }
 
+    /// These objects as they are; `None` for one that isn't here.
+    #[must_use]
+    pub fn as_they_are<'k>(&self, keys: impl IntoIterator<Item = &'k ObjectKey>) -> ObjectChanges {
+        let mut all = ObjectChanges::default();
+        for key in keys {
+            all.insert(key.clone(), self.shared(key).cloned());
+        }
+        all
+    }
+
     /// The changes without removals of objects that aren't here any more. `None` when that
     /// leaves all of them.
     #[must_use]

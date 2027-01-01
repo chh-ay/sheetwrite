@@ -13,7 +13,7 @@ use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
-use crate::object::change::ObjectKey;
+use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
@@ -426,6 +426,9 @@ pub trait UndoableWorkbook: EditableWorkbook {
 
     /// Empty when it's gone or on no cells.
     fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea>;
+
+    /// As [`crate::Objects::as_they_are`] says, with the parts so far in place.
+    fn objects_now(&self, keys: &[&ObjectKey]) -> ObjectChanges;
 
     /// As [`crate::undo_step::objects_that_hold`] says, with the parts so far in place.
     fn objects_that_hold(&self, theirs: &[ObjectKey], moved: &MoveChange) -> Vec<SheetArea>;
