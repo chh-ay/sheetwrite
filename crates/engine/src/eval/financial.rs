@@ -5,20 +5,6 @@ use super::functions::{number_arg, require_arity, FuncAccumulator, FuncValue};
 use super::math::excel_power_of;
 use super::value::aggregate_number;
 
-const ROOT_BRACKET_STEPS: usize = 14;
-const ROOT_SOLVE_STEPS: usize = 100;
-/// A root is accepted once the cashflows cancel to a few roundings of their
-/// size, so the rate is right to its last digits, as Excel's usually is.
-const ROOT_VALUE_REL_TOLERANCE: f64 = 8.0 * f64::EPSILON;
-/// When the bracket is this narrow and the cashflows still do not cancel that
-/// closely, rounding noise has the last word: the midpoint is accepted if they
-/// cancel within this.
-const ROOT_VALUE_ACCEPTED_TOLERANCE: f64 = 1e-12;
-const ROOT_X_ABS_TOLERANCE: f64 = 1e-18;
-const ROOT_X_REL_TOLERANCE: f64 = 4.0 * f64::EPSILON;
-const ROOT_X_MIN: f64 = -36.0;
-const ROOT_X_MAX: f64 = 700.0;
-
 /// The search of RATE and IRR, verified in Excel 16.0.20625: below which step
 /// of the rate and which remaining value it stops.
 const SECANT_LAST_STEP: f64 = 1e-7;
@@ -27,6 +13,9 @@ const SECANT_LAST_VALUE: f64 = 1e-7;
 /// last digits are worth more. Excel finds the rate of such loans, so this
 /// share of the amounts is enough then.
 const SECANT_ROUNDING: f64 = 1e-9;
+/// From here on, a value counts as an overflow. Excel searches on with a value
+/// of 1E+288 and refuses one of 8E+306.
+const SECANT_OVERFLOW: f64 = 1e300;
 /// How far RATE's second rate lies below the guess.
 const RATE_SECOND_GUESS: f64 = -0.001;
 /// Excel finds rates after 200 steps and gives up on one that takes 210. Where
@@ -34,7 +23,10 @@ const RATE_SECOND_GUESS: f64 = -0.001;
 const RATE_STEPS: usize = 200;
 /// IRR searches the discount factor, 1 / (1 + rate), and its second place lies
 /// this far above the first.
-const IRR_SECOND_FACTOR: f64 = 0.001;
+const IRR_SHORT_STEP: f64 = 0.001;
+/// The last of IRR's searches starts with this step, which finds rates of heavy
+/// losses. With 0.09 or 0.11 instead, fewer recorded results agree.
+const IRR_LONG_STEP: f64 = 0.1;
 /// Excel finds the rate of every recorded series within 100 steps.
 const IRR_STEPS: usize = 100;
 /// The search can also end at -100%, which is a zero of the balance but no
@@ -145,22 +137,28 @@ fn irr(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     }
     // With several right rates, the search decides which one Excel shows:
     // `IRR({-1000,3600,-4310,1716},0.145)` is 10%, and with 0.147 it is 30%.
-    // Where it finds none from the guess, Excel starts again from 0. For a
-    // heavy loss, neither may lead to the rate. What Excel shows then isn't
-    // recorded, so the closest rate to the guess is the result.
-    find_internal_rate(&cashflows, guess)
-        .or_else(|| find_internal_rate(&cashflows, 0.0))
-        .map_or_else(
-            || solve_root(guess, |log_growth| irr_sample(&cashflows, log_growth)),
-            Ok,
-        )
+    // After a heavy loss, every search can miss the rate, and Excel shows
+    // `#NUM!`, as for `IRR({-2753,-351,119})`.
+    let starts = [
+        (1.0 / (1.0 + guess), IRR_SHORT_STEP),
+        (1.0, IRR_SHORT_STEP),
+        (1.0, IRR_LONG_STEP),
+    ];
+    let mut rate = Err(FormulaError::Num);
+    for (factor, step) in starts {
+        rate = find_internal_rate(&cashflows, factor, factor + step);
+        if rate != Err(FormulaError::Num) {
+            break;
+        }
+    }
+    rate
 }
 
-fn find_internal_rate(cashflows: &[f64], guess: f64) -> Option<f64> {
-    let first = 1.0 / (1.0 + guess);
+/// The rate that the search finds from two discount factors.
+fn find_internal_rate(cashflows: &[f64], first: f64, second: f64) -> FormulaResult<f64> {
     let search = Secant {
         first,
-        second: first + IRR_SECOND_FACTOR,
+        second,
         steps: IRR_STEPS,
         scale: cashflows.iter().map(|cashflow| cashflow.abs()).sum(),
         is_last_step: |before, factor| {
@@ -176,7 +174,7 @@ fn find_internal_rate(cashflows: &[f64], guess: f64) -> Option<f64> {
             .rev()
             .fold(0.0, |value, cashflow| value * factor + cashflow)
     })?;
-    Some(1.0 / factor - 1.0)
+    Ok(1.0 / factor - 1.0)
 }
 
 fn rate(values: &FuncAccumulator) -> Result<f64, FormulaError> {
@@ -205,6 +203,7 @@ fn find_rate(terms: RateTerms, guess: f64) -> FormulaResult<f64> {
     };
     search
         .root(|rate| terms.future_balance(rate))
+        .ok()
         .filter(|rate| 1.0 + rate > RATE_ABOVE_MINUS_ONE)
         .ok_or(FormulaError::Num)
 }
@@ -222,16 +221,19 @@ struct Secant {
 }
 
 impl Secant {
-    /// The place where `value_at` is 0.
-    fn root(&self, value_at: impl Fn(f64) -> f64) -> Option<f64> {
+    /// The place where `value_at` is 0; `#DIV/0!` when a value overflows before one is found.
+    fn root(&self, value_at: impl Fn(f64) -> f64) -> FormulaResult<f64> {
         let mut before = self.first;
         let mut place = self.second;
         let mut value_before = value_at(before);
         let mut value = value_at(place);
         let mut found = None;
         for _ in 0..self.steps {
+            if value.abs() >= SECANT_OVERFLOW {
+                return found.ok_or(FormulaError::DivZero);
+            }
             let next = place - value * (place - before) / (value - value_before);
-            // After two equal values, or beyond the largest number.
+            // After two equal values.
             if !next.is_finite() {
                 break;
             }
@@ -241,14 +243,14 @@ impl Secant {
             value = value_at(place);
             if (self.is_last_step)(before, place) {
                 if value.abs() < SECANT_LAST_VALUE {
-                    return Some(place);
+                    return Ok(place);
                 }
                 if value.abs() <= SECANT_ROUNDING * self.scale {
                     found = Some(place);
                 }
             }
         }
-        found
+        found.ok_or(FormulaError::Num)
     }
 }
 
@@ -483,214 +485,6 @@ fn cashflow_number(entry: &FuncValue) -> Result<Option<f64>, FormulaError> {
 const fn finite(value: f64) -> Result<f64, FormulaError> {
     if value.is_finite() {
         Ok(value)
-    } else {
-        Err(FormulaError::Num)
-    }
-}
-
-#[derive(Clone, Copy)]
-struct RootSample {
-    value: f64,
-    scale: f64,
-}
-
-impl RootSample {
-    const fn new(value: f64, scale: f64) -> Result<Self, FormulaError> {
-        if value.is_nan() || scale.is_nan() {
-            Err(FormulaError::Num)
-        } else {
-            Ok(Self { value, scale })
-        }
-    }
-
-    fn converged(self) -> bool {
-        self.within(ROOT_VALUE_REL_TOLERANCE)
-    }
-
-    fn within(self, tolerance: f64) -> bool {
-        self.value.is_finite()
-            && self.scale.is_finite()
-            && self.scale > 0.0
-            && (self.value == 0.0 || self.value.abs() <= tolerance * self.scale)
-    }
-}
-
-fn irr_sample(cashflows: &[f64], log_growth: f64) -> Result<RootSample, FormulaError> {
-    let inverse_growth = (-log_growth).exp();
-    let mut value = 0.0;
-    let mut scale = 0.0;
-    for &cashflow in cashflows.iter().rev() {
-        value = value * inverse_growth + cashflow;
-        scale = scale * inverse_growth + cashflow.abs();
-    }
-    RootSample::new(value, scale)
-}
-
-#[derive(Clone, Copy)]
-struct RootBracket {
-    low_x: f64,
-    low: RootSample,
-    high_x: f64,
-    high: RootSample,
-}
-
-fn solve_root(
-    guess: f64,
-    mut sample: impl FnMut(f64) -> Result<RootSample, FormulaError>,
-) -> Result<f64, FormulaError> {
-    if guess <= -1.0 {
-        return Err(FormulaError::Value);
-    }
-    let initial_x = guess.ln_1p();
-    if !initial_x.is_finite() || !(ROOT_X_MIN..=ROOT_X_MAX).contains(&initial_x) {
-        return Err(FormulaError::Num);
-    }
-
-    let initial = sample(initial_x)?;
-    if initial.converged() {
-        return rate_from_x(initial_x);
-    }
-
-    let mut left_x = initial_x;
-    let mut left = initial;
-    let mut right_x = initial_x;
-    let mut right = initial;
-    let mut step = 0.125;
-    for _ in 0..ROOT_BRACKET_STEPS {
-        let mut left_bracket = None;
-        let next_left_x = (left_x - step).max(ROOT_X_MIN);
-        if next_left_x < left_x {
-            let next_left = sample(next_left_x)?;
-            if next_left.converged() {
-                return rate_from_x(next_left_x);
-            }
-            if opposite_signs(next_left, left) {
-                left_bracket = Some(RootBracket {
-                    low_x: next_left_x,
-                    low: next_left,
-                    high_x: left_x,
-                    high: left,
-                });
-            }
-            left_x = next_left_x;
-            left = next_left;
-        }
-
-        let mut right_bracket = None;
-        let next_right_x = (right_x + step).min(ROOT_X_MAX);
-        if next_right_x > right_x {
-            let next_right = sample(next_right_x)?;
-            if next_right.converged() {
-                return rate_from_x(next_right_x);
-            }
-            if opposite_signs(right, next_right) {
-                right_bracket = Some(RootBracket {
-                    low_x: right_x,
-                    low: right,
-                    high_x: next_right_x,
-                    high: next_right,
-                });
-            }
-            right_x = next_right_x;
-            right = next_right;
-        }
-
-        if let Some(bracket) = choose_bracket(left_bracket, right_bracket, initial_x) {
-            return solve_bracket(bracket, &mut sample);
-        }
-        if left_x == ROOT_X_MIN && right_x == ROOT_X_MAX {
-            break;
-        }
-        step *= 2.0;
-    }
-    Err(FormulaError::Num)
-}
-
-fn choose_bracket(
-    left_bracket: Option<RootBracket>,
-    right_bracket: Option<RootBracket>,
-    initial_x: f64,
-) -> Option<RootBracket> {
-    match (left_bracket, right_bracket) {
-        (Some(left), Some(right)) => {
-            if bracket_distance(left, initial_x) <= bracket_distance(right, initial_x) {
-                Some(left)
-            } else {
-                Some(right)
-            }
-        }
-        (Some(bracket), None) | (None, Some(bracket)) => Some(bracket),
-        (None, None) => None,
-    }
-}
-
-fn bracket_distance(bracket: RootBracket, initial_x: f64) -> f64 {
-    let estimate = secant_candidate(bracket).unwrap_or((bracket.low_x + bracket.high_x) * 0.5);
-    (estimate - initial_x).abs()
-}
-
-fn solve_bracket(
-    mut bracket: RootBracket,
-    sample: &mut impl FnMut(f64) -> Result<RootSample, FormulaError>,
-) -> Result<f64, FormulaError> {
-    for _ in 0..ROOT_SOLVE_STEPS {
-        let width = bracket.high_x - bracket.low_x;
-        let tolerance = ROOT_X_ABS_TOLERANCE
-            + ROOT_X_REL_TOLERANCE * bracket.low_x.abs().max(bracket.high_x.abs());
-        if width <= tolerance {
-            let midpoint = (bracket.low_x + bracket.high_x) * 0.5;
-            if sample(midpoint)?.within(ROOT_VALUE_ACCEPTED_TOLERANCE) {
-                return rate_from_x(midpoint);
-            }
-            return Err(FormulaError::Num);
-        }
-
-        let lower_third = bracket.low_x + width / 3.0;
-        let upper_third = bracket.high_x - width / 3.0;
-        let candidate = secant_candidate(bracket)
-            .filter(|candidate| *candidate >= lower_third && *candidate <= upper_third)
-            .unwrap_or((bracket.low_x + bracket.high_x) * 0.5);
-        let candidate_sample = sample(candidate)?;
-        if candidate_sample.converged() {
-            return rate_from_x(candidate);
-        }
-        if opposite_signs(bracket.low, candidate_sample) {
-            bracket.high_x = candidate;
-            bracket.high = candidate_sample;
-        } else {
-            bracket.low_x = candidate;
-            bracket.low = candidate_sample;
-        }
-    }
-    Err(FormulaError::Num)
-}
-
-fn secant_candidate(bracket: RootBracket) -> Option<f64> {
-    if !bracket.low.value.is_finite() || !bracket.high.value.is_finite() {
-        return None;
-    }
-    let scale = bracket.low.value.abs().max(bracket.high.value.abs());
-    if scale == 0.0 {
-        return None;
-    }
-    let low = bracket.low.value / scale;
-    let high = bracket.high.value / scale;
-    let denominator = high - low;
-    if denominator == 0.0 {
-        return None;
-    }
-    let candidate = bracket.low_x - low * (bracket.high_x - bracket.low_x) / denominator;
-    candidate.is_finite().then_some(candidate)
-}
-
-const fn opposite_signs(left: RootSample, right: RootSample) -> bool {
-    left.value.is_sign_positive() != right.value.is_sign_positive()
-}
-
-fn rate_from_x(log_growth: f64) -> Result<f64, FormulaError> {
-    let rate = log_growth.exp_m1();
-    if rate.is_finite() && rate > -1.0 {
-        Ok(rate)
     } else {
         Err(FormulaError::Num)
     }

@@ -698,6 +698,64 @@ fn irr_with_several_right_rates() {
     ]);
 }
 
+/// Recorded in Excel 16.0.20625. With many payments, the search from a guess far above the rate
+/// overflows, which is `#DIV/0!`.
+#[test]
+fn irr_of_long_plans() {
+    assert_results(&[
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(360,,277.78,0)))",
+            "4.4321212033793245E-8±2E-7",
+        ),
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(480,,469.03,0)))",
+            "0.004±2E-7",
+        ),
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(600,,1002.56,0)))",
+            "0.01±2E-7",
+        ),
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(600,,440.12,0)),0.05)",
+            "0.004±2E-7",
+        ),
+        ("=IRR(VSTACK(-100000,SEQUENCE(460,,217.39,0)))", "#DIV/0!"),
+        ("=IRR(VSTACK(-100000,SEQUENCE(480,,208.33,0)))", "#DIV/0!"),
+        ("=IRR(VSTACK(-100000,SEQUENCE(480,,234.38,0)))", "#DIV/0!"),
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(480,,469.03,0)),0.3)",
+            "#DIV/0!",
+        ),
+        ("=IRR(VSTACK(-100000,SEQUENCE(360,,524.67,0)),1)", "#DIV/0!"),
+    ]);
+}
+
+/// Recorded in Excel 16.0.20625. After a heavy loss, `IRR` has a rate only where one of its
+/// searches finds it.
+#[test]
+fn irr_of_heavy_losses() {
+    assert_results(&[
+        ("=IRR({-2753,-351,119})", "#NUM!"),
+        ("=IRR({-1870,-400,98})", "#NUM!"),
+        ("=IRR({-2518,-591,141},0)", "#NUM!"),
+        ("=IRR({-987,-533,285,-23},0)", "#NUM!"),
+        ("=IRR({-3470,-49,-473,249})", "#NUM!"),
+        (
+            "=IRR({-1325,-515,-1433,-781,-935,1409},0.3)",
+            "-0.3819810875018155±1E-9",
+        ),
+        (
+            "=IRR({-3894,-448,-256,282},0.3)",
+            "-0.6652321291825769±1E-9",
+        ),
+        // Another rate, -49.05%, would fit, too.
+        (
+            "=IRR({-4454,46,2,-474,1165,-321},0)",
+            "-0.6613704853689257±1E-9",
+        ),
+    ]);
+}
+
 /// Recorded in Excel 16.0.20625. `XIRR` can give another of the right rates than `IRR`, or none:
 /// it looks at the guess, twice the guess and so on after a gain, and from minus the guess halfway
 /// to -100% after a loss.
