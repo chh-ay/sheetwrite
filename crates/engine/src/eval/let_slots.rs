@@ -128,7 +128,11 @@ fn let_reads(arguments: &[Ast], enclosing: &[&str], names: NameScope<'_>) -> Rea
 )]
 fn reads(ast: &Ast, cells: &[&str], names: NameScope<'_>) -> Reads {
     match ast {
-        Ast::Name(used) if cells.iter().any(|cell| cell.eq_ignore_ascii_case(used)) => {
+        Ast::Name(used)
+            if cells
+                .iter()
+                .any(|cell| sheetwrite_base::same_local_name(cell, used)) =>
+        {
             Reads::ValuesIfTaken
         }
         Ast::Func(Func::Let, arguments, _) => let_reads(arguments, cells, names),

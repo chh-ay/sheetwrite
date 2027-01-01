@@ -181,6 +181,9 @@ fn a_let_name_for_a_chosen_cell_is_the_cell() {
             ("=LET(x,IF(A1>1,Z1,Z2),COUNTA(x))", "0"),
             ("=LET(x,IF(TRUE,Z1,1),y,x,COUNTA(y))", "0"),
             ("=LET(x,CHOOSE(1,Z1,1),COUNTA(x))", "0"),
+            // A use may write the name in the other case, also outside ASCII.
+            ("=LET(Ärger,IF(A1>1,Z1,Z2),COUNTA(ärger))", "0"),
+            ("=LET(Ärger,IF(A1>1,A2,A3),ROW(ärger))", "2"),
             ("=LET(x,IF(TRUE,Z1,1),AVERAGEA(x))", "#DIV/0!"),
             // The chosen cell takes part in an array like the choice written out.
             ("=LET(x,IF(TRUE,A2,A1:A3),SUM(x+0))", "2"),
