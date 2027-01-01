@@ -7,6 +7,7 @@ pub mod export;
 #[cfg(test)]
 pub(crate) mod export_tests;
 mod formulas;
+mod hidden_rows;
 mod linked_workbooks;
 #[cfg(test)]
 mod loading_tests;

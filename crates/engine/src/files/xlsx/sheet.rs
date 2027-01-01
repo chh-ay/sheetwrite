@@ -4,13 +4,13 @@ use sheetwrite_xlsx::{Input, PlacedBlock, RowSettings, SheetReader, Table};
 
 use super::date_shift::DateShift;
 use super::formulas::{ArrayFormulas, FormulaReader, SheetTable};
+use super::hidden_rows::HiddenRows;
 use super::linked_workbooks::LinkedWorkbooks;
 use super::{FoundCell, FoundValue, ImportError};
 use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::cell_values::plain;
-use crate::store::bulk_load::hidden_rows::HiddenRows;
 use crate::store::bulk_load::sheet_size::{SheetSize, PLACES_MAX};
 use crate::store::bulk_load::{LoadRefusal, PlacedCells, SheetLoad, UnreadFormulas};
 use crate::store::CellStore;

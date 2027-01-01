@@ -4,7 +4,6 @@
 mod areas;
 mod called_functions;
 pub(crate) mod cell_values;
-pub(crate) mod hidden_rows;
 mod placed_cells;
 pub(crate) mod sheet_size;
 mod unread_formulas;

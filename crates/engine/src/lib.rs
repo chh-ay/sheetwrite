@@ -95,8 +95,6 @@ mod formula_tokens_tests;
 #[cfg(test)]
 mod number_keys_tests;
 #[cfg(test)]
-mod opening_document_tests;
-#[cfg(test)]
 mod opening_workbook_tests;
 #[cfg(test)]
 mod permute_tests;

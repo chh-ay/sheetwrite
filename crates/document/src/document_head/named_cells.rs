@@ -55,23 +55,21 @@ impl SheetHead {
         .collect()
     }
 
-    /// Hidden rows in these were hidden by a filter and not by hand, as Excel sees them.
+    /// Whether a filter of the sheet or of a table can hide rows.
     #[must_use]
-    pub fn filtered_areas(&self) -> Vec<Area> {
-        let of_sheet = self.settings.filter.as_ref().filter(|filter| {
+    pub fn has_active_filter(&self) -> bool {
+        let of_sheet = self.settings.filter.as_ref().is_some_and(|filter| {
             let mut columns = filter.columns().as_slice().iter();
             columns.any(|column| column.condition.is_some())
         });
-        let of_tables = self.objects.0.iter().filter_map(|object| {
-            let DocumentObject::Table(table) = &object.0 else {
-                return None;
+        let is_filtered = |object: &DocumentObject| {
+            let DocumentObject::Table(table) = object else {
+                return false;
             };
-            let mut columns = table.filter.as_ref()?.columns.as_slice().iter();
-            columns
-                .any(|column| column.condition.is_some())
-                .then_some(table.area)
-        });
-        let first = of_sheet.map(|filter| filter.area());
-        first.into_iter().chain(of_tables).collect()
+            let filter = table.filter.iter();
+            let mut columns = filter.flat_map(|own| own.columns.as_slice());
+            columns.any(|column| column.condition.is_some())
+        };
+        of_sheet || self.objects.0.iter().any(|own| is_filtered(&own.0))
     }
 }

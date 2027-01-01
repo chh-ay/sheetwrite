@@ -177,7 +177,7 @@ fn a_sheet_says_which_cells_its_settings_and_objects_name() {
     let last = sheet.last_named_cell();
     assert_eq!((last.row.index(), last.col.index()), (4999, 5));
     assert_eq!(sheet.hidden_rows(), [[4999, 4999]]);
-    assert_eq!(sheet.filtered_areas(), []);
+    assert!(!sheet.has_active_filter());
 }
 
 #[test]

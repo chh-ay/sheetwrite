@@ -5,7 +5,7 @@ use sheetwrite_document::{
     SheetVisibility,
 };
 
-use crate::opening_document::{OpenedDocument, OpeningDocument};
+use super::{OpenedDocument, OpeningDocument};
 use crate::store::CellStore;
 
 const CELLS_MAX: u32 = 10_000;
@@ -80,11 +80,13 @@ fn a_document_opens_with_its_saved_results_and_reads_no_formula() {
         ("s1", "A1", column(&[(Number(1.0), 0), (Number(2.0), 0)])),
     ];
 
-    let mut document = opened(sheets, "", &blocks);
+    let mut opening = opening(sheets, "", &blocks).unwrap();
+    while opening.store_next().unwrap() {}
+    assert!(opening.store.has_unread_formulas());
+    assert_eq!(opening.store.get_cell(0, 2, 0).num(), 99.0);
 
+    let mut document = opening.finish().unwrap();
     assert!(document.problems.is_empty() && document.saved_results_hold);
-    assert!(document.workbook.store().has_unread_formulas());
-    assert_eq!(number(&document, 0, 2, 0), 99.0);
     let last = document.sheets.iter().map(|sheet| sheet.last_cell.unwrap());
     let last: Vec<_> = last
         .map(|cell| (cell.row.index(), cell.col.index()))
@@ -117,9 +119,9 @@ fn each_call_stores_one_block_or_ends_a_sheet() {
 #[test]
 fn formulas_read_the_names_of_the_document() {
     let sheets = r#"{"sheetId":"s1","name":"My data","cells":["A1"],"objects":[
-        {"type":"name","object":{"id":"n1","name":"Rate","target":{"cells":{"sheetId":"s1","area":"A1:A1"}}}}]}"#;
+        {"type":"name","object":{"id":"n1","name":"Rate","target":{"cells":{"sheetId":"s1","area":"A1"}}}}]}"#;
     let more = r#","objects":[
-        {"type":"name","object":{"id":"n2","name":"Column","target":{"cells":{"sheetId":"s1","area":"B1:B1048576"}}}},
+        {"type":"name","object":{"id":"n2","name":"Column","target":{"cells":{"sheetId":"s1","area":"B:B"}}}},
         {"type":"name","object":{"id":"n3","name":"Double","target":{"formula":"=Rate*2"}}},
         {"type":"name","object":{"id":"n4","name":"Damaged","target":{"formula":"=SUM("}}}]"#;
     let block = column(&[
@@ -138,6 +140,39 @@ fn formulas_read_the_names_of_the_document() {
     assert!(problems[0].message.contains("Damaged"), "{problems:?}");
     let shown = [1, 2, 3].map(|row| number(&document, 0, row, 0));
     assert_eq!(shown, [6.0, 0.0, 1_048_576.0]);
+}
+
+/// Else every old question would stop for good in such a workbook.
+#[test]
+fn a_name_that_cannot_be_read_waits_only_once() {
+    let more = r#","objects":[{"type":"name","object":{"id":"n1","name":"Damaged","target":{"formula":"=SUM("}}}]"#;
+    let block = column(&[(Number(5.0), 0)]);
+    let sheets = r#"{"sheetId":"s1","name":"Data","cells":["A1"]}"#;
+
+    let mut document = opened(sheets, more, &[("s1", "A1", block)]);
+
+    for _ in 0..2 {
+        assert_eq!(document.workbook.formula_problems().len(), 1);
+        assert_eq!(number(&document, 0, 0, 0), 5.0);
+    }
+}
+
+#[test]
+fn a_filter_is_named_because_its_hidden_rows_count_as_hidden_by_hand() {
+    let sheet = |condition: &str| {
+        format!(
+            r#"{{"sheetId":"s1","name":"Data","settings":{{"filter":{{"area":"A1:B9","columns":[{{"column":"A"{condition}}}],"sortKeys":[]}}}}}}"#
+        )
+    };
+    let top = r#","condition":{"top":{"count":1}}"#;
+
+    let codes = [r#","hidesButton":true"#, top].map(|condition| {
+        let document = opened(&sheet(condition), "", &[]);
+        let problems = document.problems.iter();
+        problems.map(|problem| problem.code).collect::<Vec<_>>()
+    });
+
+    assert_eq!(codes, [vec![], vec![ProblemCode::HiddenRowsNotRead]]);
 }
 
 #[test]

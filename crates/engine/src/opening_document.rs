@@ -1,6 +1,9 @@
 //! A document on its way into a store, one block of cells after the other, so that a page can show
 //! something between them.
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::VecDeque;
 
 use sheetwrite_base::CellPos;
@@ -11,7 +14,6 @@ use sheetwrite_document::{
 
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
-use crate::store::bulk_load::hidden_rows::HiddenRows;
 use crate::store::bulk_load::sheet_size::{SheetSize, PLACES_MAX};
 use crate::store::bulk_load::{LoadRefusal, PlacedCells, SheetLoad, UnreadFormulas};
 use crate::store::CellStore;
@@ -53,7 +55,8 @@ struct SheetToFill {
     blocks: std::vec::IntoIter<(CellPos, CellBlock)>,
     load: SheetLoad<PlacedCells>,
     formulas: UnreadFormulas,
-    hidden: HiddenRows,
+    /// The first and the last row of each run.
+    hidden_rows: Vec<[u32; 2]>,
 }
 
 impl OpeningDocument {
@@ -78,7 +81,9 @@ impl OpeningDocument {
             )));
         }
 
-        let problems = head.leave_out_without_target();
+        let mut problems = head.leave_out_without_target();
+        let filtered = head.sheets.0.iter().filter(|own| own.has_active_filter());
+        problems.extend(filtered.map(|own| rows_hidden_by_filter(&own.name)));
         let (styles, ids) = head.take_styles();
         store.styles = styles;
         let calculation = head.settings.calculation;
@@ -137,7 +142,8 @@ impl OpeningDocument {
         store
             .store_sheet(sheet.handle, sheet.load, sheet.formulas, &self.styles)
             .map_err(|refusal| refused(&sheet.name, refusal))?;
-        sheet.hidden.attach(store, sheet.handle);
+        let hidden_rows = sheet.hidden_rows.as_flattened();
+        store.set_row_visibility(sheet.handle.raw(), hidden_rows, None);
         Ok(!self.waiting.is_empty())
     }
 
@@ -194,10 +200,7 @@ impl SheetToFill {
             blocks: cells.blocks.into_iter(),
             load: SheetLoad::new(PLACES_MAX),
             formulas: UnreadFormulas::default(),
-            hidden: HiddenRows {
-                rows: sheet.hidden_rows(),
-                filtered_areas: sheet.filtered_areas(),
-            },
+            hidden_rows: sheet.hidden_rows(),
         })
     }
 }
@@ -232,6 +235,16 @@ fn hidden_again(change: TabChange) -> Option<TabChange> {
         sheet_id: tab.sheet_id,
         visibility: tab.visibility,
     })
+}
+
+/// The document doesn't say yet which of its hidden rows a filter has hidden.
+fn rows_hidden_by_filter(sheet: &SheetName) -> Problem {
+    let message = format!(
+        "Rows that a filter hides on the sheet {} count as hidden by hand, so SUBTOTAL can show \
+         another result.",
+        sheet.as_str()
+    );
+    Problem::new(ProblemCode::HiddenRowsNotRead, message)
 }
 
 #[cold]
