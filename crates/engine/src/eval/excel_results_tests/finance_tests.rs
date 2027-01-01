@@ -742,6 +742,47 @@ fn irr_of_plans_over_many_months() {
     assert_results(&cases);
 }
 
+/// The same payments in another currency have the same rate. Excel 16.0.20625 shows that for the
+/// series of `XIRR` at seven sizes.
+#[test]
+fn rates_do_not_depend_on_the_size_of_the_amounts() {
+    const DATED_PLANS: [(&str, &str); 4] = [
+        (
+            "=XIRR({-10000000,3000000,-8000000,2000000,19000000},{40000,40700,41500,43000,44000})",
+            "0.038221582770347595±2E-8",
+        ),
+        (
+            "=XIRR({-2415,11,-667,-47,1236,590,-292,278,-418,-368,-772,400},{45000,45136,45228,45374,45476,45608,45614,45680,45793,45978,46023,46087})",
+            "-0.99399701484605107±2E-8",
+        ),
+        (
+            "=XIRR({-2667,818,-11},{45000,45030,45061})",
+            "-0.99999968710607168±2E-8",
+        ),
+        (
+            "=XIRR({-2415,11,-667,-47,1236,590,-292,278,-418,-368,-772,300},{45000,45136,45228,45374,45476,45608,45614,45680,45793,45978,46023,46087})",
+            "#NUM!",
+        ),
+    ];
+    for factor in ["1E-10", "0.01", "100", "1E6", "1E10"] {
+        let scaled: Vec<_> = include_str!("recorded_irr_plans.tsv")
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .chain(DATED_PLANS)
+            .map(|(formula, expected)| {
+                // The amounts are the first argument of both functions.
+                let multiplied = formula.replacen("IRR(", &format!("IRR({factor}*"), 1);
+                (multiplied, expected)
+            })
+            .collect();
+        let cases: Vec<_> = scaled
+            .iter()
+            .map(|(formula, expected)| (formula.as_str(), *expected))
+            .collect();
+        assert_results(&cases);
+    }
+}
+
 /// Recorded in Excel 16.0.20625. Equal payments in, and less than that back at the end.
 #[test]
 fn irr_of_savings_with_a_loss() {

@@ -536,7 +536,7 @@ impl CashSummary {
         if self.paid.ends_before(self.received) || self.received.ends_before(self.paid) {
             return internal_rate(guess, self.scale, discount);
         }
-        rate_between_places(gain, guess, |place| {
+        rate_between_places(gain, guess, self.scale, |place| {
             let value = discount(place);
             DatedValue {
                 present: sign * value.present,
@@ -583,14 +583,12 @@ impl DateSpan {
 fn rate_between_places(
     gain: f64,
     guess: f64,
+    cash_scale: f64,
     mut discount: impl FnMut(f64) -> DatedValue,
 ) -> FormulaResult<f64> {
     /// Enough to leave a single rate in the interval, for Newton's method to end at.
     const HALVINGS: usize = 26;
     const NEWTON_STEPS: usize = 3;
-    /// So close to -100%, the last digit of the rate moves the value a lot, and Excel gives up. It
-    /// still has a rate where that digit is worth 0.000006, and none where it is worth 0.0013.
-    const LAST_DIGIT_MAX: f64 = 1e-4;
 
     let starts_above_zero = gain >= 0.0;
     let mut before = 0.0;
@@ -632,7 +630,10 @@ fn rate_between_places(
         }
         rate = next;
     }
-    if discount(rate).derivative.abs() * (f64::EPSILON / 2.0) > LAST_DIGIT_MAX {
+    // Close to -100%, the last digit of the rate moves the value a lot, and Excel gives up. It
+    // still has a rate where that digit is worth 8.4E-10 of the amounts, and none at 1.7E-7.
+    let last_digit = discount(rate).derivative.abs() * (f64::EPSILON / 2.0);
+    if last_digit > XIRR_TOLERANCE * cash_scale {
         return Err(FormulaError::Num);
     }
     Ok(rate)

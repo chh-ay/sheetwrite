@@ -9,9 +9,9 @@ use super::value::aggregate_number;
 /// of the rate and which remaining value it stops.
 const SECANT_LAST_STEP: f64 = 1e-7;
 const SECANT_LAST_VALUE: f64 = 1e-7;
-/// The value of millions may never come below [`SECANT_LAST_VALUE`], as its
-/// last digits are worth more. Excel finds the rate of such loans, so this
-/// share of the amounts is enough then.
+/// A place is a rate when the remaining value is at most this share of the
+/// amounts, so their size doesn't matter. The value of millions may never come
+/// below [`SECANT_LAST_VALUE`], as its last digits are worth more.
 const SECANT_ROUNDING: f64 = 1e-9;
 /// From here on, a value counts as an overflow. Excel searches on with a value
 /// of 2.1E+306 and refuses one of 8E+306.
@@ -235,12 +235,13 @@ impl Secant {
             if !(self.is_last_step)(before, place) {
                 continue;
             }
+            if value.abs() > SECANT_ROUNDING * self.scale {
+                continue;
+            }
             if value.abs() < SECANT_LAST_VALUE {
                 return Ok(place);
             }
-            if value.abs() <= SECANT_ROUNDING * self.scale {
-                found = Some(place);
-            }
+            found = Some(place);
         }
         found.ok_or(FormulaError::Num)
     }
