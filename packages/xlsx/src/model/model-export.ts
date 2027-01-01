@@ -110,6 +110,8 @@ function derived_guid(text: string): string {
 type ModelTable = Pick<ExcelModelPlan["tables"][number], "name"> & {
   readonly query: ExcelModelQuery | undefined;
   readonly worksheet: WorkbookTable | undefined;
+  /** What a defined name calls its cells. No two tables share one. */
+  readonly range: string;
 };
 
 /** As Excel does, a table `Sales.2024` is called `Sales 2024` in the model, and so is a connection. */
@@ -117,13 +119,16 @@ function name_in_model(name: string): string {
   return name.replaceAll(/[\\/:*?"<>|.]/gu, " ").trim();
 }
 
-/** The table's name as a defined name can have it. */
-function range_name({ name, worksheet }: Pick<ModelTable, "name" | "worksheet">): string {
-  return worksheet?.name ?? name.replaceAll(/[^\p{L}\p{N}_.]/gu, "_");
+/** The name of a table that no sheet has, as a defined name can have it. Adds it to `taken`. */
+function free_range_name(name: string, taken: Set<string>): string {
+  let range = name.replaceAll(/[^\p{L}\p{N}_.]/gu, "_");
+  while (taken.has(range.toLowerCase())) range += "_";
+  taken.add(range.toLowerCase());
+  return range;
 }
 
 function table_connection_name(table: ModelTable): string {
-  return table.query ? table.query.connection : `WorksheetConnection_${range_name(table)}`;
+  return table.query ? table.query.connection : `WorksheetConnection_${table.range}`;
 }
 
 /**
@@ -600,6 +605,7 @@ export function withDataModel(
 ): WorkbookWriteHook {
   const queries = new Map((preserved?.queryConnections ?? []).map((entry) => [entry.table, entry]));
   const new_queries = new Map<string, ExcelModelQuery>();
+  const ranges = new Set([...worksheet.values()].map((table) => table.name.toLowerCase()));
   const tables = plan.tables.map(({ id = "", name, query: before }): ModelTable => {
     const saved = queries.get(id);
     let query = before && {
@@ -614,7 +620,9 @@ export function withDataModel(
       };
       new_queries.set(name, { ...query, connection: name_in_model(query.connection) });
     }
-    return { name, query, worksheet: worksheet.get(id) };
+    const on_sheet = worksheet.get(id);
+    const range = on_sheet?.name ?? free_range_name(name, ranges);
+    return { name, query, worksheet: on_sheet, range };
   });
   // Replacing a kept connections part keeps its relationship and content type; a retained one
   // the save drops (its queries changed) needs both again.
@@ -658,7 +666,7 @@ export function withDataModel(
     const name = escapeXml(`_xlcn.${table_connection_name(table)}`);
 
     // As Excel does for a deleted table: the name stays and names nothing.
-    const source = escapeXml(range_name(table)) + (table.worksheet ? "[]" : "");
+    const source = escapeXml(table.range) + (table.worksheet ? "[]" : "");
     return [`<definedName name="${name}" hidden="1">${source}</definedName>`];
   });
   const workbook_xml = preserved?.workbookXml;

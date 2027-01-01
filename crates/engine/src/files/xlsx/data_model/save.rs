@@ -125,13 +125,11 @@ fn has_rows(table: &ModelTable, rows: &ModelRows) -> bool {
     })
 }
 
-/// Opening the file read the rows of a table that a query loads and no sheet has. Those of the other
-/// tables are read here once, so that a damaged table is lost by name.
+/// The rows that come from the old model are read here once, so that a damaged table is lost by name.
 fn check_old_rows(file: &mut OldModel, workbook_tables: &[ModelTable], rows: &ModelRows) {
     file.check_rows(|table| {
         let mut models = workbook_tables.iter();
-        let model = models.find(|model| same_name(&model.excel_name, &table.name));
-        !model.is_some_and(|known| table.source.query().is_some() || has_rows(known, rows))
+        !models.any(|model| same_name(&model.excel_name, &table.name) && has_rows(model, rows))
     });
 }
 

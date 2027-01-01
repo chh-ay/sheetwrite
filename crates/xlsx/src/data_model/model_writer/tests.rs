@@ -49,7 +49,7 @@ fn formula(table: &str, name: &str, formula: &str) -> FormulaDefinition {
 fn relationship(foreign: &str, primary: &str, is_inactive: bool) -> RelationshipDefinition {
     RelationshipDefinition {
         foreign_key: column_name("Sales", foreign),
-        primary_key: column_name("Größe's [1]", primary),
+        primary_key: column_name("Größe's $ [1]", primary),
         is_inactive,
     }
 }
@@ -63,7 +63,7 @@ fn definitions() -> Definitions {
                 ..TableDefinition::default()
             },
             TableDefinition {
-                name: "Größe's [1]".to_owned(),
+                name: "Größe's $ [1]".to_owned(),
                 hierarchies: vec![HierarchyDefinition {
                     name: "By area".to_owned(),
                     levels: vec!["Area.".to_owned(), "ID".to_owned()],

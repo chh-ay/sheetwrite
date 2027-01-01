@@ -238,13 +238,16 @@ fn note_newest(known: &mut NewestFiles, (name, place): (&str, usize), end: &str)
     }
 }
 
-/// The table and the version in `Sales.3.tbl.xml`. The files of hierarchies and relationships have
-/// a `$` in their names.
+/// The table and the version in `Sales.3.tbl.xml`. The names of the files of hierarchies and
+/// relationships have a beginning of their own.
 fn split_version<'n>(name: &'n str, end: &str) -> Option<(&'n str, u32)> {
     let name_and_version = name.strip_suffix(end)?;
     let (table, digits) = name_and_version.rsplit_once('.')?;
     let version = digits.parse().ok()?;
-    (!table.contains('$')).then_some((table, version))
+    let is_helper = ["H$", "R$", "U$"]
+        .iter()
+        .any(|start| table.starts_with(start));
+    (!is_helper).then_some((table, version))
 }
 
 #[cold]

@@ -1699,6 +1699,34 @@ it("keeps Excel's data model and its pivot when the sheet table is deleted", asy
   }
 });
 
+it("gives a deleted table's rows a connection of their own when another table takes its name", async () => {
+  const file = by_excel(
+    await sheetwriteWorkbookBackend.toXlsxWorkbook(
+      authored({ relationships: [orders_to_customers] }, [by_region]),
+    ),
+  );
+  const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(file));
+  const measure = { id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Customers)" };
+  const steps: DocumentOp[] = [
+    { op: "removeTable", sheet: "data", tableId: "customers" },
+    { op: "updateTable", sheet: "data", tableId: "orders", patch: { name: "Customers" } },
+    { op: "setMeasure", measure },
+  ];
+  for (const step of steps) {
+    expect(store.applyTransaction({ patches: [step] }).status).toBe("applied");
+  }
+  const saved = await toXlsxWorkbook(store);
+  store.dispose();
+
+  const texts_in = (part: string, pattern: RegExp) =>
+    [...partText(saved, part).matchAll(pattern)].map(([, text]) => text);
+  const connections = ["WorksheetConnection_Customers", "WorksheetConnection_Customers_"];
+  expect(texts_in("xl/workbook.xml", /<definedName name="_xlcn\.([^"]*)"/gu).sort()).toEqual(
+    connections,
+  );
+  expect(texts_in("xl/connections.xml", /name="(Worksheet[^"]*)"/gu).sort()).toEqual(connections);
+});
+
 it("keeps Excel's data model when a new measure is taken back", async () => {
   const file = by_excel(
     await sheetwriteWorkbookBackend.toXlsxWorkbook(

@@ -7,7 +7,7 @@ use sheetwrite_document::{
 };
 use sheetwrite_xlsx::{
     ColumnName, FormulaDefinition, Limits, ModelReader, NewModel, PlacedTable,
-    RelationshipDefinition, TableDefinition,
+    RelationshipDefinition, TableDefinition, TableQuery,
 };
 
 use super::objects::{ExcelObject, ModelObject};
@@ -137,12 +137,20 @@ fn a_table_whose_rows_are_damaged_is_lost_by_name() {
     let texts = PackedValues::Texts(["MARKER one".into(), "two".into()].into());
     let column = PackedColumn::new(StoredColumnType::Text, vec![3, 4], texts).unwrap();
     let typed = || [("Region", StoredColumnType::Text)].into_iter();
+    let query = TableQuery {
+        name: "Sales".to_owned(),
+        connection: "Query - Sales".to_owned(),
+        data_source: "0a000000-0000-4000-8000-000000000001".to_owned(),
+    };
     let placed = definitions.tables.iter();
     let model = NewModel {
         id: 1 << 100,
         definitions: &definitions,
         tables: placed
-            .map(|table| PlacedTable::new(table, None, typed()).unwrap())
+            .map(|table| {
+                let loaded_by = (table.name == query.name).then_some(&query);
+                PlacedTable::new(table, loaded_by, typed()).unwrap()
+            })
             .collect(),
         pivot_measures: &[],
     };
@@ -161,15 +169,23 @@ fn a_table_whose_rows_are_damaged_is_lost_by_name() {
     let first = places.position(|bytes| bytes == marker).unwrap();
     part[first - 28] ^= 0xFF;
 
-    let reader = ModelReader::open(part, &Limits::default()).unwrap();
-    let old = OldModel::read(reader).unwrap();
-    let answer = plan_model(Vec::new(), "[]", ModelRows::default(), Some(old), &[]);
-    let planned = answer.unwrap().unwrap().unwrap();
-    let losses = messages(planned.losses.as_slice());
-    assert_eq!(losses.len(), 1);
-    assert!(losses[0].ends_with("whose rows are damaged."), "{losses:?}");
-    assert_eq!(planned.tables.len(), 1);
-    planned.build(&[]).unwrap();
+    // The workbook still knows a table whose sheet was deleted.
+    let mut of_deleted_sheet = tables();
+    of_deleted_sheet.truncate(1);
+    of_deleted_sheet[0].columns.truncate(1);
+    for workbook_tables in [Vec::new(), of_deleted_sheet] {
+        let reader = ModelReader::open(part.clone(), &Limits::default()).unwrap();
+        let old = OldModel::read(reader).unwrap();
+        let queries = [query.name.clone()];
+        let rows = ModelRows::default();
+        let answer = plan_model(workbook_tables, "[]", rows, Some(old), &queries);
+        let planned = answer.unwrap().unwrap().unwrap();
+        let losses = messages(planned.losses.as_slice());
+        assert_eq!(losses.len(), 1);
+        assert!(losses[0].ends_with("whose rows are damaged."), "{losses:?}");
+        assert_eq!(planned.tables.len(), 1);
+        planned.build(&[]).unwrap();
+    }
 }
 
 #[test]
