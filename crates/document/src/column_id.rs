@@ -1,5 +1,4 @@
-use crate::record::checked_text;
-use crate::table::ColumnNumber;
+use crate::record::{checked_text, whole_number};
 use crate::text_rules::is_within;
 
 /// As long as Excel's longest column name.
@@ -13,6 +12,12 @@ checked_text! {
 
 checked_text! {
     ColumnName: is_a_name
+}
+
+whole_number! {
+    /// Nobody gets to the end of them by adding columns. A file that says so gets no new ones.
+    #[derive(PartialOrd, Ord)]
+    ColumnNumber(u32), 1..=1_000_000_000
 }
 
 impl ColumnId {

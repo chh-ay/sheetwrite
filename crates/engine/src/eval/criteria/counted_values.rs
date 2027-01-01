@@ -35,7 +35,7 @@ impl FoundValues {
         }
     }
 
-    pub(crate) fn add_error(&mut self, error: FormulaError) {
+    pub(crate) const fn add_error(&mut self, error: FormulaError) {
         self.errors[error.slot()] += 1;
     }
 }

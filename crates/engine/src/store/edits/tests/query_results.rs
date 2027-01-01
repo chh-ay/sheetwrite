@@ -227,7 +227,7 @@ fn definition_result_and_formulas_change_together_and_come_back_together() {
 /// Without the columns, the next refresh would go by the header names and could overwrite a
 /// person's own column.
 #[test]
-fn only_a_refresh_says_which_columns_of_the_table_are_the_querys() {
+fn only_a_refresh_says_which_columns_belong_to_the_query() {
     let mut store = store_with_result();
     let before = whole_store(&store);
     for (object_type, id, sheet, object) in [

@@ -5,13 +5,7 @@
 use sheetwrite_base::number_conversion::u32_from_usize;
 
 use super::Table;
-use crate::record::whole_number;
-
-whole_number! {
-    /// Nobody gets to the end of them by adding columns. A file that says so gets no new ones.
-    #[derive(PartialOrd, Ord)]
-    ColumnNumber(u32), 1..=1_000_000_000
-}
+use crate::column_id::ColumnNumber;
 
 impl Table {
     /// New columns are numbered from the one after it.

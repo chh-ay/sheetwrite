@@ -3,7 +3,6 @@ mod filter;
 mod headers;
 mod special_rows;
 
-pub use column_numbers::ColumnNumber;
 pub use filter::TableFilter;
 pub use filter::TableFilterColumn;
 pub use filter::TableFilterColumns;
@@ -15,7 +14,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{name_key, Area, Axis, CellPos, Lines};
 
 use crate::areas::Areas;
-use crate::column_id::ColumnId;
+use crate::column_id::{ColumnId, ColumnNumber};
 use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{
