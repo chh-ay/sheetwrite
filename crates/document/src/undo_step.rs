@@ -468,30 +468,8 @@ impl UndoOfEdit {
         let mut now = Vec::new();
         let mut parts = std::mem::take(&mut self.undo).into_parts();
         for changes in parts.iter_mut().flat_map(|own| own.part.in_place_lists()) {
-            let mut left = Vec::with_capacity(changes.len());
-            for change in std::mem::take(changes) {
-                let Some(cells) = change.as_cells() else {
-                    left.push(change);
-                    continue;
-                };
-                let met = places_of(cells).into_iter().flat_map(|own| {
-                    let areas: Vec<_> = theirs.among(&own).collect();
-                    areas
-                        .into_iter()
-                        .map(move |area| on_sheet(&own.sheet_id, area))
-                });
-                // What is pasted over or deleted has no place then, and its old one is named.
-                let after = cells_taken_along(met.collect(), moved);
-                if after.is_empty() {
-                    left.push(change);
-                    continue;
-                }
-                let from = cells_taken_along(after.clone(), &back).into_iter();
-                let rest = cells.without(&from.map(|own| own.area).collect::<Vec<_>>())?;
-                left.extend(rest.changes.into_iter().map(InPlaceChange::from));
-                now.extend(after);
-            }
-            *changes = left;
+            let all = std::mem::take(changes);
+            *changes = without_moved_cells(all, &theirs, [moved, &back], &mut now)?;
         }
         parts.retain(|own| !own.part.is_empty());
         self.undo = Undo::new(parts);
@@ -1084,6 +1062,39 @@ fn without_readers(
         for area in readers {
             named.add(cells.sheet_id().clone(), area);
         }
+    }
+    Ok(left)
+}
+
+/// Leaves out the cells among `theirs` that the move takes along, and adds where they are then.
+fn without_moved_cells(
+    changes: Vec<InPlaceChange>,
+    theirs: &MarkedAreas,
+    [moved, back]: [&MoveChange; 2],
+    now: &mut Vec<SheetArea>,
+) -> Result<Vec<InPlaceChange>, BlockError> {
+    let mut left = Vec::with_capacity(changes.len());
+    for change in changes {
+        let Some(cells) = change.as_cells() else {
+            left.push(change);
+            continue;
+        };
+        let met = places_of(cells).into_iter().flat_map(|own| {
+            let areas: Vec<_> = theirs.among(&own).collect();
+            areas
+                .into_iter()
+                .map(move |area| on_sheet(&own.sheet_id, area))
+        });
+        // What is pasted over or deleted has no place then, and its old one is named.
+        let after = cells_taken_along(met.collect(), moved);
+        if after.is_empty() {
+            left.push(change);
+            continue;
+        }
+        let from = cells_taken_along(after.clone(), back).into_iter();
+        let rest = cells.without(&from.map(|own| own.area).collect::<Vec<_>>())?;
+        left.extend(rest.changes.into_iter().map(InPlaceChange::from));
+        now.extend(after);
     }
     Ok(left)
 }

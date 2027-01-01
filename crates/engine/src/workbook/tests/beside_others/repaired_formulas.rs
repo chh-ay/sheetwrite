@@ -1,4 +1,4 @@
-//! My deletion of row 3 breaks a formula. Somebody cuts it or writes over it, and I undo.
+//! My deletion of row 3 breaks a formula. Somebody moves it or writes over it, and I undo.
 
 use super::*;
 
@@ -42,6 +42,53 @@ fn a_formula_cut_to_another_sheet_reads_my_row_on_the_first() {
     let undone = workbook.undo(&UndoOptions::default());
 
     assert_eq!(number(&workbook, 1, 0, 0), 7.0, "{undone:?}");
+}
+
+/// An edit with a permission of the app stays out of the undo list, and my steps go past it.
+#[test]
+fn a_formula_that_the_app_cut_away_reads_my_row_again() {
+    let mut workbook = after_deleting_what_is_read("Data!C2", "=D3");
+    let options = EditOptions {
+        permissions: from_json(r#"["app"]"#).unwrap(),
+        ..EditOptions::default()
+    };
+    let cut = r#"[{"action":"moveCells","source":"Data!C2","startCell":"Data!A5"}]"#;
+    let result = workbook.edit(edits_from_json(cut).unwrap(), &options);
+    assert_eq!(result.status, EditStatus::Changed, "{result:?}");
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(formula(&workbook, 5, 0), "=D3", "{undone:?}");
+    assert_eq!(undone.problems, []);
+}
+
+/// As their sort would have left it with my row still there: `=D3` moves along with its cell,
+/// and `$D$3` stays.
+#[test]
+fn a_formula_that_somebody_sorted_away_reads_my_row_again() {
+    for (text, after) in [("=D3", "=D6"), ("=$D$3", "=$D$3"), ("=D3+$D$3", "=D6+$D$3")] {
+        let mut workbook = after_deleting_what_is_read("Data!A2", text);
+        sort_as_other(&mut workbook, 0, &[0, 2, 3, 1]);
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        assert_eq!(formula(&workbook, 4, 0), after, "{undone:?}");
+        assert_eq!(undone.problems, []);
+    }
+}
+
+#[test]
+fn a_formula_does_not_come_back_over_what_somebody_has_pasted_there() {
+    let mut workbook = after_deleting_what_is_read("Data!C2", "=D3");
+    write(&mut workbook, "Data!A1", "[[5]]");
+    cut_as_other(&mut workbook, Area::new(at(0, 0), at(0, 0)), at(1, 2));
+
+    // My 5 in A1, and then the deletion.
+    workbook.undo(&UndoOptions::default());
+    workbook.undo(&UndoOptions::default());
+
+    assert_eq!(formula(&workbook, 1, 2), "");
+    assert_eq!(number(&workbook, 0, 1, 2), 5.0);
 }
 
 /// It stands below my row, so it is one row further down again after the undo.

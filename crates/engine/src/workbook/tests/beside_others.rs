@@ -712,12 +712,7 @@ fn a_formula_behind_two_moves_of_one_step_reads_my_row_again() {
 /// another place. Neither of my undos may touch it there.
 #[test]
 fn a_value_typed_over_a_broken_formula_stays_where_somebody_has_moved_it() {
-    let one = Area::new(at(1, 1), at(1, 1));
-    let moves: [(&str, fn(&mut Workbook, Area), (usize, usize)); 2] = [
-        ("cut", |own, cell| cut_as_other(own, cell, at(4, 1)), (4, 1)),
-        ("push", |own, _| push_down_as_other(own, 1, 1), (3, 1)),
-    ];
-    for (name, theirs, place) in moves {
+    for (is_cut, place) in [(true, (4, 1)), (false, (3, 1))] {
         let mut workbook = empty();
         write(&mut workbook, "Data!D2", r#"[[{"formula":"=B2*10"}]]"#);
         make(
@@ -725,86 +720,23 @@ fn a_value_typed_over_a_broken_formula_stays_where_somebody_has_moved_it() {
             r#"{"action":"deleteCells","target":"Data!B:C"}"#,
         );
         write(&mut workbook, "Data!B2", "[[77]]");
-        theirs(&mut workbook, one);
+        if is_cut {
+            cut_as_other(&mut workbook, Area::new(at(1, 1), at(1, 1)), at(4, 1));
+        } else {
+            push_down_as_other(&mut workbook, 1, 1);
+        }
 
         let first = workbook.undo(&UndoOptions::default());
         workbook.undo(&UndoOptions::default());
 
         // Two columns have come back before it.
         let typed = number(&workbook, 0, place.0, place.1 + 2);
-        assert_eq!(typed, 77.0, "{name}: {first:?}");
+        assert_eq!(typed, 77.0, "cut: {is_cut}, {first:?}");
         let named = at(place.0, place.1);
         assert_eq!(
             places_named(&first),
             [(format!("Data!B{}", named.row.index() + 1), 1)]
         );
-    }
-}
-
-/// An edit with a permission of the app stays out of the undo list, and my steps go past it.
-#[test]
-fn a_formula_that_the_app_cut_away_reads_my_row_again() {
-    let mut workbook = empty();
-    write(&mut workbook, "Data!D3", "[[7]]");
-    write(&mut workbook, "Data!C2", r#"[[{"formula":"=D3"}]]"#);
-    make(
-        &mut workbook,
-        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
-    );
-    let options = EditOptions {
-        permissions: from_json(r#"["app"]"#).unwrap(),
-        ..EditOptions::default()
-    };
-    let cut = r#"[{"action":"moveCells","source":"Data!C2","startCell":"Data!A5"}]"#;
-    let result = workbook.edit(edits_from_json(cut).unwrap(), &options);
-    assert_eq!(result.status, EditStatus::Changed, "{result:?}");
-
-    let undone = workbook.undo(&UndoOptions::default());
-
-    assert_eq!(formula(&workbook, 5, 0), "=D3", "{undone:?}");
-    assert_eq!(undone.problems, []);
-}
-
-#[test]
-fn a_formula_does_not_come_back_over_what_somebody_has_pasted_there() {
-    let mut workbook = empty();
-    write(&mut workbook, "Data!A1", "[[5]]");
-    write(&mut workbook, "Data!D3", "[[7]]");
-    write(&mut workbook, "Data!C2", r#"[[{"formula":"=D3"}]]"#);
-    make(
-        &mut workbook,
-        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
-    );
-    cut_as_other(&mut workbook, Area::new(at(0, 0), at(0, 0)), at(1, 2));
-
-    workbook.undo(&UndoOptions::default());
-
-    assert_eq!(formula(&workbook, 1, 2), "");
-    assert_eq!(number(&workbook, 0, 1, 2), 5.0);
-}
-
-/// As their sort would have left it with my row still there: `=D3` moves along with its cell,
-/// and `$D$3` stays.
-#[test]
-fn a_formula_that_somebody_sorted_away_reads_my_row_again() {
-    for (text, after) in [("=D3", "=D6"), ("=$D$3", "=$D$3"), ("=D3+$D$3", "=D6+$D$3")] {
-        let mut workbook = empty();
-        write(&mut workbook, "Data!D1:D6", "[[1],[2],[7],[4],[5],[6]]");
-        write(
-            &mut workbook,
-            "Data!A2",
-            &format!(r#"[[{{"formula":"{text}"}}]]"#),
-        );
-        make(
-            &mut workbook,
-            r#"{"action":"deleteCells","target":"Data!3:3"}"#,
-        );
-        sort_as_other(&mut workbook, 0, &[0, 2, 3, 1]);
-
-        let undone = workbook.undo(&UndoOptions::default());
-
-        assert_eq!(formula(&workbook, 4, 0), after, "{undone:?}");
-        assert_eq!(undone.problems, []);
     }
 }
 
