@@ -199,6 +199,29 @@ fn a_let_name_for_a_chosen_cell_is_the_cell() {
     );
 }
 
+/// One value stays one value where an array could have come instead.
+#[test]
+fn an_empty_cell_or_argument_stays_empty_through_a_let_name() {
+    assert_results_on(
+        &[&["5"], &["2"], &["7"]],
+        &[
+            (
+                r#"=LET(x,IF(A2=2,Z1,A1:A3),IFERROR(IF(FALSE,FILTER(A1:A3,A1:A3>4),x),"E")&"|")"#,
+                "|",
+            ),
+            (
+                r#"=LET(x,CHOOSE(1,,2),IFERROR(IF(FALSE,FILTER(A1:A3,A1:A3>4),x),"E")&"|")"#,
+                "|",
+            ),
+            // An array with one element is no single value.
+            (
+                r#"=LET(x,FILTER(Z1:Z3,A1:A3=5),IFERROR(IF(FALSE,A1:A3,x),"E")&"|")"#,
+                "0|",
+            ),
+        ],
+    );
+}
+
 #[test]
 fn a_let_name_for_a_cell_with_an_error_reads_like_the_cell() {
     assert_results_on(
