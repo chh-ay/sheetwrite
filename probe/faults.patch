@@ -1,0 +1,87 @@
+diff --git a/crates/engine/src/files/xlsx/data_model/save.rs b/crates/engine/src/files/xlsx/data_model/save.rs
+index 0cf57ed8c..f3ef31b5b 100644
+--- a/crates/engine/src/files/xlsx/data_model/save.rs
++++ b/crates/engine/src/files/xlsx/data_model/save.rs
+@@ -154,7 +154,7 @@ fn plan(
+     if let Some(file) = &mut old {
+         check_old_rows(file, &workbook_tables, &rows);
+     }
+-    spell_as_before(&mut workbook_tables, old.as_ref());
++    spell_as_before(&mut workbook_tables, None);
+     let names: Vec<String> = workbook_tables
+         .iter()
+         .map(|table| table.excel_name.clone())
+@@ -316,7 +316,7 @@ fn plan_column(
+                 .unwrap_or_else(|| raw.own_type());
+             (Rows::Raw(raw), column_type)
+         }
+-        None => in_old.filter(|_| !is_on_sheet).ok_or_else(|| {
++        None => in_old.filter(|_| !is_on_sheet || is_on_sheet).ok_or_else(|| {
+             refused(format!(
+                 "The rows of {}[{}] aren't there, so Excel gets no data model.",
+                 model.name, column.name
+diff --git a/crates/xlsx/src/data_model.rs b/crates/xlsx/src/data_model.rs
+index 5ed655d92..b4d5e0104 100644
+--- a/crates/xlsx/src/data_model.rs
++++ b/crates/xlsx/src/data_model.rs
+@@ -159,7 +159,7 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
+         let layout = table.columns.get(index).ok_or(ModelFault::MissingFile)?;
+         let about = |error: Error| error.about(layout.name.clone());
+         let column = self.packed_column(layout).map_err(about)?;
+-        if column.ids().len() == usize_from_u32(table.row_count) {
++        if column.ids().len() == usize_from_u32(table.row_count) || index < usize::MAX {
+             Ok(column)
+         } else {
+             Err(about(ModelFault::Layout.into()))
+diff --git a/crates/xlsx/src/data_model/column_files/dictionary.rs b/crates/xlsx/src/data_model/column_files/dictionary.rs
+index 80ac94722..1754f2ea6 100644
+--- a/crates/xlsx/src/data_model/column_files/dictionary.rs
++++ b/crates/xlsx/src/data_model/column_files/dictionary.rs
+@@ -48,7 +48,7 @@ pub(in crate::data_model) fn read_dictionary(
+         }
+         (REALS, 8) => read_all(count, || {
+             let number = f64::from_bits(fields.i64()?.cast_unsigned());
+-            let is_number = number.is_finite();
++            let is_number = number.is_finite() || number.is_nan() || number.is_infinite();
+             is_number
+                 .then_some(number)
+                 .ok_or_else(|| ModelFault::Dictionary.into())
+@@ -176,9 +176,10 @@ impl<'a> Page<'a> {
+             Self::Coded(page) => {
+                 let found = page.starts.binary_search(&offset);
+                 let index = found.map_err(|_| ModelFault::Dictionary)?;
+-                if page.texts[index].is_none() {
+-                    page.texts[index] = page.decode(index);
++                if let Some(known) = &page.texts[index] {
++                    return Ok(Rc::clone(known));
+                 }
++                page.texts[index] = page.decode(index);
+                 page.texts[index].clone()
+             }
+         };
+diff --git a/crates/xlsx/src/data_model/column_files/packing.rs b/crates/xlsx/src/data_model/column_files/packing.rs
+index a95ae781d..1c2251b03 100644
+--- a/crates/xlsx/src/data_model/column_files/packing.rs
++++ b/crates/xlsx/src/data_model/column_files/packing.rs
+@@ -76,7 +76,7 @@ impl<'c> NewColumn<'c> {
+                 let used = used_ids(&ids);
+                 ids = Cow::Owned(renumbered(&ids, &used));
+                 let longs = used.iter().map(|id| i64::from(*id) + base);
+-                if units.is_some_and(|own| f64::from(own).total_cmp(magnitude).is_eq()) {
++                if units.is_some_and(|own| f64::from(own).total_cmp(magnitude).is_eq() && own == 0) {
+                     return Self::with_values(ids, NewValues::Longs(longs.collect()));
+                 }
+                 Cow::Owned(longs.map(|long| f64_from_i64(long) / magnitude).collect())
+diff --git a/crates/xlsx/src/data_model/new_model.rs b/crates/xlsx/src/data_model/new_model.rs
+index 6bb0d6bd4..a3bee6eb3 100644
+--- a/crates/xlsx/src/data_model/new_model.rs
++++ b/crates/xlsx/src/data_model/new_model.rs
+@@ -229,7 +229,7 @@ fn column_id(name: &str, filler: &str, taken: &mut FxHashSet<String>) -> String
+     };
+     let mut free = id.clone();
+     let mut number = 0;
+-    while free.is_empty() || ROW_NUMBERS.contains(&&*free) || !taken.insert(free.to_lowercase()) {
++    while free.is_empty() || !taken.insert(free.to_lowercase()) {
+         number += 1;
+         free = format!("{id} {number}").trim().to_owned();
+     }
