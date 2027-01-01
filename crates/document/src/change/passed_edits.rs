@@ -1,12 +1,16 @@
 //! An edit that waits goes past changes that were accepted before it, and they go past
 //! it, so that they fit the edit that waits after it.
 
-use sheetwrite_base::{LineShift, Shift};
+use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_base::{CellPos, LineShift, Shift};
 
-use super::after_earlier_lines::{AfterEarlier, EarlierLines};
+use super::after_earlier_lines::{objects_after, AfterEarlier, EarlierLines};
+use super::earlier_move::formula_taken_along;
 use super::line_order::{InsertedBy, LineOrder};
-use super::{Change, MoveChange};
+use super::{CellChange, Change, MoveChange, ScatteredCells};
 use crate::cell_block::builder::BlockError;
+use crate::cell_block::{BlockSize, CellOffset};
+use crate::document::DocumentChanges;
 use crate::formula::FormulaReferences;
 use crate::ids::SheetId;
 
@@ -33,6 +37,20 @@ impl PassedEdit {
         earlier: Vec<Change>,
         formulas: &dyn FormulaReferences,
     ) -> Result<Self, BlockError> {
+        let (left, passing) = Self::pass_all(changes, earlier, formulas)?;
+        Ok(Self {
+            left,
+            earlier: passing.earlier,
+            is_shortened: passing.is_shortened,
+        })
+    }
+
+    /// What is left of the changes, and what they went past.
+    fn pass_all(
+        changes: &[Change],
+        earlier: Vec<Change>,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<(Vec<Change>, Passing), BlockError> {
         let must_be_whole = changes.iter().any(is_out_of_lines);
         let earlier_without_mine = must_be_whole.then(|| earlier.clone());
         let mut passing = Passing::new(earlier);
@@ -40,21 +58,12 @@ impl PassedEdit {
         for change in changes {
             left.extend(passing.pass(change.clone(), formulas)?);
             if let (true, Some(before)) = (passing.is_shortened, &earlier_without_mine) {
-                let mut earlier = Self::taking_back(changes);
-                earlier.extend(before.iter().cloned());
-                return Ok(Self {
-                    left: Vec::new(),
-                    earlier,
-                    is_shortened: true,
-                });
+                passing.earlier = Self::taking_back(changes);
+                passing.earlier.extend(before.iter().cloned());
+                return Ok((Vec::new(), passing));
             }
         }
-
-        Ok(Self {
-            left,
-            earlier: passing.earlier,
-            is_shortened: passing.is_shortened,
-        })
+        Ok((left, passing))
     }
 
     /// The earlier changes for the edits after one that isn't made at all.
@@ -74,6 +83,11 @@ pub(crate) struct Passing {
     pub earlier: Vec<Change>,
     /// Some cells, lines or objects of the changes so far are gone.
     pub is_shortened: bool,
+    /// Where an earlier cut or push goes without the changes so far can't be told. It's in
+    /// [`Self::earlier`] as it was.
+    pub has_lost_track: bool,
+    /// Lines that one of the changes moves together have others between them now.
+    pub is_parted: bool,
 }
 
 impl Passing {
@@ -81,6 +95,8 @@ impl Passing {
         Self {
             earlier,
             is_shortened: false,
+            has_lost_track: false,
+            is_parted: false,
         }
     }
 
@@ -99,6 +115,8 @@ impl Passing {
             for part in mine {
                 let pair = one_past_all(part, others, formulas)?;
                 self.is_shortened |= pair.is_shortened;
+                self.has_lost_track |= pair.has_lost_track;
+                self.is_parted |= pair.is_parted;
                 left.extend(pair.mine);
                 others = pair.theirs;
             }
@@ -116,6 +134,8 @@ struct Pair {
     mine: Vec<Change>,
     theirs: Vec<Change>,
     is_shortened: bool,
+    has_lost_track: bool,
+    is_parted: bool,
 }
 
 /// `theirs` are more than one when an earlier part of my change took them apart.
@@ -128,11 +148,13 @@ fn one_past_all(
         return both_ways(&mine, only, formulas);
     }
 
-    let passed = PassedEdit::new(&[mine], theirs, formulas)?;
+    let (left, passing) = PassedEdit::pass_all(&[mine], theirs, formulas)?;
     Ok(Pair {
-        mine: passed.left,
-        theirs: passed.earlier,
-        is_shortened: passed.is_shortened,
+        mine: left,
+        theirs: passing.earlier,
+        is_shortened: passing.is_shortened,
+        has_lost_track: passing.has_lost_track,
+        is_parted: passing.is_parted,
     })
 }
 
@@ -141,13 +163,8 @@ fn both_ways(
     theirs: &Change,
     formulas: &dyn FormulaReferences,
 ) -> Result<Pair, BlockError> {
-    // Only whole lines take a change to another place.
     let Some((sheet, their_edit)) = lines_of(theirs) else {
-        return Ok(Pair {
-            mine: vec![mine.clone()],
-            theirs: vec![theirs.clone()],
-            is_shortened: false,
-        });
+        return beside_no_lines(mine, theirs, formulas);
     };
 
     let earlier = EarlierLines {
@@ -155,12 +172,14 @@ fn both_ways(
         edit: their_edit,
         formulas,
     };
-    let (left, is_shortened) = match mine.after(earlier)? {
+    let after = mine.after(earlier)?;
+    let is_parted = matches!(after, AfterEarlier::Parted);
+    let (left, is_shortened) = match after {
         AfterEarlier::Left {
             changes,
             is_shortened,
         } => (changes, is_shortened),
-        AfterEarlier::NoLongerFits => (Vec::new(), true),
+        AfterEarlier::NoLongerFits | AfterEarlier::Parted => (Vec::new(), true),
     };
 
     let theirs_after = match lines_of(mine) {
@@ -179,7 +198,160 @@ fn both_ways(
         mine: left,
         theirs: theirs_after,
         is_shortened,
+        has_lost_track: false,
+        is_parted,
     })
+}
+
+/// `theirs` leaves the lines as they are. Formulas follow the cells that it moves.
+fn beside_no_lines(
+    mine: &Change,
+    theirs: &Change,
+    formulas: &dyn FormulaReferences,
+) -> Result<Pair, BlockError> {
+    let mut pair = Pair {
+        mine: vec![mine.clone()],
+        theirs: vec![theirs.clone()],
+        is_shortened: false,
+        has_lost_track: false,
+        is_parted: false,
+    };
+    let Change::Move(moved) = theirs else {
+        return Ok(pair);
+    };
+    if let Change::Cells(CellChange::FollowedFormulas { sheet, cells }) = mine {
+        pair.mine = repairs_after(sheet, cells, moved, formulas)?;
+        return Ok(pair);
+    }
+    let Some(moved_cells) = moved.as_moved_cells() else {
+        let Change::Move(own) = mine else {
+            return Ok(pair);
+        };
+        match lines_of(mine) {
+            Some(lines) => pass_my_lines(&mut pair, lines, theirs, formulas)?,
+            None => pair.has_lost_track = meets(own, moved),
+        }
+        return Ok(pair);
+    };
+
+    match mine {
+        Change::Cells(cells) => {
+            let left = cells.after_move(&moved_cells, formulas)?;
+            pair.mine = left.changes.into_iter().map(Change::from).collect();
+            pair.is_shortened = left.is_shortened;
+        }
+        Change::Document(changes) => {
+            let (objects, is_shortened) = objects_after(&changes.objects, moved_cells, formulas);
+            let after = DocumentChanges {
+                tabs: changes.tabs.clone(),
+                settings: changes.settings.clone(),
+                objects,
+            };
+            pair.mine = if after.is_empty() {
+                Vec::new()
+            } else {
+                vec![Change::Document(after)]
+            };
+            pair.is_shortened = is_shortened;
+        }
+        Change::Move(own) => {
+            if let Some(lines) = lines_of(mine) {
+                pass_my_lines(&mut pair, lines, theirs, formulas)?;
+            } else {
+                pair.has_lost_track = meets(own, moved);
+            }
+        }
+    }
+    Ok(pair)
+}
+
+/// What their cut, push or sort is after my lines have come or gone.
+fn pass_my_lines(
+    pair: &mut Pair,
+    (sheet_id, edit): (&SheetId, LineShift),
+    theirs: &Change,
+    formulas: &dyn FormulaReferences,
+) -> Result<(), BlockError> {
+    let earlier = EarlierLines {
+        sheet_id,
+        edit,
+        formulas,
+    };
+    match theirs.after(earlier)? {
+        AfterEarlier::Left {
+            changes,
+            is_shortened: false,
+        } => pair.theirs = changes,
+        AfterEarlier::Left { .. } | AfterEarlier::NoLongerFits | AfterEarlier::Parted => {
+            pair.has_lost_track = true;
+        }
+    }
+    Ok(())
+}
+
+fn meets(mine: &MoveChange, theirs: &MoveChange) -> bool {
+    let theirs_at = theirs.moved_areas();
+    mine.moved_areas().iter().any(|own| {
+        let mut same_sheet = theirs_at.iter().filter(|at| at.sheet_id == own.sheet_id);
+        same_sheet.any(|at| at.area.intersects(own.area))
+    })
+}
+
+/// Formulas that only followed my move go along with their cells when somebody moves those.
+fn repairs_after(
+    sheet: &SheetId,
+    cells: &ScatteredCells,
+    moved: &MoveChange,
+    formulas: &dyn FormulaReferences,
+) -> Result<Vec<Change>, BlockError> {
+    // On the same sheet, and where a cut goes to another one.
+    let mut by_sheet: Vec<(SheetId, Vec<RepairedCell>)> = Vec::new();
+    let after = moved.cells_after(sheet, cells.places());
+    for (row, (&from, after)) in (0..).zip(cells.places().iter().zip(after)) {
+        let Some((on, to)) = after else {
+            continue;
+        };
+        let own = RepairedCell { row, from, to };
+        match by_sheet.iter_mut().find(|(other, _)| *other == on) {
+            Some((_, others)) => others.push(own),
+            None => by_sheet.push((on, vec![own])),
+        }
+    }
+
+    let moved_cells = moved.as_moved_cells();
+    let changes = by_sheet.into_iter().map(|(on, repaired)| {
+        let count = u32_from_usize(repaired.len());
+        let size = BlockSize::new(count, 1).ok_or(BlockError::TooLarge)?;
+        let in_column = |own: &RepairedCell| CellOffset {
+            row: own.row,
+            column: 0,
+        };
+        let offsets: Vec<_> = repaired.iter().map(in_column).collect();
+        let mut text_after = |number: usize, text: &str| {
+            let RepairedCell { from, to, .. } = repaired[number];
+            match &moved_cells {
+                Some(own) => formula_taken_along(own, text, [sheet, &on], formulas),
+                None if from == to => text.to_owned(),
+                None => formulas.sorted_formula(text, from.row, to.row),
+            }
+        };
+        let block = cells.block().selected(size, &offsets, &mut text_after)?;
+        let places = repaired.iter().map(|own| own.to).collect();
+        let left = ScatteredCells::new(places, block).ok_or(BlockError::OutsideBlock)?;
+        Ok(CellChange::FollowedFormulas {
+            sheet: on,
+            cells: left,
+        }
+        .into())
+    });
+    changes.collect()
+}
+
+/// A formula in row `row` of its block.
+struct RepairedCell {
+    row: u32,
+    from: CellPos,
+    to: CellPos,
 }
 
 /// What makes the document with only my edit into the one with theirs and then `left`,
