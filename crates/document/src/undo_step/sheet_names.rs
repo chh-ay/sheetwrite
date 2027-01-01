@@ -16,12 +16,12 @@ use crate::tabs::{Tab, TabChange, Tabs};
 #[derive(Clone, Debug, Default)]
 pub(super) struct SheetNames(Vec<(SheetId, SheetName)>);
 
-/// The names on both sides of an edit. Only what is called differently than right after it
+/// The tabs on both sides of an edit. Only what is called differently than right after it
 /// was renamed by others.
 #[derive(Clone, Debug, Default)]
 pub(super) struct SheetNamesAround {
-    pub(super) before: SheetNames,
-    pub(super) after: SheetNames,
+    pub(super) before: Tabs,
+    pub(super) after: Tabs,
 }
 
 /// A name that formulas still have, with the one of now. `None` when the sheet is gone.
@@ -62,10 +62,10 @@ impl SheetNamesAround {
     }
 
     fn new_names(&self, now: &SheetNames) -> Vec<NewSheetName> {
-        let sheets = self.before.0.iter().filter_map(|(sheet_id, earlier)| {
-            let own_now = now.name(sheet_id);
-            (self.after.name(sheet_id) != own_now).then(|| NewSheetName {
-                earlier: earlier.clone(),
+        let sheets = self.before.as_slice().iter().filter_map(|tab| {
+            let own_now = now.name(&tab.sheet_id);
+            (name_in(&self.after, &tab.sheet_id) != own_now).then(|| NewSheetName {
+                earlier: tab.name.clone(),
                 now: own_now.cloned(),
             })
         });
@@ -74,14 +74,23 @@ impl SheetNamesAround {
 
     /// What is called how once the edit is undone, for the edit before it in the same step.
     pub(super) fn names_once_undone(&self, now: &SheetNames) -> SheetNames {
-        let is_new = |(own, _): &&(SheetId, SheetName)| self.before.name(own).is_none();
-        let sheets = self.before.0.iter().chain(now.0.iter().filter(is_new));
-        let named = sheets.filter_map(|(sheet_id, _)| {
-            let states = [&self.before, &self.after, now].map(|names| names.name(sheet_id));
+        let sheets_before = self.before.as_slice().iter().map(|tab| &tab.sheet_id);
+        let sheets_now = now.0.iter().map(|(sheet_id, _)| sheet_id);
+        let new_ones = sheets_now.filter(|own| self.before.tab(own).is_none());
+        let named = sheets_before.chain(new_ones).filter_map(|sheet_id| {
+            let states = [
+                name_in(&self.before, sheet_id),
+                name_in(&self.after, sheet_id),
+                now.name(sheet_id),
+            ];
             Some((sheet_id.clone(), once_undone(states)?.clone()))
         });
         SheetNames(named.collect())
     }
+}
+
+fn name_in<'t>(tabs: &'t Tabs, sheet_id: &SheetId) -> Option<&'t SheetName> {
+    tabs.tab(sheet_id).map(|tab| &tab.name)
 }
 
 impl NewSheetName {

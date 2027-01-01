@@ -202,8 +202,8 @@ impl UndoStep {
             let mut before = tabs.clone();
             _ = MadeTabChange::all(&edit.tab_changes(), &mut before);
             edit.sheet_names = SheetNamesAround {
-                before: SheetNames::of(&before),
-                after: SheetNames::of(tabs),
+                before,
+                after: tabs.clone(),
             };
             edit.tabs = tabs.clone();
         }

@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use crate::ids::SheetId;
 use crate::record::choice;
 use crate::record::record;
@@ -54,8 +56,10 @@ impl TabIndex {
 
 /// The sheets of a workbook in the order of their tabs. Ids and names are each
 /// used once, and a workbook that has sheets shows at least one.
+///
+/// The list is shared, as each undo step keeps the one of its time.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Tabs(Vec<Tab>);
+pub struct Tabs(Rc<Vec<Tab>>);
 
 /// `place` counts from 0, among all tabs, hidden ones too.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,7 +165,7 @@ impl Tabs {
 
     /// Those of a workbook that exists. Only changes are checked.
     pub fn of_file(tabs: impl IntoIterator<Item = Tab>) -> Self {
-        Self(tabs.into_iter().collect())
+        Self(Rc::new(tabs.into_iter().collect()))
     }
 
     #[must_use]
@@ -276,17 +280,17 @@ impl Tabs {
                 }
 
                 let sheet_id = tab.sheet_id.clone();
-                self.0.insert(place, tab);
+                self.own_list().insert(place, tab);
                 Ok(TabChange::Remove { sheet_id })
             }
             TabChange::Remove { sheet_id } => {
                 let place = self.known_place(&sheet_id)?;
-                let tab = self.0.remove(place);
+                let tab = self.own_list().remove(place);
                 Ok(TabChange::Add { place, tab })
             }
             TabChange::Rename { sheet_id, name } => {
                 let place = self.known_place(&sheet_id)?;
-                let previous = std::mem::replace(&mut self.0[place].name, name);
+                let previous = std::mem::replace(&mut self.own_list()[place].name, name);
                 Ok(TabChange::Rename {
                     sheet_id,
                     name: previous,
@@ -298,8 +302,9 @@ impl Tabs {
                     return Err(TabRefusal::NoSuchPlace(place));
                 }
 
-                let tab = self.0.remove(from);
-                self.0.insert(place, tab);
+                let tabs = self.own_list();
+                let tab = tabs.remove(from);
+                tabs.insert(place, tab);
                 Ok(TabChange::Move {
                     sheet_id,
                     place: from,
@@ -310,7 +315,8 @@ impl Tabs {
                 visibility,
             } => {
                 let place = self.known_place(&sheet_id)?;
-                let previous = std::mem::replace(&mut self.0[place].visibility, visibility);
+                let previous =
+                    std::mem::replace(&mut self.own_list()[place].visibility, visibility);
                 Ok(TabChange::Show {
                     sheet_id,
                     visibility: previous,
@@ -318,13 +324,18 @@ impl Tabs {
             }
             TabChange::Paint { sheet_id, color } => {
                 let place = self.known_place(&sheet_id)?;
-                let previous = std::mem::replace(&mut self.0[place].color, color);
+                let previous = std::mem::replace(&mut self.own_list()[place].color, color);
                 Ok(TabChange::Paint {
                     sheet_id,
                     color: previous,
                 })
             }
         }
+    }
+
+    /// Copies the list when an undo step still has it.
+    fn own_list(&mut self) -> &mut Vec<Tab> {
+        Rc::make_mut(&mut self.0)
     }
 
     fn known_place(&self, sheet_id: &SheetId) -> Result<usize, TabRefusal> {
@@ -374,7 +385,7 @@ impl Tabs {
 /// As one instance of the engine gives them to another. Nothing is checked again.
 impl Record for Tabs {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        Self(input.list(Self::COUNT_MAX))
+        Self(Rc::new(input.list(Self::COUNT_MAX)))
     }
 
     fn write(&self, out: &mut String) {
