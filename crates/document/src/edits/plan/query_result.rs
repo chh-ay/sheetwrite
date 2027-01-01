@@ -227,6 +227,14 @@ impl Planner<'_> {
             given,
         };
         let fitted = match self.workbook.table_with_id(&output.table_id) {
+            Some((sheet, table)) if output.columns.is_none() => {
+                let problem = invalid(
+                    "It isn't known which columns of this table came from the query.",
+                    "Load the query to a new table: give its output another tableId and startCell.",
+                );
+                let whole = A1Reference::new(Some(&sheet.name), table.area);
+                return Err(Box::new(problem.at(whole)));
+            }
             Some((sheet, table)) => self.fit_table(&sheet, &table, &refreshed)?,
             None => self.add_output_table(&refreshed)?,
         };
@@ -686,26 +694,20 @@ fn output_columns(output: &QueryOutput) -> &[QueryOutputColumn] {
         .map_or(&[], QueryOutputColumns::as_slice)
 }
 
-/// The table's column that shows each column of the result. A table that no refresh has
-/// written yet, such as one from a file, only has its headers to go by.
+/// The table's column that shows each column of the result. A header doesn't count, because a
+/// person's own column can have the same one.
 fn shown_columns(
     table: &Table,
     output: &QueryOutput,
     names: &[ColumnName],
 ) -> Vec<Option<ColumnId>> {
     let in_table = table.columns.as_slice().iter();
-    let by_name: BTreeMap<_, _> = if output.columns.is_none() {
-        in_table
-            .map(|column| (name_key(column.name.as_str()), &column.id))
-            .collect()
-    } else {
-        let there: BTreeSet<_> = in_table.map(|column| &column.id).collect();
-        let written = output_columns(output).iter();
-        written
-            .filter(|column| there.contains(&column.column_id))
-            .map(|column| (name_key(column.name.as_str()), &column.column_id))
-            .collect()
-    };
+    let there: BTreeSet<_> = in_table.map(|column| &column.id).collect();
+    let written = output_columns(output).iter();
+    let by_name: BTreeMap<_, _> = written
+        .filter(|column| there.contains(&column.column_id))
+        .map(|column| (name_key(column.name.as_str()), &column.column_id))
+        .collect();
 
     let ids = names
         .iter()
