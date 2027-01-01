@@ -1,6 +1,6 @@
 //! I delete the edge of an object, somebody else changes another field of it, and I undo.
 
-use sheetwrite_document::{EditResult, ObjectKey};
+use sheetwrite_document::{EditResult, ObjectId, ObjectKey};
 
 use super::*;
 
@@ -203,6 +203,152 @@ fn an_old_rule_does_not_come_back_onto_one_that_others_changed() {
     }
 }
 
+/// Two people change different things of one object at the same moment. An edit that wrote the
+/// whole object would take the other one's change back.
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table of edits for every kind of object"
+)]
+fn an_edit_writes_only_what_it_changes() {
+    const SALES: [&str; 2] = [r#""name":"Sales""#, r#""name":"Theirs""#];
+    const LABEL: [&str; 2] = [r#""label":"Old""#, r#""label":"Theirs""#];
+    let sort = r#"{"action":"sortRows","target":"Data!B3:D6","keys":[{"column":"C","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#;
+    let rule =
+        r#"{"id":"o","areas":["B2:B6"],"condition":{"formula":"=$A2<9"},"alert":{"style":"stop"}}"#;
+    let format = r#"{"id":"o","areas":["B2:B6"],"priority":1,"condition":{"formula":"=$A2>1"}}"#;
+    let fewer = r#"{"areas":["B2:B4"]}"#;
+    let text = [r#""text":"Old""#, r#""text":"Theirs""#];
+    let web = ["example.com/\"", "example.com/theirs\""];
+    let of_table = |mine: &str| ("table", TABLE, mine.to_owned(), SALES);
+    let of = |object_type, object, mine: &str, theirs| {
+        (object_type, object, change_of(object_type, mine), theirs)
+    };
+    for (object_type, object, mine, [old, new]) in [
+        of_table(sort),
+        of_table(r#"{"action":"resizeTable","name":"Sales","target":"Data!B2:D5"}"#),
+        of_table(r#"{"action":"setTableRows","name":"Sales","totals":true}"#),
+        of_table(r#"{"action":"setTableRows","name":"Sales","header":false}"#),
+        of_table(r#"{"action":"writeCells","target":"Data!D2","values":"Cost"}"#),
+        of_table(&delete("4:4")),
+        of_table(&delete("C:C")),
+        of("note", NOTE, r#"{"cell":"C5"}"#, text),
+        of("link", LINK, r#"{"areas":["C5"]}"#, web),
+        of("validationRule", rule, fewer, [r#""stop""#, r#""warning""#]),
+        of(
+            "conditionalFormat",
+            format,
+            fewer,
+            [r#""priority":1"#, r#""priority":2"#],
+        ),
+        of(
+            "protectedRange",
+            r#"{"id":"o","areas":["B2:B6"],"label":"Old"}"#,
+            fewer,
+            LABEL,
+        ),
+        of(
+            "name",
+            r#"{"id":"o","name":"Total","target":{"cells":{"sheetId":"s1","area":"B2:B6"}},"comment":"Old"}"#,
+            r#"{"target":{"cells":{"sheetId":"s1","area":"B2:B4"}}}"#,
+            [r#""comment":"Old""#, r#""comment":"Theirs""#],
+        ),
+    ] {
+        let start = || {
+            if object_type != "table" {
+                return with(object_type, object);
+            }
+            let mut workbook = start(object_type, object);
+            write(&mut workbook, "Data!C3:C6", "[[1],[4],[2],[3]]");
+            workbook
+        };
+        let field = match object_type {
+            "link" => r#"{"target":{"web":"https://example.com/theirs"}}"#.to_owned(),
+            "validationRule" => r#"{"alert":{"style":"warning"}}"#.to_owned(),
+            _ => format!("{{{new}}}"),
+        };
+        let theirs = change_of(object_type, &field);
+        let beside = r#"{"action":"writeCells","target":"Data!H9","values":1}"#;
+        // `sent_after` undoes the edit once, and an undo keeps the number of a used id.
+        let seen = |workbook: &Workbook| {
+            objects(workbook, object_type).replace(r#","lastRemovedNumber":3"#, "")
+        };
+        let with_theirs = |workbook: &Workbook| seen(workbook).replace(old, new);
+        let before = with_theirs(&start());
+        let mut mine_first = start();
+        make(&mut mine_first, &mine);
+        let both = with_theirs(&mine_first);
+        assert_ne!(both, before, "{mine}");
+
+        mine_first
+            .make_confirmed(sent_after(start(), beside, &theirs))
+            .unwrap();
+        assert_eq!(seen(&mine_first), both, "{mine}, then theirs");
+
+        let mut theirs_first = start();
+        make(&mut theirs_first, &theirs);
+        theirs_first
+            .make_confirmed(sent_after(start(), beside, &mine))
+            .unwrap();
+        assert_eq!(seen(&theirs_first), both, "theirs, then {mine}");
+
+        let undone = mine_first.undo(&UndoOptions::default());
+        assert_eq!(seen(&mine_first), before, "{mine}, undone: {undone:?}");
+    }
+}
+
+/// The refresh changes the query and its table, and they give both another name.
+#[test]
+fn a_refresh_writes_only_what_it_changes() {
+    let definition = r#""name":"Signups","source":{"host":{"sourceId":"form","columns":[{"id":"a","name":"A","type":"text"}]}},"steps":[]"#;
+    let refresh = |rows: &str| {
+        format!(
+            r#"{{"action":"setQueryResult","id":"q1","definitions":[{{"id":"q1","object":{{{definition}}}}}],"columnNames":["Name","Meal"],"rows":{rows}}}"#
+        )
+    };
+    let start = || {
+        let mut workbook = empty();
+        let output = r#""output":{"tableId":"t1","tableName":"Signups","startCell":{"sheetId":"s1","cell":"B2"}}"#;
+        let put = format!(r#"[{{"type":"savedQuery","put":{{"id":"q1",{definition},{output}}}}}]"#);
+        let answer = workbook.store.change_objects(&put);
+        assert!(!answer.contains("\"code\""), "{answer}");
+        make(&mut workbook, &refresh(r#"[["Ana","Soup"]]"#));
+        workbook
+    };
+    let mine = refresh(r#"[["Ana","Soup"],["Ben","Rice"]]"#);
+    let theirs = r#"{"action":"setObject","type":"savedQuery","id":"q1","object":{"name":"Theirs"}},{"action":"setObject","sheetName":"Data","type":"table","id":"t1","object":{"name":"Orders"}}"#;
+    let beside = r#"{"action":"writeCells","target":"Data!H9","values":1}"#;
+    let key = ObjectKey {
+        scope: ObjectScope::Workbook,
+        object_type: ObjectType::SavedQuery,
+        id: ObjectId::new("q1").unwrap(),
+    };
+    let check = |workbook: &Workbook, area: &str, when: &str| {
+        let query = workbook.store.document().objects().object(&key);
+        assert!(format!("{query:?}").contains("Theirs"), "{when}: {query:?}");
+        let table = objects(workbook, "table");
+        assert!(table.contains(r#""name":"Orders""#), "{when}: {table}");
+        assert!(table.contains(area), "{when}: {table}");
+    };
+
+    let mut mine_first = start();
+    make(&mut mine_first, &mine);
+    mine_first
+        .make_confirmed(sent_after(start(), beside, theirs))
+        .unwrap();
+    check(&mine_first, r#""area":"B2:C4""#, "mine, then theirs");
+
+    let mut theirs_first = start();
+    make(&mut theirs_first, theirs);
+    theirs_first
+        .make_confirmed(sent_after(start(), beside, &mine))
+        .unwrap();
+    check(&theirs_first, r#""area":"B2:C4""#, "theirs, then mine");
+
+    mine_first.undo(&UndoOptions::default());
+    check(&mine_first, r#""area":"B2:C3""#, "undone");
+}
+
 /// A table remembers by which keys all its rows were sorted. That is all that a sort says
 /// about it, whoever comes first.
 #[test]
@@ -247,8 +393,8 @@ fn rules_and_cells(workbook: &Workbook) -> String {
     let json = objects(workbook, "validationRule");
     let rules = json.split(r#"{"id":""#).skip(1).map(|rule| {
         let id = rule.split('"').next().unwrap();
-        let areas = rule.split(r#""areas":["#).nth(1).unwrap();
-        let areas = areas.split(']').next().unwrap().replace('"', "");
+        let from_areas = rule.split(r#""areas":["#).nth(1).unwrap();
+        let areas = from_areas.split(']').next().unwrap().replace('"', "");
         let name = if ["o", "old"].contains(&id) {
             id
         } else {
