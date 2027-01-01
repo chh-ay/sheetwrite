@@ -156,6 +156,67 @@ fn keys_that_relationships_join_get_one_type() {
     assert_eq!(types, [decimal, decimal, decimal, decimal, whole]);
 }
 
+/// `Lines` joins `Sales` in Excel's model. `Orders`, which needs decimals, is new.
+#[test]
+fn probe_which_relationship_is_left_out() {
+    let whole = StoredColumnType::WholeNumber;
+    let decimal = StoredColumnType::Decimal;
+    let longs = |numbers: [i64; 2]| {
+        let values = PackedValues::Longs {
+            numbers: numbers.into(),
+            units: 1,
+        };
+        PackedColumn::new(whole, vec![3, 4], values).unwrap()
+    };
+    let reals = PackedValues::Numbers([1.5, 1.0].into());
+    let columns = [
+        longs([9_007_199_254_740_993, 1]),
+        longs([1, 2]),
+        PackedColumn::new(decimal, vec![3, 4], reals).unwrap(),
+    ];
+    let keys = [("Lines", whole), ("Sales", whole), ("Orders", decimal)];
+    let of_file = Definitions {
+        tables: keys
+            .map(|(name, _)| TableDefinition {
+                name: name.to_owned(),
+                ..TableDefinition::default()
+            })
+            .into(),
+        ..Definitions::default()
+    };
+    for joins in [
+        [("Lines", "Sales"), ("Orders", "Sales")],
+        [("Orders", "Sales"), ("Lines", "Sales")],
+    ] {
+        let placed = of_file.tables.iter().zip(keys).map(|(table, (_, column_type))| {
+            PlacedTable::new(table, None, [("Key", column_type)].into_iter()).unwrap()
+        });
+        let model = NewModel {
+            id: 1 << 100,
+            definitions: &of_file,
+            tables: placed.collect(),
+            pivot_measures: &[],
+        };
+        let mut part = Vec::new();
+        model
+            .build(&|place: ColumnPlace| Ok(Cow::Borrowed(&columns[place.table])))
+            .unwrap()
+            .write_to(|bytes| {
+                part.extend_from_slice(bytes);
+                Ok(())
+            })
+            .unwrap();
+        let reader = ModelReader::open(part, &Limits::default()).unwrap();
+        let mut old = OldModel::read(reader).unwrap();
+        let (mut planned_tables, mut wanted) = keyed(keys, &joins);
+        let mut losses = FileProblems::default();
+        check_keys(&mut planned_tables, &mut wanted, Some(&mut old), &mut losses).unwrap();
+        let told: Vec<_> = losses.as_slice().iter().map(|one| one.message.as_str()).collect();
+        let types = planned_tables.map(|table| table.columns[0].column_type);
+        println!("O1 in the order {joins:?}: {told:?}; types {types:?}");
+    }
+}
+
 #[test]
 fn a_table_is_spelled_as_in_the_old_model() {
     let mut sales = tables().remove(0);
