@@ -1,8 +1,6 @@
 //! The file as a workbook of the engine that can be edited, with the locks of its cells: a cell is
 //! locked by its format, and the lock counts while its sheet is protected.
 
-use std::path::Path;
-
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Axis, Lines};
 use sheetwrite_document::{
@@ -11,9 +9,7 @@ use sheetwrite_document::{
 };
 use sheetwrite_engine::{OpeningWorkbook, Workbook};
 
-use crate::arguments::EditArguments;
 use crate::calculation::{store_with_formats, Start};
-use crate::edit::read_text;
 use crate::report::{ExitStatus, Failure};
 use crate::workbook_file::{id_of_sheet, FileSheet, FormatNumber, WorkbookFile};
 
@@ -50,8 +46,8 @@ pub(crate) fn open(workbook: &WorkbookFile, start: &Start) -> Result<Workbook, V
 
 fn settings_of(workbook: &WorkbookFile, sheet: &FileSheet) -> Option<Vec<SettingsChange>> {
     let format = |number: FormatNumber| workbook.formats.get(usize_from_u32(number)).cloned();
-    let columns = runs_of(&sheet.column_formats).into_iter();
-    let patches = columns.filter_map(|(columns, number)| {
+    let runs = runs_of(&sheet.column_formats).into_iter();
+    let patches = runs.filter_map(|(columns, number)| {
         let patch = ColumnPatch {
             format: Some(Some(Box::new(format(number)?))),
             ..ColumnPatch::default()
@@ -87,25 +83,24 @@ fn runs_of(columns: &[(Lines, FormatNumber)]) -> Vec<(Lines, FormatNumber)> {
         .collect()
 }
 
-/// Leaves out the protection of the sheets that `--unlock` names. The file itself keeps it.
+/// Leaves out the protection of these sheets. The file itself keeps it.
 ///
 /// # Errors
 ///
 /// When a sheet doesn't exist, or its password isn't given, isn't right or can't be checked.
-pub(crate) fn unlock(workbook: &mut WorkbookFile, asked: &EditArguments) -> Result<(), Failure> {
-    let password = asked.password_file.as_deref();
-    let password = password.map(read_password).transpose()?;
-    for name in &asked.unlock {
+pub(crate) fn unlock(
+    workbook: &mut WorkbookFile,
+    names: &[String],
+    password: Option<&str>,
+) -> Result<(), Failure> {
+    for name in names {
         let place = workbook
             .place_of_sheet(name)
             .map_err(|problem| Failure::new(ExitStatus::WrongArguments, vec![problem]))?;
         let sheet = &mut workbook.sheets[place];
-        let stored = sheet
-            .protection
-            .as_ref()
-            .and_then(|own| own.password.as_ref());
-        if let Some(stored) = stored {
-            check_password(&sheet.name, stored, password.as_deref())
+        let protection = sheet.protection.as_ref();
+        if let Some(stored) = protection.and_then(|own| own.password.as_ref()) {
+            check_password(&sheet.name, stored, password)
                 .map_err(|problem| Failure::new(ExitStatus::Refused, vec![problem]))?;
         }
         sheet.protection = None;
@@ -143,11 +138,4 @@ fn check_password(sheet: &str, stored: &PasswordCheck, typed: Option<&str>) -> R
             }
         }
     }
-}
-
-/// Without the end of the line, which most programs add to a text file.
-fn read_password(path: &Path) -> Result<String, Failure> {
-    let text = read_text(path)?;
-    let line = text.strip_suffix('\n').unwrap_or(&text);
-    Ok(line.strip_suffix('\r').unwrap_or(line).to_owned())
 }

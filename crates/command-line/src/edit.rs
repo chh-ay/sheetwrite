@@ -59,7 +59,9 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     }
     let edits = read_edits(&asked.edits)?;
     let mut workbook = WorkbookFile::open_for_edit(source)?;
-    unlock(&mut workbook, asked)?;
+    let password_file = asked.password_file.as_deref();
+    let password = password_file.map(read_password).transpose()?;
+    unlock(&mut workbook, &asked.unlock, password.as_deref())?;
 
     let refused = |problems| Failure::new(ExitStatus::Refused, problems);
     let not_saved: Vec<_> = (0..)
@@ -145,7 +147,7 @@ fn with_own_hint(problem: Problem) -> Problem {
 }
 
 /// The text of a file, or of standard input for `-`.
-pub(crate) fn read_text(path: &Path) -> Result<String, Failure> {
+fn read_text(path: &Path) -> Result<String, Failure> {
     let text = if path.as_os_str() == STANDARD_INPUT {
         let mut typed = String::new();
         io::stdin().read_to_string(&mut typed).map(|_| typed)
@@ -158,6 +160,13 @@ pub(crate) fn read_text(path: &Path) -> Result<String, Failure> {
         let problem = Problem::new(ProblemCode::FileAccess, message);
         Failure::new(ExitStatus::FileFailed, vec![problem])
     })
+}
+
+/// Without the end of the line, which most programs add to a text file.
+fn read_password(path: &Path) -> Result<String, Failure> {
+    let text = read_text(path)?;
+    let line = text.strip_suffix('\n').unwrap_or(&text);
+    Ok(line.strip_suffix('\r').unwrap_or(line).to_owned())
 }
 
 fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {

@@ -307,6 +307,18 @@ fn names_and_links_not_read<F: Read + Seek>(workbook: &WorkbookReader<F>) -> Vec
         .collect()
 }
 
+/// `None` for a blank cell without a format of its own.
+fn formatted_cell(block: &CellBlock, offset: CellOffset) -> Option<(BlockCell<'_>, FormatNumber)> {
+    let content = block.content().and_then(|cells| cells.cell(offset));
+    let styles = block.styles().and_then(|numbers| numbers.style(offset));
+    let (cell, format) = (
+        content.unwrap_or(BlockCell::Blank),
+        styles.unwrap_or_default(),
+    );
+    let is_plain = matches!(cell, BlockCell::Blank) && format == 0;
+    (!is_plain).then_some((cell, format))
+}
+
 /// Excel keeps print areas, print titles and filters under names of its own.
 fn is_excels_own(defined: &DefinedName) -> bool {
     defined.name.to_ascii_lowercase().starts_with("_xlnm.")
@@ -455,21 +467,11 @@ impl FileSheet {
     ) -> impl Iterator<Item = (CellPos, BlockCell<'_>, FormatNumber)> {
         let blocks = self.block_columns.iter().flatten();
         blocks.flat_map(|placed| {
-            let (content, styles) = (placed.block.content(), placed.block.styles());
-            let cells = offsets_of(&placed.block).filter_map(move |offset| {
-                let own = content.and_then(|cells| cells.cell(offset));
-                let cell = own.unwrap_or(BlockCell::Blank);
-                let format = styles.and_then(|numbers| numbers.style(offset));
-                let format = format.unwrap_or_default();
-                if matches!(cell, BlockCell::Blank) && format == 0 {
-                    return None;
-                }
-
-                Some((
-                    moved(placed.first, offset.row, offset.column)?,
-                    cell,
-                    format,
-                ))
+            let offsets = offsets_of(&placed.block);
+            let cells = offsets.filter_map(|offset| {
+                let (cell, format) = formatted_cell(&placed.block, offset)?;
+                let at = moved(placed.first, offset.row, offset.column)?;
+                Some((at, cell, format))
             });
             let plain = placed.plain_blanks.iter();
             cells.chain(plain.map(|at| (*at, BlockCell::Blank, 0)))

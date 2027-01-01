@@ -31,6 +31,7 @@ const PASSWORD: &str = "algorithmName=\"SHA-512\" \
     saltValue=\"yMB2Q9zAHNa9D7RMbusIxg==\" spinCount=\"100000\"";
 
 /// `inside` is what the `<worksheet>` of the sheet Data has.
+#[cfg(test)]
 fn book(file_name: &str, formats: &str, inside: &str) -> String {
     let path = write_workbook(&Written {
         file_name,
@@ -44,6 +45,7 @@ fn book(file_name: &str, formats: &str, inside: &str) -> String {
 }
 
 /// One value in A1, and the attributes of the protection.
+#[cfg(test)]
 fn protected_book(file_name: &str, attributes: &str) -> String {
     let inside = format!(
         "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>\
@@ -53,12 +55,14 @@ fn protected_book(file_name: &str, attributes: &str) -> String {
 }
 
 /// The exit code and the codes of the problems when 5 is written into the cell.
+#[cfg(test)]
 fn write_five(book: &str, name: &str, cell: &str, more: &[&str]) -> (i32, Vec<String>) {
     let edit = json!([{"action": "writeCells", "target": format!("Data!{cell}"), "values": 5}]);
     edit_book(book, name, &edit, more)
 }
 
 /// The exit code and the codes of the problems.
+#[cfg(test)]
 fn edit_book(book: &str, name: &str, edit: &Value, more: &[&str]) -> (i32, Vec<String>) {
     let edits = write_edits(&format!("{name}.json"), edit);
     let command = [&["edit", book, "--edits", &edits], more].concat();
@@ -273,7 +277,7 @@ fn a_sheet_with_a_password_is_unlocked_only_with_it() {
     let unknown_method = PASSWORD.replace("SHA-512", "MD5");
     let damaged = PASSWORD.replace("BzCkbn4x/mMZ", "?");
 
-    for (name, attributes, password, code) in [
+    for (name, attributes, password, refused_as) in [
         ("new-right", PASSWORD, Some(&right), None),
         ("old-right", OLD_PASSWORD, Some(&right), None),
         ("none-needed", "", None, None),
@@ -306,15 +310,15 @@ fn a_sheet_with_a_password_is_unlocked_only_with_it() {
             command.extend(["--password-file", path]);
         }
 
-        let as_text = run(&[&command[..], &["--json"]].concat());
+        let as_text = run(&[&*command, &["--json"]].concat());
         let report: Value = serde_json::from_str(as_text.output.lines().next().unwrap()).unwrap();
 
         assert_eq!(
             as_text.exit_code,
-            if code.is_some() { 4 } else { 0 },
+            if refused_as.is_some() { 4 } else { 0 },
             "{name}"
         );
-        if let Some(code) = code {
+        if let Some(code) = refused_as {
             assert_eq!(report["problems"][0]["code"], code, "{name}");
             assert!(!fs::exists(&output).unwrap(), "{name}");
         } else {
@@ -339,9 +343,9 @@ fn a_password_can_come_from_standard_input_but_not_beside_the_edits() {
     let edits = write_edits("typed-password.json", &edit);
 
     let refused = "can't both come from standard input";
-    for (edits, exit_code, message) in [(edits.as_str(), 0, ""), ("-", 2, refused)] {
+    for (edits_from, exit_code, message) in [(edits.as_str(), 0, ""), ("-", 2, refused)] {
         let mut program = Command::new(env!("CARGO_BIN_EXE_sheetwrite"))
-            .args(["edit", &book, "--edits", edits, "--unlock", "Data"])
+            .args(["edit", &book, "--edits", edits_from, "--unlock", "Data"])
             .args(["--password-file", "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -433,11 +437,11 @@ fn typed_text_stays_as_it_is_in_a_cell_for_text() {
         }
     }
 
-    let (_, report) = typed("C1", "0012");
-    assert_eq!(report["written"][0]["after"], 12);
-    let (exit_code, report) = typed("C1", "5%");
+    let (_, of_number) = typed("C1", "0012");
+    assert_eq!(of_number["written"][0]["after"], 12);
+    let (exit_code, refusal) = typed("C1", "5%");
     assert_eq!(
-        (exit_code, &report["problems"][0]["code"]),
+        (exit_code, &refusal["problems"][0]["code"]),
         (4, &json!("edit-not-supported"))
     );
 }

@@ -11,8 +11,8 @@ use crate::workbook::Workbook;
 const UNLOCKED: &str = r#"{"protection":{"locked":false}}"#;
 
 /// The settings of the sheet with this id: it is protected, and its column C is unlocked.
-fn protected(sheet_id: &str) -> DocumentChanges {
-    let sheet_id = SheetId::new(sheet_id).unwrap();
+fn protected(id: &str) -> DocumentChanges {
+    let sheet_id = SheetId::new(id).unwrap();
     let protection: SheetProtection = from_json("{}").unwrap();
     let column: ColumnPatch = from_json(&format!(r#"{{"format":{UNLOCKED}}}"#)).unwrap();
     let third = Lines::new(Axis::Column, 2, 1).unwrap();
@@ -41,8 +41,8 @@ fn a_file_brings_its_locks_along() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 8);
     store.set_sheet_name(sheet, "s1", "Data");
-    let unlocked: Style = from_json(UNLOCKED).unwrap();
-    let unlocked = store.add_style(unlocked);
+    let style: Style = from_json(UNLOCKED).unwrap();
+    let unlocked = store.add_style(style);
     store.set_number(sheet, 0, 0, 1.0, 0);
     store.set_number(sheet, 0, 1, 1.0, unlocked);
     store.clear_cell(sheet, 1, 0, unlocked);

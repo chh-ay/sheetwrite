@@ -509,12 +509,12 @@ pub(crate) fn store_with_formats(
     }
     let formats = workbook.formats.iter().cloned();
     let styles: Vec<u32> = formats.map(|format| store.add_style(format)).collect();
+    let style_of = |format| styles.get(usize_from_u32(format));
 
     fill_store(&mut store, workbook, |sheet| {
-        let styles = &styles;
         let cells = sheet.formatted_cells();
-        cells.map(move |(at, cell, format)| {
-            let style = styles.get(usize_from_u32(format));
+        cells.map(|(at, cell, format)| {
+            let style = style_of(format);
             (at, cell, style.copied().unwrap_or(NO_STYLE))
         })
     })?;
