@@ -119,7 +119,7 @@ use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 pub(crate) use dependency::{all_readers, always_calculated_formulas, build_dep_index, DepIndex};
-use dependency::{collect_affected_formulas, readers_that_may_lead_back};
+use dependency::{collect_affected_formulas, what_leads_to_a_spill};
 use functions::{
     apply_func_inline, counts_empty_value, empty_is_left_out, refuses_logical_value,
     treats_cell_as_reference, FuncAccumulator,

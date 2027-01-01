@@ -530,6 +530,38 @@ fn loops_through_spills_are_those_that_excel_reports() {
 /// Changing C1 has A1 read another cell than before, although no formula changes. The
 /// array of A1 stays the same, so nothing tells B1 that a loop closes.
 #[test]
+fn a_refused_spill_that_gets_its_cells_can_close_a_loop() {
+    let formulas = [
+        (0, 3, "=SEQUENCE(2,1,7+C5*0,0)"),
+        (0, 4, "=D2"),
+        (3, 2, "=SEQUENCE(2,1,IF(H1=1,E1,3),0)"),
+    ];
+    let mut kept = CellStore::new();
+    let sheet = kept.add_sheet(8, 6);
+    kept.set_number(sheet, 4, 2, 9.0, 0);
+    enter(&mut kept, sheet, &formulas);
+    assert_eq!(shown(&kept, sheet, 3, 2), "#SPILL!");
+
+    // D1 and D2 show 7 before and after, so nothing tells E1 to run again.
+    kept.clear_cell(sheet, 4, 2, 0);
+    kept.set_number(sheet, 0, 7, 1.0, 0);
+    kept.commit_sources();
+
+    let mut new = CellStore::new();
+    new.add_sheet(8, 6);
+    new.set_number(sheet, 0, 7, 1.0, 0);
+    enter(&mut new, sheet, &formulas);
+
+    let values = |store: &CellStore| {
+        [(0, 3), (1, 3), (0, 4), (3, 2), (4, 2)]
+            .map(|(row, column)| shown(store, sheet, row, column))
+    };
+    assert_eq!(values(&kept), values(&new));
+    assert_eq!(kept.circular_references(), new.circular_references());
+    assert!(!kept.circular_references().is_empty());
+}
+
+#[test]
 fn a_value_that_switches_a_branch_can_close_a_loop() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(5, 4);

@@ -14,6 +14,7 @@ use crate::eval::rectangles::GrowingRectangles;
 use crate::eval::unfinished::CoveredCell;
 use crate::eval::*;
 use crate::formula_slots::FormulaBits;
+use crate::graph::DirtyRect;
 use crate::sorting::{key96, sort_by_key96};
 use crate::spill::SpillState;
 
@@ -214,6 +215,44 @@ impl CellStore {
         if entry.has_spill_refs() || bound.is_none() {
             spills.can_be_one_value.insert(id);
         }
+    }
+
+    /// Whether one of `spills` reads a cell that a formula gives or a spill fills, or that
+    /// one of them wants. One that reads only typed values can't be in a loop.
+    pub(super) fn has_dependent_spill(&self, spills: &mut PassSpills) -> bool {
+        let ids: Vec<FormulaId> = spills.reach.entries().iter().map(|&(_, id)| id).collect();
+        // A run can have told a size that nobody knew when the pass began.
+        for &id in &ids {
+            let wanted = self.formula_slots.location(id).and_then(|key| {
+                let range = self.sheets[key.sheet].spill.attempt(key.local())?;
+                Some(spill_cells(key.sheet, range))
+            });
+            if let Some(cells) = wanted {
+                spills.reach.push(cells, id);
+            }
+        }
+        let entries = ids.into_iter().filter_map(|id| self.formula_slots.get(id));
+        entries.into_iter().any(|entry| {
+            let cells = entry.reads.cells.iter().copied().map(CellRange::of_cell);
+            let mut areas = cells.chain(entry.reads.ranges.iter().copied());
+            entry.has_spill_refs() || areas.any(|area| self.holds_results(area, spills))
+        })
+    }
+
+    fn holds_results(&self, area: CellRange, spills: &mut PassSpills) -> bool {
+        let SheetData {
+            formulas, spill, ..
+        } = &self.sheets[area.sheet];
+        let rect = DirtyRect {
+            row_start: area.row_start,
+            col_start: area.col_start,
+            row_end: area.row_end,
+            col_end: area.col_end,
+        };
+        let mut in_area = formulas.iter_in(rect, &self.formula_slots);
+        in_area.next().is_some()
+            || !spill.complete_over(rect).is_empty()
+            || spills.reach.all_meeting(area).next().is_some()
     }
 
     /// The cells that the spill `id` wanted last, or can want at most when it hasn't run.

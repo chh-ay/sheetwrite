@@ -74,52 +74,33 @@ pub(crate) fn all_readers(
     })
 }
 
-/// The formulas outside `pass` that rest on cells its spills fill, if one of them leads
-/// back to a formula of `pass`. Only then can they close a loop without a cell that
-/// changes: a value that changed can have a formula read other cells than before, as
-/// IF does. Otherwise none.
-///
-/// The cells are those that the spills fill now. When one fills others in the pass,
-/// their readers run after it anyway. OFFSET and INDIRECT have no written reference,
-/// so with one of them in `pass`, every formula may lead back.
-pub(in crate::eval) fn readers_that_may_lead_back(
+/// `first` with everything that rests on it, through other formulas and the cells that
+/// their spills fill, if one of `spills` is among it. Visits each formula once.
+/// `choosers_of` gives the formulas that OFFSET or INDIRECT led to what a formula shows,
+/// because no written reference tells that.
+pub(in crate::eval) fn what_leads_to_a_spill(
     sheets: &[SheetData],
     slots: &FormulaStore,
     index: &DepIndex,
-    pass: &FormulaWork,
-) -> FormulaWork {
-    let mut outside = FormulaWork::default();
+    first: FormulaWork,
+    spills: &FormulaWork,
+    choosers_of: &mut dyn FnMut(FormulaId) -> Vec<FormulaId>,
+) -> Option<FormulaWork> {
     with_group_marks(index, |fired| {
         let mut walk = DirtyWalk::new(sheets, slots, index, fired);
-        for cell in pass.keys(slots) {
-            walk.readers_of_filled_cells(cell);
-        }
-        outside.extend(walk.affected.ids().filter(|&id| !pass.contains(id)));
-    });
-    if outside.is_empty() {
-        return outside;
-    }
-
-    let chooses_reads = |id| slots.get(id).is_some_and(FormulaEntry::reads_at_runtime);
-    let mut leads_back = pass.ids().any(chooses_reads);
-    with_group_marks(index, |fired| {
-        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
-        walk.affected = outside;
+        walk.affected = first;
+        let mut reaches_one = false;
         let mut cursor = 0;
         while let Some(id) = walk.affected.id_at(cursor) {
             cursor += 1;
-            if pass.contains(id) {
-                leads_back = true;
-            } else if let Some(formula) = slots.location(id) {
+            reaches_one |= spills.contains(id);
+            if let Some(formula) = slots.location(id) {
                 walk.readers(formula);
                 walk.readers_of_filled_cells(formula);
+                walk.affected.extend(choosers_of(id));
             }
         }
-        if leads_back {
-            walk.affected
-        } else {
-            FormulaWork::default()
-        }
+        reaches_one.then_some(walk.affected)
     })
 }
 

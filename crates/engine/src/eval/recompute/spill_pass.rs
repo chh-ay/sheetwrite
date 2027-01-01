@@ -6,7 +6,7 @@ use std::collections::BinaryHeap;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::spill_holders::HeldBefore;
-use super::spill_order::PassSpills;
+use super::spill_order::{cells_in, PassSpills};
 use super::waits::Waits;
 use crate::eval::random::RandomSource;
 use crate::eval::rectangles::GrowingRectangles;
@@ -91,6 +91,15 @@ impl SpillPass {
 
     pub(super) fn has_run(&self, id: FormulaId) -> bool {
         self.ran.contains(id)
+    }
+
+    /// [`Self::choosers_of`] for the cells of `area`. Lists them only if a formula of the
+    /// pass chose what it reads.
+    pub(super) fn choosers_of_area(&mut self, area: Option<CellRange>) -> Vec<FormulaId> {
+        if self.chosen.iter().next().is_none() {
+            return Vec::new();
+        }
+        self.choosers_of(&cells_in(area.as_slice()))
     }
 
     /// The formulas that OFFSET or INDIRECT led to one of `cells`.

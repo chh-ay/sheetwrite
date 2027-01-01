@@ -150,6 +150,35 @@ fn after_each_edit_every_formula_shows_what_it_gives_alone() {
 /// Running sums have as many connections as the square of their number. Kept in a list,
 /// they would fill the memory of a tab at some 30,000 rows.
 #[test]
+fn a_typed_number_beside_a_spill_runs_only_what_reads_it() {
+    for (spill, beside) in [
+        ("=A1:A200*2", ""),
+        ("=B1:B200*2", ""),
+        ("=A1:A200*2", "=INDIRECT(\"A1\")"),
+        ("=B1:B200*2", "=INDIRECT(\"A1\")"),
+    ] {
+        let mut store = CellStore::new();
+        store.add_sheet(8, 200);
+        for row in 1..=200 {
+            store.set_number(0, row - 1, 0, 1.0, 0);
+            store.set_formula(0, row - 1, 1, &format!("=A{row}+0"), 0);
+            store.set_formula(0, row - 1, 4, &format!("=D{row}*A{row}"), 0);
+        }
+        store.set_formula(0, 0, 3, spill, 0);
+        store.set_formula(0, 0, 5, "=SUM(E1:E200)", 0);
+        store.set_formula(0, 0, 7, beside, 0);
+        store.commit_sources();
+
+        store.set_number(0, 99, 0, 3.0, 0);
+        let runs = evaluations(|| {
+            store.commit_sources();
+        });
+        assert_close(number(&store, 0, 0, 5), 416.0);
+        assert!(runs <= 10, "{spill} beside {beside}: {runs} runs");
+    }
+}
+
+#[test]
 fn a_spill_beside_running_sums_takes_no_memory_for_their_connections() {
     const SUMS: usize = 1500;
     for (above, below) in [

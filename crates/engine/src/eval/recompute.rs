@@ -86,14 +86,7 @@ impl CellStore {
         }
 
         memo.spill_pass().seeded_sheets.extend(seeds);
-        let selected = affected.len();
-        if let Some(index) = self.graph.index() {
-            let (sheets, slots) = (&self.sheets, &self.formula_slots);
-            let readers = readers_that_may_lead_back(sheets, slots, index, &affected);
-            affected.extend(readers.ids());
-        }
-        let leads_back = affected.len() > selected;
-        self.calculate_spills(leads_back, &mut affected, &mut memo);
+        self.calculate_spills(&mut affected, &mut memo);
         let settled = memo.end_spills();
         self.evaluate_selected(&mut affected, &mut memo);
 

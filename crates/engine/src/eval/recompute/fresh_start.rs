@@ -19,13 +19,12 @@ use super::spill_order::{cells_in, spill_cells};
 use crate::eval::*;
 use crate::formula_slots::FormulaMap;
 use crate::sorting::sort_by_key96;
+use crate::types::FormulaEntry;
 
 impl CellStore {
-    /// Runs the spills of the pass. `leads_back` tells that the cells of one may lead
-    /// back to it.
+    /// Runs the spills of the pass.
     pub(super) fn calculate_spills(
         &mut self,
-        leads_back: bool,
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
@@ -33,11 +32,12 @@ impl CellStore {
         // through a spill does depend on what was before. Without an edit, loops keep
         // the values that they have.
         if self.circular.is_iterating() || self.circular.keeps_values() {
+            self.join_what_may_lead_back(affected, results);
             self.run_spills(affected, results);
             return;
         }
 
-        let mut is_fresh = leads_back;
+        let mut is_fresh = false;
         #[cfg(test)]
         {
             is_fresh |= LOOP_TRIAL.get() == LoopTrial::AlwaysFresh;
@@ -58,6 +58,59 @@ impl CellStore {
             }
             is_fresh = true;
         }
+    }
+
+    /// Adds the formulas outside the pass that read a cell of its spills, and what rests
+    /// on them, if a spill of the pass may be among that. They can close a loop although
+    /// no cell changes, because a formula of the pass can read other cells than before, as
+    /// IF does. A loop that iterates has to have them from its first round on, and before
+    /// it, nobody knows where OFFSET and INDIRECT lead.
+    fn join_what_may_lead_back(&self, affected: &mut FormulaWork, results: &mut FormulaResults) {
+        let mut of_pass = self.spills_of(affected);
+        if !self.has_dependent_spill(&mut of_pass) {
+            return;
+        }
+        let mut spills = FormulaWork::default();
+        spills.extend(affected.ids().filter(|&id| of_pass.ids.contains(id)));
+
+        let mut outside = self.readers_outside(&spills, affected, results.spill_pass());
+        if outside.is_empty() {
+            return;
+        }
+        let chooses_reads = |id: &FormulaId| {
+            let formula = self.formula_slots.get(*id);
+            formula.is_some_and(FormulaEntry::reads_at_runtime)
+        };
+        outside.extend(affected.ids().filter(chooses_reads));
+        let joined = self.leads_to_a_spill(outside, &spills, &mut |_| Vec::new());
+        affected.extend(joined.iter().flat_map(FormulaWork::ids));
+    }
+
+    /// The formulas outside the pass `affected` that read a cell which one of `spills`
+    /// fills or wants.
+    fn readers_outside(
+        &self,
+        spills: &FormulaWork,
+        affected: &FormulaWork,
+        spill_pass: &mut SpillPass,
+    ) -> FormulaWork {
+        let mut outside = FormulaWork::default();
+        for id in spills.ids() {
+            let readers = self.readers_of_areas(id, spill_pass).into_iter();
+            outside.extend(readers.filter(|&reader| !affected.contains(reader)));
+        }
+        outside
+    }
+
+    fn leads_to_a_spill(
+        &self,
+        first: FormulaWork,
+        spills: &FormulaWork,
+        choosers_of: &mut dyn FnMut(FormulaId) -> Vec<FormulaId>,
+    ) -> Option<FormulaWork> {
+        let (sheets, slots) = (&self.sheets, &self.formula_slots);
+        let index = self.graph.index()?;
+        what_leads_to_a_spill(sheets, slots, index, first, spills, choosers_of)
     }
 
     /// Takes everything from the formulas of the pass, and from all that they reach, that
@@ -156,17 +209,45 @@ impl CellStore {
     /// from a circle beside it: then the formulas start again without need, which never
     /// shows.
     ///
-    /// Counts the connections and keeps none: running sums have as many as the square of
-    /// their number.
+    /// A formula outside the pass can be part of it: nothing tells it to run if the cells
+    /// that it reads stay the same, and a formula of the pass can read others than before.
+    ///
+    /// Counts the connections only if a spill leads to one, and keeps none: running sums
+    /// have as many as the square of their number.
     fn has_spill_circle(&self, affected: &FormulaWork, results: &mut FormulaResults) -> bool {
         let spill_pass = results.spill_pass();
+        if !self.has_dependent_spill(&mut spill_pass.spills) {
+            return false;
+        }
         let mut reached = FormulaWork::default();
         let of_pass = affected.ids();
         reached.extend(of_pass.filter(|&id| spill_pass.spills.ids.contains(id)));
+
+        let mut first = FormulaWork::default();
+        for id in reached.ids() {
+            first.extend(self.readers_of_areas(id, spill_pass));
+        }
+        let outside = self.readers_outside(&reached, affected, spill_pass);
+        let mut choosers_of = |id: FormulaId| {
+            let own = self.formula_slots.location(id).map(CellRange::of_cell);
+            let area = self.held_cells(id).or(own);
+            spill_pass.choosers_of_area(area)
+        };
+        if self
+            .leads_to_a_spill(first, &reached, &mut choosers_of)
+            .is_none()
+        {
+            return false;
+        }
+        let takes_outside = !outside.is_empty()
+            && self
+                .leads_to_a_spill(outside, &reached, &mut choosers_of)
+                .is_some();
+
         let spills: Vec<FormulaId> = reached.ids().collect();
         let mut readers_in_pass = |id: FormulaId| {
             let mut readers = self.readers_of_areas(id, spill_pass);
-            readers.retain(|&reader| affected.contains(reader));
+            readers.retain(|&reader| takes_outside || affected.contains(reader));
             readers
         };
 
