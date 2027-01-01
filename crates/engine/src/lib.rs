@@ -131,6 +131,7 @@ pub use store::planned_unsaved_cells::PlannedRoom;
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
 pub use store::relationships::{relationship_answer, RelationshipError};
 pub use store::stored_tables::{StoredColumn, StoredTable};
+pub use store::view::{View, ViewMemory, ViewedCell, ViewedMerge, ViewedPart, ViewedValue};
 pub use store::{CellOut, CellSnapshot, CellStore};
 pub use transfer::TransferSource;
 pub use types::{AbsCellKey, CellKey, Value};
