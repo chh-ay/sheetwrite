@@ -613,8 +613,8 @@ fn leave_out_ruled_cells(
     {
         for own in &mut ruled {
             let objects = changes.iter().filter_map(InPlaceChange::as_objects);
-            let places = objects.filter_map(|change| change.place_of(&own.rule));
-            if let Some(place) = places.last() {
+            let mut places = objects.filter_map(|change| change.place_of(&own.rule));
+            if let Some(place) = places.next_back() {
                 own.cells = place;
             }
         }
