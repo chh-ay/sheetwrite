@@ -53,9 +53,10 @@ pub(super) fn follow_family(
         }
     }
 
-    // An undo writes its rules as they were, so none of them may have the cells of another one.
-    if !matches!(moved.maker(), MadeBy::Undo) {
-        document.join_equal_rules(&mut changes, formulas);
+    match moved.maker() {
+        MadeBy::ThisPerson | MadeBy::Peer => document.join_equal_rules(&mut changes, formulas),
+        // They write their rules as they were, so none may have the cells of another one.
+        MadeBy::Undo | MadeBy::TakingBack => {}
     }
     Ok(changes)
 }
