@@ -34,6 +34,7 @@ export type Edit =
       /**
        * Reads each string as Excel reads plain text from the clipboard, for the cell where it
        * lands. The values have to be rows or a block. Formulas run only with `runFormulas`.
+       * In a block every text is read; only rows can have a `{ text }` that stays as it is.
        */
       readonly parseTexts?: boolean | { readonly runFormulas?: boolean };
     }
