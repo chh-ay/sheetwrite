@@ -5,8 +5,11 @@ import { createEngine } from "../loader-node.mjs";
 /** Reads the panes as `view` in `crates/wasm/src/view.rs` describes them. */
 function decoded(packed: Uint8Array) {
   const panes = [];
-  for (let start = 0; start < packed.length; ) {
-    const bytes = packed.slice(start, start + new DataView(packed.buffer, start).getUint32(0, true));
+  for (let start = 0; start < packed.length;) {
+    const bytes = packed.slice(
+      start,
+      start + new DataView(packed.buffer, start).getUint32(0, true),
+    );
     start += bytes.length;
     let at = 32;
     const numbers = (count: number) => {
@@ -85,10 +88,17 @@ it("shows each pane of a grid in one answer", async () => {
   }
 
   // No row at all, and one after the last of the sheet.
-  const edges = store.view(reader, "s1", Uint32Array.of(0, 2, 0, 1, 1, 1, 20, 0), new Uint32Array());
+  const edges = store.view(
+    reader,
+    "s1",
+    Uint32Array.of(0, 2, 0, 1, 1, 1, 20, 0),
+    new Uint32Array(),
+  );
   expect(decoded(edges).map(({ kinds }) => kinds)).toEqual([[], [0]]);
   expect(() => store.view(reader, "s9", parts, new Uint32Array())).toThrow('"s9"');
-  expect(() => store.view(reader, "s1", parts.subarray(0, 3), new Uint32Array())).toThrow("malformed");
+  expect(() => store.view(reader, "s1", parts.subarray(0, 3), new Uint32Array())).toThrow(
+    "malformed",
+  );
   reader.free();
   store.free();
 });
