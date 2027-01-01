@@ -25,20 +25,21 @@ const ROUNDS_AT_ONCE: u32 = 1_000_000;
 /// Why the engine can't hold the workbook.
 pub(crate) fn open(workbook: &WorkbookFile, start: &Start) -> Result<Workbook, Vec<Problem>> {
     let opening = OpeningWorkbook::new(store_with_formats(workbook, start)?);
-    let sheets = workbook.sheets.iter().enumerate();
-    let changes = sheets.flat_map(|(index, sheet)| {
-        let sheet_id = SheetId::new(&id_of_sheet(index));
-        let settings = settings_of(workbook, sheet);
-        sheet_id.into_iter().flat_map(move |id| {
-            settings
-                .clone()
-                .into_iter()
-                .map(move |one| (id.clone(), one))
-        })
-    });
+    let mut settings = Vec::new();
+    for (index, sheet) in workbook.sheets.iter().enumerate() {
+        // Without them the sheet would be open.
+        let (Some(id), Some(own)) = (
+            SheetId::new(&id_of_sheet(index)),
+            settings_of(workbook, sheet),
+        ) else {
+            let message = format!("The locks of the sheet {} can't be read.", sheet.name);
+            return Err(vec![Problem::new(ProblemCode::ProtectedSheet, message)]);
+        };
+        settings.extend(own.into_iter().map(|one| (id.clone(), one)));
+    }
 
     let document = DocumentChanges {
-        settings: changes.collect(),
+        settings,
         ..DocumentChanges::default()
     };
     opening
@@ -47,7 +48,7 @@ pub(crate) fn open(workbook: &WorkbookFile, start: &Start) -> Result<Workbook, V
         .map_err(|refusal| vec![change_problem(ChangeRefusal::Document(refusal))])
 }
 
-fn settings_of(workbook: &WorkbookFile, sheet: &FileSheet) -> Vec<SettingsChange> {
+fn settings_of(workbook: &WorkbookFile, sheet: &FileSheet) -> Option<Vec<SettingsChange>> {
     let format = |number: FormatNumber| workbook.formats.get(usize_from_u32(number)).cloned();
     let columns = runs_of(&sheet.column_formats).into_iter();
     let patches = columns.filter_map(|(columns, number)| {
@@ -58,12 +59,11 @@ fn settings_of(workbook: &WorkbookFile, sheet: &FileSheet) -> Vec<SettingsChange
         Some((columns, patch))
     });
 
-    let protection = sheet.protection.clone().map(Box::new);
-    LineRuns::new(patches)
-        .map(SettingsChange::Columns)
-        .into_iter()
-        .chain(protection.map(|own| SettingsChange::Protection(Some(own))))
-        .collect()
+    let mut settings = vec![SettingsChange::Columns(LineRuns::new(patches)?)];
+    if let Some(own) = &sheet.protection {
+        settings.push(SettingsChange::Protection(Some(Box::new(own.clone()))));
+    }
+    Some(settings)
 }
 
 /// Where the runs of a file overlap, the later one counts.

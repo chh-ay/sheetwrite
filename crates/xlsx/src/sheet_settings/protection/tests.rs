@@ -32,6 +32,23 @@ fn reads_what_a_protected_sheet_allows() {
 
     assert_eq!(read("sheet=\"0\" password=\"CC1A\"").0, None);
     assert_eq!(read("sheet=\"1\"").0.unwrap().password, None);
+    for unprotected in ["", "sheet=\"false\"", "sheet=\" 0 \""] {
+        assert_eq!(read(unprotected).0, None, "{unprotected}");
+    }
+}
+
+#[test]
+fn a_damaged_flag_opens_nothing() {
+    let strict = to_json(&read("sheet=\"1\" objects=\"1\"").0.unwrap());
+    for damaged in [
+        "sheet=\"yes\" objects=\"1\"",
+        "sheet=\"\" objects=\"1\"",
+        "sheet=\"true\" objects=\"on\"",
+        "sheet=\"1\" objects=\"1\" sort=\"no\"",
+    ] {
+        let protection = read(damaged).0.unwrap();
+        assert_eq!(to_json(&protection), strict, "{damaged}");
+    }
 }
 
 #[test]

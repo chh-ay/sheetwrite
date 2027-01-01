@@ -3,7 +3,7 @@ use sheetwrite_document::{
     PasswordHash, ProblemCode, RoundCount, SheetProtection, ShortText,
 };
 
-use crate::number::{parse_flag, parse_index};
+use crate::number::parse_index;
 use crate::spreadsheet::has_flag;
 use crate::xml::tag::StartTag;
 
@@ -119,12 +119,18 @@ impl PasswordWords {
     }
 }
 
+/// Whether a flag says "off". A damaged one doesn't, so that it never opens a sheet.
+const fn is_off(flag: &[u8]) -> bool {
+    matches!(flag.trim_ascii(), b"0" | b"false")
+}
+
 /// `None` if the element stands there without protecting anything.
 pub(crate) fn read_sheet_protection(
     tag: StartTag<'_>,
     problems: &mut FileProblems,
 ) -> Option<SheetProtection> {
-    if !has_flag(tag, b"sheet") {
+    let is_protected = tag.attribute(b"sheet");
+    if is_protected.is_none_or(|flag| is_off(flag.bytes())) {
         return None;
     }
 
@@ -137,7 +143,7 @@ pub(crate) fn read_sheet_protection(
     for permission in &PERMISSIONS {
         let written = tag.attribute(permission.word.as_bytes());
         let is_refused = written.map_or(permission.is_refused_unless_said, |flag| {
-            parse_flag(flag.bytes())
+            !is_off(flag.bytes())
         });
         *(permission.allowed)(&mut protection) = !is_refused;
     }
