@@ -597,7 +597,7 @@ impl EditedWorkbook for Model {
             area,
             input,
             style,
-            loses_digits: false,
+            note: None,
         }])
     }
 

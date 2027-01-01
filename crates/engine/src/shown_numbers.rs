@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 
 use sheetwrite_base::CellError;
-use sheetwrite_document::{CellInput, Formula};
+use sheetwrite_document::{CellInput, EntryNote, Formula};
 
 use crate::calc::parse;
 use crate::clock::ChosenClock;
@@ -110,7 +110,7 @@ fn entry_input(
             return Some(TypedInput {
                 input: CellInput::Number(number),
                 entry_code: format.code(conventions),
-                loses_digits: loses_digits(text, number, conventions),
+                note: loses_digits(text, number, conventions).then_some(EntryNote::LostDigits),
             });
         }
         entry_kind::BOOLEAN => CellInput::Bool(number > 0.0),

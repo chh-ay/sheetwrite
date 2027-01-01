@@ -8,7 +8,9 @@ use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
 use crate::edits::edit::EditAction;
 use crate::edits::locks::closed_cells::{ClosedBy, ClosedCells};
-use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoOrder, NoTyping};
+use crate::edits::workbook::{
+    CalculatedCells, EditedSheet, EntryNote, LockState, NoOrder, NoTyping,
+};
 use crate::formula::FormulaReferences;
 use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
@@ -92,10 +94,23 @@ pub(super) fn refused_by_reason(
 }
 
 /// `None` without such cells.
-pub(super) fn lost_digits_problem(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
+pub(super) fn entry_problem(
+    note: EntryNote,
+    sheet: &EditedSheet,
+    areas: &[Area],
+) -> Option<Problem> {
     let first = A1Reference::new(Some(&sheet.name), *areas.first()?);
-    let message = "A number holds 15 digits, so the digits after those became 0.";
-    let mut problem = Problem::new(ProblemCode::LostDigits, message).at(first);
+    let (code, message) = match note {
+        EntryNote::LostDigits => (
+            ProblemCode::LostDigits,
+            "A number holds 15 digits, so the digits after those became 0.",
+        ),
+        EntryNote::LikeASum => (
+            ProblemCode::CalculatedLikeASum,
+            "This was calculated like a sum.",
+        ),
+    };
+    let mut problem = Problem::new(code, message).at(first);
     count_places(&mut problem, sheet, areas);
     Some(problem)
 }

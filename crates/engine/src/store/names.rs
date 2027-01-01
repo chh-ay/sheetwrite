@@ -630,6 +630,13 @@ impl NameTable {
         removed.then_some(id)
     }
 
+    /// Whether a formula on `sheet` can use the name.
+    pub(super) fn defines_on(&self, key: &str, sheet: SheetHandle) -> bool {
+        self.id(key)
+            .and_then(|id| self.entry(id))
+            .is_some_and(|entry| Self::definition_for(entry, sheet).is_some())
+    }
+
     pub(super) fn defines(&self, key: &str) -> bool {
         self.id(key)
             .and_then(|id| self.entry(id))

@@ -66,6 +66,8 @@ choice! {
         ValidationAlert = "validation-alert",
         /// A text became a number that can't hold all of its digits, such as a card number.
         LostDigits = "lost-digits",
+        /// A text that looks like a phone number, `+49-170-1234567`, became a formula.
+        CalculatedLikeASum = "calculated-like-a-sum",
         /// Text with formatting of its own inside the cell; only the text is kept.
         RichText = "rich-text",
         /// A reading aid over the text, as Japanese workbooks have.
@@ -143,6 +145,8 @@ choice! {
 }
 
 const LOST_DIGITS_HINT: &str = "To keep a card or account number whole, give the cells the format Text first, and enter it again.";
+const LIKE_A_SUM_HINT: &str =
+    "To keep what was typed, give the cells the format Text first, and enter it again.";
 
 /// In the order in which they were found.
 pub type Problems = Vec<Problem>;
@@ -239,7 +243,9 @@ impl ProblemCode {
             | Self::ExcelNameNotRead
             | Self::DamagedPassword
             | Self::EditRulesNotRead => ProblemSeverity::Warning,
-            Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
+            Self::NoSavedResult | Self::NoChange | Self::CalculatedLikeASum => {
+                ProblemSeverity::Info
+            }
         }
     }
 
@@ -329,6 +335,7 @@ impl ProblemCode {
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
             Self::LostDigits => LOST_DIGITS_HINT,
+            Self::CalculatedLikeASum => LIKE_A_SUM_HINT,
             Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
             Self::DateText => "Type the date again.",
             Self::DataTable => "Keep the original file if you need it to recalculate.",

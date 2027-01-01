@@ -19,7 +19,7 @@ const ACCOUNTING: &str = r#"_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)
 const DOLLARS: &str = "$#,##0_);[Red]($#,##0)";
 const DATE: &str = "m/d/yyyy";
 
-fn paste(values: &str, more: &str) -> String {
+pub(super) fn paste(values: &str, more: &str) -> String {
     format!(
         r#"[{{"action":"writeCells","target":"Data!A1","values":{values},"parseTexts":true{more}}}]"#
     )
@@ -29,16 +29,16 @@ fn with_format(code: &str) -> String {
     format!(r#","styles":{{"own":{{"numberFormat":{{"code":"{code}"}}}}}},"cellStyles":[["own"]]"#)
 }
 
-fn type_text(text: &str) -> String {
+pub(super) fn type_text(text: &str) -> String {
     format!(r#"[{{"action":"enterText","target":"Data!A1","text":"{text}"}}]"#)
 }
 
-fn give_format(store: &mut CellStore, cell: &str, style: &str) {
+pub(super) fn give_format(store: &mut CellStore, cell: &str, style: &str) {
     let edit = format!(r#"[{{"action":"setCellStyle","target":"Data!{cell}","style":{style}}}]"#);
     assert_eq!(apply(store, &edit).0.status, EditStatus::Changed);
 }
 
-fn content(store: &CellStore, address: &str) -> CellInput<'static> {
+pub(super) fn content(store: &CellStore, address: &str) -> CellInput<'static> {
     let area: Area = from_json(&format!("\"{address}\"")).unwrap();
     let sheet_id = SheetId::new("s1").unwrap();
     let block = store.typed_content(&SheetArea { sheet_id, area }).unwrap();
@@ -484,6 +484,11 @@ fn lost_digits_are_named_as_areas_of_the_cells_that_were_written() {
     let (result, _) = open(&mut store, |workbook| apply_edits(list, workbook, &options));
     assert_eq!(digits_lost(&result), ["Data!A1"]);
 
+    // B2 is in both areas.
+    let crossing = type_text("4111111111111111").replace("Data!A1", "Data!B1:B4,A2:C2");
+    let (result, _) = apply(&mut self::store(), &crossing);
+    assert_eq!(digits_lost(&result), ["Data!A2", "Data!B1:B4", "Data!C2"]);
+
     // The cells of an earlier edit in the list aren't named again.
     let list = format!(
         r#"[{{"action":"writeCells","target":"Data!A1:A2","values":[[1],[2]]}},
@@ -500,7 +505,6 @@ fn a_pasted_formula_runs_only_where_the_app_allows_it() {
         // One broken line must not stop the others.
         (r#""=B1+""#, text("=B1+")),
         (r#""=""#, text("=")),
-        (r#""+B1""#, text("+B1")),
         (r#"" =B1""#, text(" =B1")),
         (r#"{"text":"=B1"}"#, text("=B1")),
     ] {

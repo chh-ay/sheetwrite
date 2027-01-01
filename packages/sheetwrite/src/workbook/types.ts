@@ -87,6 +87,7 @@ export type ProblemCode =
   | "validation"
   | "validation-alert"
   | "lost-digits"
+  | "calculated-like-a-sum"
   | "rich-text"
   | "phonetic-text"
   | "date-text"

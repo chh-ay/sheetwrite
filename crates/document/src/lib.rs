@@ -279,6 +279,7 @@ pub use edits::workbook::CopiedCells;
 pub use edits::workbook::EditableWorkbook;
 pub use edits::workbook::EditedSheet;
 pub use edits::workbook::EditedWorkbook;
+pub use edits::workbook::EntryNote;
 pub use edits::workbook::LockState;
 pub use edits::workbook::NoCells;
 pub use edits::workbook::NoOrder;

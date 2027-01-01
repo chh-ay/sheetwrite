@@ -23,6 +23,7 @@ mod locks;
 mod moves;
 mod past_the_end;
 mod pasted_texts;
+mod signed_texts;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;
