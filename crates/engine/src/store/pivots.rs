@@ -1301,7 +1301,7 @@ impl CellStore {
         offsets: &[usize],
     ) -> bool {
         // The anchor shows a caption that only a new layout changes.
-        debug_assert!(!offsets.contains(&0), "a changed offset at the anchor");
+        assert!(!offsets.contains(&0), "a changed offset at the anchor");
 
         let values = offsets
             .iter()

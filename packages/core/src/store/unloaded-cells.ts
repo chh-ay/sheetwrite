@@ -290,7 +290,8 @@ export class CellLoads {
   /** Whether an edit wrote the value of a cell in a dense sheet whose format is still unknown. */
   needsFormatOnly(sheet: SheetId, row: number, col: number): boolean {
     const rows = this.paged ? undefined : this.unformatted.get(sheet)?.rows(col);
-    return rows?.intersects(row, row + 1) === true;
+    // A sort marks its whole block, also the cells in it that no page has brought.
+    return rows?.intersects(row, row + 1) === true && !this.isUnread(sheet, row, col);
   }
 
   /** Takes the cells whose value is known and whose format is not out of `loaded`. */
