@@ -162,7 +162,11 @@ thread_local! {
     pub(crate) static FORMULA_EVALUATIONS: Cell<usize> = const { Cell::new(0) };
     /// How the loops of the next passes on this thread are put to the test.
     pub(crate) static LOOP_TRIAL: Cell<LoopTrial> = Cell::new(
-        std::env::var_os("CH_WIDER").map_or(LoopTrial::Off, |_| LoopTrial::Wider)
+        match std::env::var("CH_TRIAL").as_deref() {
+            Ok("wider") => LoopTrial::Wider,
+            Ok("fresh") => LoopTrial::AlwaysFresh,
+            _ => LoopTrial::Off,
+        }
     );
 }
 
@@ -176,6 +180,8 @@ pub(crate) enum LoopTrial {
     GivesUp,
     /// A pass that starts again takes in more formulas than it has to.
     Wider,
+    /// Each pass with a spill starts with nothing left over, also without a loop.
+    AlwaysFresh,
 }
 
 /// State shared by every evaluation in one recompute pass: the formulas the

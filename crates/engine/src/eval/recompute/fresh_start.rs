@@ -4,8 +4,7 @@
 //! will still change, the cells of an old spill, or a loop that was known. A new sheet
 //! with the same contents has none of it. So once a spill leads back to itself, the
 //! formulas of the pass and all that they reach lose what is left over, and run as in a
-//! new sheet. Their own cells keep what they show until then: a loop that iterates goes
-//! on from there.
+//! new sheet.
 //!
 //! **Why this ends.** They start again only when the run reached a formula outside. The
 //! set never shrinks, so that happens once for each formula at most. [`super::waits`]
@@ -25,11 +24,16 @@ impl CellStore {
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
-        if self.circular.is_iterating() {
+        // A loop that iterates goes on counting from what it shows, so there a loop
+        // through a spill does depend on what was before. Without an edit, loops keep
+        // the values that they have.
+        if self.circular.is_iterating() || self.circular.keeps_values() {
             self.run_spills(affected, results);
             return;
         }
 
+        #[cfg(test)]
+        let leads_back = leads_back || LOOP_TRIAL.get() == LoopTrial::AlwaysFresh;
         let mut is_fresh = leads_back;
         loop {
             if is_fresh {

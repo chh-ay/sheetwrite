@@ -135,6 +135,8 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Option<CellRange> {
         let run = self.search_run(anchor.id, start, Default::default(), pass);
+        // A size that rests on the spill itself is none. Excel has a formula that reads
+        // the cell below such a spill outside the loop.
         if run.read.contains(anchor.id) {
             return None;
         }

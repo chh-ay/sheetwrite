@@ -554,16 +554,19 @@ fn groups_of_formulas_never_show() {
     }
 }
 
-/// What starts again with a loop has to be enough, so more changes nothing.
+/// What starts again with a loop has to be enough, so more changes nothing. And without
+/// a loop, nothing has to.
 #[test]
-fn a_wider_restart_shows_the_same() {
+fn starting_more_formulas_again_shows_the_same() {
     for formulas in LOOP_SHEETS.into_iter().chain(CONTESTED_LOOPS) {
         for count in [1, 2, formulas.len()] {
             let expected = loops_shown(formulas, count, false);
-            eval::LOOP_TRIAL.set(eval::LoopTrial::Wider);
-            let wider = loops_shown(formulas, count, false);
-            eval::LOOP_TRIAL.set(eval::LoopTrial::Off);
-            assert_eq!(wider, expected, "{count} at a time: {formulas:?}");
+            for trial in [eval::LoopTrial::Wider, eval::LoopTrial::AlwaysFresh] {
+                eval::LOOP_TRIAL.set(trial);
+                let more = loops_shown(formulas, count, false);
+                eval::LOOP_TRIAL.set(eval::LoopTrial::Off);
+                assert_eq!(more, expected, "{count} at a time: {formulas:?}");
+            }
         }
     }
 }
