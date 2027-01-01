@@ -71,6 +71,7 @@ impl CellStore {
             results.unsettle(id);
         }
         results.spill_pass().start_again();
+        results.unfinished = Default::default();
     }
 
     /// Whether the cells that a spill fills or wants lead back to it, by what the

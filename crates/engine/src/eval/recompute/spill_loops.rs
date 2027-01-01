@@ -126,7 +126,8 @@ impl CellStore {
                 break;
             }
         }
-        let reads = loop {
+        let of_chain = |members: &&Vec<FormulaId>| members.iter().any(|id| chain.contains(id));
+        let mut reads = loop {
             let roots: Vec<_> = chain.iter().copied().chain(resting.ids()).collect();
             let reads = OpenReads::from_roots(&roots, &mut |id| {
                 self.leads_to(id, start, affected, results)
@@ -150,7 +151,16 @@ impl CellStore {
             self.take_back(id, affected, results);
         }
 
-        let of_chain = |members: &&Vec<FormulaId>| members.iter().any(|id| chain.contains(id));
+        // A loop that needs no cell of a spill ends first. Its spills then fill none, so
+        // what reads those cells isn't in it.
+        if has_array {
+            let own = OpenReads::from_roots(chain, &mut |id| {
+                self.leads_to(id, LoopStart::OwnCells, affected, results)
+            });
+            if own.loops().iter().any(|members| of_chain(&members)) {
+                reads = own;
+            }
+        }
         let mut found = FormulaWork::default();
         found.extend(reads.loops().iter().filter(of_chain).flatten().copied());
         if found.is_empty() {
@@ -192,7 +202,7 @@ impl CellStore {
             LoopStart::Shown => open.ids().for_each(|id| {
                 self.shown_before(id, results);
             }),
-            LoopStart::Empty => had_result.extend(
+            LoopStart::Empty | LoopStart::OwnCells => had_result.extend(
                 open.ids()
                     .filter(|&id| results.is_settled(id) || !affected.contains(id)),
             ),
@@ -304,7 +314,8 @@ impl CellStore {
     }
 
     /// The formulas without a result that `id` reads as the loop starts. An empty cell
-    /// that one of the spills filled before, or can fill, counts as a read of it.
+    /// that one of the spills filled before, or can fill, counts as a read of it, unless
+    /// only [`LoopStart::OwnCells`] count.
     fn leads_to(
         &mut self,
         id: FormulaId,
@@ -317,6 +328,9 @@ impl CellStore {
             let mut watched = Self::late_areas(id, results);
             watched.extend(self.fillers_of(id, &areas, results));
             let covered = self.cover(id, &watched);
+            if matches!(start, LoopStart::OwnCells) {
+                watched.clear();
+            }
             let mut pass = EvalPass { affected, results };
             let run = self.search_run(id, start, (watched, covered), &mut pass);
             self.uncover(run.covered);
