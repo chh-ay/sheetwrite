@@ -128,6 +128,10 @@ pub struct NumberFormatter {
 }
 
 impl NumberFormatter {
+    pub(crate) const fn locales(&self) -> &NumberLocales {
+        &self.locales
+    }
+
     /// What a typed text makes in a cell. `cell_format` is `None` for General.
     pub(crate) fn typed_input(
         &self,
