@@ -9,6 +9,7 @@ use sheetwrite_document::{
 };
 
 use super::carried_along::CarriedAlong;
+use super::cell_writing::Origin;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use crate::cells::StorageSize;
@@ -256,16 +257,11 @@ impl ChangesInSteps<'_> {
                 .checked(&side_by_side, UnsavedLimit::OfWholeEdit)?;
             self.store.grow_for(&checked)?;
             let before = self.store.changes_back(&checked)?;
-            let saved = if made_by == MadeBy::Peer {
-                self.store.cells_saved_by(&checked)
-            } else {
-                Vec::new()
+            let origin = match made_by {
+                MadeBy::ThisPerson | MadeBy::Undo => Origin::Own,
+                MadeBy::Peer => Origin::Others,
             };
-            self.store.note_results_of(&checked);
-            self.store.write_checked(&checked, self.revision)?;
-            for (sheet, places) in saved {
-                self.store.sheets[sheet].cells.mark_saved(places);
-            }
+            self.store.write_checked(checked, origin, self.revision)?;
             back.extend(before.into_iter().map(InPlaceChange::from));
         }
         Ok(())
