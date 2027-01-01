@@ -128,6 +128,14 @@ pub(crate) struct Waits {
 }
 
 impl Waits {
+    /// New ones, which only know what loops showed before the pass.
+    pub(super) fn start_again_all(self) -> Self {
+        Self {
+            starts: self.starts,
+            ..Self::default()
+        }
+    }
+
     fn wait_of(&mut self, id: FormulaId, other: FormulaId) -> &mut Wait {
         let all = self.of.get_or_insert(id, Vec::new());
         let known = all.iter().position(|wait| wait.other == other);

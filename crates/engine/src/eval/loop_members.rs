@@ -184,7 +184,7 @@ impl CellStore {
 
 /// The circles in a graph, given by the nodes that each node reads: its strongly
 /// connected components, by Tarjan's algorithm, without the nodes in no circle.
-fn circles(reads: &[Vec<usize>]) -> Vec<Vec<usize>> {
+pub(super) fn circles(reads: &[Vec<usize>]) -> Vec<Vec<usize>> {
     let mut search = CircleSearch {
         reads,
         order: vec![NOT_MET; reads.len()],
