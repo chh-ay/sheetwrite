@@ -5,8 +5,11 @@ use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::cell_styles::CellStyles;
 use crate::edits::copied_parts::CopiedParts;
+use crate::edits::received_block::{ReceivedBlock, ReceivedBlocks};
 use crate::problem::{Problem, ProblemCode, Problems};
-use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
+use crate::record::{
+    checked_list, choice, entries_from_json, from_json, Choice, Fields, Input, Record, RecordError,
+};
 use crate::sort_keys::{CustomList, SortKeys};
 use crate::style::{place_in_style, Style};
 
@@ -173,6 +176,10 @@ pub enum Edit {
 
 const ACTION_CHARACTERS_MAX: usize = 64;
 
+const LIST_FORM: &str = r#"a list, such as [{"action": …}]"#;
+const EDIT_FORM: &str = r#"an object, such as {"action": …}"#;
+const OPTIONS_FORM: &str = r#"an object, such as {"onRefusedCell": "skip"}"#;
+
 /// Why an entry of the list is no edit.
 enum UnknownAction {
     /// What stands there, with its article.
@@ -188,7 +195,7 @@ impl Edit {
         clippy::too_many_lines,
         reason = "one short arm for each kind of edit, best read as one list"
     )]
-    fn read(input: &mut Input<'_, '_>) -> Result<Self, UnknownAction> {
+    fn read(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Result<Self, UnknownAction> {
         if input.kind() != Some(JsonKind::Object) {
             return Err(UnknownAction::NoEdit(name_of(input.kind())));
         }
@@ -205,7 +212,7 @@ impl Edit {
                 let fields = Fields::open(input, &known);
                 let has_styles = fields.has("styles") || fields.has("cellStyles");
                 let values = (fields.has("values") || !has_styles)
-                    .then(|| fields.read("values", CellInputs::read));
+                    .then(|| fields.read("values", |own| CellInputs::read(own, blocks)));
                 Self::WriteCells {
                     target: fields.field("target"),
                     styles: has_styles
@@ -308,14 +315,26 @@ fn read_copied_parts(fields: &Fields<'_, '_>) -> Option<CopiedParts> {
     has_parts.then(|| fields.read("parts", CopiedParts::read))?
 }
 
-/// Reads a list of edits.
+/// Reads a list of edits that comes alone.
 ///
 /// # Errors
 ///
-/// Says why, for each edit that can't be read.
+/// As [`edits_with_blocks`].
 pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
-    let entries = entries_from_json(text, Edit::COUNT_MAX, Edit::read)
-        .map_err(|error| vec![unreadable("edits", &error)])?;
+    edits_with_blocks(text, Vec::new())
+}
+
+/// Reads a list of edits. `{"block":0}` as `values` names the first of the blocks that
+/// came with it.
+///
+/// # Errors
+///
+/// One problem for each edit that can't be read, or for a block that no edit names.
+pub fn edits_with_blocks(text: &str, blocks: Vec<ReceivedBlock>) -> Result<Vec<Edit>, Problems> {
+    let mut unnamed = ReceivedBlocks::new(blocks);
+    let read = |input: &mut Input<'_, '_>| Edit::read(input, &mut unnamed);
+    let entries = entries_from_json(text, Edit::COUNT_MAX, read)
+        .map_err(|error| vec![unreadable("edits", LIST_FORM, &error)])?;
 
     let mut edits = Vec::with_capacity(entries.len());
     let mut problems = Vec::new();
@@ -327,9 +346,14 @@ pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
                 continue;
             }
             Ok(Err(unknown)) => unknown_edit(&place, &unknown),
-            Err(error) => unreadable(&place, &error),
+            Err(error) => unreadable(&place, EDIT_FORM, &error),
         };
         problems.push(problem.in_edit(u32_from_usize(index)));
+    }
+
+    if let Some(place) = unnamed.first_unnamed().filter(|_| problems.is_empty()) {
+        let message = format!("The block {place} belongs to no edit.");
+        problems.push(Problem::new(ProblemCode::InvalidEdit, message));
     }
 
     if problems.is_empty() {
@@ -337,6 +361,15 @@ pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     } else {
         Err(problems)
     }
+}
+
+/// Reads the options of a call: [`crate::EditOptions`] or [`crate::UndoOptions`].
+///
+/// # Errors
+///
+/// What is wrong with them.
+pub fn options_from_json<T: Record>(text: &str) -> Result<T, Problems> {
+    from_json(text).map_err(|error| vec![unreadable("options", OPTIONS_FORM, &error)])
 }
 
 fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
@@ -350,8 +383,8 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
     Problem::new(ProblemCode::UnknownEdit, message).with_hint(format!("The actions are {actions}."))
 }
 
-/// `place` is that of the edit, or of the list.
-fn unreadable(place: &str, error: &RecordError) -> Problem {
+/// `place` holds something else than `form`, or something is wrong inside it.
+fn unreadable(place: &str, form: &str, error: &RecordError) -> Problem {
     let invalid = |message: String| Problem::new(ProblemCode::InvalidEdit, message);
     let at = |field: &str| {
         let separator = if field.is_empty() { "" } else { "." };
@@ -362,9 +395,9 @@ fn unreadable(place: &str, error: &RecordError) -> Problem {
         RecordError::NotJson => invalid("The text is not JSON.".to_owned()),
         RecordError::NotLoaded => invalid(format!("{place} needs code that isn't loaded yet.")),
         RecordError::MissingField(field) => invalid(format!("{} is missing.", at(field))),
-        RecordError::InvalidField(field) if field.is_empty() => invalid(format!(
-            "{place} is not a list, such as [{{\"action\": …}}]."
-        )),
+        RecordError::InvalidField(field) if field.is_empty() => {
+            invalid(format!("{place} is not {form}."))
+        }
         RecordError::InvalidField(field) => invalid(format!(
             "{} has a value that isn't allowed there, or is there twice.",
             at(field)

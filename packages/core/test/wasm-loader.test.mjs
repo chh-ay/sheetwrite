@@ -253,6 +253,26 @@ describe("plain-value engine functions", () => {
     }
   });
 
+  it("packs no block whose lists don't fit together", async () => {
+    const { loader } = await loaded();
+    const two_blanks = { rows: 2, cols: 1, kinds: Uint8Array.of(0, 0) };
+    const misfits = {
+      "a formula outside": { formulaOffsets: Uint32Array.of(2), formulaSources: ["=1"] },
+      "two formulas in a cell": {
+        formulaOffsets: Uint32Array.of(1, 1),
+        formulaSources: ["=1", "=2"],
+      },
+      "a formula without a place": { formulaSources: ["=1"] },
+      "a formula's kind": { kinds: Uint8Array.of(8, 0) },
+      "too few numbers": { kinds: Uint8Array.of(1, 1), numbers: Float64Array.of(1) },
+      "too few texts": { kinds: Uint8Array.of(2, 2), texts: ["a"] },
+      "half a boolean": { kinds: Uint8Array.of(3, 0), numbers: Float64Array.of(0.5, 0) },
+    };
+    for (const [name, misfit] of Object.entries(misfits)) {
+      expect(() => loader.packCellBlock({ ...two_blanks, ...misfit }), name).toThrow(RangeError);
+    }
+  });
+
   for (const write of BLOCK_WRITES) {
     it(`${write.helper} writes the cells its raw method writes`, async () => {
       const { loader, engine } = await loaded();
