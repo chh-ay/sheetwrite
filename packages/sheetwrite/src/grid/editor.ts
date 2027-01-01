@@ -20,6 +20,8 @@ interface Entry {
   readonly draft: Draft;
   /** What was selected when it was typed, for when it comes back refused. */
   readonly selection: Selection;
+  /** Ctrl+Enter writes it into all of these. That ends with its answer, so it isn't in the draft. */
+  readonly fills: boolean;
 }
 
 /** What a key has asked for that isn't a text, such as a paste or an undo. */
@@ -173,24 +175,22 @@ export class Editor {
    * cells.
    */
   enter(step: Step = stay, fills = false): Promise<boolean> {
-    const typing = typingIn(this.#state.current);
-    const { selection } = typing;
-    const fillsMore = fills && !isOneCell(selection);
-    const draft = typing.draft && fillsMore ? { ...typing.draft, fills: selection } : typing.draft;
+    const { selection, draft } = typingIn(this.#state.current);
+    const after = step(selection, this.#sheet);
+    const entry = draft && { draft, selection, fills: fills && !isOneCell(selection) };
     if (this.#waiting) {
-      this.#enterLater({ selection, draft }, step);
+      this.#enterLater(entry, after);
       return this.#waiting;
     }
 
-    const after = step(selection, this.#sheet);
-    if (!draft) {
+    if (!entry) {
       this.#state.update(() => ({ selection: after }));
       return Promise.resolve(true);
     }
 
     this.#fill("");
-    if (isFormula(draft)) {
-      this.#later = [{ draft, selection }];
+    if (isFormula(entry.draft)) {
+      this.#later = [entry];
       this.#state.update(() => ({ next: { selection: after, draft: null } }));
       this.#waiting = this.#enterInOrder();
       return this.#waiting;
@@ -199,9 +199,9 @@ export class Editor {
       selection: after,
       draft: null,
       draftProblems: [],
-      sending: [...sending, draft],
+      sending: [...sending, entry.draft],
     }));
-    return this.#enterText(draft);
+    return this.#enterText(entry);
   }
 
   /**
@@ -261,13 +261,13 @@ export class Editor {
     return this.#workbook.sheetWithId(this.#state.current.sheetId);
   }
 
-  #enterLater({ selection, draft }: Typing, step: Step): void {
-    if (draft) this.#later.push({ draft, selection });
+  #enterLater(entry: Entry | null, after: Selection): void {
+    if (entry) this.#later.push(entry);
     this.#fill("");
 
     this.#state.update(({ sending }) => ({
-      next: { selection: step(selection, this.#sheet), draft: null },
-      sending: draft ? [...sending, draft] : sending,
+      next: { selection: after, draft: null },
+      sending: entry ? [...sending, entry.draft] : sending,
     }));
   }
 
@@ -275,7 +275,7 @@ export class Editor {
   async #enterInOrder(): Promise<boolean> {
     for (let next = this.#later.shift(); next; next = this.#later.shift()) {
       if ("run" in next) next.run();
-      else if (!isFormula(next.draft)) void this.#enterText(next.draft);
+      else if (!isFormula(next.draft)) void this.#enterText(next);
       else if (!(await this.#enterFormula(next))) return false;
     }
 
@@ -284,7 +284,8 @@ export class Editor {
     return true;
   }
 
-  async #enterFormula({ draft, selection }: Entry): Promise<boolean> {
+  async #enterFormula(entry: Entry): Promise<boolean> {
+    const { draft, selection } = entry;
     this.#state.update(({ sending }) => ({
       draft,
       draftProblems: [],
@@ -292,7 +293,7 @@ export class Editor {
       sending: sending.filter(({ id }) => id !== draft.id),
     }));
     // A refused one gets the field back, with its reasons beside it.
-    const { status, problems } = await this.#send(draft, (result) =>
+    const { status, problems } = await this.#send(entry, (result) =>
       result.status === "refused" ? null : problemsOf(result),
     );
     if (status !== "refused") return true;
@@ -327,8 +328,9 @@ export class Editor {
     }));
   }
 
-  async #enterText(draft: Draft): Promise<boolean> {
-    const { status } = await this.#send(draft, (result) =>
+  async #enterText(entry: Entry): Promise<boolean> {
+    const { draft } = entry;
+    const { status } = await this.#send(entry, (result) =>
       result.status === "refused" ? this.#offerOf(draft, result.problems) : problemsOf(result),
     );
     this.#state.update(({ sending }) => ({ sending: sending.filter(({ id }) => id !== draft.id) }));
@@ -336,11 +338,11 @@ export class Editor {
   }
 
   #send(
-    { sheetId, cell, text, revision, fills }: Draft,
+    { draft: { sheetId, cell, text, revision }, selection, fills }: Entry,
     noticeOf: (result: CommandResult) => NoticeContent | null,
   ): Promise<CommandResult> {
     // A formula is written for the first cell that is named, so that one is the active one.
-    const cells = fills ? `${cellName(cell)},${selectionName(fills)}` : cellName(cell);
+    const cells = fills ? `${cellName(cell)},${selectionName(selection)}` : cellName(cell);
     const target = onSheet(this.#workbook.sheetWithId(sheetId), cells);
     const asked = this.#workbook.editPlaces(revision, () => [
       { action: "enterText", target, text },

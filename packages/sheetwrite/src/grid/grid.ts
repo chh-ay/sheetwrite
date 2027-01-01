@@ -1,15 +1,14 @@
-import type { CommandResult } from "#grid/edits";
+import { type CommandResult, UNCHANGED } from "#grid/edits";
 import { cancelFrame, type FramePart, orderFrame } from "#grid/frame";
 import { Painter } from "#grid/paint";
-import { lastArea, type Selection } from "#grid/selection";
+import { activeAreaOf, type Selection } from "#grid/selection";
 import { type GridParts, ShownWorkbook } from "#grid/shown-workbook";
-import { type GridState, typingIn } from "#grid/state";
+import { type GridState, type Typing, typingIn } from "#grid/state";
 import { TEXTS } from "#grid/texts";
 import { type Frozen, Viewport } from "#grid/viewport";
 import type { Workbook } from "#workbook/workbook";
 
 const NOTHING_FROZEN: Frozen = { rows: 0, columns: 0 };
-const UNCHANGED: CommandResult = { status: "unchanged", problems: [] };
 
 /** Shows a workbook in `host`, in the size that `host` has now. */
 export class Grid implements FramePart {
@@ -20,6 +19,9 @@ export class Grid implements FramePart {
   /** Counts the calls of `show` and `close`: only the newest may change what the grid shows. */
   #newestCall = 0;
   #lastSelection: Selection | null = null;
+  #lastDraftId: number | null = null;
+  /** What the wheel has asked for since the last frame. Until then, presses go by what one sees. */
+  #wheel = { right: 0, down: 0 };
 
   constructor(host: HTMLElement, workbook: Workbook, frozen: Frozen = NOTHING_FROZEN) {
     const element = document.createElement("div");
@@ -103,11 +105,14 @@ export class Grid implements FramePart {
   }
 
   read(): void {
+    this.#viewport.scrollBy(this.#wheel.right, this.#wheel.down);
+    this.#wheel = { right: 0, down: 0 };
     this.#shown.pointer.scrollAtEdge();
-    const { selection } = typingIn(this.state);
-    this.#reveal(selection);
+    const typing = typingIn(this.state);
+    this.#reveal(typing);
     this.#painter.read((parts) => this.#shown.view(parts));
-    this.#lastSelection = selection;
+    this.#lastSelection = typing.selection;
+    this.#lastDraftId = typing.draft?.id ?? null;
   }
 
   draw(): void {
@@ -128,14 +133,20 @@ export class Grid implements FramePart {
       if (!shown.hasEnded) orderFrame(this);
     });
     this.#lastSelection = null;
+    this.#lastDraftId = null;
+    this.#wheel = { right: 0, down: 0 };
     orderFrame(this);
     return shown;
   }
 
-  /** The corner that has moved, or else the active cell. Whole lines are in sight already. */
-  #reveal(selection: Selection): void {
+  /** Whoever moves, extends or begins to type sees where. */
+  #reveal({ selection, draft }: Typing): void {
     const last = this.#lastSelection;
-    if (selection === last || lastArea(selection).whole) return;
+    const isBegun = draft !== null && draft.id !== this.#lastDraftId;
+    if (isBegun) return this.#viewport.reveal(selection.activeCell);
+    if (selection === last) return;
+    // Newly selected whole lines are in sight already, but Enter and Tab walk through them.
+    if (activeAreaOf(selection).whole && selection.areas !== last?.areas) return;
 
     const isExtended = last !== null && last.activeCell === selection.activeCell;
     this.#viewport.reveal(isExtended ? selection.corner : selection.activeCell);
@@ -143,7 +154,8 @@ export class Grid implements FramePart {
 
   #scroll(event: WheelEvent): void {
     event.preventDefault();
-    this.#viewport.scrollBy(event.deltaX, event.deltaY);
+    const { right, down } = this.#wheel;
+    this.#wheel = { right: right + event.deltaX, down: down + event.deltaY };
     orderFrame(this);
   }
 
@@ -156,6 +168,11 @@ export class Grid implements FramePart {
     field.style.translate = `${x}px ${y}px`;
     field.style.width = `${width}px`;
     field.style.height = `${height}px`;
+    // Under a header or a frozen pane, it must not lie over their cells.
+    const pane = this.#viewport.paneOf(activeCell);
+    const left = pane ? Math.max(pane.x - x, 0) : 0;
+    const top = pane ? Math.max(pane.y - y, 0) : 0;
+    field.style.clipPath = left > 0 || top > 0 ? `inset(${top}px 0 0 ${left}px)` : "";
     field.classList.toggle("sheetwrite-is-typing", editor.openDraft !== null);
     field.ariaLabel = editor.label;
   }

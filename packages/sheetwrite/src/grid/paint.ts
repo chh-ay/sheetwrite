@@ -3,7 +3,7 @@ import type { GridState } from "#grid/state";
 import type { Box, Region, Viewport } from "#grid/viewport";
 
 import { OverPainter } from "./paint/over.js";
-import { Pen } from "./paint/pen.js";
+import { Pen, TEXT_INSET } from "./paint/pen.js";
 import {
   KIND_BOOLEAN,
   KIND_ERROR,
@@ -38,7 +38,7 @@ export class Painter {
     this.#viewport = viewport;
     this.#looks = new Looks(theme, viewport.pixelRatio);
     this.#pen = new Pen(element, viewport, false);
-    this.#over = new OverPainter(new Pen(element, viewport, true), viewport, theme);
+    this.#over = new OverPainter(new Pen(element, viewport, true), viewport, this.#looks);
   }
 
   /** For another workbook: its first picture may fail, and the old one must not stand in for it. */
@@ -204,7 +204,7 @@ export class Painter {
 
   #drawWaiting({ x, y, width, height }: Box): void {
     this.#pen.fill(
-      { x: x + 5, y: y + height / 3, width: width / 2, height: height / 3 },
+      { x: x + TEXT_INSET, y: y + height / 3, width: width / 2, height: height / 3 },
       this.#looks.theme.line,
     );
   }

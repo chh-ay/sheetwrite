@@ -1,7 +1,8 @@
 import type { HorizontalPlace, Look, PaintedLine } from "#grid/paint/theme";
 import type { Box, Viewport } from "#grid/viewport";
 
-const TEXT_INSET = 5;
+/** From a text to the cell's left or right edge. */
+export const TEXT_INSET = 5;
 /** From a text to the cell's upper or lower edge. */
 const TEXT_MARGIN = 3;
 /** Height of a capital letter, by the size of the font. */

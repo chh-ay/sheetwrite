@@ -2,13 +2,9 @@ import { areaName } from "#grid/address";
 import type { Editor } from "#grid/editor";
 import { areaBetween, everything, extendTo, press, pressMore, type Whole } from "#grid/selection";
 import type { Cell } from "#grid/state";
-import type { Point, Viewport } from "#grid/viewport";
+import type { Point, PressedSpot, Viewport } from "#grid/viewport";
 
-interface PressedPlace {
-  readonly cell: Cell;
-  /** Of a header, all its line. */
-  readonly whole: Whole;
-  readonly isCorner: boolean;
+interface PressedWithKeys extends PressedSpot {
   readonly withShift: boolean;
   readonly withCtrl: boolean;
 }
@@ -19,7 +15,7 @@ interface Press {
 }
 
 /** `null` if the press isn't for it. */
-type PressKind = (place: PressedPlace, editor: Editor) => Press | null;
+type PressKind = (spot: PressedWithKeys, editor: Editor) => Press | null;
 
 /** A formula that waits for a reference gets the cells that are pointed at. */
 const pointAtCells: PressKind = ({ cell, whole }, editor) => {
@@ -36,22 +32,31 @@ const pointAtCells: PressKind = ({ cell, whole }, editor) => {
   };
 };
 
-const selectCells: PressKind = ({ cell, whole, isCorner, withShift, withCtrl }, editor) => {
-  if (isCorner) void editor.enter(everything);
-  else if (withShift) void editor.enter(extendTo(cell));
+const selectAll: PressKind = ({ isCorner }, editor) => {
+  if (!isCorner) return null;
+
+  void editor.enter(everything);
+  // There is nothing left to extend.
+  return { move() {} };
+};
+
+const selectCells: PressKind = ({ cell, whole, withShift, withCtrl }, editor) => {
+  if (withShift) void editor.enter(extendTo(cell, whole));
   else void editor.enter((withCtrl ? pressMore : press)(cell, whole));
 
   return { move: (other) => editor.extend(extendTo(other)) };
 };
 
 /** The first that takes a press keeps it. */
-const PRESS_KINDS: readonly PressKind[] = [pointAtCells, selectCells];
+const PRESS_KINDS: readonly PressKind[] = [pointAtCells, selectAll, selectCells];
 
 export class Pointer {
   readonly #element: HTMLElement;
   readonly #viewport: Viewport;
   readonly #editor: Editor;
   #press: Press | null = null;
+  /** Of the mouse or the finger that has pressed. */
+  #pointerId = 0;
   /** Along which a held pointer scrolls. */
   #whole: Whole = null;
   #last: Point = { x: 0, y: 0 };
@@ -64,16 +69,17 @@ export class Pointer {
 
   press(event: PointerEvent): void {
     // The text field and the notices lie over the cells and take their own presses.
-    if (!(event.target instanceof HTMLCanvasElement) || event.button !== 0) return;
+    if (!(event.target instanceof HTMLCanvasElement) || event.button !== 0 || this.#press) return;
     this.#last = this.#pointOf(event);
-    const place = this.#viewport.placeAt(this.#last);
-    if (!place) return;
+    const spot = this.#viewport.spotAt(this.#last);
+    if (!spot) return;
 
-    this.#whole = place.whole;
+    this.#whole = spot.whole;
     this.#editor.takeWord();
+    this.#pointerId = event.pointerId;
     this.#element.setPointerCapture(event.pointerId);
     const pressed = {
-      ...place,
+      ...spot,
       withShift: event.shiftKey,
       withCtrl: event.ctrlKey || event.metaKey,
     };
@@ -84,9 +90,13 @@ export class Pointer {
   }
 
   move(event: PointerEvent): void {
-    if (!this.#press) return;
+    if (!this.#press || event.pointerId !== this.#pointerId) return;
     this.#last = this.#pointOf(event);
     this.#press.move(this.#viewport.cellNear(this.#last));
+  }
+
+  lose({ pointerId }: PointerEvent): void {
+    if (pointerId === this.#pointerId) this.release();
   }
 
   release(): void {

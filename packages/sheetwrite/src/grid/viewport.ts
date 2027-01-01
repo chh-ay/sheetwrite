@@ -1,4 +1,4 @@
-import { type Area, type Whole, withinSheet } from "#grid/selection";
+import { type Area, type Whole, withWholeLines } from "#grid/selection";
 import type { Cell } from "#grid/state";
 import type { Sheet } from "#workbook/sheet";
 
@@ -8,7 +8,7 @@ export interface Point {
 }
 
 /** What is pressed: a cell, or a header with all its line. */
-export interface Place {
+export interface PressedSpot {
   readonly cell: Cell;
   readonly whole: Whole;
   readonly isCorner: boolean;
@@ -68,8 +68,8 @@ export class Viewport {
     this.scrollLeft = 0;
   }
 
-  onSheet(area: Area): Area {
-    return withinSheet(area, this.#sheet);
+  withWholeLines(area: Area): Area {
+    return withWholeLines(area, this.#sheet);
   }
 
   /**
@@ -92,8 +92,7 @@ export class Viewport {
 
   reveal(cell: Cell): void {
     const { x, y, width, height } = this.boxOf(cell);
-    const left = NUMBER_WIDTH + this.frozen.columns * COLUMN_WIDTH;
-    const top = TITLE_HEIGHT + this.frozen.rows * ROW_HEIGHT;
+    const { x: left, y: top } = this.#frozenEnd;
     const right =
       cell.column < this.frozen.columns
         ? 0
@@ -105,9 +104,16 @@ export class Viewport {
     this.scrollBy(right, down);
   }
 
+  /** Where the cells begin that scroll. */
+  get #frozenEnd(): Point {
+    return {
+      x: NUMBER_WIDTH + this.frozen.columns * COLUMN_WIDTH,
+      y: TITLE_HEIGHT + this.frozen.rows * ROW_HEIGHT,
+    };
+  }
+
   regions(): Region[] {
-    const frozenRight = NUMBER_WIDTH + this.frozen.columns * COLUMN_WIDTH;
-    const frozenBottom = TITLE_HEIGHT + this.frozen.rows * ROW_HEIGHT;
+    const { x: frozenRight, y: frozenBottom } = this.#frozenEnd;
     const across = [
       { from: 0, to: NUMBER_WIDTH, isHeader: true, scrolls: false },
       { from: NUMBER_WIDTH, to: frozenRight, isHeader: false, scrolls: false },
@@ -177,7 +183,7 @@ export class Viewport {
   }
 
   /** `null` beyond the last cell. */
-  placeAt({ x, y }: Point): Place | null {
+  spotAt({ x, y }: Point): PressedSpot | null {
     const isRowNumber = x < NUMBER_WIDTH;
     const isColumnTitle = y < TITLE_HEIGHT;
     const { row, column } = this.#cellUnder({ x, y });

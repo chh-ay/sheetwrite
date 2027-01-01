@@ -14,30 +14,18 @@ interface EditedCells {
   readonly value: unknown;
 }
 
-interface CommandContext {
-  readonly workbook: Workbook;
-  select(step: Step): void;
-}
-
-/** One that changes cells only says its edits. Whoever runs it sees to the rest. */
+/**
+ * One that selects acts at once, in the order of the keys. One that changes cells only says its
+ * edits, and whoever runs it sees to the rest.
+ */
 export type Command = {
   readonly id: string;
   readonly keys?: readonly string[];
 } & (
+  | { readonly select: Step }
   | { edits(cells: EditedCells): readonly Edit[] }
-  | { run(context: CommandContext): CommandResult | Promise<CommandResult> }
+  | { run(workbook: Workbook): Promise<CommandResult> }
 );
-
-const DONE: CommandResult = { status: "changed", problems: [] };
-
-const selecting = (id: string, step: Step, keys: readonly string[]): Command => ({
-  id,
-  keys,
-  run({ select }) {
-    select(step);
-    return DONE;
-  },
-});
 
 const styling = (
   id: string,
@@ -51,11 +39,11 @@ const styling = (
 
 /** Keys, menus, the ribbon and the app all read this list. */
 const COMMANDS: readonly Command[] = [
-  { id: "undo", keys: ["Mod+z"], run: ({ workbook }) => workbook.undo() },
-  { id: "redo", keys: ["Mod+y", "Mod+Shift+z"], run: ({ workbook }) => workbook.redo() },
-  selecting("selectAll", everything, ["Mod+a"]),
-  selecting("selectColumns", wholeLines("columns"), ["Mod+Space"]),
-  selecting("selectRows", wholeLines("rows"), ["Shift+Space"]),
+  { id: "undo", keys: ["Mod+z"], run: (workbook) => workbook.undo() },
+  { id: "redo", keys: ["Mod+y", "Mod+Shift+z"], run: (workbook) => workbook.redo() },
+  { id: "selectAll", keys: ["Mod+a"], select: everything },
+  { id: "selectColumns", keys: ["Mod+Space"], select: wholeLines("columns") },
+  { id: "selectRows", keys: ["Shift+Space"], select: wholeLines("rows") },
   {
     id: "clearContents",
     keys: ["Delete"],

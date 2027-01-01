@@ -33,6 +33,24 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.up();
 }
 
+const title = (column: number): { x: number; y: number } => ({
+  x: NUMBER_WIDTH + (column + 0.5) * COLUMN_WIDTH,
+  y: TITLE_HEIGHT / 2,
+});
+const number = (row: number): { x: number; y: number } => ({
+  x: NUMBER_WIDTH / 2,
+  y: TITLE_HEIGHT + (row + 0.5) * ROW_HEIGHT,
+});
+
+/** Whether one can see the field, where typing goes. */
+const isFieldInSight = (page: Page): Promise<boolean> =>
+  page.evaluate(() => {
+    const grid = document.querySelector("#first .sheetwrite-grid")!.getBoundingClientRect();
+    const field = document.querySelector("#first textarea")!.getBoundingClientRect();
+    const isInside = field.top >= grid.top && field.bottom <= grid.bottom;
+    return isInside && field.left >= grid.left && field.right <= grid.right;
+  });
+
 /** The selected cells and the active one, such as `["B2:C3", "B2"]`. */
 const selected = (page: Page): Promise<readonly [string, string]> =>
   page.evaluate(() => firstLook!.selected);
@@ -109,18 +127,10 @@ test("whole rows and columns are selected by their headers and by keys", async (
   await openStory(page);
   await pressCell(page, "B8");
   await page.keyboard.type("ab");
-  const title = (column: number) => ({
-    x: NUMBER_WIDTH + (column + 0.5) * COLUMN_WIDTH,
-    y: TITLE_HEIGHT / 2,
-  });
   await drag(page, title(2), title(3));
   expect(await selected(page)).toEqual(["C:D", "C1"]);
   await expect.poll(() => cellText(page, "B8")).toBe("ab");
 
-  const number = (row: number) => ({
-    x: NUMBER_WIDTH / 2,
-    y: TITLE_HEIGHT + (row + 0.5) * ROW_HEIGHT,
-  });
   await drag(page, number(5), number(3));
   expect(await selected(page)).toEqual(["4:6", "A6"]);
 
@@ -184,6 +194,61 @@ test("Ctrl+Enter fills all selected cells, and a formula follows its cell", asyn
   expect(await cellText(page, "D3")).toBe("303");
 });
 
+test("after a refused Ctrl+Enter, Enter goes into one cell only", async ({ page }) => {
+  await openStory(page);
+  await drag(page, placeOf("D3"), placeOf("D5"));
+  await page.keyboard.type("=SUM(");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.locator(`${first} textarea`)).toHaveValue("=SUM(");
+  await page.keyboard.type("1,2)");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "D3")).toBe("3");
+  expect([await cellText(page, "D4"), await cellText(page, "D5")]).toEqual(["403", "503"]);
+});
+
+test("the corner selects the sheet, also when the pointer moves a little", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "C5");
+  await drag(page, { x: 20, y: 10 }, { x: 23, y: 12 });
+  expect(await selected(page)).toEqual(["1:2000", "C5"]);
+});
+
+test("Shift and a header extend to whole lines", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "C3");
+  await page.locator(first).click({ position: number(6), modifiers: ["Shift"] });
+  expect(await selected(page)).toEqual(["3:7", "C3"]);
+  await pressCell(page, "C3");
+  await page.locator(first).click({ position: title(4), modifiers: ["Shift"] });
+  expect(await selected(page)).toEqual(["C:E", "C3"]);
+});
+
+test("one sees the cell where one types, also in whole lines and after scrolling", async ({
+  page,
+}) => {
+  await openStory(page);
+  await page.locator(first).click({ position: title(2) });
+  for (let count = 0; count < 60; count++) await page.keyboard.press("Enter");
+  await nextFrame(page);
+  expect(await selected(page)).toEqual(["C:C", "C61"]);
+  expect(await isFieldInSight(page)).toBe(true);
+
+  await page.mouse.wheel(0, 4000);
+  await nextFrame(page);
+  expect(await isFieldInSight(page)).toBe(false);
+  await page.keyboard.type("x");
+  await nextFrame(page);
+  expect(await isFieldInSight(page)).toBe(true);
+  await page.keyboard.press("Escape");
+
+  await page.mouse.wheel(20 * COLUMN_WIDTH, 0);
+  await nextFrame(page);
+  await page.locator(first).click({ position: number(4) });
+  await page.keyboard.type("x");
+  await nextFrame(page);
+  expect(await isFieldInSight(page)).toBe(true);
+});
+
 test("Backspace empties only the active cell and opens it, and Escape brings it back", async ({
   page,
 }) => {
@@ -230,7 +295,6 @@ test("a formula takes an area and whole columns that are pointed at", async ({ p
   await drag(page, placeOf("A1"), placeOf("B2"));
   await expect(page.locator(`${first} textarea`)).toHaveValue("=SUM(A1:B2");
   await page.keyboard.type(",");
-  const title = { x: NUMBER_WIDTH + 0.5 * COLUMN_WIDTH, y: TITLE_HEIGHT / 2 };
-  await drag(page, title, { ...title, x: title.x + COLUMN_WIDTH });
+  await drag(page, title(0), title(1));
   await expect(page.locator(`${first} textarea`)).toHaveValue("=SUM(A1:B2,A:B");
 });
