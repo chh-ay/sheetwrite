@@ -10842,6 +10842,18 @@
         "kind": "function",
         "name": "FILTERXML"
       },
+      "formula": "=FILTERXML(\"<a>Jan 5</a>\",\"/a\")=DATE(YEAR(TODAY()),1,5)",
+      "inputs": [],
+      "excel": {
+        "type": "boolean",
+        "value": true
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FILTERXML"
+      },
       "formula": "=FILTERXML(\"<a>1\"&CHAR(160)&\"</a>\",\"/a\")",
       "inputs": [],
       "excel": {

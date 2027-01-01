@@ -3,9 +3,12 @@
 
 import { cellEditText, type ParsedEntry, parseCellEntry } from "./cell-input.js";
 import { shownFormat } from "./cell-look.js";
+import { shownLook } from "./data-window-reads.js";
 import { isGeneralCode } from "./number-format-kind.js";
 import type { CellScalar, CellValue, Column } from "./types/cell.js";
+import type { CellAddress } from "./types/coordinates.js";
 import type { PaintedStyle } from "./types/painted-style.js";
+import type { Store } from "./types/store.js";
 import type { Style } from "./types/style.js";
 
 /** What a cell held when its editor opened, and the text it opened with. */
@@ -13,6 +16,27 @@ export interface OpenedCell {
   readonly text: string;
   /** Its formula, error or value. */
   readonly content: CellScalar;
+}
+
+/**
+ * What an edit of the cell at `address` begins with, or null while the cell is still loading:
+ * the `#GETTING_DATA` it reads as then is no content, and an edit must never store it.
+ */
+export function openedCell(
+  store: Store,
+  address: CellAddress,
+  locale: string | undefined,
+): OpenedCell | null {
+  const formula = store.getFormula(address);
+  if (formula !== null) return { text: formula, content: formula };
+  if (store.getCellLoadState?.(address) === "unloaded") return null;
+
+  const { error, resolved } = store.getCell(address);
+  if (error) return { text: error, content: error };
+  return {
+    text: cellEditText(resolved, shownLook(store, address).numberFormat, locale),
+    content: resolved,
+  };
 }
 
 /**

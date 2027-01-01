@@ -1,5 +1,5 @@
 import type * as defaultEngine from "@sheetwrite/wasm";
-import { createEngine, families, FAMILY_NAMES } from "@sheetwrite/wasm";
+import { createEngine, createEngineFromModule, families, FAMILY_NAMES } from "@sheetwrite/wasm";
 
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
@@ -40,7 +40,7 @@ let selected_source: EngineSource | undefined;
  */
 let generation = 0;
 
-/** Compiled module of a stopped instance; the restart instantiates it again without a fetch. */
+/** Compiled module of a stopped instance; whoever asks for an engine next gets a new one from it. */
 let stopped_module: WebAssembly.Module | undefined;
 
 /** `store` is the one that stopped; `null` when the engine did, with all its stores. */
@@ -64,10 +64,19 @@ export function engineFailedError(cause?: unknown): SheetwriteError {
 /** How deep `hasCause` follows `cause`: engine layers wrap a failure at most twice. */
 const CAUSE_DEPTH = 3;
 
-export function getEngine(): defaultEngine.EngineInstance {
-  if (!engine_instance) {
-    if (stopped_module) throw engineFailedError();
+function use_engine(instance: defaultEngine.EngineInstance): void {
+  watch_for_traps(instance);
+  engine_instance = instance;
+  stopped_module = undefined;
+}
 
+/**
+ * After a stop it makes the new engine at once. So nobody who reads a formula or a number from a
+ * timer, a key or an `await` has to know of the stop.
+ */
+export function getEngine(): defaultEngine.EngineInstance {
+  if (stopped_module) use_engine(createEngineFromModule(stopped_module));
+  if (!engine_instance) {
     throw new SheetwriteError(
       "initialization-required",
       "engine",
@@ -163,7 +172,7 @@ export function waitForEngineHolders(): Promise<void> | undefined {
 }
 
 export function isEngineLoaded(): boolean {
-  return engine_instance !== undefined;
+  return engine_instance !== undefined || stopped_module !== undefined;
 }
 
 /** The size of an engine's WebAssembly memory. */
@@ -231,7 +240,7 @@ export function isEngineFault(error: unknown): boolean {
 /**
  * Stop the instance of `owner` (a value from `engineGeneration()`) after a
  * trap and return the `engine-failed` error to throw. Stores and grids of that
- * instance refuse work from now on; `initSheetwrite()` starts a fresh instance.
+ * instance refuse work from now on; `getEngine()` starts a fresh instance.
  * A trap from an instance that already stopped changes nothing.
  */
 export function stopEngine(cause: unknown, owner: number): SheetwriteError {
@@ -334,23 +343,20 @@ export async function loadEngine(source?: EngineSource, preload?: Preload): Prom
     return initialization.then(() => preload_families(preload));
   }
 
-  const selected = engine_instance !== undefined || stopped_module !== undefined;
-  if (selected && source !== undefined && source !== selected_source) {
-    console.warn(
-      "Sheetwrite: load() called with a different source after initialization; keeping the first module.",
-    );
+  if (engine_instance || stopped_module) {
+    if (source !== undefined && source !== selected_source) {
+      console.warn(
+        "Sheetwrite: load() called with a different source after initialization; keeping the first module.",
+      );
+    }
+    getEngine();
+    return preload_families(preload);
   }
 
-  if (engine_instance) return preload_families(preload);
-
-  const restart = stopped_module;
-  if (!restart) selected_source = source;
+  selected_source = source;
   initialization = (async () => {
     try {
-      const instance = await createEngine(restart ?? source);
-      watch_for_traps(instance);
-      engine_instance = instance;
-      stopped_module = undefined;
+      use_engine(await createEngine(source));
       families.onAsked(requestEngineFamilies);
     } finally {
       initialization = undefined;

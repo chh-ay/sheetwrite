@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The engine stops while somebody types</title>
+    <link rel="stylesheet" href="../../../packages/core/dist/styles.css" />
+    <link rel="stylesheet" href="../../../packages/core/shell.css" />
+    <!-- The packages as an app without a bundler resolves them. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@sheetwrite/core": "../../../packages/core/dist/index.js",
+          "@sheetwrite/core/shell": "../../../packages/core/dist/shell.js",
+          "@sheetwrite/wasm": "../../../packages/wasm/loader-browser.mjs",
+          "fflate": "../../../packages/core/node_modules/fflate/esm/browser.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="host" style="height: 560px"></div>
+    <script type="module">
+      import { createSpreadsheetShell } from "@sheetwrite/core/shell";
+
+      const columns = ["a", "b", "c"].map((key) => ({ key, header: key, width: 120 }));
+      const shell = await createSpreadsheetShell(document.querySelector("#host"), {
+        grid: {
+          workbook: {
+            activeSheet: "s",
+            sheets: [{ id: "s", name: "Sheet1", rowCount: 30, columns }],
+          },
+        },
+      });
+      window.shellGrid = shell.grid;
+    </script>
+  </body>
+</html>
