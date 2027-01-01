@@ -33,7 +33,7 @@ pub enum CellInput<'t> {
 pub enum CellInputs {
     /// For every cell. A formula follows each cell, as when Excel fills one.
     One(CellInput<'static>),
-    Block(CellBlock),
+    Block(Box<CellBlock>),
     /// Rows without cells, such as those of a query without results.
     Nothing,
 }
@@ -180,7 +180,7 @@ impl CellInputs {
         };
 
         let block = read_rows(input, rows_and_columns).ok();
-        input.checked(block.map(Self::Block), || Self::Nothing)
+        input.checked(block.map(Self::from), || Self::Nothing)
     }
 
     /// `{"block":0}`, or one cell as in [`CellInput::named`].
@@ -202,8 +202,14 @@ impl CellInputs {
                 input.explain(|| reason);
                 Self::Nothing
             },
-            Self::Block,
+            Self::from,
         )
+    }
+}
+
+impl From<CellBlock> for CellInputs {
+    fn from(block: CellBlock) -> Self {
+        Self::Block(Box::new(block))
     }
 }
 

@@ -251,7 +251,7 @@ impl Planner<'_> {
                     sheet: &sheet,
                     area: area_for_block(address, block.size())?,
                 };
-                is_all_there = self.write_block(&target, block, None)?;
+                is_all_there = self.write_block(&target, *block, None)?;
             }
         }
 
@@ -281,7 +281,7 @@ impl Planner<'_> {
         let action = EditAction::WriteCells;
         let new = self.new_styles(&target, action, CopiedStyles::Whole, &by_place);
         let is_all_there = if let Some(CellInputs::Block(block)) = values {
-            self.write_block(&target, block, new)?
+            self.write_block(&target, *block, new)?
         } else {
             self.check_size(&target)?;
             self.give_styles(&target, new)?

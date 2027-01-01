@@ -127,6 +127,7 @@ fn a_builder_refuses_what_no_cell_holds() {
 fn the_check_of_a_whole_block_agrees_with_decoding_each_cell() {
     let formula = FormulaCell {
         text: 0,
+        array_area: None,
         held_spill: None,
         saved: None,
     };
@@ -134,8 +135,9 @@ fn the_check_of_a_whole_block_agrees_with_decoding_each_cell() {
     let mut content = Content {
         kinds: Vec::new(),
         payloads: Vec::new(),
-        texts: Texts::from_joined("ab", vec![1, 2]).unwrap(),
+        texts: Texts::from_joined("ab", vec![1, 1]).unwrap(),
         formulas: vec![formula; 3],
+        filled: std::collections::BTreeMap::new(),
     };
 
     let numbers = [0.0, -0.0, 1.5, f64::MAX, f64::MIN, f64::MIN_POSITIVE]

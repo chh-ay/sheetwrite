@@ -1,7 +1,9 @@
 use sheetwrite_base::CellError;
 
 use super::*;
-use crate::cell_block::builder::{BlockParts, CellBlockBuilder, CellSource, NewFormula};
+use crate::cell_block::builder::{
+    BlockError, BlockParts, CellBlockBuilder, CellSource, FormulaId, NewFormula,
+};
 use crate::cell_block::{BlockCell, CellOffset};
 
 struct Random(u64);
@@ -51,15 +53,24 @@ fn random_source(random: &mut Random, builder: &mut CellBlockBuilder) -> CellSou
                 .unwrap();
             let held_spill = BlockSize::new(random.below(3), random.below(3));
             let saved = (random.below(2) == 1).then(|| random_value(random, builder));
-            CellSource::Formula(
-                builder
-                    .add_formula(NewFormula {
-                        text,
-                        held_spill,
-                        saved,
-                    })
-                    .unwrap(),
-            )
+            let formula = builder
+                .add_formula(NewFormula {
+                    text,
+                    held_spill,
+                    saved,
+                })
+                .unwrap();
+            let mut area = held_spill;
+            if area.is_none() && random.below(2) == 1 {
+                area = BlockSize::new(1 + random.below(3), 1 + random.below(3));
+                builder.set_array_area(formula, area.unwrap()).unwrap();
+            }
+            let count = area.and_then(BlockSize::cell_count).unwrap_or(1);
+            if count > 1 && saved.is_none() && random.below(2) == 1 {
+                let results: Vec<_> = (0..count).map(|_| random_value(random, builder)).collect();
+                builder.set_filled_results(formula, &results).unwrap();
+            }
+            CellSource::Formula(formula)
         }
         _ => random_value(random, builder),
     }
@@ -123,10 +134,14 @@ fn shown(cell: BlockCell<'_>) -> String {
         BlockCell::Blank => "blank".to_owned(),
         BlockCell::NotLoaded => "not loaded".to_owned(),
         BlockCell::Formula(formula) => format!(
-            "formula {} {:?} {:?}",
+            "formula {} {:?} {:?} {:?} {:?}",
             formula.text(),
+            formula.array_area(),
             formula.held_spill(),
-            formula.saved().map(shown)
+            formula.saved().map(shown),
+            formula
+                .filled_results()
+                .map(|all| all.map(shown).collect::<Vec<_>>())
         ),
     }
 }
@@ -243,11 +258,169 @@ fn each_error_has_a_fixed_number_in_the_bytes() {
 
     let bytes = builder.finish().to_bytes();
 
-    let kinds = 21..32;
-    let numbers = 36..36 + 11 * 8;
-    let expected: Vec<u8> = (0..11_u64).flat_map(u64::to_le_bytes).collect();
-    assert_eq!(bytes[kinds], [4; 11]);
-    assert_eq!(bytes[numbers], expected);
+    // All kinds are 4, so that is one entry behind its header.
+    let expected: Vec<u8> = (0..11_u32).flat_map(u32::to_le_bytes).collect();
+    assert_eq!(bytes[21], 4);
+    assert_eq!(bytes[26..26 + 11 * 4], expected);
+}
+
+/// The bytes of a file that is written by hand, so that writer and reader can't change
+/// together.
+fn example(file: &str) -> Vec<u8> {
+    file.lines()
+        .flat_map(|line| line.split('#').next().unwrap().split_whitespace())
+        .map(|byte| u8::from_str_radix(byte, 16).unwrap())
+        .collect()
+}
+
+fn add_formula(builder: &mut CellBlockBuilder, text: &str) -> FormulaId {
+    let new = NewFormula {
+        text: builder.add_text(text).unwrap(),
+        held_spill: None,
+        saved: None,
+    };
+    builder.add_formula(new).unwrap()
+}
+
+/// A formula entered with Ctrl+Shift+Enter with all its results, a spill with only its own,
+/// and a formula without any.
+fn block_with_arrays() -> CellBlock {
+    let size = BlockSize::new(3, 2).unwrap();
+    let mut builder = CellBlockBuilder::new(size, BlockParts::ContentAndStyles).unwrap();
+    let array = add_formula(&mut builder, "=A9:A10*2");
+    builder
+        .set_array_area(array, BlockSize::new(2, 1).unwrap())
+        .unwrap();
+    let name = CellSource::Text(builder.add_text("Zoë").unwrap());
+    builder
+        .set_filled_results(array, &[CellSource::Number(3.0), name])
+        .unwrap();
+    let new = NewFormula {
+        text: builder.add_text("=B9:B11").unwrap(),
+        held_spill: BlockSize::new(3, 1),
+        saved: Some(CellSource::Bool(true)),
+    };
+    let spill = builder.add_formula(new).unwrap();
+    let plain = add_formula(&mut builder, "=A1");
+    let text = builder.add_text("hi").unwrap();
+
+    let cells = [
+        CellSource::Formula(array),
+        CellSource::Blank,
+        CellSource::Number(1.5),
+        CellSource::Formula(spill),
+        CellSource::Text(text),
+        CellSource::Formula(plain),
+    ];
+    for ((at, source), style) in offsets(size).zip(cells).zip([0, 0, 1, 1, 1, 1]) {
+        builder.set_content(at, source).unwrap();
+        builder.set_style(at, style).unwrap();
+    }
+    builder.finish()
+}
+
+#[test]
+fn the_layout_of_arrays_in_version_1_stays() {
+    let example = example(include_str!("version-1-arrays.hex"));
+    let block = block_with_arrays();
+
+    assert_eq!(block.to_bytes(), example);
+    // The array fills two cells, which count beside the six of the block.
+    let read = CellBlock::from_bytes(&example, 8).unwrap();
+    assert_eq!(all_a_reader_sees(&read), all_a_reader_sees(&block));
+    assert_eq!(read_error(&example, 7), Some(ReadError::TooLarge));
+}
+
+#[test]
+fn copied_cells_keep_what_their_formulas_fill() {
+    let block = block_with_arrays();
+    let places: Vec<_> = offsets(block.size()).collect();
+
+    let copied = block
+        .selected(block.size(), &places, &mut |_, text| text.to_owned())
+        .unwrap();
+
+    assert_eq!(all_a_reader_sees(&copied), all_a_reader_sees(&block));
+    let read = CellBlock::from_bytes(&copied.to_bytes(), 8).unwrap();
+    assert_eq!(all_a_reader_sees(&read), all_a_reader_sees(&block));
+}
+
+/// One state has one spelling, and an area stands in one place only.
+#[test]
+fn an_array_that_contradicts_itself_is_refused() {
+    let whole = block_with_arrays().to_bytes();
+    // Positions in the example file.
+    let (area_rows, results_count) = (95, 107);
+    let (has_spill, which_results) = (results_count + 8, results_count + 9);
+    for (fault, position, byte) in [
+        ("an area without rows", area_rows, 0),
+        ("more cells than results", area_rows, 3),
+        ("an array that says its area again", has_spill, 1),
+        ("an unknown number for results", which_results, 3),
+        ("a formula that isn't there", results_count + 4, 3),
+    ] {
+        let mut bytes = whole.clone();
+        bytes[position] = byte;
+        assert_eq!(
+            read_error(&bytes, 1_000),
+            Some(ReadError::Damaged),
+            "{fault}"
+        );
+    }
+
+    let mut builder = CellBlockBuilder::new(BlockSize::ONE_CELL, BlockParts::Content).unwrap();
+    let formula = add_formula(&mut builder, "=A9*2");
+    let one = [CellSource::Number(3.0)];
+    let without_area = builder.set_filled_results(formula, &one);
+    assert_eq!(without_area, Err(BlockError::InvalidContent));
+    builder
+        .set_array_area(formula, BlockSize::ONE_CELL)
+        .unwrap();
+    let only_its_own = builder.set_filled_results(formula, &one);
+    assert_eq!(only_its_own, Err(BlockError::InvalidContent));
+}
+
+#[test]
+fn the_layout_of_version_1_stays() {
+    let example = example(include_str!("version-1.hex"));
+    let size = BlockSize::new(3, 2).unwrap();
+    let mut builder = CellBlockBuilder::new(size, BlockParts::ContentAndStyles).unwrap();
+    let text = builder.add_text("Zoë").unwrap();
+    let new = NewFormula {
+        text: builder.add_text("=A1").unwrap(),
+        held_spill: None,
+        saved: None,
+    };
+    let formula = builder.add_formula(new).unwrap();
+    let cells = [
+        CellSource::Number(1.5),
+        CellSource::Text(text),
+        CellSource::Blank,
+        CellSource::Bool(true),
+        CellSource::Formula(formula),
+        CellSource::Blank,
+    ];
+    for (at, source) in offsets(size).zip(cells) {
+        builder.set_content(at, source).unwrap();
+        builder.set_style(at, 7).unwrap();
+    }
+    let block = builder.finish();
+
+    assert_eq!(block.to_bytes(), example);
+    let read = CellBlock::from_bytes(&example, 6).unwrap();
+    assert_eq!(all_a_reader_sees(&read), all_a_reader_sees(&block));
+}
+
+#[test]
+fn a_false_count_of_texts_reserves_nothing() {
+    let block = CellBlockBuilder::new(BlockSize::new(1, 1).unwrap(), BlockParts::Content).unwrap();
+    let mut bytes = block.finish().to_bytes();
+    // The last four bytes: how many texts there are.
+    let count_at = bytes.len() - 4;
+    for count in [1, u32::MAX] {
+        bytes[count_at..].copy_from_slice(&count.to_le_bytes());
+        assert_eq!(read_error(&bytes, 1), Some(ReadError::Damaged), "{count}");
+    }
 }
 
 #[test]
