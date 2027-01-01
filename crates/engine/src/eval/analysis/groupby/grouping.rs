@@ -39,10 +39,14 @@ pub(crate) fn compare_group_values(left: &Value, right: &Value) -> Ordering {
     compare_sorted(left, right, false)
 }
 
-/// Texts differ at most in case.
+/// Whether both have the same [`key_part`], most often without making it.
 pub(crate) fn same_group_value(candidate: &Value, item: &Value) -> bool {
     match (candidate, item) {
-        (Value::Text(left), Value::Text(right)) => differ_only_in_case(left, right),
+        // The two small sigmas differ only in case, but have two keys.
+        (Value::Text(left), Value::Text(right)) => {
+            left.eq_ignore_ascii_case(right)
+                || (differ_only_in_case(left, right) && left.to_lowercase() == right.to_lowercase())
+        }
         _ => key_part(candidate).is_ok() && compare_group_values(candidate, item).is_eq(),
     }
 }

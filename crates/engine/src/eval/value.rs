@@ -141,8 +141,8 @@ pub(crate) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaErro
 }
 
 /// Whether two texts differ at most in case, which is all that an exact MATCH,
-/// VLOOKUP and HLOOKUP and a pivot's groups forgive: `=` also calls "straße"
-/// and "strasse" equal, and these don't.
+/// VLOOKUP and HLOOKUP forgive: `=` also calls "straße" and "strasse" equal,
+/// and these don't.
 pub(crate) fn differ_only_in_case(left: &str, right: &str) -> bool {
     for (left_byte, right_byte) in left.bytes().zip(right.bytes()) {
         if !left_byte.is_ascii() || !right_byte.is_ascii() {
