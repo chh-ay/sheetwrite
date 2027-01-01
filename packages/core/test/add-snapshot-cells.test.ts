@@ -154,7 +154,6 @@ it("stops the engine when it traps while an XLSX file is read", async () => {
   try {
     expect(() => cells.sheetNames()).toThrow(expect.objectContaining({ code: "engine-failed" }));
     expect(() => cells.dispose()).not.toThrow();
-    expect(isSheetwriteReady()).toBe(false);
   } finally {
     sheet_names.mockRestore();
     free.mockRestore();

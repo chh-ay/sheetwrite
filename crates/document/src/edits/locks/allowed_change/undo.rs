@@ -3,11 +3,14 @@
 use sheetwrite_base::{Area, Cut, Shift};
 
 use super::moves::{refused_cut, refused_pivots, refused_shift, refused_sort};
+use crate::area_index::AreaIndex;
 use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
 use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange};
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::{refused_content, refused_formats, Asked};
+use crate::edits::locks::closed_cells::{
+    less_protected, refused_content, refused_formats, Asked, FormatWish,
+};
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
 use crate::edits::workbook::{EditedSheet, UndoableWorkbook};
@@ -15,6 +18,7 @@ use crate::ids::SheetId;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
+use crate::style_runs::StyleRuns;
 use crate::undo_step::already_closed::{AlreadyClosed, Closer};
 
 /// A part of an undo that nothing has closed since its edit. Whoever makes an undo takes
@@ -49,9 +53,8 @@ impl AllowedUndo {
         asked: &Asked<'_>,
     ) -> Result<Undone, ChangeRefusal> {
         let stops = stops(&part, workbook, asked)?;
-        let is_stopped = stops.iter().any(|of_change| !of_change.is_empty());
         let left = match part {
-            whole if !is_stopped => Some(whole),
+            whole if stops.is_empty() => Some(whole),
             EditPart::Move(_) => None,
             EditPart::InPlace(changes) => {
                 let left = without(changes, &stops)?;
@@ -64,7 +67,10 @@ impl AllowedUndo {
             left_out: Vec::new(),
             problems: Vec::new(),
         };
-        for Stop { sheet_id, cells } in stops.into_iter().flatten() {
+        for Stop {
+            sheet_id, cells, ..
+        } in stops
+        {
             let areas = cells.areas.iter();
             let left_out = areas.map(|&area| on_sheet(&sheet_id, area));
             undone.left_out.extend(left_out);
@@ -87,7 +93,10 @@ impl AlreadyClosed {
         ) else {
             return closed;
         };
-        for Stop { sheet_id, cells } in stops.into_iter().flatten() {
+        for Stop {
+            sheet_id, cells, ..
+        } in stops
+        {
             // Nobody knows yet what a cell says that isn't loaded, and what would leave the
             // sheet is lost whenever it was written.
             let is_known =
@@ -102,30 +111,95 @@ impl AlreadyClosed {
 
 struct Stop {
     sheet_id: SheetId,
+    writes: Writes,
     cells: RefusedCells,
 }
 
-/// One list for each change of the part. A move has only one: what stands beside it belongs to
-/// it and asks nothing.
-type StopsOfPart = Vec<Vec<Stop>>;
+/// Locks answer differently for a cell's content and for its format.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Writes {
+    Content,
+    Formats,
+}
 
+/// What a part writes on one sheet.
+struct WrittenCells<'p> {
+    sheet_id: &'p SheetId,
+    writes: Writes,
+    areas: Vec<Area>,
+    /// Those that the cells get.
+    styles: Vec<&'p StyleRuns>,
+}
+
+/// What stands beside a move belongs to it and asks nothing.
 fn stops(
     part: &EditPart,
     workbook: &impl UndoableWorkbook,
     asked: &Asked<'_>,
-) -> Result<StopsOfPart, ChangeRefusal> {
-    match part {
-        EditPart::Move(MovePart { moved, .. }) => Ok(vec![stops_of_move(moved, workbook, asked)?]),
-        EditPart::InPlace(changes) => {
-            let of_changes = changes.iter().map(|change| match change {
-                InPlaceChange::Cells(cells) => stops_of_cells(cells, workbook, asked),
-                InPlaceChange::Objects(objects) => {
-                    check_objects(objects)?;
-                    Ok(Vec::new())
-                }
-            });
-            of_changes.collect()
+) -> Result<Vec<Stop>, ChangeRefusal> {
+    let changes = match part {
+        EditPart::Move(MovePart { moved, .. }) => return stops_of_move(moved, workbook, asked),
+        EditPart::InPlace(changes) => changes,
+    };
+
+    let mut stops = Vec::new();
+    for written in written_cells(changes)? {
+        stops.extend(stops_of_cells(&written, workbook, asked)?);
+    }
+    Ok(stops)
+}
+
+/// A paste between locked cells is thousands of changes, and every question reads the locks
+/// again. So all cells of a sheet are one question.
+fn written_cells(changes: &[InPlaceChange]) -> Result<Vec<WrittenCells<'_>>, ChangeRefusal> {
+    let mut written: Vec<WrittenCells<'_>> = Vec::new();
+    for change in changes {
+        let cells = match change {
+            InPlaceChange::Cells(cells) => cells,
+            InPlaceChange::Objects(objects) => {
+                check_objects(objects)?;
+                continue;
+            }
+        };
+        let Some(writes) = asked_writes(cells) else {
+            continue;
+        };
+
+        let sheet_id = cells.sheet_id();
+        let areas = cells.written_areas();
+        let styles = if let CellChange::Styles { styles, .. } = cells {
+            Some(styles)
+        } else {
+            None
+        };
+        let same = written
+            .iter_mut()
+            .find(|other| other.writes == writes && other.sheet_id == sheet_id);
+        match same {
+            Some(known) => {
+                known.areas.extend(areas);
+                known.styles.extend(styles);
+            }
+            None => written.push(WrittenCells {
+                sheet_id,
+                writes,
+                areas,
+                styles: styles.into_iter().collect(),
+            }),
         }
+    }
+    Ok(written)
+}
+
+/// `None` for a change that nobody has to be allowed to make.
+const fn asked_writes(cells: &CellChange) -> Option<Writes> {
+    match cells {
+        // Nobody asked for the cells of a formula that only follows a move.
+        CellChange::FollowedFormulas { .. } => None,
+        CellChange::Styles { .. } => Some(Writes::Formats),
+        CellChange::Block { .. }
+        | CellChange::ScatteredCells { .. }
+        | CellChange::ClearCells(_) => Some(Writes::Content),
     }
 }
 
@@ -146,8 +220,8 @@ fn stops_of_move(
             area: cut.target(),
         };
         let refused = refused_cut(&source_cells, &target_cells, workbook, asked);
-        let mut stops = stops_on(source, refused.at_source);
-        stops.extend(stops_on(target, refused.at_target));
+        let mut stops = stops_on(source, Writes::Content, refused.at_source);
+        stops.extend(stops_on(target, Writes::Content, refused.at_target));
         Ok(stops)
     };
 
@@ -168,6 +242,7 @@ fn stops_of_move(
             let sheet = sheet_with_id(sheet_id, workbook)?;
             Ok(stops_on(
                 sheet_id,
+                Writes::Content,
                 refused_shift(&sheet, *shift, workbook, asked),
             ))
         }
@@ -181,39 +256,37 @@ fn stops_of_move(
                 };
                 refused_sort(&sorted, workbook, asked)
             });
-            Ok(stops_on(sort.sheet_id(), refused))
+            Ok(stops_on(sort.sheet_id(), Writes::Content, refused))
         }
     }
 }
 
 fn stops_of_cells(
-    cells: &CellChange,
+    written: &WrittenCells<'_>,
     workbook: &impl UndoableWorkbook,
     asked: &Asked<'_>,
 ) -> Result<Vec<Stop>, ChangeRefusal> {
-    let is_format = match cells {
-        // Nobody asked for the cells of a formula that only follows a move.
-        CellChange::FollowedFormulas { .. } => return Ok(Vec::new()),
-        CellChange::Styles { .. } => true,
-        CellChange::Block { .. }
-        | CellChange::ScatteredCells { .. }
-        | CellChange::ClearCells(_) => false,
-    };
-
-    let sheet = sheet_with_id(cells.sheet_id(), workbook)?;
-    let refused = cells.written_areas().into_iter().flat_map(|area| {
-        let target = Target {
-            sheet: &sheet,
-            area,
-        };
-        if is_format {
-            return refused_formats(&target, workbook, asked, false);
+    let WrittenCells {
+        sheet_id,
+        writes,
+        areas,
+        styles,
+    } = written;
+    let sheet = sheet_with_id(sheet_id, workbook)?;
+    let refused = match writes {
+        Writes::Formats => {
+            let wish = FormatWish::KeepsLocks;
+            let mut refused = refused_formats(&sheet, areas, workbook, asked, wish);
+            refused.extend(less_protected(&sheet, styles, workbook, asked));
+            refused
         }
-        let mut refused = refused_pivots(&target, workbook, asked);
-        refused.extend(refused_content(&target, workbook, asked));
-        refused
-    });
-    Ok(stops_on(cells.sheet_id(), refused))
+        Writes::Content => {
+            let mut refused = refused_pivots(&sheet, areas, workbook, asked);
+            refused.extend(refused_content(&sheet, areas, workbook, asked));
+            refused
+        }
+    };
+    Ok(stops_on(sheet_id, *writes, refused))
 }
 
 /// Objects that change without a move beside them. A new kind of object has to say here what
@@ -266,34 +339,74 @@ fn sheet_with_id(
     sheet.ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))
 }
 
-fn stops_on(sheet_id: &SheetId, refused: impl IntoIterator<Item = RefusedCells>) -> Vec<Stop> {
+fn stops_on(
+    sheet_id: &SheetId,
+    writes: Writes,
+    refused: impl IntoIterator<Item = RefusedCells>,
+) -> Vec<Stop> {
     let stops = refused.into_iter().map(|cells| Stop {
         sheet_id: sheet_id.clone(),
+        writes,
         cells,
     });
     stops.collect()
 }
 
-/// `stops` has one entry for each change.
 fn without(
     changes: Vec<InPlaceChange>,
-    stops: &[Vec<Stop>],
+    stops: &[Stop],
 ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
+    let closed_areas = ClosedAreas::of(stops);
     let mut left = Vec::with_capacity(changes.len());
-    for (change, of_change) in changes.into_iter().zip(stops) {
-        let InPlaceChange::Cells(cells) = &change else {
-            left.push(change);
-            continue;
+    for change in changes {
+        let closed = match &change {
+            InPlaceChange::Cells(cells) => closed_areas.under(cells),
+            InPlaceChange::Objects(_) => Vec::new(),
         };
-        if of_change.is_empty() {
-            left.push(change);
-            continue;
+        match &change {
+            InPlaceChange::Cells(cells) if !closed.is_empty() => {
+                let rest = cells.without(&closed)?;
+                left.extend(rest.changes.into_iter().map(InPlaceChange::from));
+            }
+            InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => left.push(change),
         }
-
-        let areas = of_change.iter().flat_map(|stop| stop.cells.areas.iter());
-        let closed: Vec<Area> = areas.copied().collect();
-        let rest = cells.without(&closed)?;
-        left.extend(rest.changes.into_iter().map(InPlaceChange::from));
     }
     Ok(left)
+}
+
+/// The stopped areas of each sheet. An undo can have thousands of changes and as many of these.
+struct ClosedAreas<'s>(Vec<(Writes, &'s SheetId, AreaIndex)>);
+
+impl<'s> ClosedAreas<'s> {
+    fn of(stops: &'s [Stop]) -> Self {
+        let mut on_sheets: Vec<(Writes, &SheetId, Vec<Area>)> = Vec::new();
+        for stop in stops {
+            let same = on_sheets.iter_mut().find(|(writes, sheet_id, _)| {
+                *writes == stop.writes && **sheet_id == stop.sheet_id
+            });
+            match same {
+                Some((_, _, areas)) => areas.extend(&stop.cells.areas),
+                None => on_sheets.push((stop.writes, &stop.sheet_id, stop.cells.areas.clone())),
+            }
+        }
+        let indexed = on_sheets.into_iter();
+        Self(
+            indexed
+                .map(|(writes, sheet_id, areas)| (writes, sheet_id, areas.into_iter().collect()))
+                .collect(),
+        )
+    }
+
+    /// The ones that this change writes into.
+    fn under(&self, cells: &CellChange) -> Vec<Area> {
+        let writes = asked_writes(cells);
+        let own_areas = cells.written_areas();
+        let on_sheet = self
+            .0
+            .iter()
+            .filter(|(own, sheet_id, _)| Some(*own) == writes && *sheet_id == cells.sheet_id());
+        on_sheet
+            .flat_map(|(_, _, closed)| own_areas.iter().flat_map(|&area| closed.meeting(area)))
+            .collect()
+    }
 }

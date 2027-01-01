@@ -1188,7 +1188,7 @@ impl<'a> DenseColumn<'a> {
 
     /// Style ids of `rows`, as one slice so scans hoist the bounds check.
     #[inline]
-    pub(crate) fn styles(&self, rows: std::ops::RangeInclusive<usize>) -> &[u32] {
+    pub(crate) fn styles(&self, rows: std::ops::RangeInclusive<usize>) -> &'a [u32] {
         &self.styles[rows]
     }
 }

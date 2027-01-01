@@ -721,7 +721,11 @@ fn group_and_pivot_functions() {
             ("=GROUPBY(A1:A4,C1:C4,ABS)", "#VALUE!"),
             ("=GROUPBY(A1:A4,C1:C4,HSTACK(SUM,AVERAGE))", "#VALUE!"),
             ("=PIVOTBY(A1:A4,B1:B4,C1:C4,HSTACK(SUM,AVERAGE))", "#VALUE!"),
-            ("=GROUPBY(A1:A4,C1:C4,LAMBDA(subset,subset),0,0)", "#CALC!"),
+            // An array is the error of its group, not of the whole result.
+            (
+                "=INDEX(GROUPBY(A1:A4,C1:C4,LAMBDA(subset,subset),0,0),1,2)",
+                "#VALUE!",
+            ),
             ("=GROUPBY(A1:A4,C1:C4,SUM,0,0,,D1:D3)", "#VALUE!"),
             ("=GROUPBY(A1:A4,C1:C4,SUM,0,0,,D3:D6)", "#CALC!"),
             ("=GROUPBY(A1:A4,C1:C4,SUM,4)", "#VALUE!"),

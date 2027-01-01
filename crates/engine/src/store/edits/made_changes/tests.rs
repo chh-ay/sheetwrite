@@ -1,11 +1,12 @@
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{Area, Axis, CellPos, Col, LineMove, LineShift, Lines, Row, Shift};
 use sheetwrite_document::{
     BlockCells, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellChange, CellOffset,
-    CellSource, Change, ChangeRefusal, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId,
-    Undo,
+    CellSource, Change, ChangeRefusal, MoveChange, NewFormula, NoRoom, ScatteredCells, SheetArea,
+    SheetId, Undo,
 };
 
 use crate::sheet_handle::SheetHandle;
+use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::CellStore;
 
 pub(in crate::store) const ROWS: usize = 9;
@@ -398,6 +399,47 @@ fn cells_that_were_not_loaded_are_not_loaded_after_the_undo() {
 
     take_back(&mut store, &redo);
     assert_eq!(store.get_cell(0, 4, 3).string().as_deref(), Some("a"));
+}
+
+/// The cells that the write meets go back to other places than it names.
+#[test]
+fn moved_cells_that_were_not_loaded_are_not_loaded_after_the_way_back() {
+    let lines = |axis, first, count| Lines::new(axis, first, count).unwrap();
+    let moves = [
+        LineShift::Insert(lines(Axis::Row, 1, 2)),
+        LineShift::Remove(lines(Axis::Row, 1, 2)),
+        LineShift::Insert(lines(Axis::Column, 1, 1)),
+        LineShift::Remove(lines(Axis::Column, 1, 1)),
+        LineShift::Move(LineMove::new(lines(Axis::Row, 1, 2), 4).unwrap()),
+    ];
+    for shift in moves {
+        let moved = Change::Move(MoveChange::Shift {
+            sheet: sheet_id(),
+            shift: Shift::Lines(shift),
+        });
+        let write = block(2, 1, &[Content::Number(1.0), Content::Text("a")], None);
+        let clear = Change::Cells(CellChange::ClearCells(area((5, 0), (6, 3))));
+        let edit = [moved, cells((5, 2), write), clear];
+
+        let mut store = store(Some(100));
+        store.begin_page_load();
+        for (row, column) in (0..5).flat_map(|row| (0..COLUMNS).map(move |column| (row, column))) {
+            store.set_number(0, row, column, 7.0, 0);
+        }
+        store.commit_sources();
+        let before = seen(&store);
+
+        let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+        steps.make_confirmed(&edit).unwrap();
+        steps.take_back();
+        assert_eq!(seen(&store), before, "taken back after {shift:?}");
+        assert!(store.unsaved_cells(SheetHandle::from_raw(0)).is_empty());
+
+        let undo = store.make_confirmed(&edit).unwrap().undo;
+        assert_ne!(seen(&store), before);
+        take_back(&mut store, &undo);
+        assert_eq!(seen(&store), before, "undone after {shift:?}");
+    }
 }
 
 /// The sheet has as many unsaved cells as it can hold, and a clear of whole

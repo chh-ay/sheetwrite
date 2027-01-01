@@ -4,7 +4,7 @@ import { engineFailure, getEngine, loadEngineFamilies } from "../engine.js";
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError } from "../errors.js";
 import { PageTurns } from "../page-turns.js";
-import { IncompleteDataError, type StoreDataEngine } from "../store/data-engine.js";
+import { requireAllCells, type StoreDataEngine } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
 import { visibleColumns } from "../store/ranges.js";
 import type { Range, SheetId } from "../types/coordinates.js";
@@ -149,8 +149,7 @@ class CsvFileWriter {
     const id = range?.sheet ?? options.sheet ?? workbook.activeSheet;
     const sheet = workbook.sheets.find((candidate) => candidate.id === id);
     if (!sheet) throw invalidOption("csv-export", "sheet", "must be a sheet of the workbook");
-    const capability = store.queryCapability?.(id);
-    if (capability?.status === "incomplete") throw new IncompleteDataError(id, capability);
+    requireAllCells(store, id);
 
     const cells = range
       ? cells_of_range(sheet, range)

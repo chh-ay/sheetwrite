@@ -15,7 +15,7 @@ members = [
 resolver = "2"
 
 # Failed assertions still name their file and line; for backtraces, see
-# "Line numbers in backtraces" in docs/contributing/rust.md.
+# "Line numbers in backtraces" in docs/contributing/rust-builds.md.
 [profile.dev]
 debug = "none"
 

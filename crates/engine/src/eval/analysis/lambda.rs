@@ -823,11 +823,6 @@ impl<'a, 'p> Context<'a, 'p> {
             .eval_matrix_arg(body, self.sheet, self.pass, BODY_DEPTH)
     }
 
-    fn matrix(&mut self, expression: &Ast) -> Result<EvalMatrix, FormulaError> {
-        self.store
-            .eval_matrix_arg(expression, self.sheet, self.pass, self.depth + 1)
-    }
-
     /// A single value is a 1×1 array, as Excel reads `MAP(3,LAMBDA(a,a+1))`. A computed error ends
     /// the helper; an error in a cell is an element.
     fn source(&mut self, expression: &Ast) -> Result<HelperSource, FormulaError> {
@@ -1355,16 +1350,14 @@ fn by_line(
 }
 
 impl Context<'_, '_> {
-    /// An array must hold one cell; a scalar is kept, errors included.
-    fn aggregation_value(&mut self, expression: &Ast) -> Result<Value, FormulaError> {
-        if ast_produces_array(expression, self.shapes()) {
-            let matrix = self.matrix(expression)?;
-            if matrix.cell_count() != 1 {
-                return Err(CalcReason::NestedArray.error());
-            }
-            Ok(matrix.into_first())
-        } else {
-            Ok(self.scalar(expression))
+    /// A calculated value. An array or a reference is `#VALUE!`, even with one cell, which BYROW
+    /// takes. An error, that one included, is the value of its group.
+    fn aggregation_value(&mut self, expression: &Ast) -> Value {
+        let at = EvalAt::new(self.sheet, self.depth);
+        match self.store.eval_argument(expression, at, self.pass) {
+            Argument::Value(value) => value,
+            Argument::Array(matrix) if matrix.is_one_value() => matrix.into_first(),
+            Argument::Array(_) | Argument::Reference(_) => Value::Error(FormulaError::Value),
         }
     }
 }
@@ -1380,7 +1373,7 @@ pub(in crate::eval) fn call_with_slots(
     let result = context.callee(function).and_then(|callee| {
         let mut call = context.open(callee, slots.len())?;
         call.take(slots)?;
-        call.context.aggregation_value(&call.callee.definition.body)
+        Ok(call.context.aggregation_value(&call.callee.definition.body))
     });
     context.pass.results.call_frame_mut().exit(depth);
     result
@@ -1392,7 +1385,7 @@ pub(in crate::eval) fn evaluate_with_slots(
     mut context: Context<'_, '_>,
     expression: &Ast,
     slots: Vec<Slot>,
-) -> Result<Value, FormulaError> {
+) -> Value {
     bind_slots(context.pass.results, slots);
     let result = context.aggregation_value(expression);
     unbind_slots(context.pass.results);

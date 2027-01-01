@@ -760,9 +760,17 @@ impl CellStore {
         let source = self.argument_matrix(computed, at, pass)?;
         let Some(block) = found.block(source.rows, source.columns)? else {
             let fallback = optional_ast(arguments, 3).ok_or(FormulaError::Na)?;
-            let cells = self.eval_argument(fallback, at.deeper(), pass);
-            return self.argument_matrix(cells, at, pass);
+            return match self.eval_argument(fallback, at.deeper(), pass) {
+                Argument::Value(value) => Ok(EvalMatrix::one_value(value)),
+                cells @ (Argument::Reference(_) | Argument::Array(_)) => {
+                    self.argument_matrix(cells, at, pass)
+                }
+            };
         };
+        if (block.rows.len(), block.columns.len()) == (1, 1) {
+            let value = source.value(block.rows.start, block.columns.start);
+            return Ok(EvalMatrix::one_value(value));
+        }
 
         let values = block
             .rows

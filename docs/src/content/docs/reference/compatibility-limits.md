@@ -37,12 +37,13 @@ The tables below describe the owning source definition, not generated API signat
 
 ## Links and protected ranges that move
 
-In Sheetwrite, notes, links and protected ranges always follow their cells, piece by piece. Excel does the same in most cases. We checked it in Excel 16.0 and differ on purpose here, because Excel takes a link or a protection away without saying so:
+In Sheetwrite, notes and links always follow their cells, piece by piece, and protected ranges follow rows and columns. Excel does the same in most cases. We checked it in Excel 16.0 and differ on purpose here, because Excel takes a link or a protection away without saying so:
 
 | Edit | Excel | Sheetwrite |
 | --- | --- | --- |
 | A part of a link's cells is cut and pasted, moved or pasted over on the same sheet | The link stays on the old cells and is missing on the moved ones | The link moves with its cells and keeps its other cells |
 | A row is moved out of the middle of a protected range | The moved row is no longer protected | The moved row stays protected |
+| A part of a protected range is cut, or a cut is pasted onto a part of it | Those cells of the range are no longer protected | The range stays as it is; the cut cells are open at their new place |
 | The sheet that a link goes to gets a new name | The link keeps the old name and no longer works | The link still goes to the sheet |
 | The sheet that a link goes to is removed | The link keeps the name of the removed sheet | The link is marked broken; undo restores it |
 
