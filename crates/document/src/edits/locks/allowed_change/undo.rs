@@ -156,7 +156,7 @@ fn written_cells(changes: &[InPlaceChange]) -> Result<Vec<WrittenCells<'_>>, Cha
     for change in changes {
         let cells = match change {
             InPlaceChange::Cells(cells) => cells,
-            InPlaceChange::Objects(objects) => {
+            InPlaceChange::Objects(objects) | InPlaceChange::FollowedObjects(objects) => {
                 check_objects(objects)?;
                 continue;
             }
@@ -359,17 +359,18 @@ fn without(
     let closed_areas = ClosedAreas::of(stops);
     let mut left = Vec::with_capacity(changes.len());
     for change in changes {
-        let closed = match &change {
-            InPlaceChange::Cells(cells) => closed_areas.under(cells),
-            InPlaceChange::Objects(_) => Vec::new(),
+        let Some(cells) = change.as_cells() else {
+            left.push(change);
+            continue;
         };
-        match &change {
-            InPlaceChange::Cells(cells) if !closed.is_empty() => {
-                let rest = cells.without(&closed)?;
-                left.extend(rest.changes.into_iter().map(InPlaceChange::from));
-            }
-            InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => left.push(change),
+        let closed = closed_areas.under(cells);
+        if closed.is_empty() {
+            left.push(change);
+            continue;
         }
+
+        let rest = cells.without(&closed)?;
+        left.extend(rest.changes.into_iter().map(InPlaceChange::from));
     }
     Ok(left)
 }

@@ -21,8 +21,8 @@ use crate::ids::SheetId;
 use crate::problem::Problem;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
-use crate::undo_step::already_closed::AlreadyClosed;
-use crate::undo_step::places_after;
+use crate::undo_step::each_place_after;
+use crate::undo_step::when_made::WhenMade;
 use crate::undo_steps::others_cells::OthersCells;
 
 /// What is made while the locks are compared.
@@ -119,8 +119,8 @@ pub(in crate::edits) struct LocksOfUndo {
 
 impl LocksOfUndo {
     /// To be called for each part, before it is made.
-    pub(in crate::edits) fn reach(&mut self, already: &AlreadyClosed) {
-        let closed = already.closed_by_own_move();
+    pub(in crate::edits) fn reach(&mut self, when_made: &WhenMade) {
+        let closed = when_made.closed_by_own_move();
         if let Some(kept) = &mut self.kept {
             kept.forget(&closed);
         }
@@ -145,7 +145,7 @@ impl LocksOfUndo {
                 kept.forget(&self.own);
                 self.kept = Some(kept);
             }
-            let own_after = places_after(&moves, self.own.clone());
+            let own_after = each_place_after(&moves, self.own.clone());
             if let Some(kept) = &mut self.kept {
                 kept.follow(&moves);
                 // They are closed, too, whoever did it.
@@ -215,7 +215,7 @@ impl ClosedCellsKept {
 
     fn follow(&mut self, moves: &[&MoveChange]) {
         for cells in [&mut self.in_ranges, &mut self.on_sheets] {
-            let after = places_after(moves, cells.clone());
+            let after = each_place_after(moves, cells.clone());
             self.has_moved |= after != *cells;
             *cells = after;
         }
@@ -256,7 +256,7 @@ impl ClosedCellsKept {
     }
 }
 
-/// As [`places_after`] gives them.
+/// As [`each_place_after`] gives them.
 fn in_order(cells: impl Iterator<Item = SheetArea>) -> Vec<SheetArea> {
     cells.collect::<OthersCells>().areas()
 }
