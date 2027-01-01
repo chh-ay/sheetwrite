@@ -5,8 +5,9 @@ use sheetwrite_base::{Axis, Col, Lines};
 use crate::address::A1Reference;
 use crate::column_names::{ColumnNameChange, ColumnNamePatch, NamedColumn};
 use crate::column_width::DigitWidth;
-use crate::edits::allowed_change::AllowedChange;
 use crate::edits::edit::{NewColumnName, NewWidth};
+use crate::edits::locks::allowed_change::AllowedChange;
+use crate::edits::locks::closed_cells::Asked;
 use crate::edits::plan::Planner;
 use crate::edits::target::{sheet_of, Refusal};
 use crate::edits::workbook::EditedSheet;
@@ -96,8 +97,8 @@ impl Planner<'_> {
             return false;
         }
 
-        let given = &self.options.permissions;
-        match AllowedChange::settings(sheet, change, self.workbook, given) {
+        let asked = Asked::for_edit(&self.options.permissions);
+        match AllowedChange::settings(sheet, change, self.workbook, &asked) {
             Ok(allowed) => self.list.changes.push(allowed),
             Err(problems) => self.refuse(problems),
         }

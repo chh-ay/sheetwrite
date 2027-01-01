@@ -85,6 +85,10 @@ pub fn move_answer(
     };
     write_changes(&mut out, "undo", &undo);
     write_changes(&mut out, "afterMovingBack", &moved.after_moving_back);
+    if !moved.problems.is_empty() {
+        out.push_str(",\"problems\":");
+        write_list(&mut out, &moved.problems);
+    }
     out.push('}');
     out
 }

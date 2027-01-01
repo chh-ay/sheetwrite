@@ -6,7 +6,6 @@ mod linked_workbooks;
 mod pieces;
 mod shared_strings;
 mod sheet;
-mod tables;
 mod written_metadata;
 
 use std::fmt;
@@ -17,12 +16,9 @@ use sheetwrite_document::{CalculationSettings, WorkbookSettings};
 use self::check::check_workbook;
 use self::linked_workbooks::write_linked_workbook;
 use self::pieces::Ids;
-pub use self::pieces::NewRelationship;
-pub use self::pieces::SheetPieces;
-pub use self::pieces::WorkbookPieces;
+pub use self::pieces::{NewRelationship, SheetPieces, WorkbookPieces};
 use self::shared_strings::write_shared_strings;
-pub use self::sheet::NewSheet;
-pub use self::sheet::SheetWriter;
+pub use self::sheet::{NewSheet, SheetWriter};
 use self::written_metadata::WrittenMetadata;
 use crate::date_system::DateSystem;
 use crate::defined_names::DefinedName;
@@ -36,7 +32,7 @@ use crate::package::{NewPart, PackageWriter};
 use crate::sheet_settings::{page_names, write_workbook_protection};
 use crate::spreadsheet::{spreadsheet_part, OFFICE_RELATIONSHIPS};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, WORKSHEETS};
-use crate::tables::Table;
+use crate::tables::FileTable;
 use crate::workbook::Visibility;
 use crate::xml::writer::Element;
 use crate::zip::writer::DeflatedBytes;
@@ -57,7 +53,7 @@ pub struct NewWorkbook {
     pub names: Vec<DefinedName>,
     /// Their columns need the same names as the cells of the header. What a totals row shows is
     /// taken from its cells.
-    pub tables: Vec<Table>,
+    pub tables: Vec<FileTable>,
     /// Formulas refer to them by number: `[1]` is the first. A link to a running program, `None`,
     /// can't be written.
     pub linked_workbooks: Vec<Option<LinkedWorkbook>>,

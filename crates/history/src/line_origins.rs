@@ -1,96 +1,142 @@
-use sheetwrite_base::LineShift;
+use sheetwrite_base::{Axis, LineShift, Lines};
+use sheetwrite_document::KeptLines;
 
-/// Neighbouring rows or columns of the later version that were neighbours in the
-/// earlier one too, or that are all new.
+use crate::log_mismatch::LogMismatch;
+use crate::moved_lines::{still_in_order, Block};
+use crate::writers::Writer;
+
+/// Rows or columns that somebody added, removed or moved. One entry has one author.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeptLines {
-    pub first: u32,
+pub struct LineChange {
+    pub axis: Axis,
+    pub kind: LineChangeKind,
     pub count: u32,
-    /// Where the first one was. `None` for new lines.
-    pub earlier_first: Option<u32>,
+    /// `None` when the log no longer says who it was.
+    pub author: Option<Writer>,
 }
 
-/// Where each row, or each column, of the later version was in the earlier one, so
-/// that an inserted row does not make every row below it a changed row.
-///
-/// The runs are in order, without gaps. `renumber` joins neighbours that continue
-/// each other, so the list stays short.
-#[derive(Debug)]
-pub(crate) struct LineOrigins {
-    runs: Vec<KeptLines>,
+/// `first` counts in the later version, `earlier_first` in the earlier one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineChangeKind {
+    Added { first: u32 },
+    Removed { earlier_first: u32 },
+    Moved { first: u32, earlier_first: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    Earlier { first: u32, mover: Option<Writer> },
+    New { author: Option<Writer> },
+}
+
+/// Neighbouring lines with one origin.
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    first: u32,
     count: u32,
+    origin: Origin,
 }
 
-impl LineOrigins {
-    pub(crate) fn unchanged(count: u32) -> Self {
-        Self::one_run(count, Some(0))
-    }
+/// Lines of the earlier version that the later one lacks.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RemovedLines {
+    first: u32,
+    count: u32,
+    pub(crate) author: Option<Writer>,
+}
 
-    pub(crate) fn all_new(count: u32) -> Self {
-        Self::one_run(count, None)
-    }
+/// Where one line of the later version comes from.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum LineOrigin {
+    /// Its position in the earlier version.
+    Earlier(u32),
+    New,
+}
 
-    fn one_run(count: u32, earlier_first: Option<u32>) -> Self {
-        let run = KeptLines {
+/// Where each row, or each column, came from, while the log is replayed. The runs are in
+/// order, without gaps, and `renumber` joins those that continue each other.
+#[derive(Debug)]
+pub(crate) struct LineReplay {
+    axis: Axis,
+    runs: Vec<Run>,
+    count: u32,
+    removed: Vec<RemovedLines>,
+}
+
+impl LineReplay {
+    /// `count` lines. The first `kept` of them are the first ones of the `earlier_count` that
+    /// the earlier version had, and the others are gone.
+    pub(crate) fn new(axis: Axis, count: u32, earlier_count: u32, kept: u32) -> Self {
+        let unmoved = Origin::Earlier {
             first: 0,
-            count,
-            earlier_first,
+            mover: None,
+        };
+        let added = Origin::New { author: None };
+        let runs = [(0, kept, unmoved), (kept, count - kept, added)];
+        let lost = RemovedLines {
+            first: kept,
+            count: earlier_count - kept,
+            author: None,
         };
 
         Self {
-            runs: if count == 0 { Vec::new() } else { vec![run] },
+            axis,
+            runs: runs
+                .into_iter()
+                .filter(|run| run.1 > 0)
+                .map(|(first, count, origin)| Run {
+                    first,
+                    count,
+                    origin,
+                })
+                .collect(),
             count,
+            removed: Vec::from_iter((lost.count > 0).then_some(lost)),
         }
     }
 
-    pub(crate) fn runs(&self) -> &[KeptLines] {
-        &self.runs
-    }
-
-    /// `false`, without a change, for a shift that does not fit the sheet.
-    pub(crate) fn apply(&mut self, shift: LineShift) -> bool {
+    pub(crate) fn apply(&mut self, shift: LineShift, author: Writer) -> Result<(), LogMismatch> {
+        let outside = LogMismatch::OutsideSheet(shift);
         match shift {
             LineShift::Insert(lines) => {
                 let count = self.count.saturating_add(lines.count());
-                if lines.first() > self.count || count > lines.axis().length() {
-                    return false;
+                if lines.first() > self.count || count > self.axis.length() {
+                    return Err(outside);
                 }
 
-                let index = self.split(lines.first());
-                self.runs.insert(
-                    index,
-                    KeptLines {
-                        first: lines.first(),
-                        count: lines.count(),
-                        earlier_first: None,
+                let added = Run {
+                    first: lines.first(),
+                    count: lines.count(),
+                    origin: Origin::New {
+                        author: Some(author),
                     },
-                );
-                self.count = count;
+                };
+                self.put(lines.first(), vec![added]);
             }
             LineShift::Remove(lines) => {
                 if lines.last() >= self.count {
-                    return false;
+                    return Err(outside);
                 }
 
-                self.take(lines.first(), lines.count());
+                let gone = self.take(lines).into_iter();
+                self.removed
+                    .extend(gone.filter_map(|run| run.removed_by(author)));
             }
             LineShift::Move(moved) => {
                 let (from, landing) = (moved.from(), moved.landing());
                 if from.last() >= self.count || landing.last() >= self.count {
-                    return false;
+                    return Err(outside);
                 }
 
-                let taken = self.take(from.first(), from.count());
-                self.renumber();
-
-                let index = self.split(landing.first());
-                self.runs.splice(index..index, taken);
-                self.count += from.count();
+                let mut taken = self.take(from);
+                for run in &mut taken {
+                    run.set_mover(author);
+                }
+                self.put(landing.first(), taken);
             }
         }
 
-        self.renumber();
-        true
+        Ok(())
     }
 
     /// Index of the run that starts at `line`, after splitting one if needed. The end
@@ -108,10 +154,17 @@ impl LineOrigins {
         }
 
         let above = line - run.first;
-        let below = KeptLines {
+        let origin = match run.origin {
+            Origin::Earlier { first, mover } => Origin::Earlier {
+                first: first + above,
+                mover,
+            },
+            Origin::New { author } => Origin::New { author },
+        };
+        let below = Run {
             first: line,
             count: run.count - above,
-            earlier_first: run.earlier_first.map(|earlier| earlier + above),
+            origin,
         };
         run.count = above;
         self.runs.insert(index + 1, below);
@@ -119,31 +172,212 @@ impl LineOrigins {
         index + 1
     }
 
-    /// Takes lines out. `first` of all runs is wrong until the next `renumber`.
-    fn take(&mut self, first: u32, count: u32) -> Vec<KeptLines> {
-        let start = self.split(first);
-        let end = self.split(first + count);
-        self.count -= count;
+    fn take(&mut self, lines: Lines) -> Vec<Run> {
+        let start = self.split(lines.first());
+        let end = self.split(lines.last() + 1);
+        self.count -= lines.count();
 
-        self.runs.drain(start..end).collect()
+        let taken = self.runs.drain(start..end).collect();
+        self.renumber();
+        taken
+    }
+
+    fn put(&mut self, line: u32, runs: Vec<Run>) {
+        self.count += runs.iter().map(|run| run.count).sum::<u32>();
+        let index = self.split(line);
+        self.runs.splice(index..index, runs);
+        self.renumber();
     }
 
     fn renumber(&mut self) {
-        let mut joined: Vec<KeptLines> = Vec::with_capacity(self.runs.len());
+        let mut joined: Vec<Run> = Vec::with_capacity(self.runs.len());
         let mut first = 0;
 
         for run in self.runs.drain(..) {
-            match joined.last_mut().filter(|last| continues(last, &run)) {
+            match joined.last_mut().filter(|last| last.is_continued_by(&run)) {
                 Some(last) => last.count += run.count,
-                None => joined.push(KeptLines { first, ..run }),
+                None => joined.push(Run { first, ..run }),
             }
             first += run.count;
         }
 
         self.runs = joined;
     }
+
+    pub(crate) fn finish(mut self) -> LineOrigins {
+        self.removed.sort_unstable_by_key(|lines| lines.first);
+        let mut removed: Vec<RemovedLines> = Vec::with_capacity(self.removed.len());
+        for lines in self.removed {
+            match removed.last_mut() {
+                Some(last)
+                    if last.first + last.count == lines.first && last.author == lines.author =>
+                {
+                    last.count += lines.count;
+                }
+                Some(_) | None => removed.push(lines),
+            }
+        }
+
+        LineOrigins {
+            axis: self.axis,
+            runs: self.runs,
+            removed,
+        }
+    }
 }
 
-fn continues(last: &KeptLines, next: &KeptLines) -> bool {
-    next.earlier_first == last.earlier_first.map(|earlier| earlier + last.count)
+impl Run {
+    /// `None` for new lines, which the earlier version never had.
+    const fn removed_by(self, author: Writer) -> Option<RemovedLines> {
+        match self.origin {
+            Origin::Earlier { first, .. } => Some(RemovedLines {
+                first,
+                count: self.count,
+                author: Some(author),
+            }),
+            Origin::New { .. } => None,
+        }
+    }
+
+    /// New lines keep who added them.
+    const fn set_mover(&mut self, author: Writer) {
+        if let Origin::Earlier { mover, .. } = &mut self.origin {
+            *mover = Some(author);
+        }
+    }
+
+    fn is_continued_by(&self, next: &Self) -> bool {
+        match (self.origin, next.origin) {
+            (
+                Origin::Earlier { first, mover },
+                Origin::Earlier {
+                    first: next_first,
+                    mover: next_mover,
+                },
+            ) => first + self.count == next_first && mover == next_mover,
+            (
+                Origin::New { author },
+                Origin::New {
+                    author: next_author,
+                },
+            ) => author == next_author,
+            (Origin::Earlier { .. }, Origin::New { .. })
+            | (Origin::New { .. }, Origin::Earlier { .. }) => false,
+        }
+    }
+}
+
+/// Where the rows, or the columns, of the later version were in the earlier one, so that
+/// an inserted row does not make every row below it a changed row.
+#[derive(Debug)]
+pub(crate) struct LineOrigins {
+    axis: Axis,
+    runs: Vec<Run>,
+    removed: Vec<RemovedLines>,
+}
+
+impl LineOrigins {
+    pub(crate) fn kept_lines(&self) -> Vec<KeptLines> {
+        let mut kept: Vec<KeptLines> = Vec::with_capacity(self.runs.len());
+        for run in &self.runs {
+            let earlier_first = match run.origin {
+                Origin::Earlier { first, .. } => Some(first),
+                Origin::New { .. } => None,
+            };
+            let continued = kept.last_mut().filter(|last| {
+                earlier_first == last.earlier_first.map(|earlier| earlier + last.count)
+            });
+            match continued {
+                Some(last) => last.count += run.count,
+                None => kept.push(KeptLines {
+                    first: run.first,
+                    count: run.count,
+                    earlier_first,
+                }),
+            }
+        }
+
+        kept
+    }
+
+    pub(crate) fn changes(&self) -> Vec<LineChange> {
+        let earlier = self.runs.iter().filter_map(|run| match run.origin {
+            Origin::Earlier { first, mover } => Some(Block {
+                first,
+                count: run.count,
+                is_fixed: mover.is_none(),
+            }),
+            Origin::New { .. } => None,
+        });
+        let blocks: Vec<Block> = earlier.collect();
+        let mut are_moved = still_in_order(&blocks)
+            .into_iter()
+            .map(|is_in_order| !is_in_order);
+
+        let change = |kind, count, author| LineChange {
+            axis: self.axis,
+            kind,
+            count,
+            author,
+        };
+        let mut changes = Vec::new();
+        for Run {
+            first,
+            count,
+            origin,
+        } in self.runs.iter().copied()
+        {
+            let found = match origin {
+                Origin::New { author } => {
+                    Some(change(LineChangeKind::Added { first }, count, author))
+                }
+                Origin::Earlier {
+                    first: earlier_first,
+                    mover,
+                } => {
+                    let kind = LineChangeKind::Moved {
+                        first,
+                        earlier_first,
+                    };
+                    are_moved
+                        .next()
+                        .and_then(|is_moved| is_moved.then(|| change(kind, count, mover)))
+                }
+            };
+            changes.extend(found);
+        }
+
+        let removed = self.removed.iter().map(|lines| {
+            let kind = LineChangeKind::Removed {
+                earlier_first: lines.first,
+            };
+            change(kind, lines.count, lines.author)
+        });
+        changes.extend(removed);
+        changes
+    }
+
+    /// `None` behind the last line.
+    pub(crate) fn origin_of(&self, line: u32) -> Option<LineOrigin> {
+        let index = self
+            .runs
+            .partition_point(|run| run.first + run.count <= line);
+        let run = self.runs.get(index)?;
+
+        Some(match run.origin {
+            Origin::Earlier { first, .. } => LineOrigin::Earlier(first + (line - run.first)),
+            Origin::New { .. } => LineOrigin::New,
+        })
+    }
+
+    /// The removed lines that `line` of the earlier version belongs to; `None` when it is
+    /// still there.
+    pub(crate) fn removal_of(&self, line: u32) -> Option<RemovedLines> {
+        let index = self
+            .removed
+            .partition_point(|lines| lines.first + lines.count <= line);
+        let lines = self.removed.get(index)?;
+
+        (lines.first <= line).then_some(*lines)
+    }
 }

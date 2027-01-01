@@ -34,10 +34,9 @@ const ENGINE = {
   },
 };
 
-it("loads a family a formula asks for and recalculates the formula", async () => {
-  // A fresh process: the loader reads the preload choice once, when the package loads.
-  const probe = new URL("./families-probe.ts", import.meta.url).pathname;
-  const child = Bun.spawn([process.execPath, probe], {
+/** In a fresh process: the loader reads the preload choice once, when the package loads. */
+async function run_lazily(probe: string): Promise<unknown> {
+  const child = Bun.spawn([process.execPath, new URL(probe, import.meta.url).pathname], {
     env: { ...process.env, SHEETWRITE_ENGINE_FAMILIES: "lazy" },
     stdout: "pipe",
     stderr: "pipe",
@@ -49,8 +48,29 @@ it("loads a family a formula asks for and recalculates the formula", async () =>
   ]);
   expect(stderr).toBe("");
   expect(exitCode).toBe(0);
+  return JSON.parse(stdout);
+}
 
-  expect(JSON.parse(stdout)).toEqual({
+it("edits, undoes and redoes without the code that loads later", async () => {
+  expect(await run_lazily("./split-edits-probe.ts")).toEqual({
+    paste: "changed",
+    pasted: [1.5, "é", 1, null, 3, "b"],
+    steps: [
+      "changed",
+      "changed A5 =SUM(A1:A3) 7",
+      "changed A5 =SUM(A1:A3) 7",
+      "changed A6 =SUM(A1:A4) 7",
+      "changed A5 =SUM(A1:A3) 7",
+      "changed",
+      "changed A5 =SUM(A1:A3) 7",
+      "changed A6 =SUM(A1:A4) 7",
+    ],
+    loaded: [],
+  });
+});
+
+it("loads a family a formula asks for and recalculates the formula", async () => {
+  expect(await run_lazily("./families-probe.ts")).toEqual({
     before: "#GETTING_DATA",
     statsBefore: false,
     arrivedStatsOnly: true,
@@ -58,6 +78,37 @@ it("loads a family a formula asks for and recalculates the formula", async () =>
     arrayWithLambda: true,
     callsPerArrival: 1,
   });
+});
+
+it("tells that cells wait until the formulas that recalculated ask for nothing more", async () => {
+  const loader = createFamilyLoader({ compile: async () => FITTING });
+  loader.attach(ENGINE);
+  const told: boolean[] = [];
+  loader.onAwaiting((is_awaiting) => told.push(is_awaiting));
+  const needed = ["dates", "finance"];
+  loader.onAsked(() => {
+    void loader.loadPending({ names: needed.splice(0, 1) });
+  });
+  // The formulas recalculate, and one of them needs the next family.
+  loader.onResident(() => loader.noteAsked());
+
+  loader.noteAsked();
+  await Bun.sleep(0);
+  expect(loader.isResident("finance")).toBe(true);
+  expect(told).toEqual([true, false]);
+});
+
+it("tells a listener that comes later what an engine asked for before", async () => {
+  const loader = createFamilyLoader({ compile: async () => FITTING });
+  loader.attach(ENGINE);
+  loader.noteAsked();
+  await Bun.sleep(0);
+
+  loader.onAsked(() => {
+    void loader.loadPending({ names: ["dates"] });
+  });
+  await Bun.sleep(0);
+  expect(loader.isResident("dates")).toBe(true);
 });
 
 describe("a family that does not load", () => {

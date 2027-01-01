@@ -4,7 +4,7 @@ use sheetwrite_document::{
     from_json, Change, DocumentChanges, EditStatus, ProblemCode, SettingsChange, SheetId,
 };
 
-use super::{apply, check, clear, codes, put, store, write};
+use super::{apply, check, clear, codes, paged_store, put, store, write};
 use crate::store::CellStore;
 
 const NOTE: &str = r#"{"id":"o1","cell":"B2","text":"Old"}"#;
@@ -28,19 +28,19 @@ fn store_with_objects() -> CellStore {
     store
 }
 
-fn add_object(object_type: &str, object: &str) -> String {
+pub(super) fn add_object(object_type: &str, object: &str) -> String {
     format!(
         r#"[{{"action":"setObject","sheetName":"Data","type":"{object_type}","object":{object}}}]"#
     )
 }
 
-fn change_object(object_type: &str, id: &str, object: &str) -> String {
+pub(super) fn change_object(object_type: &str, id: &str, object: &str) -> String {
     format!(
         r#"[{{"action":"setObject","sheetName":"Data","type":"{object_type}","id":"{id}","object":{object}}}]"#
     )
 }
 
-fn remove_object(object_type: &str, id: &str) -> String {
+pub(super) fn remove_object(object_type: &str, id: &str) -> String {
     format!(
         r#"[{{"action":"removeObject","sheetName":"Data","type":"{object_type}","id":"{id}"}}]"#
     )
@@ -94,10 +94,6 @@ fn a_refused_edit_of_an_object_says_why_and_changes_nothing() {
         (
             change_object("note", "o1", r#"{"text":null}"#),
             ProblemCode::InvalidEdit,
-        ),
-        (
-            add_object("note", r#"{"cell":"B99","text":"New"}"#),
-            ProblemCode::OutsideSheet,
         ),
         (
             r#"[{"action":"setObject","type":"note","object":{"cell":"B3","text":"New"}}]"#
@@ -266,6 +262,32 @@ fn a_merge_leaves_what_excel_leaves() {
 }
 
 #[test]
+fn whole_rows_and_columns_are_merged_past_the_stored_cells() {
+    for (target, content, note, merged) in [
+        ("Data!6:7", (6, 1), "Z7", "6:7"),
+        ("Data!B:C", (6, 2), "C99", "B:C"),
+    ] {
+        let mut store = store();
+        store.set_number(0, content.0, content.1, 5.0, 0);
+        let far_note = format!(r#"{{"id":"n","cell":"{note}","text":"Far"}}"#);
+        put(&mut store, &[("note", &far_note)]);
+
+        let (result, _) = apply(&mut store, &merge(target));
+
+        assert_eq!(result.status, EditStatus::Changed, "{target}: {result:?}");
+        let corner = if merged == "6:7" { (5, 0) } else { (0, 1) };
+        let shown = store.get_cell(0, corner.0, corner.1).num();
+        assert_eq!(shown.to_bits(), 5.0f64.to_bits(), "{target}");
+        assert_eq!(store.sheet_objects(0, "note").unwrap(), "[]", "{target}");
+        let merges = store.sheet_objects(0, "merge").unwrap();
+        assert!(
+            merges.contains(&format!(r#""area":"{merged}""#)),
+            "{merges}"
+        );
+    }
+}
+
+#[test]
 fn a_merge_inside_a_spill_stops_it() {
     let mut store = store();
     store.set_formula(0, 1, 1, "=SEQUENCE(3)", 0);
@@ -282,6 +304,22 @@ fn a_merge_inside_a_spill_stops_it() {
     );
     assert_eq!(formula.status, EditStatus::Unchanged);
     assert_eq!(store.get_cell(0, 1, 1).string().as_deref(), Some("#SPILL!"));
+}
+
+/// Rows that a data source counts aren't there before it has them.
+#[test]
+fn objects_go_below_the_stored_rows_where_the_sheet_can_grow() {
+    for edits in [
+        add_object("note", r#"{"cell":"B99","text":"New"}"#),
+        merge("Data!B2:B99"),
+    ] {
+        let (grown, _) = apply(&mut store(), &edits);
+        assert_eq!(grown.status, EditStatus::Changed, "{edits}: {grown:?}");
+
+        let (refused, _) = apply(&mut paged_store(100, |_| {}), &edits);
+        let found: Vec<_> = codes(&refused).into_iter().map(|(code, _)| code).collect();
+        assert_eq!(found, [ProblemCode::OutsideSheet], "{edits}");
+    }
 }
 
 #[test]
@@ -302,11 +340,6 @@ fn a_refused_merge_changes_nothing() {
             ProblemCode::Protected,
         ),
         (("merge", merged), merge("Data!C3"), ProblemCode::NoChange),
-        (
-            ("merge", merged),
-            merge("Data!B2:B99"),
-            ProblemCode::OutsideSheet,
-        ),
         (
             ("merge", merged),
             add_object("merge", r#"{"area":"F2:G3"}"#),
@@ -492,6 +525,20 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
         r#"{"cell":"D8","text":"New"}"#,
         r#"{"cell":"B4","text":"New"}"#,
     ];
+    let table = [
+        r#"{"name":"One","area":"D7:D8","columns":[{"id":"a","name":"H"}]}"#,
+        r#"{"name":"Two","area":"B4:B5","columns":[{"id":"a","name":"H"}]}"#,
+    ];
+    let name = [
+        r#"{"name":"Rate","target":{"formula":"=D8"}}"#,
+        r#"{"name":"Tax","target":{"formula":"=B4"}}"#,
+    ];
+    let renamed = |object_type: &str| {
+        ["locked", "open"].map(|id| {
+            let other = format!(r#"{{"name":"Other_{id}"}}"#);
+            change_object(object_type, id, &other)
+        })
+    };
 
     // The objects that are there already, the edits, what the sheet allows, who can do it.
     for (held, edits, allowed, expected) in [
@@ -506,6 +553,13 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
             ["Data!D7:D8", "Data!B4:B5"].map(merge),
             CELL_FORMATS,
             [false; 2],
+        ),
+        // Its right is that of the formats, not that of merging.
+        (
+            Some(("merge", [r#"{"area":"D7:D8"}"#, r#"{"area":"B4:B5"}"#])),
+            ["Data!D7:D8", "Data!B4:B5"].map(|cells| clear_parts(cells, r#""styles""#)),
+            CELL_FORMATS,
+            [true; 2],
         ),
         (None, on_both("link", link), "", [false; 2]),
         (None, on_both("link", link), LINKS, [false, true]),
@@ -565,6 +619,16 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
         ),
         (Some(("note", note)), removed("note"), "", [false; 2]),
         (Some(("note", note)), removed("note"), OBJECTS, [true; 2]),
+        (Some(("table", table)), renamed("table"), "", [false; 2]),
+        (
+            Some(("table", table)),
+            renamed("table"),
+            OBJECTS,
+            [false; 2],
+        ),
+        (None, on_both("name", name), "", [true; 2]),
+        (Some(("name", name)), renamed("name"), "", [true; 2]),
+        (Some(("name", name)), removed("name"), "", [true; 2]),
     ] {
         let mut store = store();
         let open_cells = r#"[{"action":"setCellStyle","target":"Data!B4:B5","style":{"protection":{"locked":false}}}]"#;

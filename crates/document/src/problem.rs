@@ -54,6 +54,8 @@ choice! {
         SplitsTable = "splits-table",
         NotLoaded = "not-loaded",
         NoRoom = "no-room",
+        /// A mistake of Sheetwrite's own. Everything is as it was before the edits.
+        InternalFault = "internal-fault",
         NoChange = "no-change",
         NotChecked = "not-checked",
         FileExists = "file-exists",
@@ -64,10 +66,14 @@ choice! {
         Validation = "validation",
         /// The rule warns about the value and doesn't refuse it.
         ValidationAlert = "validation-alert",
+        /// Something in a saved workbook contradicted itself and is corrected.
+        Repaired = "repaired",
         ObjectNotFound = "not-found",
         CellHasNote = "cell-has-note",
         CellHasSparkline = "cell-has-sparkline",
         OverlapsMerge = "overlaps-merge",
+        /// A merge covers the cell, so its new content was left out.
+        UnderMerge = "under-merge",
         OverlapsTable = "overlaps-table",
         RemovesTableHeader = "removes-table-header",
         RemovesTableRows = "removes-table-rows",
@@ -76,6 +82,7 @@ choice! {
         PartsCellsFromLock = "parts-cells-from-lock",
         TooManyAreas = "too-many-areas",
         TooManyObjects = "too-many-objects",
+        TooManyEntries = "too-many-entries",
         NameTaken = "name-taken",
         RelatesTableToItself = "relates-table-to-itself",
         ColumnsAlreadyRelated = "columns-already-related",
@@ -204,6 +211,7 @@ impl ProblemCode {
             | Self::SplitsTable
             | Self::NotLoaded
             | Self::NoRoom
+            | Self::InternalFault
             | Self::FileExists
             | Self::FileChanged
             | Self::WorkbookChanged
@@ -220,6 +228,7 @@ impl ProblemCode {
             | Self::PartsCellsFromLock
             | Self::TooManyAreas
             | Self::TooManyObjects
+            | Self::TooManyEntries
             | Self::NameTaken
             | Self::RelatesTableToItself
             | Self::ColumnsAlreadyRelated
@@ -240,6 +249,8 @@ impl ProblemCode {
             | Self::SavedResultDiffers
             | Self::NotChecked
             | Self::ValidationAlert
+            | Self::UnderMerge
+            | Self::Repaired
             | Self::RichText
             | Self::PhoneticText
             | Self::DateText
@@ -350,6 +361,7 @@ impl ProblemCode {
             Self::SplitsTable => "Take the whole table, or whole rows of it below its header.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
+            Self::InternalFault => "Report this message, with the edit that led to it.",
             Self::NoChange | Self::Apostrophe => "Nothing needs to be done.",
             Self::NotChecked => "Look at the cells in Excel.",
             Self::FileExists => "Choose another name for the new file.",
@@ -357,10 +369,12 @@ impl ProblemCode {
             Self::WorkbookChanged => "Check the edits again. Their cells may have moved.",
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
+            Self::Repaired => "Check the correction, then save the workbook.",
             Self::ObjectNotFound => "Read the objects again. Somebody may have removed it.",
             Self::CellHasNote => "Change the note that is there, or remove it first.",
             Self::CellHasSparkline => "Choose a cell without a sparkline.",
             Self::OverlapsMerge => "Unmerge those cells first.",
+            Self::UnderMerge => "Write to the first cell of the merge, or unmerge it first.",
             Self::OverlapsTable => "Choose cells outside the table.",
             Self::RemovesTableHeader => "Remove the whole table, or keep its header.",
             Self::RemovesTableRows => "Keep one row, or remove the whole table.",
@@ -368,7 +382,7 @@ impl ProblemCode {
             Self::FormulaTooLong => "Shorten the formula first.",
             Self::PartsCellsFromLock => "Insert, delete or move whole rows or columns instead.",
             Self::TooManyAreas => "Use fewer areas.",
-            Self::TooManyObjects | Self::TooManySheets => "Remove some first.",
+            Self::TooManyObjects | Self::TooManyEntries | Self::TooManySheets => "Remove some first.",
             Self::NameTaken => "Choose another name.",
             Self::RelatesTableToItself => "Choose two tables.",
             Self::ColumnsAlreadyRelated => "Change the relationship that is there.",
@@ -446,8 +460,8 @@ record! {
         edit_index: Option<u32> = "editIndex",
         /// The cells it is about. With a count, the first place.
         location: Option<A1Reference> = "location",
-        /// How many places, when there are several.
-        count: Option<u32> = "count",
+        /// How many places have it.
+        count: u32 = "count",
         /// The first of them, for protected cells.
         places: Option<Places> = "places",
         object: Option<ProblemObject> = "object",
@@ -469,7 +483,7 @@ impl Problem {
             severity: code.severity(),
             edit_index: None,
             location: None,
-            count: None,
+            count: 1,
             places: None,
             object: None,
             is_lossy: false,
@@ -521,13 +535,9 @@ impl Problem {
         }
     }
 
-    /// One place needs no count.
     #[must_use]
     pub fn in_places(self, count: u32) -> Self {
-        Self {
-            count: (count > 1).then_some(count),
-            ..self
-        }
+        Self { count, ..self }
     }
 }
 

@@ -13,9 +13,12 @@ record! {
         id: ObjectId = "id",
         areas: Areas = "areas",
         label: Option<KeptText> = "label",
+        /// Without one, everyone may change or remove the range, and its cells stay closed
+        /// until then: it guards against mistakes, not against people.
         permission: Option<KeptText> = "permission",
         /// Closes only the cells for which it is true. It is written for the first
-        /// cell of the first area, and says which rows or columns are done.
+        /// cell of the first area, and says which rows or columns are done. Whoever may
+        /// change one of the cells that it reads can open the others, so close all of these.
         locked_when: Option<Formula> = "lockedWhen",
     }
 }
@@ -28,21 +31,9 @@ impl FollowsCells for ProtectedRange {
     }
 
     fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
-        // It protects a place on the sheet, whichever row a sort puts there.
-        if moved.is_sort() {
-            return AfterMove::Same;
-        }
-
         moved
-            .follow_areas(scope, &self.areas)
+            .follow_protected(scope, &self.areas)
             .map(|areas| self.with_areas(areas))
-    }
-
-    fn joined_with(&self, part: &Self) -> Option<Self> {
-        let is_same = self.with_areas(part.areas.clone()) == *part;
-        let areas = self.areas.joined_with(&part.areas)?;
-
-        is_same.then(|| self.with_areas(areas))
     }
 }
 

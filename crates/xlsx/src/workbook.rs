@@ -8,13 +8,15 @@ use sheetwrite_document::{FileProblems, Problem, Style, WorkbookProtection, Work
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
 use crate::defined_names::{DefinedName, DefinedNames};
-use crate::error::{Error, PackageFault, Result, SheetFault};
+use crate::error::{PackageFault, Result, SheetFault};
 use crate::formats::{Palette, Styles};
 use crate::input::Input;
 use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
+use crate::pivot_areas::{read_areas, PivotAreas, PIVOT_TABLES};
+use crate::problem::SHARED_TABLE;
 use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
@@ -22,7 +24,7 @@ use crate::sheet_settings::read_workbook_protection;
 use crate::skipped;
 use crate::spreadsheet::{check_root, relationship_id};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHEETS};
-use crate::tables::{Table, TakenNames};
+use crate::tables::{report_unusable, FileTable, TakenNames, TakenNumbers};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::reader::PartReader;
@@ -50,10 +52,11 @@ pub struct WorkbookReader<F> {
     palette: Palette,
     styles: Styles,
     names: Vec<DefinedName>,
-    tables: Vec<Table>,
+    tables: Vec<FileTable>,
     linked_workbooks: Vec<Option<LinkedWorkbook>>,
     problems: FileProblems,
     keeps_sheet_markup: bool,
+    keeps_filled_values: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,7 +127,15 @@ impl<F: Read + Seek> WorkbookReader<F> {
 
         let rich_errors = read_rich_errors(&mut package, &relationships)?;
         let mut problems = listed.problems;
-        let tables = read_tables(&mut package, &listed.sheets, &listed.names, &mut problems)?;
+        let taken_names = TakenNames::of(&listed.names);
+        let changes = styles.changes();
+        let tables = read_tables(
+            &mut package,
+            &listed.sheets,
+            taken_names,
+            changes,
+            &mut problems,
+        )?;
         let mut linked_workbooks = Vec::new();
         for part in &listed.links {
             let related = package.relationships(part)?;
@@ -147,6 +158,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             linked_workbooks,
             problems,
             keeps_sheet_markup: false,
+            keeps_filled_values: false,
         })
     }
 
@@ -169,7 +181,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
         &self.names
     }
 
-    pub fn tables(&self) -> &[Table] {
+    pub fn tables(&self) -> &[FileTable] {
         &self.tables
     }
 
@@ -209,6 +221,39 @@ impl<F: Read + Seek> WorkbookReader<F> {
         self.keeps_sheet_markup = true;
     }
 
+    /// Sheets opened from now on also give what the file saved in the cells that formulas fill,
+    /// for a caller that shows a file without calculating it.
+    pub const fn keep_filled_values(&mut self) {
+        self.keeps_filled_values = true;
+    }
+
+    /// Where the pivot tables on the sheet at `index` are. One that can't be read is no error:
+    /// nothing else in the file depends on it.
+    pub fn pivot_areas(&mut self, index: usize) -> PivotAreas {
+        let mut found = PivotAreas::default();
+        let Some(sheet_part) = self.sheets.get(index).and_then(|sheet| sheet.part.clone()) else {
+            return found;
+        };
+        let Ok(related) = self.package.relationships(&sheet_part) else {
+            found.has_unread = true;
+            return found;
+        };
+
+        for relationship in related {
+            let Some(part) = part_of(&relationship, PIVOT_TABLES) else {
+                continue;
+            };
+            match self.package.xml(part).and_then(read_areas) {
+                Ok(read) => {
+                    found.has_unread |= read.has_unread;
+                    found.areas.extend(read.areas);
+                }
+                Err(_) => found.has_unread = true,
+            }
+        }
+        found
+    }
+
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.
     pub fn sheet(&mut self, index: usize) -> Result<Option<PartSheetReader<'_, F>>> {
         let Some(Sheet {
@@ -227,6 +272,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             date_system: self.date_system,
             styles: &self.styles,
             keeps_sheet_markup: self.keeps_sheet_markup,
+            keeps_filled_values: self.keeps_filled_values,
         };
 
         let mut reader = SheetReader::new(self.package.xml(part)?, name, shared)?;
@@ -355,16 +401,18 @@ impl Sheet {
     }
 }
 
-/// Excel also refuses tables that overlap and names it doesn't allow; whoever puts the tables into a document checks those.
+/// Nothing about a single table stops the file: one that can't be used is reported. Excel also refuses
+/// tables that overlap; whoever puts the tables into a document checks those.
 fn read_tables<F: Read + Seek>(
     package: &mut PackageReader<F>,
     sheets: &[Sheet],
-    names: &[DefinedName],
+    mut taken_names: TakenNames,
+    changes: &[Style],
     problems: &mut FileProblems,
-) -> Result<Vec<Table>> {
+) -> Result<Vec<FileTable>> {
     let mut tables = Vec::new();
     let mut parts = FxHashSet::default();
-    let mut taken_names = TakenNames::of(names);
+    let mut taken_numbers = TakenNumbers::default();
     for (index, sheet) in sheets.iter().enumerate() {
         let Some(sheet_part) = &sheet.part else {
             continue;
@@ -376,15 +424,21 @@ fn read_tables<F: Read + Seek>(
             };
 
             if !parts.insert(part.to_ascii_lowercase()) {
-                return Err(Error::from(SheetFault::Table).at(part, None));
+                problems.report(SHARED_TABLE, None);
+                continue;
             }
 
-            let table = Table::read(package.xml(part)?, index, problems)?;
-            if !taken_names.take(&table) {
-                return Err(Error::from(SheetFault::Table).at(part, None));
-            }
+            let xml = package.xml(part)?;
+            let read = FileTable::read(xml, index, changes, &mut taken_numbers, problems)?;
+            let Some(table) = read else {
+                continue;
+            };
 
-            tables.push(table);
+            if taken_names.take(&table.table.name) {
+                tables.push(table);
+            } else {
+                report_unusable(table.table.name.as_str(), problems);
+            }
         }
     }
 

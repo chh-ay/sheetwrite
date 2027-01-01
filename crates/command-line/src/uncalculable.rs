@@ -3,12 +3,12 @@
 //! we don't know, as `IFERROR(MYMACRO(A1),0)` does.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::Area;
+use sheetwrite_base::{name_key, Area, NameKey};
 use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
 use sheetwrite_engine::{check_formula_syntax, function_names, local_names};
 
 use crate::formula_tokens::{BareName, FirstArgument, FormulaTokens};
-use crate::workbook_file::{SheetCell, SheetIndexes, WorkbookFile};
+use crate::workbook_file::{SheetIndexes, WorkbookFile};
 
 /// The questions to `CELL` and `INFO` that don't ask for a format or for the program.
 const ANSWERED_BY_CELL: [&str; 5] = ["address", "col", "contents", "row", "type"];
@@ -43,41 +43,15 @@ pub(crate) fn check_formulas(workbook: &WorkbookFile) -> Result<bool, Vec<Proble
     }
 }
 
-/// The formulas of the file that edits replaced and that can't be calculated. `None` when one of
-/// them fills several cells, because only the result of its first cell is known here.
-pub(crate) fn replaced_formulas_without_result(
-    workbook: &WorkbookFile,
-) -> Option<FxHashSet<SheetCell>> {
-    let mut reasons = FormulaReasons::new(workbook);
-    let mut found = FxHashSet::default();
-    for (index, sheet) in workbook.sheets.iter().enumerate() {
-        for (at, formula) in sheet.replaced_formulas() {
-            let count_before = reasons.count;
-            reasons.check(formula.text(), || sheet.location_of(at));
-            if reasons.count == count_before {
-                continue;
-            }
-            if formula.held_spill().is_some() {
-                return None;
-            }
-
-            found.insert((index, at));
-        }
-    }
-
-    Some(found)
-}
-
 /// What the formulas themselves say.
 struct FormulaReasons<'a> {
     known_functions: FxHashSet<String>,
     /// Those that the workbook defines. Whether it can be calculated with them is said once for the
     /// workbook, not for each name.
-    own_names: &'a FxHashSet<String>,
+    own_names: &'a FxHashSet<NameKey>,
     sheet_indexes: SheetIndexes,
     /// In capitals.
     called_functions: FxHashSet<String>,
-    count: usize,
     found: Vec<FoundReason>,
     /// The place in `found` of each message, so that a reason counts once.
     places: FxHashMap<String, usize>,
@@ -95,7 +69,6 @@ impl<'a> FormulaReasons<'a> {
             own_names: &workbook.own_names,
             sheet_indexes: workbook.sheet_indexes(),
             called_functions: FxHashSet::default(),
-            count: 0,
             found: Vec::new(),
             places: FxHashMap::default(),
         }
@@ -133,7 +106,7 @@ impl<'a> FormulaReasons<'a> {
                 let mut taking = TAKING_FUNCTION_NAMES.iter();
                 taking.any(|known| known.eq_ignore_ascii_case(function))
             });
-            if is_function && !is_taken && !self.own_names.contains(&bare.name.to_lowercase()) {
+            if is_function && !is_taken && !self.own_names.contains(&name_key(bare.name)) {
                 let message = format!(
                     "This program can't calculate yet with {} given by its name alone.",
                     bare.name
@@ -149,8 +122,7 @@ impl<'a> FormulaReasons<'a> {
             let is_function = self.known_functions.contains(&function);
             self.called_functions.insert(function);
 
-            let own_name = name.to_lowercase();
-            if is_function || self.own_names.contains(&own_name) {
+            if is_function || self.own_names.contains(&name_key(name)) {
                 continue;
             }
 
@@ -190,7 +162,6 @@ impl<'a> FormulaReasons<'a> {
     }
 
     fn add(&mut self, code: ProblemCode, message: String, location: A1Reference) {
-        self.count += 1;
         if let Some(&place) = self.places.get(&message) {
             self.found[place].count = self.found[place].count.saturating_add(1);
             return;
@@ -235,12 +206,12 @@ fn unread_content(workbook: &WorkbookFile, called_functions: &FxHashSet<String>)
             .find(|known| known.message == content.message)
         {
             Some(known) => {
-                known.count = known.count.saturating_add(content.count.unwrap_or(1));
+                known.count = known.count.saturating_add(content.count);
                 known.sheet_names.extend(sheet_name);
             }
             None => found.push(UnreadContent {
                 message: &content.message,
-                count: content.count.unwrap_or(1),
+                count: content.count,
                 sheet_names: sheet_name.into_iter().collect(),
             }),
         }

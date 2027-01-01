@@ -1,8 +1,8 @@
 //! Undo after somebody else has changed tabs and settings.
 
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, EditStatus, ProblemCode, RowSettings, SheetId, SheetName,
-    TabChange, UndoOptions,
+    from_json, CellChange, Change, DocumentChanges, EditStatus, ProblemCode, RowSettings, SheetId,
+    SheetName, TabChange, UndoOptions,
 };
 
 use super::{block, cells, codes, empty, make, protect, write, write_as_other, Content};
@@ -126,9 +126,11 @@ fn a_formula_that_comes_back_names_a_renamed_sheet_as_it_is_called_now() {
         }
         rename_as_other(&mut workbook, SheetId::new("s2").unwrap(), "O'Neil");
 
-        while formula_in_a1(&workbook).is_none() {
-            assert_eq!(undo(&mut workbook), EditStatus::Changed);
+        if renames_it_too {
+            assert_eq!(undo(&mut workbook), EditStatus::Unchanged);
+            assert_eq!(formula_in_a1(&workbook), None);
         }
+        assert_eq!(undo(&mut workbook), EditStatus::Changed);
 
         assert_eq!(formula_in_a1(&workbook).unwrap(), "='O''Neil'!A1");
         assert_eq!(
@@ -214,16 +216,12 @@ fn a_sheet_that_somebody_else_uses_is_not_taken_away_again() {
     let mut workbook = empty();
     make(&mut workbook, r#"{"action":"addSheet","sheetName":"New"}"#);
     let sheet = id_of(&workbook, "New");
-    let Change::Cells { first, block, .. } =
+    let Change::Cells(CellChange::Block { cells, .. }) =
         cells((0, 0), block(1, 1, &[Content::Number(5.0)], None))
     else {
         panic!("cells");
     };
-    let theirs = Change::Cells {
-        sheet,
-        first,
-        block,
-    };
+    let theirs = Change::from(CellChange::Block { sheet, cells });
     workbook.make_confirmed(vec![theirs]).unwrap();
 
     let undone = workbook.undo(&UndoOptions::default());
@@ -248,7 +246,7 @@ fn a_sheet_that_somebody_else_renamed_is_taken_away_again() {
 
 /// What I did there is gone with it, and what I did elsewhere can still be undone.
 #[test]
-fn steps_on_a_sheet_that_somebody_else_removed_go() {
+fn steps_on_a_sheet_that_somebody_else_removed_change_nothing() {
     let mut workbook = with_plan();
     write(&mut workbook, "Data!A1", r#"[[{"formula":"=Plan!A1"}]]"#);
     write(&mut workbook, "Data!A1", "[[1]]");
@@ -257,6 +255,9 @@ fn steps_on_a_sheet_that_somebody_else_removed_go() {
     let sheet_id = SheetId::new("s2").unwrap();
     tabs_as_other(&mut workbook, TabChange::Remove { sheet_id });
 
+    for _ in ["the new name", "the value"] {
+        assert_eq!(undo(&mut workbook), EditStatus::Unchanged);
+    }
     assert_eq!(undo(&mut workbook), EditStatus::Changed);
 
     assert_eq!(names(&workbook), ["Data"]);
@@ -317,7 +318,8 @@ fn a_workbook_iterates_until_an_undo_and_again_after_a_redo() {
     let theirs = r#"[{"type":"workbookSettings","put":{"calculation":
         {"iterates":true,"maxIterations":5,"maxChange":0}}}]"#;
     as_other(&mut workbook, from_json(theirs).unwrap());
-    // Nothing is left of my step, so the undo takes back the formula.
+    // Nothing is left of my step. The next undo takes back the formula.
+    assert_eq!(undo(&mut workbook), EditStatus::Unchanged);
     assert_eq!(undo(&mut workbook), EditStatus::Changed);
     assert_eq!(formula_in_a1(&workbook), None);
     let settings = workbook.store().document().workbook_settings();

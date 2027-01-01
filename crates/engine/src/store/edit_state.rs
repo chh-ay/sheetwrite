@@ -55,7 +55,7 @@ pub(crate) struct EditState {
 
 impl EditState {
     pub(super) const fn begin_edit(&mut self) -> u64 {
-        debug_assert!(self.is_idle(), "an edit starts inside another or a load");
+        assert!(self.is_idle(), "an edit starts inside another or a load");
         let revision = self.next_revision();
         self.running = Running::Edit { revision };
         revision
@@ -68,7 +68,7 @@ impl EditState {
     }
 
     pub(super) const fn begin_rollback(&mut self) {
-        debug_assert!(self.is_idle(), "a rollback starts inside an edit or a load");
+        assert!(self.is_idle(), "a rollback starts inside an edit or a load");
         self.running = Running::Edit {
             revision: TAKEN_BACK,
         };
@@ -77,6 +77,11 @@ impl EditState {
     /// Ends an edit that was taken back. The next one gets its revision.
     pub(super) const fn drop_edit(&mut self, revision: u64) {
         self.running = Running::Idle;
+        self.repeat_edit(revision);
+    }
+
+    /// The next edit gets `revision`.
+    pub(super) const fn repeat_edit(&mut self, revision: u64) {
         self.last_revision = (revision & !NEEDS_NO_ROOM).wrapping_sub(1);
     }
 
@@ -108,11 +113,22 @@ impl EditState {
     }
 
     pub(super) const fn begin_peer_edit(&mut self) {
-        debug_assert!(
+        assert!(
             self.is_idle(),
             "a peer's edit starts inside another or a load"
         );
         self.running = Running::PeerEdit { depth: 1 };
+    }
+
+    /// Whether [`Self::end_load`] ends the only open load, and no edit goes on after it.
+    pub(super) const fn is_in_last_load(&self) -> bool {
+        matches!(
+            self.running,
+            Running::Load {
+                depth: 0 | 1,
+                interrupted_edit: None,
+            }
+        )
     }
 
     /// Returns how the load wrote, or `None` when none is open.
@@ -138,11 +154,6 @@ impl EditState {
         };
 
         ended
-    }
-
-    /// A load and an edit of someone else write what is saved already.
-    pub(crate) const fn writes_saved_cells(&self) -> bool {
-        self.load_mode().is_some()
     }
 
     pub(super) const fn has_open_edit(&self) -> bool {

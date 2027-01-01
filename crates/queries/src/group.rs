@@ -8,29 +8,30 @@ use sheetwrite_document::{
 
 use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut, flat_index, row_index};
-use crate::column::{compare, validate_names, Batch, Column, Value};
+use crate::column::{compare, validate_names, Batch, Column, Rows, Value};
 use crate::keys::{compare_keys, indexes, sorted_rows};
 use crate::limits::{Diagnostic, Limits};
 
 /// Null keys form one group. Every summary but the count of rows skips nulls, and an error in
 /// its column makes the result that error. Without a value, a sum or an average is null.
 pub(crate) fn group(
-    batch: &Batch,
+    source: &Rows<'_>,
     grouping: &QueryGrouping,
     limits: &Limits,
 ) -> Result<Batch, Diagnostic> {
-    let aggregates = grouping.aggregates.as_slice();
-    let keys = indexes(batch, &grouping.key_column_ids)?;
-    let sources: Vec<Option<usize>> = aggregates
+    let keys = indexes(source, &grouping.key_column_ids)?;
+    let summaries: Vec<Summary> = grouping
+        .aggregates
+        .as_slice()
         .iter()
-        .map(|aggregate| source_column(batch, &aggregate.summary))
+        .map(|aggregate| Summary::of(source, &aggregate.summary))
         .collect::<Result<_, _>>()?;
-    let mut columns = output_columns(batch, &keys, aggregates, &sources)?;
+    let mut columns = output_columns(source, &keys, grouping.aggregates.as_slice(), &summaries)?;
 
     // The null rules follow M:
     // https://learn.microsoft.com/powerquery-m/table-group
     // https://learn.microsoft.com/powerquery-m/list-sum
-    let sorted = sorted_rows(batch, &keys)?;
+    let sorted = sorted_rows(source, &keys)?;
     let mut start = 0;
     let mut groups = 0;
     let mut budget = OutputBudget::new(limits);
@@ -39,8 +40,8 @@ pub(crate) fn group(
         let mut end = start + 1;
         while end < sorted.len()
             && compare_keys(
-                batch,
-                batch,
+                source,
+                source,
                 &keys,
                 &keys,
                 *at(&sorted, start)?,
@@ -52,20 +53,20 @@ pub(crate) fn group(
 
         groups += 1;
         limits.shape(groups, columns.len())?;
-        for (output, source) in keys.iter().enumerate() {
+        for (output, key) in keys.iter().enumerate() {
             budget.push(
                 at_mut(&mut columns, output)?,
-                batch.value(row_index(*source)?, row_index(*at(&sorted, start)?)?)?,
+                source.value(row_index(*key)?, row_index(*at(&sorted, start)?)?)?,
             )?;
         }
 
-        for (index, aggregate) in aggregates.iter().enumerate() {
-            let rows = sorted
-                .get(start..end)
-                .ok_or_else(|| Diagnostic::new("shape"))?;
-            let value = match *at(&sources, index)? {
-                None => Value::Number(f64::from(flat_index(rows.len())?)),
-                Some(column) => fold(batch, rows, &aggregate.summary, column)?,
+        let rows = sorted
+            .get(start..end)
+            .ok_or_else(|| Diagnostic::new("shape"))?;
+        for (index, summary) in summaries.iter().enumerate() {
+            let value = match *summary {
+                Summary::RowCount => Value::Number(f64::from(flat_index(rows.len())?)),
+                Summary::Of { column, fold } => folded(source, rows, column, fold)?,
             };
             budget.push(at_mut(&mut columns, keys.len() + index)?, value)?;
         }
@@ -76,57 +77,76 @@ pub(crate) fn group(
     Batch::new(columns, groups, limits)
 }
 
-/// `None` for the count of rows, which reads no column.
-const fn summarized(summary: &QuerySummary) -> Option<&ColumnId> {
-    match summary {
-        QuerySummary::RowCount(_) => None,
-        QuerySummary::ValueCount(id)
-        | QuerySummary::Sum(id)
-        | QuerySummary::Average(id)
-        | QuerySummary::Min(id)
-        | QuerySummary::Max(id) => Some(id),
+#[derive(Clone, Copy)]
+enum Fold {
+    Count,
+    Sum,
+    Average,
+    Min,
+    Max,
+}
+
+/// A summary that knows the place of its column.
+#[derive(Clone, Copy)]
+enum Summary {
+    RowCount,
+    Of { column: usize, fold: Fold },
+}
+
+impl Summary {
+    fn of(source: &Rows<'_>, summary: &QuerySummary) -> Result<Self, Diagnostic> {
+        let of_column = |id: &ColumnId, fold| {
+            source
+                .column_index(id)
+                .map(|column| Self::Of { column, fold })
+        };
+
+        match summary {
+            QuerySummary::RowCount(_) => Ok(Self::RowCount),
+            QuerySummary::ValueCount(id) => of_column(id, Fold::Count),
+            QuerySummary::Sum(id) => of_column(id, Fold::Sum),
+            QuerySummary::Average(id) => of_column(id, Fold::Average),
+            QuerySummary::Min(id) => of_column(id, Fold::Min),
+            QuerySummary::Max(id) => of_column(id, Fold::Max),
+        }
+    }
+
+    fn result_type(self, source: &Rows<'_>) -> Result<QueryColumnType, Diagnostic> {
+        let Self::Of { column, fold } = self else {
+            return Ok(QueryColumnType::Number);
+        };
+
+        let own = at(source.columns, column)?.column_type();
+        match fold {
+            Fold::Count => Ok(QueryColumnType::Number),
+            Fold::Sum | Fold::Average if own != QueryColumnType::Number => {
+                Err(Diagnostic::new("type"))
+            }
+            Fold::Sum | Fold::Average | Fold::Min | Fold::Max => Ok(own),
+        }
     }
 }
 
-fn source_column(batch: &Batch, summary: &QuerySummary) -> Result<Option<usize>, Diagnostic> {
-    summarized(summary)
-        .map(|id| batch.column_index(id))
-        .transpose()
-}
-
 fn output_columns(
-    batch: &Batch,
+    source: &Rows<'_>,
     keys: &[u32],
     aggregates: &[QueryAggregate],
-    sources: &[Option<usize>],
+    summaries: &[Summary],
 ) -> Result<Vec<Column>, Diagnostic> {
     let mut columns: Vec<Column> = keys
         .iter()
         .map(|index| {
             Ok(Column::new(
-                at(&batch.columns, row_index(*index)?)?.spec.clone(),
+                at(source.columns, row_index(*index)?)?.spec.clone(),
             ))
         })
         .collect::<Result<_, Diagnostic>>()?;
 
-    for (aggregate, source) in aggregates.iter().zip(sources) {
-        let source_type = source
-            .map(|index| at(&batch.columns, index).map(Column::column_type))
-            .transpose()?;
-        let column_type = match (&aggregate.summary, source_type) {
-            (QuerySummary::Min(_) | QuerySummary::Max(_), Some(own)) => own,
-            (QuerySummary::Sum(_) | QuerySummary::Average(_), Some(own))
-                if own != QueryColumnType::Number =>
-            {
-                return Err(Diagnostic::new("type"));
-            }
-            _ => QueryColumnType::Number,
-        };
-
+    for (aggregate, summary) in aggregates.iter().zip(summaries) {
         columns.push(Column::new(QueryColumn {
             id: aggregate.id.clone(),
             name: aggregate.name.clone(),
-            column_type,
+            column_type: summary.result_type(source)?,
         }));
     }
 
@@ -135,18 +155,18 @@ fn output_columns(
     Ok(columns)
 }
 
-fn fold<'a>(
-    batch: &'a Batch,
+fn folded<'a>(
+    source: &Rows<'a>,
     rows: &[u32],
-    summary: &QuerySummary,
     column: usize,
+    fold: Fold,
 ) -> Result<Value<'a>, Diagnostic> {
     let mut count = 0u32;
     let mut sum = 0.0;
     let mut selected = Value::Null;
 
     for row in rows {
-        let value = batch.value(column, row_index(*row)?)?;
+        let value = source.value(column, row_index(*row)?)?;
         match value {
             Value::Null => continue,
             Value::Error(_) => return Ok(value),
@@ -157,33 +177,30 @@ fn fold<'a>(
             | Value::DateTime(_) => count += 1,
         }
 
-        match summary {
-            QuerySummary::Sum(_) | QuerySummary::Average(_) => {
+        match fold {
+            Fold::Sum | Fold::Average => {
                 if let Value::Number(number) = value {
                     sum += number;
                 }
             }
-            QuerySummary::Min(_) => {
+            Fold::Min => {
                 if selected == Value::Null || compare(value, selected) == Ordering::Less {
                     selected = value;
                 }
             }
-            QuerySummary::Max(_) => {
+            Fold::Max => {
                 if selected == Value::Null || compare(value, selected) == Ordering::Greater {
                     selected = value;
                 }
             }
-            QuerySummary::ValueCount(_) | QuerySummary::RowCount(_) => {}
+            Fold::Count => {}
         }
     }
 
-    Ok(match summary {
-        QuerySummary::ValueCount(_) | QuerySummary::RowCount(_) => Value::Number(f64::from(count)),
-        QuerySummary::Sum(_) if count > 0 => Value::Number(sum),
-        QuerySummary::Average(_) if count > 0 => Value::Number(sum / f64::from(count)),
-        QuerySummary::Sum(_)
-        | QuerySummary::Average(_)
-        | QuerySummary::Min(_)
-        | QuerySummary::Max(_) => selected,
+    Ok(match fold {
+        Fold::Count => Value::Number(f64::from(count)),
+        Fold::Sum if count > 0 => Value::Number(sum),
+        Fold::Average if count > 0 => Value::Number(sum / f64::from(count)),
+        Fold::Sum | Fold::Average | Fold::Min | Fold::Max => selected,
     })
 }

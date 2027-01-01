@@ -148,8 +148,8 @@ async function opened_workbook(): Promise<WorkbookSnapshot> {
 
 /**
  * A grid opened from a workbook whose Excel data model holds a table no
- * worksheet table has, with the docs' Download .xlsx path: after an edit, the
- * export asks before it writes a file without that table.
+ * worksheet table has, with the docs' Download .xlsx path: after a change to
+ * the data model, the export asks before it writes a file without that table.
  */
 export function XlsxLossFixture() {
   let host: HTMLElement | undefined;
@@ -196,6 +196,10 @@ export function XlsxLossFixture() {
     });
     set_result("edited");
   };
+  const change_model = () => {
+    grid?.applyTransaction({ patches: [{ op: "removeRelationship", id: "orders-customers" }] });
+    set_result("changed");
+  };
   const download = () =>
     void (async () => {
       if (grid === undefined) return;
@@ -207,6 +211,9 @@ export function XlsxLossFixture() {
     <div>
       <button type="button" data-testid="edit" onClick={edit}>
         Edit a region
+      </button>
+      <button type="button" data-testid="change-model" onClick={change_model}>
+        Remove the relationship
       </button>
       <button type="button" data-testid="download" onClick={download}>
         Download .xlsx

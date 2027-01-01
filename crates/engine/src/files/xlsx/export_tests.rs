@@ -12,7 +12,7 @@ use super::export::{
 use super::loading_tests::{formula, load, problems, shown};
 use super::test_workbook::{write_workbook, write_workbook_with, Extras};
 use crate::sheet_handle::SheetHandle;
-use crate::store::{pivots, CellStore};
+use crate::store::{pivot_tests, CellStore};
 
 /// Knows one other workbook.
 struct Host;
@@ -109,6 +109,74 @@ fn saved_and_opened(store: &mut CellStore, sheet: u32, names: &str) -> (CellStor
 
     let (opened, attached) = load(write_workbook_with(&[rows], &extras));
     (opened, attached.sheets[0])
+}
+
+/// The table `Total` gets the name of the formula's variable.
+#[test]
+fn a_table_called_like_a_variable_stays_the_table_in_the_file() {
+    let table_xml = |name: &str| {
+        format!(
+            "<table xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" id=\"1\" \
+             name=\"{name}\" displayName=\"{name}\" ref=\"A1:A3\"><tableColumns count=\"1\">\
+             <tableColumn id=\"1\" name=\"Count\"/></tableColumns></table>"
+        )
+    };
+    let rows = "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Count</v></c><c r=\"E1\"><v>1</v></c></row>\
+                <row r=\"2\"><c r=\"A2\"><v>20</v></c></row>\
+                <row r=\"3\"><c r=\"A3\"><v>25</v></c></row>";
+
+    for (text, after_rename) in [
+        (
+            "=LET(rate,3,rate+SUM(Total))",
+            "=LET(rate,3,rate+SUM(Rate[]))",
+        ),
+        (
+            "=LET(rate,3,rate+SUM(Total[Count]))",
+            "=LET(rate,3,rate+SUM(Rate[Count]))",
+        ),
+        (
+            "=LAMBDA(rate,3+SUM(Total))(1)",
+            "=LAMBDA(rate,3+SUM(Rate[]))(1)",
+        ),
+        (
+            "=LET(other,3,other+SUM(Total))",
+            "=LET(other,3,other+SUM(Rate))",
+        ),
+    ] {
+        let before = table_xml("Total");
+        let extras = Extras {
+            table: Some(&before),
+            ..Extras::default()
+        };
+        let (mut store, attached) = load(write_workbook_with(&[rows], &extras));
+        let sheet = attached.sheets[0];
+        store.set_formula(sheet, 0, 2, text, 0);
+        store.recompute(sheet);
+        assert_eq!(shown(&store, sheet, 0, 2), "48", "{text}");
+
+        let tables = store.sheet_objects(sheet, "table").unwrap();
+        let renamed = tables[1..tables.len() - 1].replace("\"Total\"", "\"Rate\"");
+        store.change_objects(&format!(
+            "[{{\"type\":\"table\",\"sheetId\":\"sheet-1\",\"put\":{renamed}}}]"
+        ));
+        assert_eq!(formula(&store, sheet, 0, 2).as_deref(), Some(after_rename));
+
+        let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+        let (_, from_formula) = xml.split_once("<f").unwrap();
+        let (saved, _) = from_formula.split_once("</f>").unwrap();
+        let saved_rows = rows.replace(
+            "<c r=\"E1\">",
+            &format!("<c r=\"C1\"><f{saved}</f></c><c r=\"E1\">"),
+        );
+        let after = table_xml("Rate");
+        let extras = Extras {
+            table: Some(&after),
+            ..Extras::default()
+        };
+        let (mut opened, attached) = load(write_workbook_with(&[&saved_rows], &extras));
+        opened.recompute_all_sheets();
+        assert_eq!(shown(&opened, attached.sheets[0], 0, 2), "48", "{saved}");
+    }
 }
 
 /// Every cell's formula and shown value, row by row.
@@ -631,8 +699,8 @@ fn a_pivot_table_without_output_leaves_its_cell_blank() {
         xml[xml.find("<sheetData").unwrap()..end].to_owned()
     };
 
-    let (mut store, source, output) = pivots::tests::fixture(6);
-    pivots::tests::install(&mut store, source, output, 6, &[0]);
+    let (mut store, source, output) = pivot_tests::fixture(6);
+    pivot_tests::install(&mut store, source, output, 6, &[0]);
     assert!(first_row(&mut store, output).contains("<c r=\"A1\""));
 
     store.set_number(output, 1, 1, 5.0, 0);

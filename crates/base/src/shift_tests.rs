@@ -136,6 +136,19 @@ fn pieces_cover_exactly_the_cells_that_are_left() {
 }
 
 #[test]
+fn cells_that_an_insert_opens_are_none_of_the_cells_after_it() {
+    for_each_edit_and_area(|shift, area| {
+        let mut expected: Vec<_> = cells(area).filter_map(|at| cell_after(shift, at)).collect();
+        expected.sort_unstable();
+        assert_eq!(
+            covered(&shift.cells_after(area)),
+            expected,
+            "{shift:?} {area:?}"
+        );
+    });
+}
+
+#[test]
 fn a_split_says_where_each_cell_that_is_left_came_from() {
     for_each_edit_and_area(|shift, area| {
         let Shift::Lines(edit) = shift else {

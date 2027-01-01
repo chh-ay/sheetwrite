@@ -22,15 +22,10 @@ use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
 
 // Open branches still use these paths and the old name of `CellError`.
-pub(crate) use sheetwrite_base::is_source_kind;
-pub(crate) use sheetwrite_base::CellError as FormulaError;
-pub(crate) use sheetwrite_base::KIND_BOOL;
-pub(crate) use sheetwrite_base::KIND_EMPTY;
-pub(crate) use sheetwrite_base::KIND_ERROR;
-pub(crate) use sheetwrite_base::KIND_FORMULA;
-pub(crate) use sheetwrite_base::KIND_NUMBER;
-pub(crate) use sheetwrite_base::KIND_STRING;
-pub(crate) use sheetwrite_base::LITERAL_KIND_BITS;
+pub(crate) use sheetwrite_base::{
+    is_source_kind, CellError as FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
+    KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
+};
 
 pub(crate) const NO_STRING: u32 = u32::MAX;
 /// Bounds dependency/evaluation recursion; deeper formulas resolve to `#NUM!`.
@@ -490,6 +485,11 @@ fn ast_contains_let(ast: &Ast) -> bool {
     }
 }
 
+fn ast_has_table_refs(ast: &Ast) -> bool {
+    matches!(ast, Ast::Structured(_) | Ast::UnresolvedStructured(_))
+        || ast.any_child(&mut ast_has_table_refs)
+}
+
 /// Whether `ast` has a spill or runtime reference, in a formula that uses
 /// no defined name; a plain function, as [`ast_is_volatile`] is.
 fn ast_contains_spill_ref(ast: &Ast) -> bool {
@@ -922,6 +922,9 @@ impl FormulaEntry {
         }
         let mut replacement = self.rebound(names)?;
         replacement.set_flag(Self::STALE_REFERENCES, true);
+        // The last reference can be gone. A name can still lead to a table.
+        let has_table_refs = replacement.ast.as_ref().is_some_and(ast_has_table_refs);
+        replacement.set_flag(Self::TABLE_REFS, has_table_refs || replacement.uses_names());
         Some(replacement)
     }
 
@@ -1009,7 +1012,7 @@ impl FormulaEntry {
     /// the link sheet `key` names goes away (`None`).
     pub(crate) fn relink_sheet(
         &mut self,
-        key: &str,
+        key: &crate::calc::SheetNameKey,
         handle: Option<SheetHandle>,
         names: NameScope<'_>,
         sheet_names: &[String],

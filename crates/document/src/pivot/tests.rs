@@ -1,6 +1,9 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, Row, Shift};
 
-use super::{Pivot, PivotFieldId, PivotFieldSource, PivotProblem, PivotSource, PivotValueIndex};
+use super::{
+    Pivot, PivotFieldId, PivotFieldSource, PivotItemChoice, PivotItems, PivotProblem, PivotSource,
+    PivotValueIndex,
+};
 use crate::document::Document;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
@@ -211,7 +214,7 @@ fn pivot_over_cells_from(sheet: &str) -> Pivot {
 #[test]
 fn everything_a_field_can_say_is_written_as_it_was_read() {
     let fields = [
-        r#"{"id":0,"source":{"columnId":"Region"},"caption":"Unit\nPrice","keptItems":[null,true,1.5,"North"],"sort":{},"itemOrder":["b"],"itemNames":[{"item":null,"name":"none"}],"collapsedItems":{"allBut":["b"]},"layout":{"form":"outline","subtotals":"automatic","repeatsLabels":false,"pageBreakAfterItems":true}}"#,
+        r#"{"id":0,"source":{"columnId":"Region"},"caption":"Unit\nPrice","keptItems":{"only":[null,true,1.5,"North"]},"sort":{},"itemOrder":["b"],"itemNames":[{"item":null,"name":"none"}],"collapsedItems":{"allBut":["b"]},"layout":{"form":"outline","subtotals":"automatic","repeatsLabels":false,"pageBreakAfterItems":true}}"#,
         r#"{"id":7,"source":{"columnId":"Day"},"keptDates":{"first":45000,"last":45000},"sort":{"descending":true,"byValue":{"valueIndex":1,"otherAxisItem":["x",2024]}}}"#,
         r#"{"id":8,"source":{"group":{"fieldId":7,"grouping":{"dates":{"part":"day","dayCount":7,"start":45000}}}},"labelFilter":{"between":{"from":"a","to":3}}}"#,
         r#"{"id":9,"source":{"group":{"fieldId":0,"grouping":{"items":[{"name":"South","items":["a","b"]}]}}},"valueFilter":{"valueIndex":0,"condition":{"largest":{"amount":10,"unit":"percent"}}}}"#,
@@ -225,6 +228,25 @@ fn everything_a_field_can_say_is_written_as_it_was_read() {
     let read: Pivot = from_json(&json).unwrap_or_else(|error| panic!("{error:?}"));
     assert_eq!(to_json(&read), json);
     assert_eq!(read.problem(), None);
+}
+
+/// Excel also refuses a filter without any item.
+#[test]
+fn a_choice_names_only_some_items_or_all_but_some() {
+    let too_many = vec!["0"; PivotItems::COUNT_MAX + 1].join(",");
+    for (choice, is_valid) in [
+        (r#"{"only":["a",null]}"#, true),
+        (r#"{"allBut":["a"]}"#, true),
+        (r#"{"allBut":[]}"#, true),
+        (r#"{"only":[]}"#, false),
+        (r#"["a"]"#, false),
+        (r#"{"only":["a"],"allBut":["b"]}"#, false),
+        (&format!(r#"{{"only":[{too_many}]}}"#), false),
+        (&format!(r#"{{"allBut":[{too_many}]}}"#), false),
+    ] {
+        let read = from_json::<PivotItemChoice>(choice);
+        assert_eq!(read.is_ok(), is_valid, "{choice:.40}");
+    }
 }
 
 const TABLE: &str = r#"{"tableId":"t1"}"#;

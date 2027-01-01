@@ -3,6 +3,9 @@ use crate::graph::DirtyRect;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{cell_key, AbsCellKey, KIND_EMPTY};
 
+#[cfg(test)]
+mod tests;
+
 impl CellStore {
     pub fn read_spans(
         &self,
@@ -39,24 +42,16 @@ impl CellStore {
         spans
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn unload_range(&mut self, sheet: u32, r0: usize, c0: usize, r1: usize, c1: usize) {
         let handle = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get_mut(handle.index()) else {
-            debug_assert!(false, "unloadRange: unknown sheet {sheet}");
-            return;
-        };
-        debug_assert!(data.cells.is_paged(), "unloadRange: the sheet is not paged");
-        debug_assert!(
+        let data = &mut self.sheets[handle];
+        assert!(data.cells.is_paged(), "unloadRange: the sheet is not paged");
+        assert!(
             data.cells.contains_cell(r1, c1),
             "unloadRange: outside the sheet"
         );
         let Some(rect) = DirtyRect::new(r0, c0, r1, c1) else {
-            debug_assert!(false, "unloadRange: not a rectangle");
-            return;
+            unreachable!("unloadRange: not a rectangle")
         };
 
         prepare_rect_write(data, rect);

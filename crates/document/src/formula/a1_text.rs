@@ -1,7 +1,14 @@
 //! Reads references such as `$B4`, `Data!C$1` and `$B$2:$B$5` for the tests of
 //! this crate, which can't use the engine's parser. The name of a sheet is its id.
 
-use super::{FormulaReference, FormulaReferences, FormulaSheetNames, ReferenceEnd, ReferenceLines};
+use sheetwrite_base::CellPos;
+use sheetwrite_base::Row;
+
+use super::FormulaReference;
+use super::FormulaReferences;
+use super::FormulaSheetNames;
+use super::ReferenceEnd;
+use super::ReferenceLines;
 use crate::ids::SheetId;
 use crate::sheet_name::SheetName;
 
@@ -34,6 +41,13 @@ impl FormulaReferences for A1Text {
         }
 
         out
+    }
+
+    fn sorted_formula(&self, formula: &str, from: Row, to: Row) -> String {
+        let in_row = |row| CellPos { row, ..CellPos::A1 };
+        self.with_references(formula, &mut |reference| {
+            Some(reference.from_cell(in_row(from)).seen_from(in_row(to)))
+        })
     }
 }
 

@@ -1,113 +1,11 @@
 //! Each reader answers `None` for a malformed payload.
 
-use rustc_hash::FxHashSet;
-
-use super::{SheetPivot, SourceRef};
-use crate::pivot::calc::CalculatedField;
-use crate::pivot::grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
-use crate::pivot::show_as::{BaseItem, BaseLevel, ShowAs};
-use crate::pivot::{
-    Aggregation, Collapsed, DateFilter, Form, ItemName, ItemOrder, LabelFilter, LevelOptions,
-    OutputOptions, PivotDefinition, PivotFilter, PivotValue, ValueFilter, ValueRule, ValueSort,
-    CALC_FIELD_BASE, GROUP_FIELD_BASE,
+use sheetwrite_document::{
+    CellText, FiniteNumber, OneOrMorePivotItems, PivotItemChoice, PivotItems, ScalarValue,
 };
-use crate::sheet_handle::SheetHandle;
-use crate::store::relationships::ColumnRef;
-use crate::types::Value;
 
-/// Its field slot names a measure ID in the string payload.
-const MEASURE_VALUE_CODE: u32 = 7;
-
-/// A payload with more is malformed. Core's bound is lower.
-const MAX_PIVOTS_PER_SHEET: usize = 1_024;
-
-const SOURCE_RANGE: u32 = 0;
-const SOURCE_TABLE: u32 = 1;
-const SOURCE_INVALID: u32 = 2;
-const SOURCE_MODEL: u32 = 3;
-
-/// Twin of `MAX_PIVOT_FIELD_ENTRIES` in `packages/core/src/pivot.ts`.
-const MAX_MODEL_FIELDS: usize = 256;
-/// These slots are unused, so every source takes those of a range (sheet, r0, c0, r1, c1). Twins of
-/// `TABLE_SOURCE_PADDING` and `INVALID_SOURCE_PADDING` in `packages/core/src/pivot.ts`.
-const TABLE_SOURCE_PADDING: usize = 4;
-const INVALID_SOURCE_PADDING: usize = 4;
-
-const FILTER_NULL: u32 = 0;
-const FILTER_NUMBER: u32 = 1;
-const FILTER_TEXT: u32 = 2;
-const FILTER_BOOL: u32 = 3;
-
-const SORT_ROWS: u32 = 0;
-const SORT_COLUMNS: u32 = 1;
-
-const FLAG_ROW_TOTALS: u32 = 1;
-const FLAG_COLUMN_TOTALS: u32 = 1 << 1;
-
-const OUTPUT_VALUES_ON_ROWS: u32 = 1;
-const OUTPUT_FIELD_HEADERS: u32 = 1 << 1;
-const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
-
-const VALUE_NUMBERS: usize = 3;
-const FILTER_NUMBERS: usize = 2;
-const FILTER_VALUE_NUMBERS: usize = 2;
-const SORT_NUMBERS: usize = 3;
-const LABEL_FILTER_NUMBERS: usize = 6;
-const VALUE_FILTER_NUMBERS: usize = 5;
-/// A grouping has a base field, a kind, a name, then its rule.
-const GROUP_NUMBERS: usize = 4;
-const CALCULATED_NUMBERS: usize = 2;
-const SHOW_AS_NUMBERS: usize = 5;
-const VALUE_SORT_NUMBERS: usize = 5;
-const DATE_FILTER_NUMBERS: usize = 3;
-
-const GROUP_DATES: u32 = 0;
-const GROUP_NUMBERS_KIND: u32 = 1;
-const GROUP_ITEMS: u32 = 2;
-
-const BASE_ITEM_NONE: u32 = 0;
-const BASE_ITEM_VALUE: u32 = 1;
-const BASE_ITEM_PREVIOUS: u32 = 2;
-const BASE_ITEM_NEXT: u32 = 3;
-const FIELD_NAME_NUMBERS: usize = 2;
-const ITEM_NAME_NUMBERS: usize = 4;
-const COLLAPSED_NUMBERS: usize = 3;
-const ITEM_ORDER_NUMBERS: usize = 2;
-
-/// This stands for any absent text, such as the name of a value field without a custom one.
-const NO_NAME: f64 = -1.0;
-
-struct Payload<'a> {
-    numbers: &'a [f64],
-    strings: &'a [String],
-    at: usize,
-}
-
-/// Returns `None` for a negative, fractional or oversized number.
-fn as_index(number: f64) -> Option<u32> {
-    (number >= 0.0 && number.fract() == 0.0 && number <= f64::from(u32::MAX))
-        .then_some(number as u32)
-}
-
-pub(super) fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPivot>> {
-    let mut payload = Payload {
-        numbers,
-        strings,
-        at: 0,
-    };
-    let mut definitions = Vec::new();
-    while payload.at < numbers.len() {
-        if definitions.len() == MAX_PIVOTS_PER_SHEET {
-            return None;
-        }
-        definitions.push(payload.definition()?);
-    }
-    let mut ids = FxHashSet::default();
-    definitions
-        .iter()
-        .all(|definition| ids.insert(definition.id.as_str()))
-        .then_some(definitions)
-}
+use super::*;
+use crate::pivot::{item_value, Form};
 
 impl Payload<'_> {
     fn number(&mut self) -> Option<f64> {
@@ -166,7 +64,7 @@ impl Payload<'_> {
         if values.iter().any(|value| value.measure.is_some()) && !can_have_measures {
             return None;
         }
-        let filters = self.filters()?;
+        let SentFilters { fields, filters } = self.filters()?;
         let SortDirections {
             rows: row_descending,
             columns: column_descending,
@@ -182,7 +80,8 @@ impl Payload<'_> {
         self.show_values_as(&mut values, &rows, &columns)?;
         let value_sorts = self.value_sorts(&rows, &columns, values.len())?;
         let date_filters = self.date_filters()?;
-        let options = self.output_options(rows.len(), columns.len())?;
+        let off_axes = fields.into_iter().filter(|field| !on_axis(field));
+        let options = self.output_options(rows.len(), columns.len(), off_axes.collect())?;
 
         let definition = PivotDefinition {
             rows,
@@ -240,6 +139,7 @@ fn derived_fields_exist(definition: &PivotDefinition) -> bool {
         .iter()
         .chain(&definition.columns)
         .chain(definition.filters.iter().map(|filter| &filter.field))
+        .chain(&definition.options.report_filters)
         .chain(definition.label_filters.iter().map(|filter| &filter.field))
         .chain(definition.value_filters.iter().map(|filter| &filter.field));
     let values_ok = definition
@@ -280,6 +180,12 @@ impl Payload<'_> {
     }
 }
 
+struct SentFilters {
+    /// Of each one, also of those at "(All)", which leave out nothing.
+    fields: Vec<usize>,
+    filters: Vec<PivotFilter>,
+}
+
 struct SortDirections {
     rows: Vec<bool>,
     columns: Vec<bool>,
@@ -304,9 +210,17 @@ impl Payload<'_> {
     /// nItems, ...(kind, payload))]`, one level per row and column field (see
     /// [`LevelOptions::from_bits`]). A payload that ends before them, as core sends a last pivot
     /// with Excel's defaults, takes compact form with subtotals at the top.
-    pub(super) fn output_options(&mut self, rows: usize, columns: usize) -> Option<OutputOptions> {
+    pub(super) fn output_options(
+        &mut self,
+        rows: usize,
+        columns: usize,
+        filtered_off_axes: Vec<usize>,
+    ) -> Option<OutputOptions> {
         if self.at == self.numbers.len() {
-            return Some(OutputOptions::uniform(rows, columns, Form::Compact, true));
+            return Some(OutputOptions {
+                report_filters: filtered_off_axes,
+                ..OutputOptions::uniform(rows, columns, Form::Compact, true)
+            });
         }
         let flags = self.index()?;
         let values_position = self.index()? as usize;
@@ -336,7 +250,11 @@ impl Payload<'_> {
             values_position,
             values_form,
             field_headers: flags & OUTPUT_FIELD_HEADERS != 0,
-            report_filter_rows: flags & OUTPUT_REPORT_FILTER_ROWS != 0,
+            report_filters: if flags & OUTPUT_REPORT_FILTER_ROWS == 0 {
+                Vec::new()
+            } else {
+                filtered_off_axes
+            },
             empty_text,
             error_text,
             row_caption,
@@ -472,37 +390,50 @@ impl Payload<'_> {
         Some(values)
     }
 
-    pub(super) fn filters(&mut self) -> Option<Vec<PivotFilter>> {
+    /// Reads `nFilters, ...(field, choice, nItems, ...item)`.
+    fn filters(&mut self) -> Option<SentFilters> {
         let count = self.count(FILTER_NUMBERS)?;
+        let mut fields = Vec::with_capacity(count);
         let mut filters = Vec::with_capacity(count);
         for _ in 0..count {
             let field = self.index()? as usize;
-            let keep = self.filter_values()?;
-            filters.push(PivotFilter::new(field, keep));
+            let kind = self.index()?;
+            let item_count = self.count(FILTER_VALUE_NUMBERS)?;
+            let sent: Option<_> = (0..item_count).map(|_| self.item()).collect();
+            let items = PivotItems::new(sent?)?;
+
+            fields.push(field);
+            let choice = match kind {
+                CHOICE_ALL if items.as_slice().is_empty() => continue,
+                CHOICE_ONLY => PivotItemChoice::Only(OneOrMorePivotItems::new(items)?),
+                CHOICE_ALL_BUT => PivotItemChoice::AllBut(items),
+                _ => return None,
+            };
+            filters.push(PivotFilter::new(field, choice));
         }
-        Some(filters)
+        Some(SentFilters { fields, filters })
     }
 
     /// Reads a count, then the values (see [`Self::filter_value`]).
     pub(super) fn filter_values(&mut self) -> Option<Vec<Value>> {
         let count = self.count(FILTER_VALUE_NUMBERS)?;
-        let mut values = Vec::with_capacity(count);
-        for _ in 0..count {
-            values.push(self.filter_value()?);
-        }
-        Some(values)
+        (0..count).map(|_| self.filter_value()).collect()
+    }
+
+    pub(super) fn filter_value(&mut self) -> Option<Value> {
+        self.item().map(|item| item_value(&item))
     }
 
     /// Reads a kind, then its payload (unused for a blank).
-    pub(super) fn filter_value(&mut self) -> Option<Value> {
+    fn item(&mut self) -> Option<ScalarValue> {
         match self.index()? {
             FILTER_NULL => {
                 self.number()?;
-                Some(Value::Blank)
+                Some(ScalarValue::Null)
             }
-            FILTER_NUMBER => Some(Value::number(self.number()?)),
-            FILTER_TEXT => Some(Value::text(self.text()?)),
-            FILTER_BOOL => Some(Value::Bool(self.index()? != 0)),
+            FILTER_NUMBER => FiniteNumber::new(self.number()?).map(ScalarValue::Number),
+            FILTER_TEXT => CellText::new(&self.text()?).map(ScalarValue::Text),
+            FILTER_BOOL => Some(ScalarValue::Logical(self.index()? != 0)),
             _ => None,
         }
     }

@@ -4,10 +4,10 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::change::{Change, ChangeRefusal, NoRoom};
+use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
-use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::edit::EditAction;
+use crate::edits::locks::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::target::Refusal;
 use crate::edits::workbook::{
     CalculatedCells, EditedSheet, LockState, NoOrder, NoTyping, UndoableWorkbook,
@@ -18,9 +18,9 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
-use crate::sheet_name::SheetName;
 use crate::sheet_protection::SheetAction;
-use crate::tabs::{TabChange, TabRefusal, Tabs};
+use crate::tabs::{TabRefusal, Tabs};
+use crate::undo_step::already_closed::Closer;
 use crate::undo_step::BesideOthers;
 
 /// A rule with more refused places than this gives one problem that counts them.
@@ -32,6 +32,7 @@ pub(super) struct RefusedCells {
     /// Names the first of the areas and counts them.
     pub(super) problem: Problem,
     pub(super) areas: Vec<Area>,
+    pub(super) closer: Closer,
 }
 
 pub(super) fn not_possible_problem(action: EditAction) -> Problem {
@@ -41,9 +42,18 @@ pub(super) fn not_possible_problem(action: EditAction) -> Problem {
     )
 }
 
+/// Why the workbook doesn't answer what the plan of an edit asks.
+pub(super) fn no_answer_problem(action: EditAction, refusal: ChangeRefusal) -> Problem {
+    if refusal == ChangeRefusal::NotMadeHere {
+        not_possible_problem(action)
+    } else {
+        change_problem(refusal)
+    }
+}
+
 pub(super) fn no_typing_problem(reason: NoTyping, cells: A1Reference) -> Problem {
     let problem = match reason {
-        NoTyping::NotHere => not_possible_problem(EditAction::EnterText),
+        NoTyping::Refused(refusal) => no_answer_problem(EditAction::EnterText, refusal),
         NoTyping::UnknownLocale(locale) => Problem::new(
             ProblemCode::EditNotSupported,
             format!("How numbers are typed in the number locale \"{locale}\" isn't known here."),
@@ -71,11 +81,12 @@ pub(super) fn refused_by_reason(
             None => refused.push(RefusedCells {
                 problem: closed_problem(range, sheet, place, formulas),
                 areas: vec![place.area],
+                closer: Closer::Range(range.id.clone()),
             }),
         }
     }
 
-    for RefusedCells { problem, areas } in &mut refused {
+    for RefusedCells { problem, areas, .. } in &mut refused {
         count_places(problem, sheet, areas);
     }
 
@@ -84,7 +95,7 @@ pub(super) fn refused_by_reason(
 
 fn count_places(problem: &mut Problem, sheet: &EditedSheet, areas: &[Area]) {
     if areas.len() > 1 {
-        problem.count = Some(u32_from_usize(areas.len()));
+        problem.count = u32_from_usize(areas.len());
         problem.places = Some(Places::on_sheet(&sheet.name, areas));
     }
 }
@@ -104,7 +115,46 @@ pub(super) fn locked_by_format_problem(
         .at(reference);
 
     count_places(&mut problem, sheet, &areas);
-    Some(RefusedCells { problem, areas })
+    Some(RefusedCells {
+        problem,
+        areas,
+        closer: Closer::ProtectedSheet,
+    })
+}
+
+/// `None` without an area.
+pub(super) fn opened_cells_problem(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
+    let reference = A1Reference::new(Some(&sheet.name), *areas.first()?);
+    let message = format!(
+        "This would open {reference}: a lock reads cells that are closed themselves, and they \
+         would move."
+    );
+    let mut problem = Problem::new(ProblemCode::Locked, message)
+        .with_hint("Leave the closed cells in their places, or ask who protected them.")
+        .at(reference);
+
+    count_places(&mut problem, sheet, areas);
+    Some(problem)
+}
+
+/// `None` without such cells.
+pub(super) fn changed_locks_problem(sheet: &EditedSheet, areas: Vec<Area>) -> Option<RefusedCells> {
+    let reference = A1Reference::new(Some(&sheet.name), *areas.first()?);
+    let message = format!(
+        "The sheet {} is protected, so nobody can change whether {reference} is locked or hides \
+         its formula.",
+        sheet.name
+    );
+    let mut problem = Problem::new(ProblemCode::ProtectedSheet, message)
+        .with_hint("Take the protection off the sheet, or leave protection out of the style.")
+        .at(reference);
+
+    count_places(&mut problem, sheet, &areas);
+    Some(RefusedCells {
+        problem,
+        areas,
+        closer: Closer::ProtectedSheet,
+    })
 }
 
 pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem {
@@ -122,6 +172,7 @@ pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem
         SheetAction::Filter => "filtering",
         SheetAction::MergeCells => "merging cells",
         SheetAction::SetValidationRules => "setting validation rules",
+        SheetAction::ChangeTables => "changing tables",
         SheetAction::InsertLinks => "inserting links",
         SheetAction::GroupLines => "grouping rows and columns",
         SheetAction::EditObjects => "changing notes, charts and pictures",
@@ -169,8 +220,8 @@ fn closed_problem(
             .with_hint(match permission {
                 Some(_) => format!("Write outside {reference}{or_permission}."),
                 None => format!(
-                "Write outside {reference}. The range has no permission, so nobody can change it."
-            ),
+                    "Write outside {reference}, or remove the range first. Everyone can, because it has no permission."
+                ),
             }),
         ClosedBy::Lock(LockState::Open | LockState::Locked) => locked("is true"),
         ClosedBy::Lock(LockState::Text) => locked("gives a text and not TRUE or FALSE"),
@@ -217,11 +268,31 @@ pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Prob
     }
 }
 
-/// Cells that an undo leaves as somebody else wrote them.
+/// Cells that an undo leaves as they are: somebody else wrote them since, or an undo of a newer
+/// edit had to leave them out.
 pub(super) fn changed_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
     changed_by_other_as(sheet, areas, |reference| {
-        format!("{reference} stays as it is. Somebody else has changed it since, or it couldn't be undone.")
+        format!("{reference} stays as it is, because a newer change is in it or beside it.")
     })
+}
+
+/// Somebody else has removed or changed everything that a step was about.
+#[must_use]
+pub fn nothing_left_to_undo() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "Nothing of this edit is left to undo: somebody else has deleted its cells or changed \
+         what it changed."
+            .to_owned(),
+    )
+}
+
+/// The rest of the step is still made. What is gone has no address any more.
+pub(super) fn partly_gone() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "A part of this edit doesn't come back: somebody else has deleted it since.".to_owned(),
+    )
 }
 
 /// Cells that an undo can't move back.
@@ -243,18 +314,17 @@ fn changed_by_other_as(
     let reference = A1Reference::new(Some(&sheet.name), first);
     let mut problem = Problem::new(ProblemCode::ChangedByOther, message(&reference)).at(reference);
     if areas.len() > 1 {
-        problem.count = Some(u32_from_usize(areas.len()));
+        problem.count = u32_from_usize(areas.len());
         problem.places = Some(Places::on_sheet(&sheet.name, areas));
     }
 
     Some(problem)
 }
 
-/// What an undo does otherwise because of somebody else's tabs and settings. `changes` are
-/// those of the undo. `None` when the sheet is gone.
+/// What an undo does otherwise because of somebody else's tabs and settings. `None` when the
+/// sheet is gone.
 pub(super) fn beside_others(
     what: &BesideOthers,
-    changes: &[Change],
     workbook: &impl UndoableWorkbook,
 ) -> Option<Problem> {
     let name_of = |sheet_id: &SheetId| Some(workbook.sheet_with_id(sheet_id)?.name);
@@ -273,36 +343,50 @@ pub(super) fn beside_others(
             "Somebody else has changed settings of the workbook since. Those stay as they are."
                 .to_owned()
         }
-        BesideOthers::GivesUpName { sheet_id, earlier } => {
-            return new_name_problem(sheet_id, earlier, changes);
+        BesideOthers::GivesUpName { earlier, now } => {
+            let message = format!(
+                "{} comes back as {}. Another sheet has its name now.",
+                earlier.as_str(),
+                now.as_str()
+            );
+            return Some(Problem::new(ProblemCode::NameTaken, message));
         }
     };
 
     Some(Problem::new(ProblemCode::ChangedByOther, message))
 }
 
-/// For a sheet that comes back while another one has its name.
-fn new_name_problem(
-    sheet_id: &SheetId,
-    earlier: &SheetName,
-    changes: &[Change],
-) -> Option<Problem> {
-    let documents = changes.iter().filter_map(Change::document);
-    let mut added = documents
-        .flat_map(|own| &own.tabs)
-        .filter_map(TabChange::added_tab);
-    let tab = added.find(|tab| tab.sheet_id == *sheet_id)?;
+/// Steps that can't follow a change are gone. They would write to the wrong cells.
+#[must_use]
+pub fn steps_lost(reason: ChangeRefusal) -> Problem {
+    let message = "Some earlier edits can't be undone or redone any more, because they can't \
+                   follow this change.";
+    Problem::new(change_problem(reason).code, message).as_warning()
+}
 
-    let message = format!(
-        "{} comes back as {}. Another sheet has its name now.",
-        earlier.as_str(),
-        tab.name.as_str()
-    );
-    Some(Problem::new(ProblemCode::NameTaken, message))
+/// See [`crate::undo_step::UndoStep::is_outdated_redo`].
+pub(super) fn redo_is_outdated() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "This can't be done again, because somebody else has changed the workbook since you \
+         made this edit."
+            .to_owned(),
+    )
+}
+
+/// Each step to redo builds on the one before it.
+#[must_use]
+pub fn later_redos_gone() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "The later steps to redo are gone, too, because they build on this one.".to_owned(),
+    )
+    .as_warning()
 }
 
 /// Why the workbook can't make changes that a plan gave.
-pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
+#[must_use]
+pub fn change_problem(refusal: ChangeRefusal) -> Problem {
     match refusal {
         ChangeRefusal::NoRoom(no_room) => no_room_problem(no_room),
         ChangeRefusal::NotLoaded(cells) => {
@@ -314,9 +398,10 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
             )
         }
         ChangeRefusal::NoSuchSheet(_)
-        | ChangeRefusal::Document(DocumentRefusal::NoSuchSheet(_)) => {
-            Problem::new(ProblemCode::SheetNotFound, "The sheet of an edit is gone.")
-        }
+        | ChangeRefusal::Document(DocumentRefusal::NoSuchSheet(_)) => Problem::new(
+            ProblemCode::SheetNotFound,
+            "The sheet of an edit is gone or has no rows.",
+        ),
         ChangeRefusal::OutsideSheet(cells) => {
             let place = A1Reference::new(None, cells.area);
 
@@ -325,7 +410,7 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
                 format!("{place} is outside the sheet."),
             )
         }
-        ChangeRefusal::Document(DocumentRefusal::Object(reason)) => object_problem(&reason),
+        ChangeRefusal::Document(DocumentRefusal::Object(object)) => object_problem(&object),
         ChangeRefusal::Document(DocumentRefusal::SheetWithoutCells(_)) => Problem::new(
             ProblemCode::SheetWithoutCells,
             "A dashboard has no cells, rows or columns.",
@@ -334,6 +419,10 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
         ChangeRefusal::NotMadeHere => Problem::new(
             ProblemCode::EditNotSupported,
             "The workbook can't move cells or change its document here yet.",
+        ),
+        ChangeRefusal::Fault(subject) => Problem::new(
+            ProblemCode::InternalFault,
+            format!("Sheetwrite made a mistake with {subject}. Nothing was changed."),
         ),
     }
 }
@@ -396,7 +485,7 @@ pub(super) fn no_order_problem(reason: NoOrder, place: A1Reference) -> Problem {
                 .with_hint("Unmerge them first.")
                 .at(place)
         }
-        NoOrder::NotHere => not_possible_problem(EditAction::SortRows),
+        NoOrder::Refused(refusal) => no_answer_problem(EditAction::SortRows, refusal),
     }
 }
 
@@ -414,6 +503,10 @@ pub(super) fn no_room_problem(no_room: NoRoom) -> Problem {
         )),
         NoRoom::Formulas => problem("The workbook can't hold more formulas.".to_owned())
             .with_hint("Write values in place of some formulas."),
+        NoRoom::FarCell => {
+            problem("The sheet can't store a cell so far to the right and so far down.".to_owned())
+                .with_hint("Write closer to the first row or to the first column.")
+        }
         NoRoom::Memory => problem("There isn't enough memory for the edits.".to_owned())
             .with_hint("Edit fewer cells, or close other workbooks."),
     }

@@ -2,12 +2,15 @@
 //! and conversions. An export only converts and calls `sheetwrite_engine`; what
 //! it does is decided there. The published type declarations come from here.
 #![cfg(target_arch = "wasm32")]
+#![expect(
+    clippy::too_many_arguments,
+    reason = "JavaScript passes plain numbers and typed arrays, without building an object for each call"
+)]
 
 pub mod calculation;
 pub mod cell_store;
 pub mod cells;
 pub mod csv;
-pub mod data_model;
 pub mod edits_and_loading;
 pub mod formula_text;
 mod host_functions;
@@ -18,6 +21,7 @@ pub mod moving_cells;
 pub mod names_and_tables;
 pub mod number_formats;
 pub mod objects;
+pub mod panics;
 pub mod pivots;
 pub mod range_snapshots;
 pub mod searching_and_sorting;

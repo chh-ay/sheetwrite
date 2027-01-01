@@ -92,7 +92,6 @@ import {
   isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,
   isEngineTrap,
-  requestEngineFamilies,
   requestEngineFamily,
 } from "../engine.js";
 import { errorMessage } from "../error-text.js";
@@ -238,6 +237,7 @@ import type {
   PagedStoreStats,
   QueryCapability,
   ResolvedCell,
+  Store,
   TransientResourcePeak,
   VisibleWindowView,
 } from "../types/store.js";
@@ -256,6 +256,7 @@ import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
 import { expectedFilledCells, FilledCells, filledCellsOf } from "./filled-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
+import type { KeptDocument } from "./kept-document.js";
 import { followLines, lineMove, type MoveLinesOperation } from "./line-items.js";
 import { ListDrafts } from "./list-drafts.js";
 import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
@@ -266,7 +267,7 @@ import {
   pushesOffSheet,
 } from "./move-cells.js";
 import { listOf, shownObject } from "./object-lists.js";
-import { hostValue, readPageCells } from "./page-cells.js";
+import { hostValue, type PageCell, readPageCells } from "./page-cells.js";
 import {
   MERGED_CELLS_SORT_MESSAGE,
   type SortRangePlan,
@@ -287,6 +288,7 @@ import {
   mergesOverlap,
   normalizedRange,
   normalizeMerge,
+  partInSheet,
   positiveCount,
   rangeInSheet,
   rangesIntersect,
@@ -493,6 +495,15 @@ function store_failure(
   context?: SheetwriteErrorContext,
 ): SheetwriteError {
   return new SheetwriteError(code, "store", message, context === undefined ? {} : { context });
+}
+
+/**
+ * Whatever takes the values of `sheet` out of the grid asks this first: a cell that isn't loaded,
+ * also because the engine stopped, reads as `#GETTING_DATA`, which only the screen may show.
+ */
+export function requireAllCells(store: Store, sheet: SheetId): void {
+  const capability = store.queryCapability?.(sheet);
+  if (capability?.status === "incomplete") throw new IncompleteDataError(sheet, capability);
 }
 
 /** Error thrown when an operation requires datasource cells that are not loaded. */
@@ -757,12 +768,7 @@ export class StoreDataEngine {
           : null,
       );
       this.view = new StoreViewState(this.wasm, this.sheets, this.rows);
-      this.window_reader = new StoreWindowReader(
-        this.wasm,
-        this.sheets,
-        this.styles,
-        requestEngineFamilies,
-      );
+      this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
 
       for (const sheet of workbook.sheets) {
@@ -1526,16 +1532,6 @@ export class StoreDataEngine {
     const handle = this.sheets.handles.get(sheet);
     if (handle === undefined && bands.length === 0) return;
     this.wasm.pinViewportBands(handle ?? this.sheets.handleOf(sheet), bands);
-  }
-
-  forgetCells(ranges: readonly Range[]): void {
-    if (ranges.length === 0) return;
-    this.wasm.beginMutation();
-    try {
-      for (const range of ranges) this.loads.forget(range);
-    } finally {
-      this.commit_engine_sources();
-    }
   }
 
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
@@ -2450,6 +2446,18 @@ export class StoreDataEngine {
    */
   private commit_engine_sources(): void {
     this.recalculated_rect_count = this.wasm.commitSources(this.keeps_spill_holders);
+    for (const problem of this.slop_read_repaired_tables()) {
+      this.loadProblems.tell(problem);
+    }
+  }
+
+  // Really wanted: the grid asks `Workbook` for a sheet's tables and keeps none itself.
+  private slop_read_repaired_tables(): readonly Problem[] {
+    const problems = this.objects.slop_take_repaired();
+    if (problems === undefined) return [];
+
+    this.refresh_named_formulas();
+    return problems;
   }
 
   /** Keep one bounded engine report per commit only while charts are observed. */
@@ -2843,8 +2851,9 @@ export class StoreDataEngine {
    * order among the visible positions. Keys are columns inside the range.
    */
   sortRangePlan(range: Range, keys: readonly SortKey[], hasHeader: boolean): SortRangePlan {
-    const bounds = normalizedRange(range);
-    const sheet = this.sheets.sheetMeta(bounds.sheet);
+    const sheet = this.sheets.sheetMeta(range.sheet);
+    const bounds = partInSheet(range, sheet);
+    if (!bounds) return { kind: "unchanged" };
     const data_start = bounds.start.row + (hasHeader ? 1 : 0);
     const keys_inside = keys.every(
       (key) => integerAt(key.col) && key.col >= bounds.start.col && key.col <= bounds.end.col,
@@ -3362,7 +3371,6 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
-      isRollback = false,
       isHistoryStep = false,
       ownEdit = false,
       keepsSpillHolders = false,
@@ -3373,6 +3381,7 @@ export class StoreDataEngine {
       replayPivotSources = false,
       beforeApply,
       afterApply,
+      unread,
     }: ApplyOptions,
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
@@ -3386,8 +3395,9 @@ export class StoreDataEngine {
     let refused: StoreDataEngineEffects["refused"];
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
     let mutation_revision = 0n;
-    if (remoteLoad) this.wasm.beginRemoteLoad();
-    else if (isRollback) this.wasm.beginRollback();
+    // Somebody else's edit leaves unsaved cells alone, but its rollback has to put them back.
+    if (unread) this.wasm.beginRollback();
+    else if (remoteLoad) this.wasm.beginRemoteLoad();
     else if (isHistoryStep) mutation_revision = this.wasm.beginHistoryStep();
     else mutation_revision = this.wasm.beginMutation();
     const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
@@ -3401,6 +3411,7 @@ export class StoreDataEngine {
         const patch = patches[operation_index];
         if (patch === undefined) continue;
         if (patch.op !== "setRowMeta") this.refresh_row_views();
+        for (const range of unread?.takeBefore(patch) ?? []) this.loads.forget(range);
 
         if (beforeApply && operation_index >= announced_until) {
           announced_until = endOfSets(patches, operation_index);
@@ -3472,6 +3483,7 @@ export class StoreDataEngine {
         }
       }
 
+      if (unread && !refused) for (const range of unread.takeRest()) this.loads.forget(range);
       this.refresh_row_views();
       this.flush_pivots();
       this.range_mutation_stats.documentOperations += applied_patches.length;
@@ -5259,6 +5271,11 @@ export class StoreDataEngine {
     return formula == null && Object.is(current.resolved, literal);
   }
 
+  /** The next edit gets `revision`; it needs the engine family `memory`. */
+  repeatRevision(revision: bigint): void {
+    this.wasm.repeatRevision(revision);
+  }
+
   acknowledgeOperations(operations: readonly DocumentOp[], storageRevision?: bigint): void {
     if (storageRevision !== undefined && storageRevision !== 0n) {
       this.wasm.acknowledgeRevision(storageRevision);
@@ -5527,6 +5544,7 @@ export class StoreDataEngine {
       (col, unread) => this.loadProblems.columnLoaded(meta, col, unread),
     );
 
+    this.keep_edited_values(sheet, start, block_start, block_end - block_start, cells);
     this.loads.pageLoaded(sheet, columns, start, start + row_count, skipped);
     if (cells.length === 0) return;
     const bounds: Range = {
@@ -5546,10 +5564,31 @@ export class StoreDataEngine {
     if (!accepted) throw new Error("datasource page contains invalid persisted sources");
   }
 
+  /** The source doesn't have to know an edit yet, so a page brings only the format of its cell. */
+  private keep_edited_values(
+    sheet: SheetId,
+    first_row: number,
+    first_col: number,
+    width: number,
+    cells: readonly PageCell[],
+  ): void {
+    for (const cell of cells) {
+      const row = first_row + Math.floor(cell.offset / width);
+      const col = first_col + (cell.offset % width);
+      if (!this.loads.needsFormatOnly(sheet, row, col)) continue;
+      const formula = this.getFormula({ sheet, row, col });
+      cell.value = formula
+        ? { kind: "formula", src: formula }
+        : literal_value(this.getCell({ sheet, row, col }));
+    }
+  }
+
   hydrateSnapshot(snapshot: WorkbookSnapshot, cells?: SnapshotCells): void {
     if (cells) {
       // The snapshot has none. This also calculates, once.
       fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
+      // The import report names what it corrected.
+      this.slop_read_repaired_tables();
       for (const { id } of snapshot.sheets) this.window_reader.conditionalRulesChanged(id);
     } else {
       this.write_snapshot_cells(snapshot);
@@ -5697,9 +5736,75 @@ export class StoreDataEngine {
 
   /** Build everything before any live store is changed. Commit is synchronous and non-allocating. */
   prepareMemoryRelease(instance: EngineInstance): PreparedEngineMemoryRelease | null {
-    if (this.disposed) return null;
+    return this.disposed ? null : this.prepare_state(instance, this.wasm.exportMemoryState());
+  }
 
-    const replacement = instance.CellStore.importMemoryState(this.wasm.exportMemoryState());
+  /** Everything that a document holds but its cells; {@link cellsPiece} has those. */
+  documentWithoutCells(id: string | undefined, version: number | undefined): WorkbookSnapshot {
+    return this.withoutCells(
+      () => false,
+      () => this.snapshot_codec.encode(id, version),
+    );
+  }
+
+  /**
+   * The cells and what the engine knows of them, in pieces of a few
+   * milliseconds; undefined after the last. They need the engine family
+   * `memory`, and fit together only when nothing changes in between.
+   */
+  cellsPiece(position: number): Uint8Array<ArrayBuffer> | undefined {
+    return this.wasm.exportMemoryPiece(position) as Uint8Array<ArrayBuffer> | undefined;
+  }
+
+  /**
+   * Takes all pieces of {@link cellsPiece} into a store made for their document.
+   * `stopped` wrote them, when its sheets had these `handles` and it knew these cells.
+   */
+  restoreCells(
+    cells: Uint8Array,
+    { handles, known }: Pick<KeptDocument<never>, "handles" | "known">,
+    stopped: StoreDataEngine,
+  ): void {
+    this.sheets.takeHandles(handles);
+    this.styles.clear();
+    this.prepare_state(getEngine(), cells).commit();
+    this.loads.takeKnown(known);
+    this.objects.continueAfter(stopped.objects);
+    this.snapshot_authoritative = true;
+  }
+
+  /**
+   * After the engine stopped: until the cells are back, none counts as loaded. So whoever still
+   * asks gets the answer of a sheet whose rows are on their way, and nobody calls the stopped engine.
+   */
+  answerNotLoaded(): void {
+    const replacement = new (getEngine().CellStore)();
+    for (const id of this.sheets.idsByHandle) {
+      const sheet = this.sheets.find(id);
+      replacement.addPagedSheet(
+        sheet?.columns.length ?? 0,
+        sheet?.rowCount ?? 0,
+        DEFAULT_PAGED_CHUNK_ROWS,
+        DEFAULT_PAGED_CACHE_BYTES,
+        DEFAULT_PAGED_DIRTY_CELL_LIMIT,
+      );
+    }
+    this.take_cells(replacement);
+    this.loads.forgetAll();
+  }
+
+  private take_cells(replacement: CellStore): void {
+    this.wasm = replacement;
+    if (this.chart_recalculation_tracked) replacement.setRecalculationTracking(true);
+    this.hostFunctions?.adopt(replacement, this.sheets);
+    this.view.replaceEngine(replacement);
+    this.window_reader.replaceEngine(replacement);
+    this.loads.replaceEngine(replacement);
+    this.unsaved.replaceEngine(replacement);
+  }
+
+  private prepare_state(instance: EngineInstance, state: Uint8Array): PreparedEngineMemoryRelease {
+    const replacement = instance.CellStore.importMemoryState(state);
     const history: Array<{
       replacement: RangeSnapshot;
       replace(resource: RangeSnapshot): void;
@@ -5743,13 +5848,7 @@ export class StoreDataEngine {
       },
       commit: () => {
         const previous = this.wasm;
-        this.wasm = replacement;
-        if (this.chart_recalculation_tracked) replacement.setRecalculationTracking(true);
-        this.hostFunctions?.adopt(replacement, this.sheets);
-        this.view.replaceEngine(replacement);
-        this.window_reader.replaceEngine(replacement);
-        this.loads.replaceEngine(replacement);
-        this.unsaved.replaceEngine(replacement);
+        this.take_cells(replacement);
 
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
 

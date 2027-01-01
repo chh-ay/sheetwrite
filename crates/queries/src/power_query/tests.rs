@@ -1,33 +1,45 @@
 //! Exported M must read back to the same steps, and unsupported M must stay text.
 
-use sheetwrite_document::{from_json, to_json, SavedQuery};
+use std::collections::BTreeSet;
 
-use super::{emit_section, import_section, Loss, SectionImport};
+use sheetwrite_document::{from_json, to_json, QuerySteps, SavedQuery};
+
+use super::{emit_section, import_section, Loss, SectionImport, CONVERSION_LOSS};
 
 /// Member, reason and detail of one unsupported member.
 type ReasonRow<'a> = (&'a str, &'a str, &'a str);
 
 /// A saved query whose id is its name.
-fn query(name: &str, source: &str, steps: &str) -> SavedQuery {
-    let json = format!(r#"{{"id":"{name}","name":"{name}","source":{source},"steps":[{steps}]}}"#);
-    from_json(&json).unwrap_or_else(|error| panic!("{error:?}: {json}"))
+fn query(name: &str, source: &str, steps: &[&str]) -> SavedQuery {
+    let json = format!(r#"{{"id":"{name}","name":"{name}","source":{source},"steps":[]}}"#);
+    let without_steps: SavedQuery =
+        from_json(&json).unwrap_or_else(|error| panic!("{error:?}: {json}"));
+    let parsed = steps
+        .iter()
+        .map(|step| from_json(step).unwrap_or_else(|error| panic!("{error:?}: {step}")));
+
+    SavedQuery {
+        steps: QuerySteps::in_this_order(parsed.collect()).unwrap(),
+        ..without_steps
+    }
 }
 
 /// One step of every kind, over the sales columns.
-const SALES_STEPS: &str = r##"
-    {"filter":{"and":[
+const SALES_STEPS: [&str; 7] = [
+    r##"{"filter":{"and":[
         {"compare":{"columnId":"Total","operator":"greaterOrEqual","value":-2.5}},
         {"not":{"or":[{"isNull":"Region"},{"contains":{"columnId":"Region","text":"x\"#(y"}}]}}
-    ]}},
-    {"changeType":{"columnId":"Total","type":"text","turnsErrorsIntoNull":true}},
-    {"join":{"queryId":"Regions","kind":"left","keys":[{"leftColumnId":"Region","rightColumnId":"Code"}]}},
-    {"rename":[{"columnId":"Day","name":"Date"}]},
-    {"group":{"keyColumnIds":["Region"],"aggregates":[
+    ]}}"##,
+    r#"{"changeType":{"columnId":"Total","type":"text","turnsErrorsIntoNull":true}}"#,
+    r#"{"join":{"queryId":"Regions","kind":"left","keys":[{"leftColumnId":"Region","rightColumnId":"Code"}]}}"#,
+    r#"{"rename":[{"columnId":"Day","name":"Date"}]}"#,
+    r#"{"group":{"keyColumnIds":["Region"],"aggregates":[
         {"id":"Rows","name":"Rows","summary":{"rowCount":true}},
         {"id":"Latest","name":"Latest","summary":{"max":"Day"}}
-    ]}},
-    {"unpivot":{"columnIds":["Rows"],"nameColumn":{"id":"Field","name":"Field"},"valueColumn":{"id":"Value","name":"Value"}}},
-    {"select":["Field","Value"]}"##;
+    ]}}"#,
+    r#"{"unpivot":{"columnIds":["Rows"],"nameColumn":{"id":"Field","name":"Field"},"valueColumn":{"id":"Value","name":"Value"}}}"#,
+    r#"{"select":["Field","Value"]}"#,
+];
 
 const ONE_HOST_COLUMN: &str =
     r#"{"host":{"sourceId":"s","columns":[{"id":"A","name":"A","type":"number"}]}}"#;
@@ -43,7 +55,7 @@ fn fixtures() -> [SavedQuery; 4] {
                 {"id":"Total","name":"Total","type":"number"},
                 {"id":"Day","name":"Day","type":"date"}
             ]}}"#,
-            SALES_STEPS,
+            &SALES_STEPS,
         ),
         query(
             "Regions",
@@ -51,12 +63,12 @@ fn fixtures() -> [SavedQuery; 4] {
                 {"id":"Code","name":"Code","type":"text"},
                 {"id":"Area \"North\"","name":"Area \"North\"","type":"text"}
             ]}}"#,
-            "",
+            &[],
         ),
         query(
             "Budget",
             r#"{"host":{"sourceId":"Budget","columns":[{"id":"Amount","name":"Amount","type":"number"}]}}"#,
-            "",
+            &[],
         ),
         query(
             "Positional",
@@ -64,7 +76,7 @@ fn fixtures() -> [SavedQuery; 4] {
                 {"id":"A","name":"A","type":"text"},
                 {"id":"B","name":"B","type":"logical"}
             ]}}"#,
-            "",
+            &[],
         ),
     ]
 }
@@ -82,13 +94,23 @@ fn exported_sections_import_to_the_same_queries() {
         losses: import_losses,
         unsupported,
     } = import_section(&section.text).unwrap();
-    assert_eq!(
-        (unsupported, import_losses),
-        (vec![], vec![]),
-        "{}",
-        section.text
-    );
+    assert_eq!(unsupported, vec![], "{}", section.text);
     assert_eq!(imported.len(), queries.len());
+
+    // Both ways name the same conversions that M can do differently.
+    let conversions = |losses: &[Loss], name_of: &dyn Fn(usize) -> String| -> BTreeSet<_> {
+        let converted = losses.iter().filter(|loss| loss.code == CONVERSION_LOSS);
+        converted
+            .map(|loss| (name_of(loss.query), loss.step))
+            .collect()
+    };
+    assert_eq!(
+        conversions(&import_losses, &|query| imported[query]
+            .name
+            .as_str()
+            .to_owned()),
+        conversions(&section.losses, &|query| section.members[query].clone())
+    );
 
     // Member names drop characters M forbids; the app keeps the original name.
     for (original, member) in queries.iter().zip(&section.members) {
@@ -109,8 +131,8 @@ fn exported_sections_import_to_the_same_queries() {
 
     // Query names that differ only in letter case clash, for every alphabet.
     let cased = emit_section(&[
-        query("Ä", ONE_HOST_COLUMN, ""),
-        query("ä", ONE_HOST_COLUMN, ""),
+        query("Ä", ONE_HOST_COLUMN, &[]),
+        query("ä", ONE_HOST_COLUMN, &[]),
     ]);
     assert_eq!(cased.members, ["Ä", "ä (2)"]);
 
@@ -118,13 +140,29 @@ fn exported_sections_import_to_the_same_queries() {
     let local = emit_section(&[query(
         "Local",
         r#"{"csv":{"sourceId":"sales","locator":"sales.csv","columns":[{"id":"Region","name":"Region","type":"text"}]}}"#,
-        "",
+        &[],
     )]);
     assert!(local.losses.contains(&Loss {
         query: 0,
         step: None,
         code: "source-locator",
     }));
+}
+
+/// Without the join, Excel would show the rows that it leaves out.
+#[test]
+fn a_query_with_a_step_that_cannot_run_is_exported_as_an_error() {
+    let join = r#"{"join":{"queryId":"Rates","kind":"inner","keys":[{"leftColumnId":"A","rightColumnId":"A"}]}}"#;
+    for step in [join, r#"{"select":["B"]}"#] {
+        let section = emit_section(&[query("Q", ONE_HOST_COLUMN, &[step])]);
+
+        assert!(section.losses.contains(&Loss {
+            query: 0,
+            step: Some(0),
+            code: "query-error",
+        }));
+        assert!(section.text.ends_with("in\n    #\"Failure\";\n"), "{step}");
+    }
 }
 
 /// Workbook queries in the forms the M documentation shows, plus members outside the subset.
@@ -186,14 +224,12 @@ fn workbook_queries_from_m_documentation_forms_import() {
         unsupported,
     } = import_section(text).unwrap();
     // The amounts are whole numbers in M, which rounds them; a step does not.
-    assert_eq!(
-        losses,
-        vec![Loss {
-            query: 0,
-            step: None,
-            code: "number-type",
-        }]
-    );
+    let loss = |code| Loss {
+        query: 0,
+        step: None,
+        code,
+    };
+    assert_eq!(losses, [loss("number-type"), loss(CONVERSION_LOSS)]);
 
     let imported: Vec<String> = queries.iter().map(to_json).collect();
     assert_eq!(
@@ -201,9 +237,9 @@ fn workbook_queries_from_m_documentation_forms_import() {
         [concat!(
             r#"{"id":"Orders","name":"Orders","source":{"host":{"sourceId":"Orders","columns":["#,
             r#"{"id":"Region","name":"Region","type":"text"},{"id":"Amount","name":"Amount","type":"number"}]}},"#,
-            r#""steps":[{"filter":{"and":[{"compare":{"columnId":"Amount","operator":"greater","value":10}},{"not":{"isNull":"Region"}}]}},"#,
-            r#"{"group":{"keyColumnIds":["Region"],"aggregates":[{"id":"Total","name":"Total","summary":{"sum":"Amount"}}]}},"#,
-            r#"{"select":["Total"]}]}"#
+            r#""steps":[{"id":"1","order":0,"step":{"filter":{"and":[{"compare":{"columnId":"Amount","operator":"greater","value":10}},{"not":{"isNull":"Region"}}]}}},"#,
+            r#"{"id":"2","order":1048576,"step":{"group":{"keyColumnIds":["Region"],"aggregates":[{"id":"Total","name":"Total","summary":{"sum":"Amount"}}]}}},"#,
+            r#"{"id":"3","order":2097152,"step":{"select":["Total"]}}]}"#
         )]
     );
 

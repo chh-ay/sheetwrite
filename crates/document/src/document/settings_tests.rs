@@ -4,7 +4,8 @@ use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on,
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
 use crate::change::after_earlier_lines::{AfterEarlier, EarlierLines};
-use crate::change::Change;
+use crate::change::edit_part::InPlaceChange;
+use crate::change::{CellChange, Change};
 use crate::column_id::ColumnName;
 use crate::column_names::{ColumnNameChange, ColumnNamePatch, NamedColumn};
 use crate::filter::{DynamicFilter, FilterCondition};
@@ -147,15 +148,15 @@ fn a_dashboard_refuses_cells_lines_and_what_stands_on_them() {
     let mut document = Document::with_sheets_of_kind(SheetKind::Dashboard, &["d1"]);
     let without_cells = DocumentRefusal::SheetWithoutCells(sheet("d1"));
 
-    let cleared = Change::ClearCells(SheetArea {
+    let cleared = InPlaceChange::from(CellChange::ClearCells(SheetArea {
         sheet_id: sheet("d1"),
         area: area((0, 0), (0, 0)),
-    });
+    }));
     assert_eq!(cleared.check_sheets(&document), Err(without_cells.clone()));
 
     let frozen_line = settings_change("d1", frozen(1, 0));
     // Asked before too: a cut moves its cells first and then changes settings.
-    let asked = Change::Document(frozen_line.clone()).check_sheets(&document);
+    let asked = InPlaceChange::from(frozen_line.clone()).check_sheets(&document);
     assert_eq!(asked, Err(without_cells.clone()));
     assert_eq!(
         document.change_as_this_person(frozen_line),

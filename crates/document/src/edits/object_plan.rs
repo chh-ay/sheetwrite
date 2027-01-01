@@ -3,8 +3,8 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::edits::allowed_change::{AllowedChange, AskedCells, EditedObject, OpenCells};
 use crate::edits::edit::{unreadable, GivenObject, NamedObject};
+use crate::edits::locks::allowed_change::{AllowedChange, AskedCells, EditedObject, OpenCells};
 use crate::edits::plan::Planner;
 use crate::edits::target::{sheet_called, Refusal};
 use crate::edits::workbook::EditedSheet;
@@ -16,6 +16,7 @@ use crate::object_type::ObjectType;
 use crate::objects::for_each_area;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::record::RecordError;
+use crate::table::Table;
 
 /// Where an object belongs. It has no sheet if it belongs to the workbook.
 pub(super) struct ObjectPlace {
@@ -24,6 +25,10 @@ pub(super) struct ObjectPlace {
 }
 
 impl ObjectPlace {
+    pub(super) fn scope(&self) -> ObjectScope {
+        self.scope.clone()
+    }
+
     pub(super) fn on_sheet(sheet: EditedSheet) -> Self {
         let scope = ObjectScope::Sheet(sheet.sheet_id.clone());
         Self {
@@ -47,6 +52,7 @@ impl Planner<'_> {
             let object = DocumentObject::read_new(given.object_type, &id, &given.fields)
                 .map_err(|error| self.unreadable_object("", &error))?;
 
+            check_action(None, Some(&object))?;
             check_cells(place.sheet.as_ref(), &object)?;
             return self.put_object(&place, &id, EditedObject::New(object));
         };
@@ -61,6 +67,7 @@ impl Planner<'_> {
             return Ok(());
         }
 
+        check_action(Some(&before), Some(patch.whole()))?;
         check_cells(place.sheet.as_ref(), patch.whole())?;
         let id = before.id().clone();
         self.put_object(&place, &id, EditedObject::Changed { before, patch })
@@ -88,11 +95,12 @@ impl Planner<'_> {
         let place = self.place_of_object(named.sheet_name.as_deref(), named.object_type)?;
         let before = self.object(&place, named.object_type, named.id)?;
 
+        check_action(Some(&before), None)?;
         self.keep_object(&place, EditedObject::Removed(before));
         Ok(())
     }
 
-    /// Returns the cells of the object whose locks were asked, none when they refuse it.
+    /// Returns the cells that the object is on afterwards, none when their locks refuse it.
     pub(super) fn keep_object(
         &mut self,
         place: &ObjectPlace,
@@ -111,7 +119,7 @@ impl Planner<'_> {
         }
     }
 
-    fn place_of_object(
+    pub(super) fn place_of_object(
         &self,
         sheet_name: Option<&str>,
         object_type: ObjectType,
@@ -144,7 +152,7 @@ impl Planner<'_> {
         ))
     }
 
-    fn object(
+    pub(super) fn object(
         &self,
         place: &ObjectPlace,
         object_type: ObjectType,
@@ -169,12 +177,91 @@ impl Planner<'_> {
     }
 
     /// `field` leads from the edit to what was read.
-    fn unreadable_object(&self, field: &str, error: &RecordError) -> Refusal {
+    pub(super) fn unreadable_object(&self, field: &str, error: &RecordError) -> Refusal {
         Box::new(unreadable(
             &format!("edits[{}]{field}", self.list.edit_index()),
+            "an object",
             error,
         ))
     }
+}
+
+/// Refuses what only an action of its own can do, because cells change along with it.
+fn check_action(
+    before: Option<&DocumentObject>,
+    after: Option<&DocumentObject>,
+) -> Result<(), Refusal> {
+    let old_query = before.and_then(DocumentObject::saved_query);
+    let new_query = after.and_then(DocumentObject::saved_query);
+    if new_query.is_some_and(|query| query.names_other_columns(old_query)) {
+        let problem = Problem::new(
+            ProblemCode::InvalidEdit,
+            "The columns of a query's table can't be set here.",
+        );
+        let hint = "Leave output.columns as it is: a refresh sets it.";
+        return Err(Box::new(problem.with_hint(hint)));
+    }
+
+    let (message, hint) = match (before, after) {
+        (Some(DocumentObject::Table(old)), Some(DocumentObject::Table(new))) => {
+            let Some(reason) = why_not_set(old, new) else {
+                return Ok(());
+            };
+            reason
+        }
+        (None, Some(DocumentObject::Table(_))) => (
+            "A new table writes its header cells too.",
+            "Use createTable.",
+        ),
+        (Some(DocumentObject::Table(_)), None) => (
+            "Removing a table changes the formulas that read it.",
+            "Use tableToCells, or delete the cells of the table.",
+        ),
+        _ => return Ok(()),
+    };
+
+    Err(Box::new(
+        Problem::new(ProblemCode::InvalidEdit, message).with_hint(hint),
+    ))
+}
+
+/// The message and the hint if another edit has to make the change, because it changes cells
+/// or formulas too.
+fn why_not_set(old: &Table, new: &Table) -> Option<(&'static str, &'static str)> {
+    // Every field is named, so that a new one doesn't compile until somebody decides.
+    let Table {
+        id: _,
+        name: _,
+        area,
+        hides_header,
+        has_totals,
+        had_totals,
+        columns,
+        last_removed_number,
+        style: _,
+        filter: _,
+        sort_keys,
+    } = old;
+
+    if *area != new.area {
+        return Some(("The area of a table can't be set here.", "Use resizeTable."));
+    }
+    if (*hides_header, *has_totals, *had_totals)
+        != (new.hides_header, new.has_totals, new.had_totals)
+    {
+        return Some((
+            "The header and totals rows of a table can't be set here.",
+            "Use setTableRows.",
+        ));
+    }
+    if *columns != new.columns || *last_removed_number != new.last_removed_number {
+        return Some((
+            "The columns of a table can't be set here.",
+            "Write the header cells, or use resizeTable.",
+        ));
+    }
+    (*sort_keys != new.sort_keys)
+        .then_some(("The order of a table can't be set here.", "Use sortRows."))
 }
 
 /// An object can reach past the last cell of a sheet, as a whole column does, but it has
@@ -186,7 +273,7 @@ fn check_cells(sheet: Option<&EditedSheet>, object: &DocumentObject) -> Result<(
 
     let mut outside: Option<Area> = None;
     for_each_area(object, &mut |area| {
-        if !own.cells.contains(area.first()) {
+        if !own.whole.contains(area.first()) {
             outside.get_or_insert(area);
         }
     });

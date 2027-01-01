@@ -15,6 +15,16 @@ pub enum BlockParts {
     ContentAndStyles,
 }
 
+impl BlockParts {
+    pub(crate) const fn has_content(self) -> bool {
+        matches!(self, Self::Content | Self::ContentAndStyles)
+    }
+
+    pub(crate) const fn has_styles(self) -> bool {
+        matches!(self, Self::Styles | Self::ContentAndStyles)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextId(u32);
 
@@ -135,7 +145,7 @@ impl CellBlockBuilder {
             return Err(BlockError::InvalidContent);
         }
 
-        let index = u32::try_from(content.formulas.len())?;
+        let index = u32::try_from(content.formulas.len()).map_err(|_| BlockError::TooLarge)?;
         content.formulas.push(formula);
 
         Ok(FormulaId(index))
@@ -194,8 +204,7 @@ fn filled<T: Copy>(cell_count: usize, value: T) -> Result<Vec<T>, BlockError> {
     let mut entries = Vec::new();
     entries
         .try_reserve_exact(cell_count)
-        .ok()
-        .ok_or(BlockError::TooLarge)?;
+        .map_err(|_| BlockError::TooLarge)?;
     entries.resize(cell_count, value);
 
     Ok(entries)

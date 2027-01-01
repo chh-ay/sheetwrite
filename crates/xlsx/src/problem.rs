@@ -50,6 +50,22 @@ pub(crate) const UNKNOWN_SETTING: Loss<'static> = (
     ProblemCode::ContentNotRead,
     "A setting of the sheet can't be read. It was left out.",
 );
+pub(crate) const FILTER_SETTING: Loss<'static> = (
+    ProblemCode::ContentNotRead,
+    "A filter of a table can't be read here. Its column was left without one.",
+);
+pub(crate) const SORT_SETTING: Loss<'static> = (
+    ProblemCode::ContentNotRead,
+    "How a table was sorted can't be read here. Its rows were kept in their order.",
+);
+pub(crate) const SHARED_TABLE: Loss<'static> = (
+    ProblemCode::TableNotLoaded,
+    "A table is in the file twice. The cells of the second were kept.",
+);
+pub(crate) const TABLE_SETTING: Loss<'static> = (
+    ProblemCode::ContentNotRead,
+    "A setting of a table can't be read here, such as its alternative text.",
+);
 pub(crate) const UNKNOWN_TOTAL: Loss<'static> = (
     ProblemCode::UnknownTotal,
     "A total in a table can't be read. The formula in its cell was kept.",

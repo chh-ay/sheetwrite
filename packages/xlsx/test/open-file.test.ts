@@ -35,6 +35,7 @@ const FIXTURES = [
   "preserve-ExcelPivotTableSample.xlsx",
   "sheetwrite-0.8.1-column-types.xlsx",
   "sheetwrite-0.8.1-cell-formats.xlsx",
+  "sheetwrite-0.8.1-table-headers.xlsx",
   // Its pivots stand only in Sheetwrite's metadata.
   "../../../../test/fixtures/excel-checks/model-sheetwrite-export.xlsx",
 ];

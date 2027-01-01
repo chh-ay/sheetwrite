@@ -6,9 +6,9 @@
 
 use rustc_hash::FxHashSet;
 
-use super::model_rows::ModelRows;
 use super::model_source::FieldColumn;
 use super::relationships::Relationship;
+use super::CellStore;
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::pivot::PivotDefinition;
@@ -35,7 +35,7 @@ pub(super) struct MappedRelationship<'a> {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ItemSource<'a> {
-    pub(super) model: &'a ModelRows<'a>,
+    pub(super) store: &'a CellStore,
     pub(super) base: &'a str,
     pub(super) fields: &'a [ItemField<'a>],
     pub(super) mapped: &'a [MappedRelationship<'a>],
@@ -52,17 +52,14 @@ pub(super) struct ModelItems {
 
 impl ModelItems {
     pub(super) fn rows(&self) -> usize {
-        crate::convert::div_floor(self.values.len(), self.width.max(1))
+        self.values.len() / self.width.max(1)
     }
 
     pub(super) fn value(&self, row: usize, field: usize) -> Value {
-        self.positions
-            .get(field)
-            .copied()
-            .flatten()
-            .and_then(|position| self.values.get(row * self.width + position))
-            .cloned()
-            .unwrap_or(Value::Blank)
+        match self.positions.get(field) {
+            Some(&Some(position)) => self.values[row * self.width + position].clone(),
+            Some(None) | None => Value::Blank,
+        }
     }
 }
 
@@ -121,7 +118,7 @@ pub(super) fn model_items(
     let mut combinations = 1_usize;
     for items in &mut tables {
         items.tuples = table_tuples(source, &items.fields, items.table, definition)?;
-        let count = crate::convert::div_floor(items.tuples.len(), items.fields.len());
+        let count = items.tuples.len() / items.fields.len();
         combinations = combinations.checked_mul(count)?;
         if combinations > MAX_ITEM_COMBINATIONS {
             return None;
@@ -177,7 +174,7 @@ fn table_tuples(
 
 fn cell_value(source: &ItemSource<'_>, field: usize, row: Option<u32>) -> Value {
     row.map_or(Value::Blank, |found| {
-        source.fields[field].column.value(source.model, found)
+        source.fields[field].column.value(source.store, found)
     })
 }
 
@@ -213,9 +210,9 @@ fn cross_join(tables: &[TableItems<'_>], field_count: usize, combinations: usize
         let mut row = Vec::with_capacity(width);
         for items in tables.iter().rev() {
             let span = items.fields.len();
-            let count = crate::convert::div_floor(items.tuples.len(), span);
-            let tuple = crate::convert::rem_floor(rest, count);
-            rest = crate::convert::div_floor(rest, count);
+            let count = items.tuples.len() / span;
+            let tuple = rest % count;
+            rest /= count;
             row.push(&items.tuples[tuple * span..(tuple + 1) * span]);
         }
         values.extend(row.iter().rev().flat_map(|tuple| tuple.iter().cloned()));
@@ -235,9 +232,11 @@ fn has_blank_row(source: &ItemSource<'_>, table: &str) -> bool {
             .any(|&row| matches!(row, NO_MATCH | BLANK_KEY | KEY_ERROR))
     };
     source
-        .model
+        .store
         .relationships
-        .iter()
+        .as_deref()
+        .into_iter()
+        .flatten()
         .filter(|relationship| !relationship.is_measure() && relationship.to.table == table)
         .any(|relationship| {
             match source
@@ -247,7 +246,7 @@ fn has_blank_row(source: &ItemSource<'_>, table: &str) -> bool {
             {
                 Some(mapped) => unmatched(mapped.rows),
                 None => source
-                    .model
+                    .store
                     .relationship_rows(relationship)
                     .is_ok_and(|mapping| unmatched(&mapping.rows)),
             }

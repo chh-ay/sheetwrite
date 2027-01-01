@@ -329,6 +329,82 @@ fn conditions_hold_where_excel_shows_their_format() {
     }
 }
 
+/// `session-text-rules` and `session-text-rules-2`: a number, a date, a logical value and an
+/// error, then texts.
+#[test]
+fn a_text_is_searched_in_the_value_of_a_cell_as_excel_does() {
+    for (text, expected) in [
+        ("2", "1100000000"),
+        ("1.25", "0100000000"),
+        ("3", "0000000000"),
+        ("46", "0010000000"),
+        ("-", "0000000000"),
+        ("ru", "0001000000"),
+        ("div", "0000000000"),
+        ("a*b", "0000010000"),
+        ("a?b", "0000010000"),
+        ("É", "0000001000"),
+        ("e", "0001000100"),
+        ("SS", "0000000001"),
+        ("ẞ", "0000000010"),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, 10);
+        store.set_number(sheet, 0, 0, 12.0, 0);
+        store.set_number(sheet, 1, 0, 1.25, 0);
+        store.set_number(sheet, 2, 0, 46065.0, 0);
+        store.set_bool(sheet, 3, 0, true, 0);
+        store.set_formula(sheet, 4, 0, "=1/0", 0);
+        store.set_string(sheet, 5, 0, "axb", 0);
+        store.set_string(sheet, 6, 0, "é", 0);
+        store.set_string(sheet, 7, 0, "e\u{301}", 0);
+        store.set_string(sheet, 8, 0, "ß", 0);
+        store.set_string(sheet, 9, 0, "ss", 0);
+        store.recompute(sheet);
+
+        let condition = format!(r#"{{"text":{{"test":"contains","text":"{text}"}}}}"#);
+        assert_eq!(marks(&mut store, sheet, &condition), expected, "{text}");
+    }
+}
+
+/// `session-text-rules` and `session-text-rules-2`: marked where COUNTIF is above 1.
+#[test]
+fn duplicate_values_are_counted_as_countif_counts_them() {
+    let number = Value::Number;
+    let text = |written: &str| Value::Text(written.into());
+    for (values, expected) in [
+        (
+            vec![number(5.0), text("5"), text("05"), number(7.0)],
+            "1110",
+        ),
+        (vec![number(5.0), text("05"), number(7.0)], "110"),
+        (vec![text("5"), text("05"), number(7.0)], "110"),
+        (vec![text("a~*b"), text("a*b")], "01"),
+        (vec![text("a~*b"), text("a*b"), text("axb")], "010"),
+        (vec![text("*"), text("x"), text("other")], "100"),
+        (vec![Value::Bool(true), text("TRUE"), number(1.0)], "000"),
+        (vec![Value::Blank, Value::Blank, number(1.0)], "000"),
+        (vec![text("North"), text("north")], "11"),
+        (vec![text("ß"), text("ss")], "11"),
+        (vec![text("é"), text("e\u{301}")], "11"),
+        (vec![text("e"), text("é")], "00"),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, 10);
+        for (row, value) in (0..).zip(&values) {
+            match value {
+                Value::Number(number) => store.set_number(sheet, row, 0, *number, 0),
+                Value::Text(written) => store.set_string(sheet, row, 0, written, 0),
+                Value::Bool(flag) => store.set_bool(sheet, row, 0, *flag, 0),
+                Value::Blank | Value::Error(_) => {}
+            }
+        }
+
+        let marked = marks(&mut store, sheet, r#"{"is":"duplicate"}"#);
+        assert_eq!(&marked[..values.len()], expected, "{values:?}");
+    }
+}
+
 fn marks(store: &mut CellStore, sheet: u32, condition: &str) -> String {
     put_formats(
         store,
@@ -337,6 +413,197 @@ fn marks(store: &mut CellStore, sheet: u32, condition: &str) -> String {
     );
     let window = decode_window(store.get_window(sheet, 0, 10, &[0]));
     window.cond_matches.iter().map(u64::to_string).collect()
+}
+
+/// `session-conditional-text-rules` and `session-duplicate-texts`: the rows that Excel colors.
+/// The ones in neither list are blank, or a text that matches nothing, not even itself.
+#[test]
+fn duplicate_and_unique_values_are_those_that_excel_colors() {
+    const MIXED: [&str; 37] = [
+        "5", "'5", "a", "A", "abc", "ABC", "a*c", "a?c", "*", "?", "~", "=\"\"", "", "", " ",
+        "\u{a0}", "=TRUE", "'TRUE", "=NA()", "=1/0", "ß", "ss", "é", "e\u{301}", ">5", "<>",
+        "46065", "'2026", "0", "0.5", "'0.5", "'5%", "0.05", "2", "2", "=NA()", "axc",
+    ];
+    let cases: [(&[&str], &[usize], &[usize]); 16] = [
+        (
+            &MIXED,
+            &[
+                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 19, 21, 22, 23, 24, 30, 31, 32, 33, 34, 35, 36,
+            ],
+            &[11, 15, 16, 17, 18, 20, 25, 26, 27, 28, 29, 37],
+        ),
+        (&["=\"\"", "", "", "x", "1"], &[1], &[4, 5]),
+        (&["=\"\"", "x", "x", "1"], &[2, 3], &[1, 4]),
+        (&["=\"\"", "=\"\"", "x", "1"], &[1, 2], &[3, 4]),
+        (&["", "", "1"], &[], &[3]),
+        (&["'TRUE", "other"], &[], &[1, 2]),
+        (&["'TRUE", "'TRUE", "other"], &[1, 2], &[3]),
+        (&["'TRUE", "=TRUE", "=TRUE", "other"], &[2, 3], &[1, 4]),
+        (&["'TRUE", "'TRUE", "=TRUE", "other"], &[1, 2], &[3, 4]),
+        (&["'#N/A", "other"], &[], &[1, 2]),
+        (&["'#N/A", "'#N/A", "other"], &[1, 2], &[3]),
+        (&["'#N/A", "=NA()", "=NA()", "other"], &[2, 3], &[1, 4]),
+        (&["~*", "~*", "other"], &[], &[3]),
+        (&["~*", "*", "other"], &[2], &[1, 3]),
+        (&["'1", "1", "other"], &[1, 2], &[3]),
+        (
+            &[
+                "a*", "ab", "abc", "*", "**", "?", "x", ">1", "2", "3", "'=2", "~*", "<>",
+            ],
+            &[1, 4, 5, 6],
+            &[2, 3, 7, 8, 9, 10, 11, 12, 13],
+        ),
+    ];
+
+    for (cells, duplicates, unique) in cases {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, cells.len());
+        for (row, &cell) in cells.iter().enumerate() {
+            if let Some(text) = cell.strip_prefix('\'') {
+                store.set_string(sheet, row, 0, text, 0);
+            } else if cell.starts_with('=') {
+                store.set_formula(sheet, row, 0, cell, 0);
+            } else if let Ok(number) = cell.parse() {
+                store.set_number(sheet, row, 0, number, 0);
+            } else if !cell.is_empty() {
+                store.set_string(sheet, row, 0, cell, 0);
+            }
+        }
+        store.recompute(sheet);
+
+        for (state, expected) in [("duplicate", duplicates), ("unique", unique)] {
+            put_formats(
+                &mut store,
+                sheet,
+                &[(
+                    &format!("A1:A{}", cells.len()),
+                    &format!(r#""condition":{{"is":"{state}"}}"#),
+                )],
+            );
+            let window = decode_window(store.get_window(sheet, 0, cells.len(), &[0]));
+            let matches = window.cond_matches.iter().zip(1..);
+            let colored: Vec<usize> = matches
+                .filter_map(|(holds, row)| (*holds != 0).then_some(row))
+                .collect();
+            assert_eq!(colored, expected, "{state} in {cells:?}");
+        }
+    }
+}
+
+/// A cell that isn't loaded is never blank, and it can hold the double of a value.
+#[test]
+fn a_value_is_unique_only_once_its_whole_range_is_loaded() {
+    for (state, half_loaded, loaded) in [
+        ("duplicate", [1, 1, 0, 0], [1, 1, 1, 0]),
+        ("unique", [0, 0, 0, 0], [0, 0, 0, 1]),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_paged_sheet(1, 8, 4, 1 << 20, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+        put_formats(
+            &mut store,
+            sheet,
+            &[("A1:A8", &format!(r#""condition":{{"is":"{state}"}}"#))],
+        );
+        let mut load = |first: usize, texts: [&str; 4]| {
+            store.begin_page_load();
+            for (row, text) in (first..).zip(texts) {
+                store.set_string(sheet, row, 0, text, 0);
+            }
+            store.commit_sources();
+            decode_window(store.get_window(sheet, 0, 4, &[0])).cond_matches
+        };
+
+        assert_eq!(load(0, ["a", "a", "b", ""]), half_loaded, "{state}");
+        assert_eq!(load(4, ["b", "x", "y", "z"]), loaded, "{state}");
+    }
+}
+
+/// The range itself is loaded, but not the cell that its formula reads.
+#[test]
+fn a_value_is_not_unique_beside_a_formula_that_still_loads() {
+    let mut store = CellStore::new();
+    let sheet = store.add_paged_sheet(2, 8, 4, 1 << 20, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+    store.begin_page_load();
+    store.set_string(sheet, 0, 0, "a", 0);
+    store.set_string(sheet, 1, 0, "b", 0);
+    store.commit_sources();
+    store.set_formula(sheet, 2, 0, "=B8", 0);
+    store.recompute(sheet);
+    put_formats(
+        &mut store,
+        sheet,
+        &[("A1:A3", r#""condition":{"is":"unique"}"#)],
+    );
+    let colored =
+        |store: &CellStore| decode_window(store.get_window(sheet, 0, 3, &[0])).cond_matches;
+    assert_eq!(colored(&store), [0, 0, 0]);
+
+    store.begin_page_load();
+    store.set_string(sheet, 7, 1, "a", 0);
+    store.commit_sources();
+    store.recompute(sheet);
+
+    assert_eq!(colored(&store), [0, 1, 0]);
+}
+
+/// On the numbers 1 to 5. Their average is 3.
+#[test]
+fn an_average_counts_as_its_rule_says() {
+    for (average, expected) in [
+        ("{}", "00011"),
+        (r#"{"below":true}"#, "11000"),
+        (r#"{"orEqual":true}"#, "00111"),
+        (r#"{"below":true,"orEqual":true}"#, "11100"),
+        (r#"{"deviations":1}"#, "00001"),
+        (r#"{"below":true,"deviations":1}"#, "10000"),
+    ] {
+        let (mut store, sheet) = one_to_five();
+        let marked = marks(&mut store, sheet, &format!(r#"{{"average":{average}}}"#));
+        assert_eq!(&marked[..5], expected, "{average}");
+    }
+}
+
+/// The same place in memory can hold another rule after each change.
+#[test]
+fn a_changed_rule_reads_its_range_again() {
+    let (mut store, sheet) = one_to_five();
+    let conditions = [
+        (r#"{"top":{"count":1}}"#, "00001"),
+        (r#"{"top":{"count":2,"least":true}}"#, "11000"),
+        (r#"{"average":{}}"#, "00011"),
+    ];
+    for (condition, expected) in conditions.into_iter().cycle().take(60) {
+        let marked = marks(&mut store, sheet, condition);
+        assert_eq!(&marked[..5], expected, "{condition}");
+    }
+}
+
+/// Their ids go the other way, and the first one stops the other.
+#[test]
+fn rules_are_applied_by_priority() {
+    let (mut store, sheet) = one_to_five();
+    store.set_sheet_name(sheet, "s1", "Data");
+    let rule = |id: &str, fields: &str, above: u32| {
+        format!(
+            r#"{{"type":"conditionalFormat","sheetId":"s1","put":{{"id":"{id}","areas":["A1:A5"],{fields},"style":{{}},"condition":{{"cellValue":{{"greater":{above}}}}}}}}}"#
+        )
+    };
+
+    let last = rule("a", r#""priority":2"#, 0);
+    let first = rule("b", r#""priority":1,"stop":true"#, 3);
+    store.change_objects(&format!("[{last},{first}]"));
+
+    let window = decode_window(store.get_window(sheet, 0, 5, &[0]));
+    assert_eq!(window.cond_matches, [2, 2, 2, 1, 1]);
+}
+
+fn one_to_five() -> (CellStore, u32) {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 10);
+    for (row, number) in [1.0, 2.0, 3.0, 4.0, 5.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 0, number, 0);
+    }
+    (store, sheet)
 }
 
 /// Each condition that is tested as the formula that Excel defines it by, on a number, a text,
@@ -357,7 +624,7 @@ fn conditions_hold_where_their_formula_does_in_excel() {
             [0, 1, 0, 0, 0, 0],
         ),
         (r#"{"is":"blank"}"#, [0, 0, 1, 1, 0, 0]),
-        (r#"{"is":"notBlank"}"#, [1, 1, 0, 0, 0, 1]),
+        (r#"{"is":"notBlank"}"#, [1, 1, 0, 0, 1, 1]),
         (r#"{"is":"error"}"#, [0, 0, 0, 0, 1, 0]),
         (r#"{"is":"notError"}"#, [1, 1, 1, 1, 0, 1]),
         (r#"{"date":"today"}"#, [0, 0, 0, 0, 0, 1]),

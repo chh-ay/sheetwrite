@@ -1,6 +1,7 @@
 mod formulas;
 mod tables;
 
+pub(crate) use formulas::LeftBehind;
 pub(crate) use formulas::ReadByLock;
 pub(crate) use formulas::SameFormulas;
 pub(crate) use tables::ColumnEdit;
@@ -15,7 +16,7 @@ use crate::anchor::Anchor;
 use crate::areas::Areas;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectScope, SheetId};
-use crate::record::{ChangedByField, FieldSet};
+use crate::record::{ChangedByField, ChangedFields};
 use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::sorted_rows::{RowPlaces, SortedRows};
@@ -51,24 +52,18 @@ pub(crate) trait OwnFormulas: FollowsCells + ChangedByField {
     /// for the first cell of the areas.
     const CHANGED_TOGETHER: &'static [&'static str];
 
-    fn with_dependent_fields(&self, fields: FieldSet) -> FieldSet {
-        let together = FieldSet::named(Self::FIELDS, |name| Self::CHANGED_TOGETHER.contains(&name));
-
-        if fields.meets(together) {
-            fields.joined_with(together)
-        } else {
-            fields
-        }
+    fn with_dependent_fields(&self, fields: ChangedFields) -> ChangedFields {
+        fields.with_dependent(Self::CHANGED_TOGETHER, Self::FIELDS)
     }
 
     /// Whether one of these fields says on which cells the object is.
-    fn have_its_place(&self, fields: FieldSet) -> bool {
-        let place = FieldSet::named(Self::FIELDS, |name| Self::PLACE_FIELDS.contains(&name));
-        fields.meets(place)
+    fn have_its_place(&self, fields: &ChangedFields) -> bool {
+        fields.change_one_of(Self::PLACE_FIELDS, Self::FIELDS)
     }
 
     /// The cells of a rule, which is cut up when only some of them move. The formulas of
-    /// a rule are written for the first cell of its first area, and a name's for A1.
+    /// a rule are written for the first cell of its first area, a name's for A1, and those
+    /// of a table for the first data cell of their column.
     fn rule_areas(&self) -> Option<&Areas>;
 
     /// The same object with `change` called for each formula in a fixed order, and
@@ -118,6 +113,9 @@ pub enum MadeBy {
     /// An undo or a redo. What it leads to was there before, so it may do what the
     /// person's own edit may not.
     Undo,
+    /// Takes back what was only tried, or what is refused after all. Nobody has heard of it,
+    /// so everything is exactly as it was, also what an undo leaves changed.
+    TakingBack,
     Peer,
 }
 
@@ -352,7 +350,7 @@ impl<'a> MovedCells<'a> {
         let from = moved.from();
         match self.made_by {
             MadeBy::ThisPerson => !from.meets(area.lines(from.axis())),
-            MadeBy::Undo | MadeBy::Peer => true,
+            MadeBy::Undo | MadeBy::TakingBack | MadeBy::Peer => true,
         }
     }
 
@@ -413,6 +411,23 @@ impl<'a> MovedCells<'a> {
             made_by: MadeBy::Undo,
             ..*self
         }
+    }
+
+    /// Whether it is a cut of some of these cells, and not of all.
+    pub(crate) fn cuts_a_part_of(&self, cells: &SheetArea) -> bool {
+        let (from, source) = match self.movement {
+            Movement::OnSheet {
+                sheet_id,
+                shift: Shift::Cut(cut),
+            } => (sheet_id, cut.source()),
+            Movement::ToOtherSheet {
+                source_sheet_id,
+                cut,
+                ..
+            } => (source_sheet_id, cut.source()),
+            Movement::OnSheet { .. } | Movement::Sort { .. } => return false,
+        };
+        *from == cells.sheet_id && source.intersects(cells.area) && !source.covers(cells.area)
     }
 
     pub(crate) const fn is_cut(&self) -> bool {
@@ -542,6 +557,48 @@ impl<'a> MovedCells<'a> {
             AfterMove::Refused(MoveRefusal::TooManyAreas)
         } else {
             after.unless_same(areas)
+        }
+    }
+
+    /// A protected range moves with single cells only when all of it does. Else cells come and
+    /// go, and it stays where it is. Whole lines adjust it. A sort never does.
+    pub(crate) fn follow_protected(&self, scope: &ObjectScope, areas: &Areas) -> AfterMove<Areas> {
+        match scope {
+            ObjectScope::Sheet(sheet_id) if self.adjusts_range(sheet_id, areas) => {
+                self.follow_areas(scope, areas)
+            }
+            ObjectScope::Sheet(_) | ObjectScope::Workbook => AfterMove::Same,
+        }
+    }
+
+    /// See [`Self::follow_protected`].
+    pub(crate) fn adjusts_range(&self, sheet_id: &SheetId, areas: &Areas) -> bool {
+        self.effect_on(sheet_id).is_some_and(|effect| {
+            let mut own = areas.as_slice().iter();
+            self.moves_lines() || own.all(|&area| self.takes_whole(&effect, area))
+        })
+    }
+
+    const fn moves_lines(&self) -> bool {
+        matches!(self.shift_on_sheet(), Some((_, Shift::Lines(_))))
+    }
+
+    /// Whether single cells move, and `area` with them, all of it and to one place.
+    fn takes_whole(&self, effect: &EffectOnSheet<'_>, area: Area) -> bool {
+        match effect {
+            EffectOnSheet::Shift(shift @ Shift::Part(_)) => {
+                let counts =
+                    |cells: Area| [Axis::Row, Axis::Column].map(|axis| cells.lines(axis).count());
+                matches!(shift.pieces(area).as_slice(), &[after] if after != area
+                    && counts(after) == counts(area)
+                    && self.on_the_sheet(after) == Some(after))
+            }
+            EffectOnSheet::Shift(Shift::Cut(cut)) | EffectOnSheet::CutAway(cut) => {
+                cut.source().covers(area)
+            }
+            EffectOnSheet::Shift(Shift::Lines(_))
+            | EffectOnSheet::PastedOver(_)
+            | EffectOnSheet::Sorted(_) => false,
         }
     }
 

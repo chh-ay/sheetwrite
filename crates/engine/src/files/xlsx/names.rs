@@ -1,4 +1,4 @@
-use sheetwrite_document::{FileProblems, ProblemCode};
+use sheetwrite_document::{FileProblems, NameNotes, ProblemCode, ShortText};
 use sheetwrite_xlsx::DefinedName;
 
 use super::linked_workbooks::LinkedWorkbooks;
@@ -25,8 +25,9 @@ enum Reading<'a> {
 
 fn read_name(name: &DefinedName) -> Reading<'_> {
     let Some(built_in) = name.name.strip_prefix(BUILT_IN) else {
-        let is_of_query = name.is_hidden && is_query_name(&name.name);
-        return if is_of_query {
+        let is_derived =
+            name.is_hidden && (is_query_name(&name.name) || name.name.starts_with(MARKS));
+        return if is_derived {
             Reading::Derived
         } else {
             Reading::Name(&name.name)
@@ -41,6 +42,10 @@ fn read_name(name: &DefinedName) -> Reading<'_> {
     }
 }
 
+/// Lists the cells that the data in Sheetwrite's own hidden sheet belongs to, so that they move along
+/// in another program.
+const MARKS: &str = "_sheetwrite_marks_";
+
 /// Excel makes these itself for each query table and each connection of the data model.
 fn is_query_name(name: &str) -> bool {
     let number = name.strip_prefix("ExternalData_");
@@ -50,19 +55,28 @@ fn is_query_name(name: &str) -> bool {
         })
 }
 
-/// Inserts the names, and returns those to bind.
+/// Inserts the names that aren't there yet, and returns those to bind.
 pub(super) fn attach(
     names: &[DefinedName],
     store: &mut CellStore,
-    sheets: &[SheetHandle],
+    sheets: &[Option<SheetHandle>],
     links: &LinkedWorkbooks,
     problems: &mut FileProblems,
 ) -> Vec<NameId> {
     let mut ids = Vec::with_capacity(names.len());
     for name in names {
+        let own_sheet = name.sheet.map(|index| sheets.get(index).copied());
+        let scope = match own_sheet {
+            None => Some(-1),
+            Some(Some(Some(sheet))) => Some(sheet.raw().cast_signed()),
+            // Its sheet was left out.
+            Some(Some(None)) => continue,
+            Some(None) => None,
+        };
         let inserted = match read_name(name) {
-            Reading::Name(shown) => insert(shown, name, store, sheets, links),
             Reading::Derived => continue,
+            Reading::Name(shown) if scope.is_some_and(|own| store.has_name(shown, own)) => continue,
+            Reading::Name(shown) => scope.and_then(|own| insert(shown, own, name, store, links)),
             Reading::Unsupported => None,
         };
         match inserted {
@@ -76,31 +90,30 @@ pub(super) fn attach(
 
 fn insert(
     shown: &str,
+    scope: i32,
     name: &DefinedName,
     store: &mut CellStore,
-    sheets: &[SheetHandle],
     links: &LinkedWorkbooks,
 ) -> Option<NameId> {
-    let scope = match name.sheet {
-        None => -1,
-        Some(index) => sheets.get(index)?.raw().cast_signed(),
+    let formula = &*name.formula;
+    let notes = NameNotes {
+        comment: name.comment.as_deref().and_then(ShortText::new),
+        is_hidden: name.is_hidden,
     };
-
-    let range = parse(&name.formula).ok().and_then(|ast| fixed_range(&ast));
+    let range = parse(formula).ok().and_then(|ast| fixed_range(&ast));
     if let Some(FixedRange { sheet, corners }) = range {
-        // A range past the sheet's last cell stays a formula, so that it doesn't make the sheet
-        // larger.
         let handle = store.sheet_called(&sheet);
         let id = handle.and_then(|on| {
             let sheet = on.raw();
-            insert_as(shown, scope, NameTarget::Range { sheet, corners }, store)
+            let target = NameTarget::Range { sheet, corners };
+            insert_as(shown, scope, target, notes.clone(), store)
         });
         if id.is_some() {
             return id;
         }
     }
 
-    let linked = links.spell(&name.formula);
+    let linked = links.spell(formula);
     if linked.has_unread_link {
         return None;
     }
@@ -108,7 +121,7 @@ fn insert(
     let text = &*linked.text;
     let spelled = formula_from_file(text, "");
     let source = format!("={}", spelled.as_deref().unwrap_or(text));
-    insert_as(shown, scope, NameTarget::Formula(&source), store)
+    insert_as(shown, scope, NameTarget::Formula(&source), notes, store)
 }
 
 /// Inserts one name; `None` when the workbook can't take it.
@@ -116,6 +129,7 @@ pub(super) fn insert_as(
     name: &str,
     scope: i32,
     target: NameTarget<'_>,
+    notes: NameNotes,
     store: &mut CellStore,
 ) -> Option<NameId> {
     let input = NameInput {
@@ -123,7 +137,7 @@ pub(super) fn insert_as(
         scope,
         target,
     };
-    store.insert_name(&input).ok()
+    store.insert_name(&input, notes).ok()
 }
 
 /// A reference such as `Sheet1!$A$1:$B$2`.

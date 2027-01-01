@@ -13,8 +13,8 @@
  * read from files saved by Excel 16.0.20625 on Windows.
  */
 
-import type { OpenExcelModel } from "@sheetwrite/core/codec";
-
+import { readBackupFiles } from "./backup-read.js";
+import type { ModelColumnType } from "./item-data.js";
 import type { ExcelMeasure } from "./measure-import.js";
 
 /** A relationship of Excel's model, by model table and column names. */
@@ -129,18 +129,69 @@ function hierarchies(
   return found;
 }
 
+/** Any other type, such as Binary, counts as text: a pivot can't sum either of them. */
+const COLUMN_TYPES: Readonly<Record<string, ModelColumnType>> = {
+  BigInt: "wholeNumber",
+  Integer: "wholeNumber",
+  Double: "decimalNumber",
+  Currency: "decimalNumber",
+  Date: "date",
+  Boolean: "boolean",
+};
+
+/** A column of Excel's model, by its name. */
+export interface ExcelColumn {
+  readonly name: string;
+  readonly type: ModelColumnType;
+}
+
 /**
- * The inactive relationships, the date tables, the calculated columns and the
- * hierarchies of the data model in `part`.
+ * The columns of each table of the data model in `part`, by table name, or undefined when its
+ * table definitions cannot be read. `maxBytes` bounds the definitions' size.
+ */
+export function readExcelColumns(
+  part: Uint8Array,
+  maxBytes: number,
+): ReadonlyMap<string, readonly ExcelColumn[]> | undefined {
+  const dimensions = readBackupFiles(part, (path) => DIMENSION.test(path), maxBytes);
+  if (dimensions === undefined) return undefined;
+  const tables = new Map<string, ExcelColumn[]>();
+  for (const file of dimensions) {
+    const xml = DECODER.decode(file);
+    const table = /<Dimension>\s*<Name>([^<]*)<\/Name>/u.exec(xml)?.[1];
+    if (table === undefined) return undefined;
+    const columns: ExcelColumn[] = [];
+    for (const [, body = ""] of xml.matchAll(/<Attribute>([\s\S]*?)<\/Attribute>/gu)) {
+      const name = /^\s*<Name>([^<]*)<\/Name>/u.exec(body)?.[1];
+      const stored = /<DataType>([^<]*)<\/DataType>/u.exec(body)?.[1];
+      // The other elements of this name only refer to a column by its ID.
+      if (name === undefined || stored === undefined) continue;
+      if (/<Type(?: [^>]*)?>RowNumber<\/Type>/u.test(body)) continue;
+      const type =
+        /<(?:\w+:)?InferredDatatype>([^<]*)<\/(?:\w+:)?InferredDatatype>/u.exec(body)?.[1] ??
+        stored;
+      columns.push({ name: unescape_xml(name), type: COLUMN_TYPES[type] ?? "text" });
+    }
+    tables.set(unescape_xml(table), columns);
+  }
+  return tables;
+}
+
+/**
+ * The inactive relationships, the date tables, the calculated columns and the hierarchies of the data model in
+ * `part`, Excel's `item.data`, or undefined when its table definitions
+ * cannot be read. `maxBytes` bounds the definitions' size.
  */
 export function readExcelTableDefinitions(
-  part: Pick<OpenExcelModel, "files">,
-): ExcelTableDefinitions {
-  const dimensions = part.files((path) => DIMENSION.test(path));
-  const groups = part.files((path) => MEASURE_GROUP.test(path));
+  part: Uint8Array,
+  maxBytes: number,
+): ExcelTableDefinitions | undefined {
+  const dimensions = readBackupFiles(part, (path) => DIMENSION.test(path), maxBytes);
+  const groups = readBackupFiles(part, (path) => MEASURE_GROUP.test(path), maxBytes);
+  if (dimensions === undefined || groups === undefined) return undefined;
   const active = new Set(
     groups.flatMap((group) =>
-      [...DECODER.decode(group.content).matchAll(/<(?:\w+:)?RelationshipID>([^<]*)</gu)].map(
+      [...DECODER.decode(group).matchAll(/<(?:\w+:)?RelationshipID>([^<]*)</gu)].map(
         (match) => match[1] ?? "",
       ),
     ),
@@ -150,8 +201,8 @@ export function readExcelTableDefinitions(
   const date_tables: ExcelDateTableNames[] = [];
   const calculated: ExcelMeasure[] = [];
   const user_hierarchies: ExcelHierarchyNames[] = [];
-  for (const { content } of dimensions) {
-    const xml = DECODER.decode(content);
+  for (const file of dimensions) {
+    const xml = DECODER.decode(file);
     const head = /<Dimension>\s*<Name>([^<]*)<\/Name>\s*<ID>([^<]*)<\/ID>/u.exec(xml);
     if (head === null) continue;
     const attributes = new Map(

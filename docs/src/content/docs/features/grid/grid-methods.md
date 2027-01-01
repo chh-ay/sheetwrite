@@ -150,7 +150,7 @@ interface Grid {
   removeSlicer(id: string): ApplyTransactionResult;
   setSlicerSelection(
     id: string,
-    selection: readonly CellScalar[] | { start: number; end: number } | null,
+    selection: PivotItemChoice | { start: number; end: number } | null,
   ): ApplyTransactionResult;
   downloadCsv(filename: string, options?: CsvExportOptions): Promise<CsvExportReport>;
   exportXlsx(filename: string): Promise<void>;

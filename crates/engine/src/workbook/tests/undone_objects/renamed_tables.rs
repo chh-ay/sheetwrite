@@ -1,0 +1,155 @@
+//! I delete cells, somebody else gives a table or a column another name, and I undo.
+
+use sheetwrite_document::{edits_from_json, EditOptions};
+
+use super::their_fields::sent_after;
+use super::*;
+
+/// The formulas read two tables whose columns have the same names.
+fn start() -> Workbook {
+    let mut workbook = with(
+        "table",
+        r#"{"id":"t1","name":"Sales","area":"A1:C3","columns":[{"id":"a","name":"Item"},{"id":"b","name":"Units"},{"id":"c","name":"Twice"}]}"#,
+    );
+    for object in [
+        r#"{"type":"table","sheetId":"s1","put":{"id":"t2","name":"Other","area":"A5:B7","columns":[{"id":"a","name":"Item"},{"id":"b","name":"Units"}]}}"#,
+        r#"{"type":"name","put":{"id":"n1","name":"Total","target":{"formula":"=SUM(Sales[Units])"}}}"#,
+    ] {
+        let answer = workbook.store.change_objects(&format!("[{object}]"));
+        assert!(!answer.contains("\"code\""), "{answer}");
+    }
+
+    for (target, values) in [
+        ("A1:B3", r#"[["Item","Units"],["a",8],["b",9]]"#),
+        ("A5:B7", r#"[["Item","Units"],["c",1],["d",2]]"#),
+        ("C1", r#"[["Twice"]]"#),
+        (
+            "C2:C3",
+            r#"[[{"formula":"=[@Units]*2"}],[{"formula":"=[@Units]*2"}]]"#,
+        ),
+        (
+            "D1:D3",
+            r#"[[{"formula":"=SUM(Sales[Units])"}],[{"formula":"=COUNTA(Sales)"}],[{"formula":"=Total+1"}]]"#,
+        ),
+        ("D5", r#"[[{"formula":"=SUM(Other[Units])"}]]"#),
+        (
+            "D8",
+            r#"[[{"formula":"=SUM(Sales[Units])-SUM(Other[Units])"}]]"#,
+        ),
+    ] {
+        write(&mut workbook, &format!("Data!{target}"), values);
+    }
+    workbook
+}
+
+/// Every formula with its value. That of the defined name shows in D3.
+fn formulas(workbook: &Workbook) -> Vec<String> {
+    let store = workbook.store();
+    let places = (0..8).flat_map(|row| (0..4).map(move |column| (row, column)));
+    let formulas = places.filter_map(|(row, column)| {
+        let text = formula_text(store, 0, row, column);
+        let cell = store.get_cell(0, row, column);
+        (!text.is_empty()).then(|| format!("{text} {} {:?}", cell.num(), cell.string()))
+    });
+    formulas.collect()
+}
+
+fn rename(id: &str, name: &str) -> String {
+    format!(
+        r#"{{"action":"setObject","sheetName":"Data","type":"table","id":"{id}","object":{{"name":"{name}"}}}}"#
+    )
+}
+
+/// The second edit renames what the first one has saved formulas of.
+#[test]
+fn two_edits_of_one_step_take_back_their_own_names() {
+    for theirs in [None, Some(rename("t1", "Orders"))] {
+        let mut alone = start();
+        if let Some(edit) = &theirs {
+            make(&mut alone, edit);
+        }
+
+        let mut workbook = start();
+        let first = make(&mut workbook, &delete("8:8"));
+        let header = r#"[{"action":"writeCells","target":"Data!B1","values":[["Mine"]]}]"#;
+        let options = EditOptions {
+            completes: Some(first.local_revision),
+            ..EditOptions::default()
+        };
+        workbook.edit(edits_from_json(header).unwrap(), &options);
+        if let Some(edit) = &theirs {
+            let sent = sent_after(start(), &delete("8:8"), edit);
+            workbook.make_confirmed(sent).unwrap();
+        }
+
+        let undone = workbook.undo(&UndoOptions::default());
+        let expected = formulas(&alone);
+        assert_eq!(formulas(&workbook), expected, "{theirs:?}: {undone:?}");
+    }
+}
+
+#[test]
+fn formulas_that_come_back_have_the_names_of_now() {
+    let header = |cell: &str, name: &str| {
+        format!(r#"{{"action":"writeCells","target":"Data!{cell}","values":[["{name}"]]}}"#)
+    };
+    let orders = rename("t1", "Orders");
+    let traded = [
+        rename("t1", "Waiting"),
+        rename("t2", "Sales"),
+        rename("t1", "Other"),
+    ]
+    .join(",");
+
+    let mut cases = Vec::new();
+    let deletions = ["A:A", "B:B", "C:C", "3:3", "7:7", "8:8"].map(delete);
+    for mine in deletions.into_iter().chain([pull("A3:C3", "up")]) {
+        for theirs in [&orders, &traded] {
+            cases.push((mine.clone(), theirs.clone(), theirs.clone()));
+        }
+    }
+    // Where the header is beside what I have deleted, and where it is without that.
+    for (mine, beside) in [("A:A", "A1"), ("C:C", "B1"), ("3:3", "B1"), ("8:8", "B1")] {
+        cases.push((delete(mine), header(beside, "Count"), header("B1", "Count")));
+    }
+
+    // What I have renamed myself gets its old name back, unless they have renamed it, too.
+    cases.push((header("B1", "Mine"), orders.clone(), orders.clone()));
+    cases.push((rename("t1", "Mine"), orders.clone(), orders));
+    let count = header("B1", "Count");
+    cases.push((rename("t1", "Mine"), count.clone(), count));
+    // A new table with the old name isn't the one that the formulas have read.
+    let made_anew = [
+        &pull("A1:C3", "up"),
+        r#"{"action":"writeCells","target":"Data!A5:B6","values":[["Item","Units"],["e",50]]}"#,
+        r#"{"action":"createTable","target":"Data!A5:B6","hasHeaderRow":true,"name":"Sales"}"#,
+    ]
+    .join(",");
+    for theirs in [delete("B:B"), made_anew] {
+        cases.push((delete("8:8"), theirs.clone(), theirs));
+    }
+
+    for (mine, beside_mine, theirs) in cases {
+        let mut alone = start();
+        make(&mut alone, &theirs);
+        let expected = formulas(&alone);
+
+        let mut workbook = start();
+        make(&mut workbook, &mine);
+        let sent = sent_after(start(), &mine, &beside_mine);
+        workbook.make_confirmed(sent).unwrap();
+        let with_both = formulas(&workbook);
+
+        for turn in 1..=2 {
+            let undone = workbook.undo(&UndoOptions::default());
+            let message = format!("{mine} beside {beside_mine}, turn {turn}: {undone:?}");
+            assert_eq!(formulas(&workbook), expected, "undo of {message}");
+            if undone.status != EditStatus::Changed {
+                break;
+            }
+
+            workbook.redo(&UndoOptions::default());
+            assert_eq!(formulas(&workbook), with_both, "redo of {message}");
+        }
+    }
+}

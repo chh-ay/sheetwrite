@@ -1,25 +1,36 @@
 //! The plan of edits on a real store.
 
-use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
+use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
-    DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
-    Formula, NewIds, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange, SheetArea,
-    SheetId, TriedCell, UndoList,
+    apply_edits, check_edits, edits_from_json, from_json, CellInput, Change, DocumentChanges,
+    EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, NewIds, Permissions, ProblemCode,
+    RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, TriedCell, UndoList,
 };
 
 use super::changes_in_steps::WholeEdit;
 use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::shown_numbers::NumberFormatter;
-use crate::store::pivots::tests::{fixture, PivotPayload, SUM};
+use crate::store::edits::confirmed_changes::changes_of;
+use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
+mod any_edit;
 mod copies;
 mod fills;
+mod header_names;
+mod locks;
 mod moves;
+mod new_tables;
 mod object_edits;
+mod past_the_end;
+mod query_results;
+mod table_pairs;
+mod table_rows;
+mod tables;
+mod tables_to_cells;
+mod writes_under_merges;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;
@@ -95,10 +106,10 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
         check_edits(list, workbook, &EditOptions::default())
     });
     assert!(made.is_none());
-    result
+    without_fault(result)
 }
 
-pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
+pub(crate) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
     apply_with_ids(store, edits, &NewIds::new(1))
 }
 
@@ -109,7 +120,24 @@ pub(super) fn apply_with_ids(
 ) -> (EditResult, Option<MadeEdit>) {
     let list = edits_from_json(edits).unwrap();
     open(store, new_ids, |workbook| {
-        apply_edits(list, workbook, &EditOptions::default())
+        without_fault(apply_edits(list, workbook, &EditOptions::default()))
+    })
+}
+
+/// No test expects a mistake of our own, so each of them finds one.
+fn without_fault(result: EditResult) -> EditResult {
+    let mut problems = result.problems.iter();
+    let fault = problems.find(|problem| problem.code == ProblemCode::InternalFault);
+    assert!(fault.is_none(), "{fault:?}");
+    result
+}
+
+/// Objects without what tables remember of removed columns, which an undo leaves as it is.
+fn without_numbers(objects: &str) -> String {
+    let mut parts = objects.split(r#","lastRemovedNumber":"#);
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |start, rest| {
+        start + rest.trim_start_matches(|digit: char| digit.is_ascii_digit())
     })
 }
 
@@ -184,9 +212,11 @@ fn a_lock_and_a_rule_decide_with_the_cells_of_the_store() {
             write("Data!E1", r#"{"formula":"=SUM("}"#),
             vec![(ProblemCode::FormulaSyntax, "Data!E1")],
         ),
+        (write("Data!H13:I14", "1"), vec![]),
+        // Together with the first cells, the sheet can't store this one.
         (
-            write("Data!H12:H13", "1"),
-            vec![(ProblemCode::OutsideSheet, "Data!H12:H13")],
+            write("Data!XFD1048576", "1"),
+            vec![(ProblemCode::NoRoom, "")],
         ),
         (
             write("Gone!A1", "1"),
@@ -247,7 +277,9 @@ fn an_edit_is_judged_after_the_ones_before_it() {
     assert_eq!(made.undo_list, UndoList::Added);
 
     // One undo takes back both edits. It is a change that the next edit hears of.
-    store.make_confirmed(made.changes.undo.changes()).unwrap();
+    store
+        .make_confirmed(&changes_of(&made.changes.undo))
+        .unwrap();
     assert!(is_untouched(&store));
     let changed = apply(&mut store, &row).0;
     assert_eq!(changed.status, EditStatus::Changed);
@@ -352,19 +384,9 @@ fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
     store.set_string(0, 2, 7, "Done", 0);
 
     let mut write_after_insert = |cell: &str| {
-        let list = edits_from_json(&write(cell, "7")).unwrap();
-        let first_row = Lines::new(Axis::Row, 0, 1).unwrap();
-        let insert = Change::Shift {
-            sheet: SheetId::new("s1").unwrap(),
-            shift: Shift::Lines(LineShift::Insert(first_row)),
-        };
-
-        let (result, _) = open(&mut store, &NewIds::new(1), |mut workbook| {
-            workbook
-                .make(vec![AllowedChange::confirmed(insert)])
-                .unwrap();
-            check_edits(list, workbook, &EditOptions::default())
-        });
+        let insert = r#"{"action":"insertCells","target":"Data!1:1"}"#;
+        let edit = format!(r#"{{"action":"writeCells","target":"{cell}","values":7}}"#);
+        let result = check(&mut store, &format!("[{insert},{edit}]"));
         (result.status, codes(&result))
     };
 
@@ -407,7 +429,7 @@ fn a_lock_follows_the_sheet_that_it_reads() {
     assert!(store.remove_sheet(status));
     assert!(ranges(&store).contains("=#REF!"), "{}", ranges(&store));
     assert_eq!(locked_rows(&mut store), [true, true], "removed");
-    let undo = store.take_moved_objects().unwrap();
+    let undo = store.take_side_effects().unwrap();
     assert!(undo.contains("'New status'!$A1="), "{undo}");
 }
 
@@ -782,6 +804,60 @@ fn a_cell_that_is_not_loaded_is_not_taken_for_an_empty_one() {
             assert_eq!(workbook.cells_not_loaded(&cells).is_none(), is_known);
         });
     }
+}
+
+/// What lies past the edge of the sheet is blank, and nobody has to wait for it.
+#[test]
+fn nothing_past_the_edge_of_a_loaded_sheet_is_waited_for() {
+    const SORT: &str = r#"[{"action":"sortRows","target":"Data!1:3","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}]"#;
+    let fill = |store: &mut CellStore| {
+        for (row, number) in [3.0, 1.0, 2.0].into_iter().enumerate() {
+            store.set_number(0, row, 0, number, 0);
+        }
+    };
+    let insert = |target: &str| format!(r#"[{{"action":"insertCells","target":"{target}"}}]"#);
+    let delete = |target: &str| format!(r#"[{{"action":"deleteCells","target":"{target}"}}]"#);
+    let copy = |source: &str, target: &str| {
+        format!(r#"[{{"action":"copyCells","source":"{source}","target":"{target}"}}]"#)
+    };
+    let edits = [
+        insert("Data!3:3"),
+        insert("Data!B:B"),
+        delete("Data!3:3"),
+        delete("Data!B:B"),
+        r#"[{"action":"insertCells","target":"Data!A3","shift":"down"}]"#.to_owned(),
+        r#"[{"action":"insertCells","target":"Data!A3","shift":"right"}]"#.to_owned(),
+        r#"[{"action":"deleteCells","target":"Data!A3","shift":"up"}]"#.to_owned(),
+        clear("Data!2:3"),
+        clear("Data!A:B"),
+        clear("Data!A1:Z40"),
+        write("Data!Z40", "1"),
+        write("Data!2:2", "1"),
+        copy("Data!1:1", "Data!5:5"),
+        copy("Data!1:1", "Data!30:30"),
+        copy("Data!A:A", "Data!C:C"),
+        copy("Data!A1:Z3", "Data!A5"),
+        r#"[{"action":"moveCells","source":"Data!A1:Z3","startCell":"Data!A5"}]"#.to_owned(),
+        r#"[{"action":"setCellStyle","target":"Data!2:3","style":{"font":{"bold":true}}}]"#
+            .to_owned(),
+        SORT.to_owned(),
+        SORT.replace("1:3", "A1:Z40"),
+    ];
+    let lock = r#"{"id":"r1","areas":["A1:Z40"],"lockedWhen":"=$Z1=\"Done\""}"#;
+
+    let mut waiting = Vec::new();
+    for edit in &edits {
+        for objects in [&[][..], &[("protectedRange", lock)]] {
+            let mut loaded = paged_store(500, fill);
+            put(&mut loaded, objects);
+            let problems = codes(&check(&mut loaded, edit));
+            let missing = problems
+                .into_iter()
+                .find(|(code, _)| *code == ProblemCode::NotLoaded);
+            waiting.extend(missing.map(|(_, place)| (edit, objects.len(), place)));
+        }
+    }
+    assert_eq!(waiting, []);
 }
 
 /// It must not count the cells of all earlier edits again for each one.

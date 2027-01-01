@@ -4,8 +4,7 @@ use super::*;
 use sheetwrite_document::{from_json, style_problem, to_json, Tab};
 
 use crate::calc::NamedRangeRef;
-use crate::transfer::Writer;
-use crate::transfer::{Reader, TransferResult, TransferSource};
+use crate::transfer::{Reader, TransferResult, TransferSource, Writer};
 use crate::types::{CellRange, ReadSet};
 
 const STORE_TAG: u32 = 0x3352_4d53;
@@ -62,7 +61,6 @@ impl CellStore {
         let sheets = self.tabs.names().len();
 
         let (ast, features) = if input.bool()? {
-            #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
             let (tree, features) = self
                 .resolve_formula_ast(&source, sheet, row, column)
                 .map_err(|_| "invalid transferred formula".to_owned())?;
@@ -114,20 +112,13 @@ impl CellStore {
         Ok(entry)
     }
 
-    /// Reads the defined names: the named ranges, then the named formulas.
-    fn read_defined_names(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+    /// Reads the names of linked workbooks.
+    fn read_linked_names(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
         let sheets = self.tabs.names().len();
         for _ in 0..input.count()? {
-            let scope = if input.bool()? {
-                Some(sheet_handle(input, sheets)?)
-            } else {
-                None
-            };
-
-            let key = input.text()?;
             let range = NamedRangeRef {
                 name: input.text()?,
-                scope,
+                scope: None,
                 sheet: sheet_handle(input, sheets)?,
                 row_start: input.u32()?,
                 col_start: input.u32()?,
@@ -136,21 +127,12 @@ impl CellStore {
             };
 
             let spelling = range.name.clone();
+            let key = workbook_name_key(&spelling);
             self.bindings
                 .names
-                .insert(scope, key, &spelling, names::DefinedName::Range(range));
+                .insert(None, key, &spelling, names::DefinedName::Range(range));
         }
 
-        for _ in 0..input.count()? {
-            let scope = if input.bool()? {
-                Some(sheet_handle(input, sheets)?)
-            } else {
-                None
-            };
-            let name = input.text()?;
-            let source = input.text()?;
-            self.insert_transferred_named_formula(scope, name, source)?;
-        }
         Ok(())
     }
 
@@ -197,7 +179,8 @@ impl CellStore {
             return Err("invalid transferred settings".into());
         }
         store.read_all_tables();
-        store.read_defined_names(&mut input)?;
+        store.read_all_names();
+        store.read_linked_names(&mut input)?;
 
         // The formulas below read the names' formulas, so bind them first.
         store.bind_all_names();
@@ -238,44 +221,18 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Writes the defined names as `read_defined_names` reads them: the
-    /// named ranges, then the named formulas.
-    fn write_defined_names(&self, out: &mut Writer) {
-        let ranges: Vec<_> = self
-            .bindings
-            .names
-            .definitions()
-            .filter_map(|(scope, key, definition)| match definition {
-                names::DefinedName::Range(range) => Some((scope, key, range)),
-                names::DefinedName::Formula(_) => None,
-            })
-            .collect();
+    /// As `read_linked_names` reads them.
+    fn write_linked_names(&self, out: &mut Writer) {
+        let ranges: Vec<_> = self.linked_names().collect();
         out.usize(ranges.len());
 
-        for (scope, key, range) in ranges {
-            out.bool(scope.is_some());
-            if let Some(scope_sheet) = scope {
-                out.u32(scope_sheet.raw());
-            }
-
-            out.text(&workbook_name_key(key));
+        for range in ranges {
             out.text(&range.name);
             out.u32(range.sheet.raw());
             out.u32(range.row_start);
             out.u32(range.col_start);
             out.u32(range.row_end);
             out.u32(range.col_end);
-        }
-
-        let formulas: Vec<names::FormulaSource<'_>> = self.named_formula_sources().collect();
-        out.usize(formulas.len());
-        for (scope, name, source) in formulas {
-            out.bool(scope.is_some());
-            if let Some(scope_sheet) = scope {
-                out.u32(scope_sheet.raw());
-            }
-            out.text(name);
-            out.text(source);
         }
     }
 }
@@ -284,13 +241,77 @@ impl CellStore {
     /// Everything the store holds, for [`Self::read_memory_state`]. Fails while a
     /// page is loading or a change is being applied.
     pub fn memory_state(&self) -> Result<Vec<u8>, &'static str> {
-        if !self.edit.is_idle() {
-            return Err("engine memory release requires an idle store");
+        self.is_ready_to_copy()?;
+
+        let mut out = Writer::default();
+        for piece in self.state_pieces() {
+            self.write_piece(piece, &mut out);
         }
 
+        Ok(out.0)
+    }
+
+    /// The bytes of [`Self::memory_state`] at `position` in the list of its
+    /// pieces; `None` after the last. They fit together only when nothing
+    /// changes the store in between.
+    pub fn memory_state_piece(&self, position: usize) -> Result<Option<Vec<u8>>, &'static str> {
+        self.is_ready_to_copy()?;
+
+        Ok(self.state_pieces().nth(position).map(|piece| {
+            let mut out = Writer::default();
+            self.write_piece(piece, &mut out);
+            out.0
+        }))
+    }
+
+    const fn is_ready_to_copy(&self) -> Result<(), &'static str> {
+        if self.edit.is_idle() {
+            Ok(())
+        } else {
+            Err("the engine's memory can't be copied during an edit")
+        }
+    }
+
+    fn state_pieces(&self) -> impl Iterator<Item = StatePiece> + '_ {
+        let sheets = self.sheets.iter().enumerate().flat_map(|(sheet, data)| {
+            let formulas = (0..data.formulas.len())
+                .step_by(FORMULAS_IN_PIECE)
+                .map(move |first| StatePiece::Formulas { sheet, first });
+            std::iter::once(StatePiece::Cells { sheet }).chain(formulas)
+        });
+
+        std::iter::once(StatePiece::Start)
+            .chain(sheets)
+            .chain(std::iter::once(StatePiece::End))
+    }
+
+    fn write_piece(&self, piece: StatePiece, out: &mut Writer) {
+        match piece {
+            StatePiece::Start => self.write_start(out),
+            StatePiece::Cells { sheet } => {
+                let data = &self.sheets[sheet];
+                data.write_transfer(out);
+                out.usize(data.formulas.len());
+            }
+            StatePiece::Formulas { sheet, first } => {
+                let formulas = self.sheets[sheet].formulas.iter(&self.formula_slots);
+                for ((row, column), entry) in formulas.skip(first).take(FORMULAS_IN_PIECE) {
+                    out.u32(row);
+                    out.u32(column);
+                    write_formula(out, entry, &self.written_names());
+                }
+            }
+            StatePiece::End => {
+                let location = |id| self.formula_slots.location(id);
+                self.circular.write_transfer(out, location);
+            }
+        }
+    }
+
+    fn write_start(&self, out: &mut Writer) {
         // Every field is named, so a new one is written here or left out on purpose.
         let Self {
-            sheets: _, // `write_sheets` below
+            sheets: _, // pieces of their own
             tabs,
             objects,
             strings,
@@ -301,11 +322,11 @@ impl CellStore {
             time,
             random,
             limits,
-            circular,
+            circular: _, // `StatePiece::End`
             // Of one edit.
             keeps_spill_holders: _,
             spill_holder_changes: _,
-            bindings: _, // `write_defined_names` below; the tables are among the objects
+            bindings: _, // `write_linked_names` below; the rest is among the objects
             unsaved_before: _, // only open inside an edit
             // Rebuilt when needed.
             formula_results: _,
@@ -321,14 +342,14 @@ impl CellStore {
             stored_tables: _,
         } = self;
 
-        let mut out = Writer::new(STORE_TAG);
+        out.u32(STORE_TAG);
         out.strings(strings);
         out.text(&to_json(styles.plain()));
         out.usize(styles.formats().count());
         for style in styles.formats() {
             out.text(&to_json(style));
         }
-        tabs.write_transfer(&mut out);
+        tabs.write_transfer(out);
         out.text(&to_json(objects.document().tabs()));
         out.text(&objects.as_transfer());
         let settings = objects.settings_as_transfer();
@@ -338,31 +359,26 @@ impl CellStore {
             out.text(&own);
         }
         out.text(&to_json(objects.document().workbook_settings()));
-        self.write_defined_names(&mut out);
+        self.write_linked_names(out);
 
-        graph.write_transfer(&mut out);
-        edit.write_transfer(&mut out);
+        graph.write_transfer(out);
+        edit.write_transfer(out);
         out.u64(time.serial().to_bits());
         out.u64(random.state());
-        limits.write_transfer(&mut out);
-        self.write_sheets(&mut out);
-        circular.write_transfer(&mut out, |id| self.formula_slots.location(id));
-
-        Ok(out.0)
-    }
-
-    fn write_sheets(&self, out: &mut Writer) {
+        limits.write_transfer(out);
         out.usize(self.sheets.len());
-        for data in &self.sheets {
-            data.write_transfer(out);
-            out.usize(data.formulas.len());
-            for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
-                out.u32(row);
-                out.u32(column);
-                write_formula(out, entry, &self.written_names());
-            }
-        }
     }
+}
+
+/// A page has time for this many between two frames: about 9 ms.
+const FORMULAS_IN_PIECE: usize = 25_000;
+
+/// Where a part of the state starts. All parts, one after another, are the state.
+enum StatePiece {
+    Start,
+    Cells { sheet: usize },
+    Formulas { sheet: usize, first: usize },
+    End,
 }
 
 #[cfg(test)]
@@ -373,7 +389,7 @@ mod tests {
 
     #[test]
     fn pivot_memory_transfer_rebuilds_from_resent_definition_without_formula_sources() {
-        use crate::store::pivots::tests::{PivotPayload, SUM};
+        use crate::store::pivot_tests::{PivotPayload, SUM};
 
         const KEY: usize = 0;
         const VALUE: usize = 1;
@@ -650,15 +666,16 @@ mod tests {
     }
 
     #[test]
-    fn memory_transfer_rejects_a_named_range_on_a_missing_sheet() {
+    fn memory_transfer_rejects_a_linked_name_on_a_missing_sheet() {
+        const NAME: &str = "[Budget.xlsx]!Total";
         let mut original = CellStore::new();
-        original.add_sheet(2, 2);
-        assert!(original.set_named_range("Budget", -1, 0, 0, 0, 1, 1));
+        let annual = original.add_external_sheet("Budget.xlsx", "Annual", 2, 2);
+        assert!(original.set_named_range(NAME, -1, annual, 0, 0, 1, 1));
         let mut bytes = original.export_memory_state();
         assert!(CellStore::read_memory_state(test_clock(), &bytes).is_ok());
 
         // Its sheet follows its name.
-        patch_u32_after(&mut bytes, b"Budget", MISSING_SHEET);
+        patch_u32_after(&mut bytes, NAME.as_bytes(), MISSING_SHEET);
         assert!(CellStore::read_memory_state(test_clock(), &bytes).is_err());
     }
 

@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, Axis, CellError, CellPos};
 use sheetwrite_document::{
     BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
-    NewFormula, ScatteredCells, StyleRuns, TextId,
+    ChangeRefusal, NewFormula, ScatteredCells, SheetArea, StyleRuns, TextId,
 };
 
 use super::held_cells::{cells_of, Place};
@@ -69,6 +69,14 @@ impl CellStore {
         StyleRuns::new(area, styles)
     }
 
+    /// What was typed into the cells. One that a formula elsewhere fills is blank.
+    pub(crate) fn typed_content(&self, cells: &SheetArea) -> Result<CellBlock, ChangeRefusal> {
+        let sheet_id = &cells.sheet_id;
+        let found = self.tabs.with_id(sheet_id);
+        let sheet = found.ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
+        Ok(self.copied_content(sheet, cells.area, false)?)
+    }
+
     /// What the cells hold for a copy: the results, which are there, or what was typed.
     pub(super) fn copied_content(
         &self,
@@ -115,7 +123,11 @@ impl CellStore {
             .cells
             .loaded_source_at(row, column)
             .is_some_and(|(kind, _)| kind == KIND_FORMULA || kind == KIND_EMPTY);
-        let result = data.cells.calculated_cell_at(data.cells.index(row, column));
+        let result = data
+            .cells
+            .contains_cell(row, column)
+            .then(|| data.cells.index(row, column))
+            .and_then(|index| data.cells.calculated_cell_at(index));
         let Some((kind, payload)) = result.filter(|_| is_calculated) else {
             let own = self.source_before(data, place, before)?;
             let is_formula = matches!(own, CellSource::Formula(_));

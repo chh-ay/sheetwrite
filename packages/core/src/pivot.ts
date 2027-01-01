@@ -13,6 +13,7 @@ import {
   pivotGroupCount,
   validatePivotCalculations,
 } from "./pivot-calculations.js";
+import { copyFilter, listedItems } from "./pivot-item-choice.js";
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import { moveIndex, remapSpan } from "./store/ranges.js";
 import type { CellScalar } from "./types/cell.js";
@@ -46,7 +47,7 @@ const MAX_PIVOT_ID_LENGTH = 128;
 const MAX_PIVOT_NAME_LENGTH = 255;
 /** Most entries in one of `rows`, `columns`, `values`, `filters` or `sort`. */
 const MAX_PIVOT_FIELD_ENTRIES = 256;
-/** Most keep-list values across all filters of one pivot. */
+/** Most items that all the filters of one pivot list. */
 export const MAX_PIVOT_FILTER_VALUES = 10_000;
 /** Longest text filter value; Excel's cell text limit. */
 const MAX_PIVOT_FILTER_TEXT_LENGTH = 32_767;
@@ -68,7 +69,7 @@ const AGGREGATION_CODES: Readonly<Record<PivotAggregation, number>> = {
   VARP: 12,
 };
 
-/** Label filter operators on the wire; twin of `LABEL_*` in the engine's `pivot/filters.rs`. */
+/** Label filter operators on the wire; twin of `LABEL_*` in the engine's `pivot.rs`. */
 const LABEL_OP_CODES: Readonly<Record<PivotLabelOp, number>> = {
   eq: 0,
   neq: 1,
@@ -354,28 +355,24 @@ function validate_filters_shape(pivot: PlainRecord, path: string, issues: PivotI
     }
     filtered_fields.add(field);
 
-    const values = ownValue(entry, "values");
-    if (!Array.isArray(values)) {
-      issue(issues, `${filter_path}.values`, "values must be an array");
-      return;
-    }
-    filter_values += values.length;
+    const listed = listedItems(entry);
+    if (listed === undefined) return;
+    if (typeof listed === "string") return issue(issues, filter_path, listed);
+    const { key, items } = listed;
+    const list_path = `${filter_path}.${key}`;
+    filter_values += items.length;
     if (filter_values > MAX_PIVOT_FILTER_VALUES) {
       issue(
         issues,
-        `${filter_path}.values`,
-        `Pivot filter value limit ${MAX_PIVOT_FILTER_VALUES} exceeded`,
+        list_path,
+        `The filters of a pivot may list at most ${MAX_PIVOT_FILTER_VALUES} items`,
         "resource-limit",
       );
       return;
     }
-    values.forEach((filter_value, value_index) => {
-      if (!isPivotScalar(filter_value)) {
-        issue(
-          issues,
-          `${filter_path}.values[${value_index}]`,
-          "Filter value must be a cell scalar",
-        );
+    items.forEach((item, item_index) => {
+      if (!isPivotScalar(item)) {
+        issue(issues, `${list_path}[${item_index}]`, "Filter item must be a cell scalar");
       }
     });
   });
@@ -915,12 +912,7 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
       return copy;
     }),
   };
-  if (pivot.filters) {
-    clone.filters = pivot.filters.map((filter) => ({
-      field: filter.field,
-      values: filter.values.slice(),
-    }));
-  }
+  if (pivot.filters) clone.filters = pivot.filters.map(copyFilter);
   if (pivot.labelFilters) clone.labelFilters = pivot.labelFilters.map((filter) => ({ ...filter }));
   if (pivot.dateFilters) clone.dateFilters = pivot.dateFilters.map((filter) => ({ ...filter }));
   if (pivot.valueFilters) clone.valueFilters = pivot.valueFilters.map((filter) => ({ ...filter }));
@@ -1489,11 +1481,11 @@ const NO_STRING = -1;
  * Unused bound slots after a table id, and after the absent-string slot of an
  * invalid source, so every source takes the slots of a range (sheet, r0, c0,
  * r1, c1). Twins of `TABLE_SOURCE_PADDING` and `INVALID_SOURCE_PADDING` in
- * `crates/engine/src/store/pivots/payload.rs`.
+ * `crates/engine/src/store/pivots.rs`.
  */
 const TABLE_SOURCE_PADDING = 4;
 const INVALID_SOURCE_PADDING = 4;
-/** Sort axes in the engine payload; twins of the same names in `payload.rs`. */
+/** Sort axes in the engine payload; twins of the same names in `pivots.rs`. */
 const SORT_ROWS = 0;
 const SORT_COLUMNS = 1;
 /** Filter value kinds in the engine payload. */
@@ -1597,8 +1589,10 @@ export function encodePivotPayload(
     const filters = pivot.filters ?? [];
     numbers.push(filters.length);
     for (const filter of filters) {
-      numbers.push(filter.field, filter.values.length);
-      for (const value of filter.values) push_scalar(value);
+      const items = filter.only ?? filter.allBut ?? [];
+      const choice = filter.only ? CHOICE_ONLY : filter.allBut ? CHOICE_ALL_BUT : CHOICE_ALL;
+      numbers.push(filter.field, choice, items.length);
+      for (const item of items) push_scalar(item);
     }
 
     const sort = pivot.sort ?? [];
@@ -1656,13 +1650,18 @@ export function encodePivotPayload(
   return { numbers: Float64Array.from(numbers), strings };
 }
 
+/** What a filter's list means; twins of `CHOICE_*` in the engine's `store/pivots.rs`. */
+const CHOICE_ALL = 0;
+const CHOICE_ONLY = 1;
+const CHOICE_ALL_BUT = 2;
+
 /** Option bits of one axis level; twins of `LEVEL_*` in the engine's `pivot/layout.rs`. */
 const LEVEL_FORM: Readonly<Record<PivotLayout, number>> = { compact: 0, outline: 1, tabular: 2 };
 const LEVEL_SUBTOTAL = 1 << 2;
 const LEVEL_SUBTOTAL_TOP = 1 << 3;
 const LEVEL_REPEAT_LABELS = 1 << 4;
 const LEVEL_BLANK_AFTER = 1 << 5;
-/** Output option flags; twins of `OUTPUT_*` in `payload.rs`. */
+/** Output option flags; twins of `OUTPUT_*` in `pivots.rs`. */
 const OUTPUT_VALUES_ON_ROWS = 1;
 const OUTPUT_FIELD_HEADERS = 2;
 const OUTPUT_REPORT_FILTER_ROWS = 4;
@@ -1722,7 +1721,7 @@ function is_default_layout(pivot: PivotDefinition, report_filter_rows: boolean):
  * The report layout and captions that follow a pivot's filters: flags, Σ
  * Values' position and form, four optional captions, each row and column
  * field's option bits, then custom field names, item names, collapsed
- * items and manual item orders. See `Payload::output_options` in `payload.rs`. The compact indent
+ * items and manual item orders. See `Payload::output_options` in `pivots.rs`. The compact indent
  * is core's: the grid indents the label cells.
  */
 function push_output_options(

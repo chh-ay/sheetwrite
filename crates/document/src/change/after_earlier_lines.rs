@@ -1,15 +1,17 @@
 //! What is left of a change when rows or columns were inserted, removed or moved
 //! before it, by someone who didn't know of it.
 //!
-//! A change aims at rows and columns, not at what is in them. So only whole lines take
-//! it to another place: a sort, a cut or a write that came before leaves it as it is.
+//! A change aims at rows and columns, not at what is in them. For a cut and pushed cells, see
+//! [`super::earlier_move`]; a sort or a write that came before leaves it as it is.
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
+use super::earlier_move::formula_after;
+use super::left_cells::CellsLeft;
 use super::left_cells::LeftCells;
 use super::row_sort::RowSort;
-use super::Change;
+use super::{Change, MoveChange};
 use crate::cell_block::builder::BlockError;
 use crate::document::moved_formulas::pieces_after_move;
 use crate::document::DocumentChanges;
@@ -17,11 +19,10 @@ use crate::formula::FormulaReferences;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::{MadeBy, MovedCells};
 use crate::object::change::ObjectChanges;
-use crate::object::patch::ObjectPatch;
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
-use crate::objects::references_of;
-use crate::sheet_area::SheetArea;
+use crate::object_type::ObjectType;
+use crate::objects::{cells_of_object, references_of};
 use crate::sorted_rows::RowOrder;
 
 /// The lines of a sheet that were edited first.
@@ -53,6 +54,9 @@ pub enum AfterEarlier {
     },
     /// Nothing is left, a cut lost a line, or a sort lost a row that it moves.
     NoLongerFits,
+    /// Lines that move together have others between them now, so they have no one place to go
+    /// to.
+    Parted,
 }
 
 /// Lines that stay together: how far the first one is from the start, and where they
@@ -69,32 +73,34 @@ impl Change {
     /// When there is no room for the cells that are left.
     pub fn after(&self, earlier: EarlierLines<'_>) -> Result<AfterEarlier, BlockError> {
         match self {
-            Self::Cells { .. }
-            | Self::ScatteredCells { .. }
-            | Self::FollowedFormulas { .. }
-            | Self::ClearCells(_)
-            | Self::Styles { .. } => earlier.left_of(self),
-            Self::Shift {
+            Self::Cells(cells) => Ok(earlier.left_of(cells)?.into()),
+            Self::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Lines(shift),
-            } => Ok(earlier.lines(sheet, *shift)),
-            Self::Shift {
+            }) => Ok(earlier.lines(sheet, *shift)),
+            Self::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Cut(cut),
-            } => Ok(earlier.cut(sheet, sheet, *cut)),
-            Self::CutToSheet {
+            }) => Ok(earlier.cut(sheet, sheet, *cut)),
+            Self::Move(MoveChange::CutToSheet {
                 source,
                 target,
                 cut,
-            } => Ok(earlier.cut(source, target, *cut)),
-            Self::Permute(sort) => Ok(earlier.sort(sort)),
-            Self::Shift {
+            }) => Ok(earlier.cut(source, target, *cut)),
+            Self::Move(MoveChange::Permute(sort)) => Ok(earlier.sort(sort)),
+            Self::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Part(part),
-            } => Ok(earlier.push(sheet, *part)),
-            Self::Document(changes) => Ok(earlier.document(changes, Self::Document)),
-            Self::FollowedObjects(changes) => Ok(earlier.document(changes, Self::FollowedObjects)),
+            }) => Ok(earlier.push(sheet, *part)),
+            Self::Document(changes) => Ok(earlier.document(changes)),
         }
+    }
+}
+
+impl From<CellsLeft> for AfterEarlier {
+    fn from(left: CellsLeft) -> Self {
+        let changes = left.changes.into_iter().map(Change::from).collect();
+        Self::of(changes, left.is_shortened)
     }
 }
 
@@ -126,18 +132,7 @@ impl LeftCells for EarlierLines<'_> {
 
     fn formula(&self, sheet: &SheetId, text: &str) -> String {
         let moved = MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit));
-
-        self.formulas.with_references(text, &mut |reference| {
-            let Some(area) = reference.area() else {
-                return Some(reference);
-            };
-            let named_sheet = reference.sheet_id.clone();
-            let followed = moved.follow_reference(&SheetArea {
-                sheet_id: named_sheet.clone().unwrap_or_else(|| sheet.clone()),
-                area,
-            })?;
-            Some(reference.moved_to(named_sheet, followed.area))
-        })
+        formula_after(&moved, text, sheet, self.formulas)
     }
 }
 
@@ -172,9 +167,10 @@ impl EarlierLines<'_> {
             LineShift::Move(moved) => {
                 let from = moved.from();
                 let left = joined(self.runs(from));
-                // Lines that aren't together any more have no one place to go to.
-                let [together] = left.as_slice() else {
-                    return AfterEarlier::NoLongerFits;
+                let together = match left.as_slice() {
+                    [] => return AfterEarlier::NoLongerFits,
+                    [together] => together,
+                    _ => return AfterEarlier::Parted,
                 };
                 let after = self.start_after(start_before_move(moved));
                 let edit = after.and_then(|start| move_before(*together, start));
@@ -219,13 +215,13 @@ impl EarlierLines<'_> {
             let after = is_before.then(|| self.lines(sheet, shift));
             match after {
                 Some(AfterEarlier::Left { changes, .. }) => match changes.as_slice() {
-                    [Change::Shift {
+                    [Change::Move(MoveChange::Shift {
                         shift: Shift::Lines(left),
                         ..
-                    }] => PartShift::new(*left, across),
+                    })] => PartShift::new(*left, across),
                     _ => None,
                 },
-                Some(AfterEarlier::NoLongerFits) | None => None,
+                Some(AfterEarlier::NoLongerFits | AfterEarlier::Parted) | None => None,
             }
         };
 
@@ -281,7 +277,7 @@ impl EarlierLines<'_> {
         let cuts = pairs.into_iter().map(|[source_lines, target_lines]| {
             let first = cut.target().with_lines(target_lines).first();
             let part = Cut::new(cut.source().with_lines(source_lines), first)?;
-            Some(Change::cut_between(source, target, part))
+            Some(MoveChange::cut_between(source, target, part).into())
         });
         cuts.collect::<Option<Vec<_>>>()
             .map_or(AfterEarlier::NoLongerFits, |changes| {
@@ -294,7 +290,7 @@ impl EarlierLines<'_> {
     /// between, and a removed one isn't missed.
     fn sort(&self, sort: &RowSort) -> AfterEarlier {
         if !self.is_on(sort.sheet_id()) {
-            return AfterEarlier::whole(Some(Change::Permute(sort.clone())));
+            return AfterEarlier::whole(Some(Change::Move(MoveChange::Permute(sort.clone()))));
         }
 
         let after = if self.edit.axis() == Axis::Column {
@@ -316,18 +312,15 @@ impl EarlierLines<'_> {
             order_of_places(&places, sort.order())
                 .map(|(rows_after, order)| sort.with_rows(rows_after, order))
         };
-        AfterEarlier::whole(after.map(Change::Permute))
+        AfterEarlier::whole(after.map(|sort| MoveChange::Permute(sort).into()))
     }
 
     /// Tabs have no place among lines.
-    /// `kind` says which kind of change it stays.
-    fn document(
-        &self,
-        changes: &DocumentChanges,
-        kind: fn(DocumentChanges) -> Change,
-    ) -> AfterEarlier {
-        let (objects, mut is_shortened) = self.objects(&changes.objects);
-        let mut settings = Vec::with_capacity(changes.settings.len());
+    fn document(&self, changes: &DocumentChanges) -> AfterEarlier {
+        let moved = MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit));
+        let (mut after, mut is_shortened) = objects_after(changes, moved, self.formulas);
+
+        after.settings.clear();
         for (sheet, change) in &changes.settings {
             let (left, has_lost) = if self.is_on(sheet) {
                 change.after_lines(self.edit)
@@ -335,79 +328,83 @@ impl EarlierLines<'_> {
                 (Some(change.clone()), false)
             };
             is_shortened |= has_lost;
-            settings.extend(left.map(|after| (sheet.clone(), after)));
+            after.settings.extend(left.map(|own| (sheet.clone(), own)));
         }
-
-        let (patches, has_lost_patches) = self.patches(&changes.patches);
-        is_shortened |= has_lost_patches;
-        let after = DocumentChanges {
-            workbook: changes.workbook.clone(),
-            tabs: changes.tabs.clone(),
-            settings,
-            objects,
-            patches,
-        };
-        let is_empty = after == DocumentChanges::default();
-
         AfterEarlier::of(
-            (!is_empty).then(|| kind(after)).into_iter().collect(),
+            (!after.is_empty())
+                .then_some(Change::Document(after))
+                .into_iter()
+                .collect(),
             is_shortened,
         )
     }
+}
 
-    /// Whether some are left out: their cells are gone, or the lines tear them apart. Of
-    /// a rule that its formulas split, the first part stays.
-    fn objects(&self, changes: &ObjectChanges) -> (ObjectChanges, bool) {
-        let mut left = ObjectChanges::default();
-        let mut is_shortened = false;
-
-        for (key, change) in changes.iter() {
-            let Some(object) = change else {
-                left.push(key.clone(), None);
-                continue;
-            };
-
-            let pieces = self.pieces(&key.scope, object);
-            is_shortened |= pieces.len() != 1;
-            if let Some(piece) = pieces.into_iter().next() {
-                left.push(key.clone(), Some(SharedObject::from(piece)));
-            }
-        }
-
-        (left, is_shortened)
-    }
-
-    /// As [`Self::objects`]. The new values follow with the object that each patch keeps.
-    fn patches(&self, patches: &[ObjectPatch]) -> (Vec<ObjectPatch>, bool) {
-        let mut left = Vec::with_capacity(patches.len());
-        let mut is_shortened = false;
-
-        for patch in patches {
-            let pieces = self.pieces(patch.scope(), patch.whole());
-            let is_one = pieces.len() == 1;
-            match pieces.into_iter().next() {
-                Some(whole) => left.push(patch.moved_to(whole)),
-                // Somebody can have moved the object away before its old cells went.
-                None if !patch.has_its_place() => left.push(patch.clone()),
-                None => {}
-            }
-            is_shortened |= !is_one && patch.has_its_place();
-        }
-
-        (left, is_shortened)
-    }
-
-    fn pieces(&self, scope: &ObjectScope, object: &DocumentObject) -> Vec<DocumentObject> {
-        let moved =
-            MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit)).made_by(MadeBy::Peer);
-        let references = references_of(object, self.formulas);
-
-        match pieces_after_move(object, scope, &moved, references, self.formulas) {
+/// The changes after somebody else's move, and whether some objects are left out: their cells
+/// are gone, or the move tears them apart. Of a rule that its formulas split, the first part
+/// stays.
+pub(crate) fn objects_after(
+    changes: &DocumentChanges,
+    moved: MovedCells<'_>,
+    formulas: &dyn FormulaReferences,
+) -> (DocumentChanges, bool) {
+    let by_them = moved.made_by(MadeBy::Peer);
+    let pieces_of = |scope: &ObjectScope, object: &DocumentObject| {
+        let references = references_of(object, formulas);
+        match pieces_after_move(object, scope, &by_them, references, formulas) {
             Ok(None) => vec![object.clone()],
             Ok(Some(pieces)) => pieces.on_own_sheet,
             Err(_) => Vec::new(),
         }
+    };
+    let mut is_shortened = false;
+
+    let mut objects = ObjectChanges::default();
+    for (key, change) in changes.objects.iter() {
+        let Some(object) = change else {
+            objects.push(key.clone(), None);
+            continue;
+        };
+
+        let pieces = pieces_of(&key.scope, object);
+        is_shortened |= pieces.len() != 1;
+        if let Some(piece) = pieces.into_iter().next() {
+            objects.push(key.clone(), Some(SharedObject::from(piece)));
+        }
     }
+
+    // The new values follow with the object that each patch keeps.
+    let mut patches = Vec::with_capacity(changes.patches.len());
+    for patch in &changes.patches {
+        // No cut takes a part of a table, so the table has another size by now, and has moved.
+        let is_left_behind = || {
+            let mut cells = cells_of_object(&patch.key(), patch.whole()).into_iter();
+            cells.any(|own| by_them.cuts_a_part_of(&own))
+        };
+        if patch.key().object_type == ObjectType::Table && patch.has_its_place() && is_left_behind()
+        {
+            is_shortened = true;
+            continue;
+        }
+
+        let pieces = pieces_of(patch.scope(), patch.whole());
+        is_shortened |= pieces.len() != 1 && patch.has_its_place();
+        match pieces.into_iter().next() {
+            Some(whole) => patches.push(patch.moved_to(whole)),
+            // Somebody can have moved the object away before its old cells went.
+            None if !patch.has_its_place() => patches.push(patch.clone()),
+            None => {}
+        }
+    }
+
+    let after = DocumentChanges {
+        workbook: changes.workbook.clone(),
+        tabs: changes.tabs.clone(),
+        settings: changes.settings.clone(),
+        objects,
+        patches,
+    };
+    (after, is_shortened)
 }
 
 /// From the first to the last, with neighbours as one.
@@ -431,10 +428,10 @@ fn joined(runs: Vec<Run>) -> Vec<Lines> {
 }
 
 fn on_sheet(sheet: &SheetId, shift: Shift) -> Change {
-    Change::Shift {
+    Change::Move(MoveChange::Shift {
         sheet: sheet.clone(),
         shift,
-    }
+    })
 }
 
 /// The line, as numbered before the move, that the moved lines are put before.

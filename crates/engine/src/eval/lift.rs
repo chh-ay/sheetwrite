@@ -22,8 +22,7 @@ use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatri
 use super::operators::{reads_only_cells, Operand};
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
-use super::shape::Extent;
-use super::shape::SizeBound;
+use super::shape::{Extent, SizeBound};
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The first of the two bits that stand for every later argument, one for the
@@ -556,8 +555,8 @@ impl CellStore {
         };
         let sources: Vec<Source<'_>> = operands.iter().flatten().map(Operand::source).collect();
         // Each element is another random number.
-        let repeats = if func == Func::RandBetween {
-            Repeats::EachRow
+        let repeats = if func.draws_random() {
+            Repeats::EachElement
         } else {
             Repeats::Once
         };
@@ -587,7 +586,8 @@ impl CellStore {
             Ok(value)
         })?;
 
-        Ok(result.into())
+        let of_single_values = operands.iter().flatten().all(Operand::is_one_value);
+        Ok(EvalMatrix::from(result).as_one_value(of_single_values))
     }
 
     /// The call for one element, its cost added to `steps`.

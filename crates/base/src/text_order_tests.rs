@@ -1,6 +1,6 @@
 use std::cmp::Ordering::{self, Equal, Less};
 
-use crate::{compare_texts, equal_texts, push_text_key};
+use crate::{compare_texts, push_text_key};
 
 type Pair = (&'static str, &'static str, Ordering);
 
@@ -65,14 +65,16 @@ fn a_letter_and_its_written_out_accent_have_one_key_at_every_place() {
 }
 
 #[test]
+fn every_mark_on_a_letter_counts() {
+    let [fewer, more] = [257, 258].map(|count| format!("e{}", "\u{1dca}".repeat(count)));
+
+    assert_eq!(compare_texts(&fewer, &more), Less);
+}
+
+#[test]
 fn texts_compare_as_in_excel() {
     for &(left, right, expected) in PAIRS {
         assert_eq!(compare_texts(left, right), expected, "{left} and {right}");
-        assert_eq!(
-            equal_texts(left, right),
-            expected.is_eq(),
-            "{left} and {right}"
-        );
         assert_eq!(
             compare_texts(right, left),
             expected.reverse(),

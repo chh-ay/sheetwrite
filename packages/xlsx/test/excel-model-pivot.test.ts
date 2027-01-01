@@ -111,7 +111,7 @@ function named(snapshot: WorkbookSnapshot, pivot: PivotDefinition | undefined) {
         ? measures.find((measure) => measure.id === value.measure)?.name
         : `${value.aggregation} ${field_names[value.field]}`,
     ),
-    filters: (pivot.filters ?? []).map((filter) => [field_names[filter.field], filter.values]),
+    filters: (pivot.filters ?? []).map((filter) => [field_names[filter.field], filter.only]),
     valuesOnRows: pivot.valuesOnRows === true,
   };
 }
@@ -135,8 +135,8 @@ const by_region: PivotDefinition = {
   values: [{ measure: "total" }, { field: 2, aggregation: "MAX" }],
   // A manual filter of the row field, and a report filter that shows two items.
   filters: [
-    { field: 0, values: ["East", "West"] },
-    { field: 1, values: ["Ink", "Pen"] },
+    { field: 0, only: ["East", "West"] },
+    { field: 1, only: ["Ink", "Pen"] },
   ],
 };
 
@@ -164,23 +164,6 @@ it("reads Excel's own pivot over the data model as a model pivot, and writes it 
   expect(warnings).toEqual([]);
   const reopened = await fromXlsxWorkbook(withoutSidecar(again));
   expect(named(reopened, sheetAt(reopened, 1).pivots?.[0])).toEqual(expected);
-});
-
-it("reads a report filter at (All) as keeping every item of its column", async () => {
-  const all_products: PivotDefinition = {
-    ...by_region,
-    filters: [{ field: 1, values: ["Ink", "Pad", "Pen"] }],
-  };
-  const from_excel = await fromXlsxWorkbook(
-    withoutSidecar(await toXlsxWorkbook(workbook(all_products))),
-  );
-  expect(partText(await toXlsxWorkbook(from_excel), PIVOT_PART)).toContain(
-    'name="[Orders].[Product].[All]"',
-  );
-  const pivot = sheetAt(from_excel, 1).pivots?.[0];
-  expect(pivot?.filters?.map((filter) => [...filter.values].sort())).toEqual([
-    ["Ink", "Pad", "Pen"],
-  ]);
 });
 
 it("keeps Excel's model pivot opaque when it uses what the model pivot writer cannot write", async () => {

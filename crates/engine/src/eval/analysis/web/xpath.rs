@@ -269,48 +269,36 @@ fn lex(source: &str) -> Parsed<Vec<Token<'_>>> {
             '*' if operator_position => (Token::Multiply, 1),
             '*' => (Token::NameTest("*"), 1),
             '"' | '\'' => {
-                let end = rest
-                    .get(1..)
-                    .and_then(|tail| tail.find(first))
-                    .ok_or(Invalid)?;
-                (Token::Literal(rest.get(1..=end).ok_or(Invalid)?), end + 2)
+                let end = rest[1..].find(first).ok_or(Invalid)?;
+                (Token::Literal(&rest[1..=end]), end + 2)
             }
             '.' if rest.starts_with("..") => (Token::DotDot, 2),
             '.' | '0'..='9' => number_token(rest)?,
             _ => name_token(rest, operator_position)?,
         };
         tokens.push(token);
-        rest = rest
-            .get(length..)
-            .ok_or(Invalid)?
-            .trim_start_matches(super::xml::is_xml_space);
+        rest = rest[length..].trim_start_matches(super::xml::is_xml_space);
     }
     Ok(tokens)
 }
 
 fn number_token(text: &str) -> Parsed<(Token<'_>, usize)> {
     let digits = |from: usize| {
-        text.get(from..).map_or(0, |tail| {
-            tail.len()
-                - tail
-                    .trim_start_matches(|character: char| character.is_ascii_digit())
-                    .len()
-        })
+        let tail = &text[from..];
+        tail.len()
+            - tail
+                .trim_start_matches(|character: char| character.is_ascii_digit())
+                .len()
     };
     let whole = digits(0);
     let mut length = whole;
-    if text.get(length..).is_some_and(|tail| tail.starts_with('.')) {
+    if text[length..].starts_with('.') {
         length += 1 + digits(length + 1);
     }
     if length == 1 && whole == 0 {
         return Ok((Token::Dot, 1));
     }
-    let number = text
-        .get(..length)
-        .ok_or(Invalid)?
-        .parse()
-        .ok()
-        .ok_or(Invalid)?;
+    let number = text[..length].parse().map_err(|_| Invalid)?;
     Ok((Token::Number(number), length))
 }
 
@@ -322,15 +310,15 @@ fn name_token(text: &str, operator_position: bool) -> Parsed<(Token<'_>, usize)>
         return Err(Invalid);
     }
     if operator_position {
-        let name = text.get(..length).ok_or(Invalid)?;
+        let name = &text[..length];
         return match name {
             "and" | "or" | "div" | "mod" => Ok((Token::Operator(name), length)),
             _ => Err(Invalid),
         };
     }
-    let tail = text.get(length..).unwrap_or_default();
+    let tail = &text[length..];
     if tail.starts_with(':') && !tail.starts_with("::") {
-        let local = tail.get(1..).unwrap_or_default();
+        let local = &tail[1..];
         length += 1 + if local.starts_with('*') {
             1
         } else {
@@ -340,11 +328,8 @@ fn name_token(text: &str, operator_position: bool) -> Parsed<(Token<'_>, usize)>
             return Err(Invalid);
         }
     }
-    let name = text.get(..length).ok_or(Invalid)?;
-    let after = text
-        .get(length..)
-        .unwrap_or_default()
-        .trim_start_matches(super::xml::is_xml_space);
+    let name = &text[..length];
+    let after = text[length..].trim_start_matches(super::xml::is_xml_space);
     if after.starts_with("::") {
         return Ok((Token::AxisName(name), length));
     }

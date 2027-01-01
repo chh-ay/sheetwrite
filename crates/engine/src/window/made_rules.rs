@@ -12,6 +12,7 @@ use sheetwrite_document::{
 use super::rules::{Constants, FormatRule, PointValue, ScalePoint, Test};
 use super::{conditional_formula, same_across_row, FormulaRule};
 use crate::calc::{Ast, CmpOp};
+use crate::eval::SearchedText;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::Value;
@@ -49,7 +50,7 @@ impl FormatRule {
         let areas = format.areas.as_slice().to_vec();
         let first_cell = areas.first().map_or(CellPos::A1, |area| area.first());
         let at_first = Area::new(first_cell, first_cell);
-        let bounds = areas.iter().copied().fold(at_first, Area::joined_with);
+        let bounds = areas.iter().copied().fold(at_first, Area::around);
 
         let read = ReadFormulas {
             store,
@@ -88,17 +89,15 @@ impl ReadFormulas<'_> {
                 }
                 Test::Formula(self.formula(&comparison_formula(&self.cell, comparison)))
             }
-            FormatCondition::Text(text) if text.test == TextTest::Contains => {
-                Test::Contains(text.clone())
-            }
-            FormatCondition::Text(text) => {
-                Test::Formula(self.formula(&text_formula(&self.cell, text)))
-            }
+            FormatCondition::Text(text) => self.text(text),
 
             FormatCondition::Is(CellState::Duplicate) => Test::Duplicate,
             FormatCondition::Is(CellState::Unique) => Test::Unique,
             FormatCondition::Is(CellState::Blank) => self.own_cell("=LEN(TRIM({0}))=0"),
-            FormatCondition::Is(CellState::NotBlank) => self.own_cell("=LEN(TRIM({0}))>0"),
+            // Excel writes LEN(TRIM(A1))>0 for it into a file, but it colors errors, too.
+            FormatCondition::Is(CellState::NotBlank) => {
+                self.own_cell("=IFERROR(LEN(TRIM({0}))>0,TRUE)")
+            }
             FormatCondition::Is(CellState::Error) => self.own_cell("=ISERROR({0})"),
             FormatCondition::Is(CellState::NotError) => self.own_cell("=NOT(ISERROR({0}))"),
             FormatCondition::Date(period) => self.own_cell(period_formula(*period)),
@@ -115,6 +114,16 @@ impl ReadFormulas<'_> {
             FormatCondition::IconSet(icons) => {
                 self.scale(icons.bands().iter().map(|band| &band.threshold))
             }
+        }
+    }
+
+    fn text(&self, condition: &TextCondition) -> Test {
+        let as_formula = || Test::Formula(self.formula(&text_formula(&self.cell, condition)));
+        match condition.test {
+            // What SEARCH refuses to look for is an error in the formula, too.
+            TextTest::Contains => SearchedText::new(&condition.text, condition.matches_case)
+                .map_or_else(|_| as_formula(), Test::Contains),
+            TextTest::NotContains | TextTest::BeginsWith | TextTest::EndsWith => as_formula(),
         }
     }
 

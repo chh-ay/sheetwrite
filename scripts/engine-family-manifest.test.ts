@@ -156,8 +156,13 @@ describe("familyManifest", () => {
     expect(() => familyManifest(GRAPH, RULES, without("finance"))).not.toThrow();
   });
 
-  it("fails when a family's rules match no function", () => {
-    const rules = { ...RULES, text: { paths: ["eval::analysis::text::"] } };
-    expect(() => familyManifest(GRAPH, rules, ASKED)).toThrow("text");
+  it.each([
+    [{ paths: ["eval::analysis::text::"] }, "text: eval::analysis::text::"],
+    [{ paths: [], entries: ["^pow$", "^pwo$"] }, "text: ^pwo$"],
+    // One name of two is right, also in a group within a group.
+    [{ paths: [], entries: ["^(pow|pwo)$"] }, "text: ^pwo$"],
+    [{ paths: [], entries: ["^(sin|p(ow|wo))$"] }, "text: ^pwo$"],
+  ])("names a rule that matches no function: %j", (text, stale) => {
+    expect(() => familyManifest(GRAPH, { ...RULES, text }, ASKED)).toThrow(stale);
   });
 });

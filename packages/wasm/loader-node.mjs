@@ -8,7 +8,7 @@ import init, { initSync } from "./pkg/sheetwrite_wasm.js";
 import {
   adoptPublishedModule,
   createInstance,
-  setFamilyHook,
+  setFamilyHooks,
 } from "./pkg/sheetwrite_wasm_factory.js";
 
 export * from "./pkg/sheetwrite_wasm.js";
@@ -41,7 +41,7 @@ export const families = createFamilyLoader({
   compile: async (name) => handed_over?.[name] ?? WebAssembly.compile(read_family(name)),
   compileSync: (name) => handed_over?.[name] ?? new WebAssembly.Module(read_family(name)),
 });
-setFamilyHook(families.attach);
+setFamilyHooks(families.attach, families.noteAsked);
 // Node runs every function from the first call, as the full engine did. A
 // test or measurement of the on-demand path names the families to preload
 // instead (`SHEETWRITE_ENGINE_FAMILIES=memory`), or none (`lazy`). They load

@@ -14,7 +14,10 @@ use super::parser::{BinaryOperator, UnaryOperator};
 use super::scalar::{arithmetic, compare, concatenate, extreme_pair, logic, same_key, truth};
 use super::too_deep;
 use crate::convert::{f64_from_usize, usize_from_u32};
-use crate::eval::call_with_values;
+use crate::eval::analysis::lambda::{bind_slots, unbind_slots, Slot};
+use crate::eval::ConditionalPlace;
+use crate::formula_slots::FormulaResults;
+use crate::sheet_handle::SheetHandle;
 use crate::types::{FormulaError, Value};
 
 #[derive(Debug)]
@@ -35,9 +38,7 @@ impl TableValue {
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Rows { rows, .. } => rows.len(),
-            Self::Tuples { columns, values } => {
-                crate::convert::div_floor(values.len(), columns.len().max(1))
-            }
+            Self::Tuples { columns, values } => values.len() / columns.len().max(1),
         }
     }
 }
@@ -203,21 +204,15 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
     fn scalar_inner(&mut self, id: ExprId, context: &Context) -> Value {
         match self.program.expression(id) {
             Expr::Number(number) => Value::Number(number),
-            Expr::Text(index) => self
-                .program
-                .texts
-                .get(usize_from_u32(index))
-                .map_or(Value::Blank, |text| Value::Text(Rc::clone(text))),
+            Expr::Text(index) => Value::Text(Rc::clone(&self.program.texts[usize_from_u32(index)])),
             Expr::Bool(flag) => Value::Bool(flag),
             Expr::Column(column) => self.row_value(column),
             Expr::Measure(measure) => self.measure_in(measure, context),
-            Expr::Variable(slot) => {
-                match self.variables.get(usize_from_u32(slot)).cloned().flatten() {
-                    Some(Item::Scalar(value)) => value,
-                    Some(Item::Table(table)) => single_value(&table),
-                    None => Value::Error(FormulaError::Value),
-                }
-            }
+            Expr::Variable(slot) => match &self.variables[usize_from_u32(slot)] {
+                Some(Item::Scalar(value)) => value.clone(),
+                Some(Item::Table(table)) => single_value(table),
+                None => Value::Error(FormulaError::Value),
+            },
             Expr::Unary(operator, operand) => {
                 let value = self.scalar(operand, context);
                 unary(operator, &value)
@@ -237,17 +232,9 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
                 self.binary(operator, &first, right, context)
             }
             Expr::Call(function, arguments) => self.call(function, arguments, context),
-            Expr::Worksheet {
-                function,
-                arguments,
-            } => {
+            Expr::Worksheet { call, arguments } => {
                 let program = self.program;
-                let values = program
-                    .arguments(arguments)
-                    .iter()
-                    .map(|id| self.scalar(*id, context))
-                    .collect();
-                call_with_values(function, values)
+                self.worksheet(call, program.arguments(arguments), context)
             }
             Expr::Let { slot, value, body } => {
                 self.with_variable(slot, value, context, |evaluator| {
@@ -285,10 +272,9 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
 
     pub(crate) fn is_table_variable(&self, id: ExprId) -> bool {
         match self.program.expression(id) {
-            Expr::Variable(slot) => matches!(
-                self.variables.get(usize_from_u32(slot)),
-                Some(Some(Item::Table(_)))
-            ),
+            Expr::Variable(slot) => {
+                matches!(self.variables[usize_from_u32(slot)], Some(Item::Table(_)))
+            }
             Expr::Number(_)
             | Expr::Text(_)
             | Expr::Bool(_)
@@ -484,6 +470,27 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
+    fn worksheet(&mut self, index: u32, ids: &[ExprId], context: &Context) -> Value {
+        let call = &self.program.worksheet[usize_from_u32(index)];
+        let slots = ids
+            .iter()
+            .map(|id| Slot::Value(self.scalar(*id, context), None))
+            .collect();
+        let store = self.model.store();
+        let mut results = FormulaResults::default();
+        bind_slots(&mut results, slots);
+        // A worksheet function in a measure has no cell of its own: it
+        // evaluates at the first sheet's top-left cell, unshifted.
+        let place = ConditionalPlace {
+            sheet: SheetHandle::from_raw(0),
+            target: (0, 0),
+            shift: (0, 0),
+        };
+        let value = store.eval_conditional_ast(call, place, &mut results);
+        unbind_slots(&mut results);
+        value
+    }
+
     /// Gives the column's value in the row that the innermost row context reaching its table
     /// reaches.
     fn related(&self, id: ExprId, context: &Context) -> Value {
@@ -528,18 +535,10 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         let value = match self.visible(column.table, context) {
             Ok(rows) => match self.model.column_cells(column) {
                 ColumnRead::Sheet(cells) => fold_rows(&cells, &rows, kind),
-                ColumnRead::Stored(stored) => fold_read_rows(
-                    |row| stored.map_or(Value::Blank, |found| found.value(row)),
-                    &rows,
-                    kind,
-                ),
+                ColumnRead::Stored(stored) => fold_read_rows(|row| stored.value(row), &rows, kind),
                 ColumnRead::Calculated(values) => fold_read_rows(
-                    |row| {
-                        values
-                            .get(usize_from_u32(row))
-                            .cloned()
-                            .unwrap_or(Value::Blank)
-                    },
+                    // The fold adds the blank row itself, so `row` is a data row.
+                    |row| values[usize_from_u32(row)].clone(),
                     &rows,
                     kind,
                 ),
@@ -649,7 +648,7 @@ fn tuple_value(table: &TableValue, index: usize, column: ColumnId) -> Option<Val
     let position = columns
         .iter()
         .position(|lineage| *lineage == Some(column))?;
-    values.get(index * columns.len() + position).cloned()
+    Some(values[index * columns.len() + position].clone())
 }
 
 /// A table used where a scalar is expected gives its one value, BLANK when it has no rows, and

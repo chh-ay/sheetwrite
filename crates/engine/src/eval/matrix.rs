@@ -7,13 +7,11 @@ use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, FormulaResult, Value};
 
 use super::argument::ValueSource;
-use super::array::ast_produces_array;
 use super::cells::{Cells, EachValue};
 use super::place::{placed_cell, placed_range};
 use super::shape::Extent;
-use super::{range_view, EvalPass};
+use super::{preview_limits, range_view, EvalPass};
 
-use super::preview_limits;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -50,7 +48,7 @@ pub(super) const SPILL_MAX_RECOMPUTE_CELLS: usize = 2_000_000;
 pub(crate) struct EvalMatrix {
     pub(super) rows: usize,
     pub(super) columns: usize,
-    cells: Cells<'static>,
+    cells: Cells,
     accounted_bytes: usize,
     is_one_value: bool,
 }
@@ -63,9 +61,12 @@ impl EvalMatrix {
     /// One value from a call that could have given an array, such as `IFERROR(A1,B1:B4)`. Excel
     /// reads it as typed, unlike the array `{1}`.
     pub(super) fn one_value(value: Value) -> Self {
-        let mut matrix = Self::new(1, 1, vec![value]);
-        matrix.is_one_value = true;
-        matrix
+        Self::new(1, 1, vec![value]).as_one_value(true)
+    }
+
+    pub(super) const fn as_one_value(mut self, is_one_value: bool) -> Self {
+        self.is_one_value = is_one_value;
+        self
     }
 
     pub(super) const fn is_one_value(&self) -> bool {
@@ -81,7 +82,7 @@ impl EvalMatrix {
         }
     }
 
-    pub(super) const fn cells(&self) -> &Cells<'static> {
+    pub(super) const fn cells(&self) -> &Cells {
         &self.cells
     }
 
@@ -134,13 +135,13 @@ impl EvalMatrix {
     }
 }
 
-impl From<Cells<'static>> for EvalMatrix {
-    fn from(cells: Cells<'static>) -> Self {
+impl From<Cells> for EvalMatrix {
+    fn from(cells: Cells) -> Self {
         let Extent { rows, columns } = cells.size();
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
         let held_cells = cells.held_cells();
-        let _refused = preview_limits::array(held_cells);
+        _ = preview_limits::array(held_cells);
         MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(held_cells));
 
         let held_bytes = if cells.short_values().is_some() {
@@ -603,14 +604,9 @@ impl CellStore {
         }
 
         let Some(range) = range_from_ast(ast, self.name_scope(formula_sheet)) else {
-            let matrix = match self.eval_dynamic_array(ast, formula_sheet, pass, depth + 1) {
-                Some(result) => result?,
-                // An expression that may give an array can end in one value: `LET(r,A1:A3,SUM(r))`.
-                None if ast_produces_array(ast, pass.shapes(self.name_scope(formula_sheet))) => {
-                    self.eval_one_value(ast, formula_sheet, pass, depth)?
-                }
-                None => return Err(FormulaError::Value),
-            };
+            let matrix = self
+                .eval_dynamic_array(ast, formula_sheet, pass, depth + 1)
+                .unwrap_or(Err(FormulaError::Value))?;
             matrix.validate_copies(2)?;
             return Ok(matrix);
         };

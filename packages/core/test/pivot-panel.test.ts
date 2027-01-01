@@ -192,11 +192,7 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
     tick("Days (Date)", true);
     assert.deepEqual(last_op().rows, [0, months, 3, days]);
     run_menu("Months (Date) field actions", "Add to Report Filter");
-    const kept_months = last_op().filters?.find((filter) => filter.field === months)?.values;
-    assert.ok(
-      kept_months?.includes(1) && kept_months.includes(12),
-      "a date level filter keeps every month",
-    );
+    assert.deepEqual(last_op().filters, [{ field: months }], "a new report filter is at (All)");
     tick("Months (Date)", false);
     assert.deepEqual([last_op().rows, last_op().filters], [[0, 3, days], []]);
     tick("Days (Date)", false);
@@ -280,13 +276,13 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
     assert.deepEqual(last_op().sort, [{ axis: "rows", field: 0, descending: true }]);
 
     run_menu("Region field actions", "Add to Report Filter");
-    assert.deepEqual(last_op().filters, [{ field: 0, values: ["East", "West"] }]);
+    assert.deepEqual(last_op().filters, [{ field: 0 }]);
     run_menu("Region in Filters actions", "Field Settings…");
     const [, west] = host.querySelectorAll<HTMLInputElement>(".sheetwrite-pivot-settings input");
     assert.ok(west);
     west.checked = false;
     submit_settings();
-    assert.deepEqual(last_op().filters, [{ field: 0, values: ["East"] }]);
+    assert.deepEqual(last_op().filters, [{ field: 0, only: ["East"] }]);
 
     run_menu("Region in Filters actions", "Remove Field");
     assert.deepEqual([last_op().filters, last_op().rows], [[], [0]]);

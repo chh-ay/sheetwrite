@@ -4,12 +4,15 @@ use std::path::Path;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{BlockCell, CellOffset, FormatCode, NumberFormat, Style};
+use sheetwrite_document::{
+    BlockCell, CellOffset, ColumnId, FormatCode, NumberFormat, ObjectId, Style, Table, TableColumn,
+    TableColumns,
+};
 
 use super::shown;
 use crate::{
-    FileFormula, FormulaKind, FormulaText, Limits, NewFormats, NewSheet, NewWorkbook, PlacedBlock,
-    Result, RowSettings, Table, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
+    FileFormula, FileTable, FormulaKind, FormulaText, Limits, NewFormats, NewSheet, NewWorkbook,
+    PlacedBlock, Result, RowSettings, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
 };
 
 /// Keeps the kind of a formula in front of its text.
@@ -135,15 +138,31 @@ fn is_something(cell: &Cell) -> bool {
     cell.formula.is_some() || cell.value != Value::Blank || cell.style != 0
 }
 
-/// The tables, without what their filters hide, which isn't written.
-fn unfiltered(workbook: &OpenWorkbook<'_>) -> Vec<Table> {
-    let tables = workbook.tables().iter().cloned();
-    tables
-        .map(|table| Table {
+/// The tables with new ids, because a new file counts them anew, and without their style, filter
+/// and sort keys, which aren't written.
+fn written_part(workbook: &OpenWorkbook<'_>) -> Vec<FileTable> {
+    let tables = workbook.tables().iter().map(|own| {
+        let columns = (0..).zip(own.table.columns.as_slice());
+        let renumbered = columns.map(|(place, column)| TableColumn {
+            id: ColumnId::new(&format!("column-{place}")).unwrap(),
+            ..column.clone()
+        });
+        let table = Table {
+            id: ObjectId::new("table").unwrap(),
+            columns: TableColumns::new(renumbered.collect()).unwrap(),
+            style: None,
+            filter: None,
+            sort_keys: None,
+            ..own.table.clone()
+        };
+
+        FileTable {
+            table,
             is_filtered: false,
-            ..table
-        })
-        .collect()
+            ..own.clone()
+        }
+    });
+    tables.collect()
 }
 
 /// Every format of the workbook, in its place, without what it only says to be off.
@@ -259,6 +278,9 @@ fn copy(workbook: &OpenWorkbook<'_>, sheets: &[ReadSheet], formats: NewFormats) 
     writer.finish()
 }
 
+/// Its header cells contradict its tables, with which Excel opens no workbook.
+const DAMAGED: &str = "sheetwrite-0.8.1-table-headers.xlsx";
+
 /// Every workbook of the repository that the reader opens is written from what it read, and then
 /// reads the same.
 #[test]
@@ -284,8 +306,13 @@ fn a_copy_of_every_workbook_reads_the_same() {
             let listed = formats(&original);
             let (new_formats, places) = placed_formats(&listed);
             let sheets = with_places(&in_original, &places);
-            let bytes = copy(&original, &sheets, new_formats)
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let copied = copy(&original, &sheets, new_formats);
+            if name == DAMAGED {
+                assert!(copied.is_err(), "{name} is written as damaged as it was");
+                continue;
+            }
+
+            let bytes = copied.unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut read = WorkbookReader::open(Cursor::new(bytes.as_slice()), &limits)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
 
@@ -296,7 +323,7 @@ fn a_copy_of_every_workbook_reads_the_same() {
                 let written = &written_formats[usize_from_u32(*place)];
                 assert_eq!(by_code(written), by_code(&expected), "{name}");
             }
-            assert_eq!(unfiltered(&read), unfiltered(&original), "{name}");
+            assert_eq!(written_part(&read), written_part(&original), "{name}");
             assert_eq!(read.names(), original.names(), "{name}");
             assert_eq!(
                 read.linked_workbooks(),

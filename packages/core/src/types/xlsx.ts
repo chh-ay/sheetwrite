@@ -7,8 +7,9 @@ import type { CellScalar } from "./cell.js";
 import type { ChartView } from "./chart.js";
 import type { SheetId } from "./coordinates.js";
 import type { DashboardExport } from "./dashboard.js";
+import type { DecodedStoredTable, StoredTable } from "./data-model.js";
 import type { ColumnarData } from "./data.js";
-import type { Workbook, WorkbookSnapshot } from "./document.js";
+import type { Workbook, WorkbookSnapshot, XlsxSourcePart } from "./document.js";
 import type { PowerQueryCodec } from "./query.js";
 import type { Store } from "./store.js";
 
@@ -116,7 +117,9 @@ export interface XlsxWorkbookWarning {
    * What the export drops that the opened file held, in words a user reads,
    * such as `Data Model table from Excel: Query`, when the warning loses
    * data. Pass the warnings to `Grid.confirmXlsxExport` before writing the
-   * file, so the user can choose not to save.
+   * file, so the user can choose not to save. An import names what it lost:
+   * relationships of the data model, and protection, also if that may be on
+   * other cells now.
    */
   lost?: string;
   /** Path of the package part inside the `.xlsx` file, such as `xl/comments1.xml`. */
@@ -136,7 +139,8 @@ export interface XlsxWorkbookOptions {
   /** Positive overrides for every XLSX resource dimension except `maxCells`. */
   resourceLimits?: Partial<Omit<XlsxResourceLimits, "maxCells">>;
   /**
-   * Called for each fidelity warning as it happens, at most 64 times per call;
+   * Called for each fidelity warning as it happens, at most 64 times per call,
+   * and beyond that only if protected ranges get lost;
    * the conversion goes on after each one.
    */
   onWarning?: (warning: XlsxWorkbookWarning) => void;
@@ -266,4 +270,22 @@ export interface XlsxWorkbookBackend {
    * @internal
    */
   readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<() => CheckedSnapshot>;
+}
+
+/**
+ * Reads the rows of stored tables, the tables only Excel's data model holds,
+ * from the workbook's kept data model part. A store calls it each time it
+ * loads such a workbook.
+ */
+export interface XlsxModelStoreReader {
+  /**
+   * Reads the rows of `tables` from `part`, the kept `xl/model/item.data`:
+   * one entry per table, in the order of `tables`. Rejects with an error
+   * that says what could not be read.
+   */
+  decodeStoredTables(
+    part: XlsxSourcePart,
+    tables: readonly StoredTable[],
+    signal?: AbortSignal,
+  ): Promise<DecodedStoredTable[]>;
 }

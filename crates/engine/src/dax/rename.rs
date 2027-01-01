@@ -39,7 +39,7 @@ fn replacement(
     next: Option<&Spanned>,
     rename: Rename<'_>,
 ) -> Option<String> {
-    let same = |name: &str, wanted: &str| crate::calc::same_name(name, wanted);
+    let same = |name: &str, wanted: &str| sheetwrite_base::same_name(name, wanted);
     if rename.column.is_empty() {
         let is_call = next.is_some_and(|after| after.token == Token::OpenParen);
         return match &spanned.token {

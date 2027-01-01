@@ -1,4 +1,4 @@
-use sheetwrite_base::{Axis, Cut, LineShift, Lines, Shift};
+use sheetwrite_base::{Axis, Cut, LineShift, Shift};
 
 use crate::column_names::{ColumnNamePatch, ColumnNames};
 use crate::frozen_panes::FrozenPanes;
@@ -58,29 +58,6 @@ pub enum SettingsChange {
 }
 
 impl SettingsChange {
-    /// The lines whose cells look or read otherwise after the change.
-    pub(crate) fn restyled_lines(&self) -> Vec<Lines> {
-        match self {
-            Self::Rows(patches) => patches
-                .iter()
-                .filter(|(_, patch)| patch.format.is_some())
-                .map(|(lines, _)| lines)
-                .collect(),
-            Self::Columns(patches) => patches
-                .iter()
-                .filter(|(_, patch)| patch.format.is_some() || patch.number_locale.is_some())
-                .map(|(lines, _)| lines)
-                .collect(),
-            Self::ColumnNames(_)
-            | Self::LineDefaults(_)
-            | Self::View(_)
-            | Self::Frozen(_)
-            | Self::Filter(_)
-            | Self::PageSetup(_)
-            | Self::Protection(_) => Vec::new(),
-        }
-    }
-
     /// The change for the same rows and columns after somebody else's edit of lines
     /// on its sheet; `None` when they are gone. The second value says whether a part
     /// of it is gone with its lines.

@@ -173,9 +173,22 @@ pub(crate) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRef
 
     let mut undone = document.clone();
     move_with(&mut undone, &moved.reversed(), rest.objects).unwrap();
-    assert_eq!(objects(&undone), before, "undo of {words}");
+    let [is, was] = [objects(&undone), before].map(without_numbers);
+    assert_eq!(is, was, "undo of {words}");
 
     Ok(())
+}
+
+/// A table remembers the highest number of its columns also after an undo.
+fn without_numbers(
+    mut objects: Vec<(ObjectScope, DocumentObject)>,
+) -> Vec<(ObjectScope, DocumentObject)> {
+    for (_, object) in &mut objects {
+        if let DocumentObject::Table(table) = object {
+            table.last_removed_number = None;
+        }
+    }
+    objects
 }
 
 pub(crate) fn objects(document: &Document) -> Vec<(ObjectScope, DocumentObject)> {

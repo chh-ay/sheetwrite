@@ -1,4 +1,5 @@
 import type {
+  XlsxModelStoreReader,
   XlsxTableExportBackend,
   XlsxTableImportBackend,
   XlsxWorkbookBackend,
@@ -13,6 +14,16 @@ import { setXlsxSourceVerifier } from "./xlsx-source.js";
 let table_export_backend: XlsxTableExportBackend | null = null;
 let table_import_backend: XlsxTableImportBackend | null = null;
 let workbook_backend: XlsxWorkbookBackend | null = null;
+let model_store_reader: XlsxModelStoreReader | null = null;
+
+/** Sets the reader of stored tables' rows; `null` clears it. */
+export function setXlsxModelStoreReader(next: XlsxModelStoreReader | null): void {
+  model_store_reader = next;
+}
+
+export function xlsxModelStoreReader(): XlsxModelStoreReader | null {
+  return model_store_reader;
+}
 
 /** Sets the table XLSX export implementation; `null` clears it. */
 export function setXlsxTableExportBackend(next: XlsxTableExportBackend | null): void {

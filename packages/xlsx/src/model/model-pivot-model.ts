@@ -12,17 +12,13 @@ import type {
   WorkbookSnapshot,
   WorkbookTable,
 } from "@sheetwrite/core";
-import {
-  type ExcelModelColumn,
-  OpenExcelModel,
-  isDamagedModel,
-  workbookTableNameKey,
-} from "@sheetwrite/core/codec";
+import { workbookTableNameKey } from "@sheetwrite/core/codec";
 
 import type { ExcelModelTables } from "../data-model.js";
 import { type OpcPackage, relationshipTypeMatches } from "../opc.js";
 import type { PivotSheetCells } from "../pivot-cells.js";
 import type { XlsxCodecContext } from "../resources.js";
+import { decodeStoredTables, isUnreadableStore } from "./stored-table-read.js";
 
 /** Excel's data identifier of a blank in a stored column. */
 const STORED_BLANK_ID = 2;
@@ -134,30 +130,30 @@ class StoredValues {
 
   private async decode(table: StoredTable, column: string): Promise<CellScalar[] | undefined> {
     const part = await this.model_part();
-    if (part === undefined) return undefined;
-    let stored: ExcelModelColumn | undefined;
+    const stored_column = table.columns.find((candidate) => candidate.id === column);
+    if (part === undefined || stored_column === undefined) return undefined;
+    let decoded;
     try {
-      const model = await OpenExcelModel.open(part, this.context.limits.maxEntryUncompressedBytes);
-      try {
-        [stored] = model.columns(table.source.table, [column]);
-      } finally {
-        model.dispose();
-      }
+      decoded = decodeStoredTables(
+        part,
+        [{ ...table, columns: [stored_column] }],
+        this.context.limits.maxEntryUncompressedBytes,
+      )[0]?.columns[0];
     } catch (error) {
       // Import already reported a store it cannot read; its pivots stay opaque.
-      if (isDamagedModel(error)) return undefined;
+      if (isUnreadableStore(error)) return undefined;
       throw error;
     }
-    if (stored === undefined) return undefined;
-    const { ids, values } = stored;
+    if (decoded === undefined) return undefined;
+    const { values } = decoded;
     const value_of = (id: number): CellScalar => {
       if (id === STORED_BLANK_ID) return null;
       const at = id - STORED_FIRST_VALUE_ID;
-      if (values.encoding === "scaled") return (id + values.base) / values.magnitude;
+      if (values.encoding === "arithmetic") return (id + values.base) / values.magnitude;
       if (values.encoding === "numbers") return values.numbers[at] ?? null;
-      return values.texts[at] ?? null;
+      return values.text.slice(values.ends[at - 1] ?? 0, values.ends[at]);
     };
-    return distinct([...new Set(ids)].map(value_of));
+    return distinct([...new Set(decoded.ids)].map(value_of));
   }
 }
 

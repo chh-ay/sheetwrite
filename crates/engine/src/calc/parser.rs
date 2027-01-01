@@ -1,7 +1,6 @@
 //! Formula text to `Ast`.
 
 use super::*;
-pub(crate) use sheetwrite_base::sheet_name_key;
 
 /// A parsed formula and the resolution steps it needs, or the parse error.
 pub(crate) type ParseResult = Result<(Ast, ParseFeatures), String>;
@@ -584,7 +583,6 @@ impl<'a> Parser<'a, '_> {
                 _ => return Err("Use , ; or } between the values of an array constant.".into()),
             }
         }
-        #[expect(clippy::map_err_ignore, reason = "only a width past u32 fails")]
         let width =
             u32::try_from(columns).map_err(|_| "The array constant is too wide.".to_owned())?;
         Ok(Ast::Array(Box::new(ArrayLiteral {
@@ -962,8 +960,6 @@ impl<'a> Parser<'a, '_> {
             self.features.detached_sheets = true;
         } else if let Some(binding) = self.sheets {
             (binding.place_span)(&mut span);
-        } else {
-            // A parse without sheet bindings keeps the span as written.
         }
         Ok(Ast::SheetSpan(Box::new(span)))
     }
@@ -1101,12 +1097,12 @@ fn end_array_row(columns: &mut usize, row_len: usize) -> Result<(), String> {
 
 /// The lookup key of a defined name of another workbook, from the text a
 /// formula writes: `Budget.xlsx!Total`, `'C:\Reports\Budget.xlsx'!Total`,
-/// `[Budget.xlsx]!Total` and `'C:\Reports\[Budget.xlsx]'!Total` all give
-/// `[BUDGET.XLSX]!TOTAL`; the sheet-scoped `[Budget.xlsx]Annual!Total`
-/// gives `[BUDGET.XLSX]ANNUAL!TOTAL`. The folder and the letter case are
+/// `[Budget.xlsx]!Total` and `'C:\Reports\[Budget.xlsx]'!Total` all give that
+/// of `[Budget.xlsx]!Total`; the sheet-scoped `[Budget.xlsx]Annual!Total`
+/// has its own. The folder and the letter case are
 /// left out, as for link sheets. A quote in a book or sheet name stays
 /// doubled, as a quoted formula writes it. `None` for text without `!`.
-pub(crate) fn external_name_key(text: &str) -> Option<String> {
+pub(crate) fn external_name_key(text: &str) -> Option<NameKey> {
     let (quoted_qualifier, name) = text.rsplit_once('!')?;
     let qualifier = quoted_qualifier
         .strip_prefix('\'')
@@ -1119,24 +1115,14 @@ pub(crate) fn external_name_key(text: &str) -> Option<String> {
         let book = folder_end.map_or(qualifier, |at| &qualifier[at + 1..]);
         format!("[{book}]!{name}")
     };
-    Some(key.to_uppercase())
+    Some(name_key(&key))
 }
 
 /// The lookup key of a defined name: the name without case. A name of a
 /// linked workbook, such as `Budget.xlsx!Total`, has the key of
 /// `external_name_key`, so every spelling of it finds the same name.
-pub(crate) fn workbook_name_key(value: &str) -> String {
-    external_name_key(value).unwrap_or_else(|| sheetwrite_base::name_key(value))
-}
-
-/// Whether two table or column names are the same name, as
-/// `workbook_name_key` compares them, without building the keys for the
-/// usual ASCII names.
-pub(crate) fn same_name(left: &str, right: &str) -> bool {
-    if left.is_ascii() && right.is_ascii() && !left.contains('!') && !right.contains('!') {
-        return left.eq_ignore_ascii_case(right);
-    }
-    workbook_name_key(left) == workbook_name_key(right)
+pub(crate) fn workbook_name_key(value: &str) -> NameKey {
+    external_name_key(value).unwrap_or_else(|| name_key(value))
 }
 
 /// Whether a sheet reference names a sheet of another workbook:
@@ -1176,10 +1162,6 @@ pub(crate) fn parse_name(source: &str) -> Result<Ast, String> {
 /// it gets a copy of that tree instead of a parse (`template`). A formula
 /// that does not parse is `#VALUE!`; its caller stores the error, not the
 /// parser's message.
-#[expect(
-    clippy::map_err_ignore,
-    reason = "the store keeps #VALUE! for a formula that does not parse, not the message"
-)]
 pub(crate) fn parse_bound_with_features(
     source: &str,
     resolve: &SheetResolver<'_>,

@@ -2,23 +2,64 @@
 //! it changes.
 
 mod from_document;
+mod header_text;
+mod saved_headers;
 
-use sheetwrite_base::{Axis, LineShift};
+pub(in crate::store) use header_text::header_text;
+
+use sheetwrite_base::{same_name, Axis, LineShift};
 use sheetwrite_document::{
-    ColumnId, DocumentObject, HeaderText, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, Table as TableInDocument, TableColumn as ColumnInDocument,
-    TableColumns, TableName,
+    ColumnId, DocumentObject, DocumentRefusal, HeaderText, MadeBy, ObjectChange, ObjectChanges,
+    ObjectId, ObjectKey, ObjectScope, ObjectType, Table as TableInDocument,
+    TableColumn as ColumnInDocument, TableColumns, TableName,
 };
 
 use super::lost_formulas::CellBefore;
 use super::names::Bindings;
 use super::*;
-use crate::calc::same_name;
+use crate::convert::usize_from_u32;
 use crate::spill::SpillRange;
 use crate::tables::TableEdit;
 pub(super) use from_document::tables_among;
 
 const MAX_TABLES: usize = 1_024;
+
+/// Why a table isn't set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TableRefusal {
+    TooMany,
+    Name,
+    /// It's gone, or the table is on another one.
+    Sheet,
+    BeyondSheet,
+    Document(DocumentRefusal),
+}
+
+impl TableRefusal {
+    pub(crate) const fn message(&self) -> &'static str {
+        match self {
+            Self::TooMany => "The workbook has too many tables.",
+            Self::Name => "Formulas can't read its name.",
+            Self::Sheet
+            | Self::Document(DocumentRefusal::Tab(_) | DocumentRefusal::NoSuchSheet(_)) => {
+                "Its sheet isn't there."
+            }
+            Self::Document(DocumentRefusal::SheetWithoutCells(_)) => "A dashboard has no cells.",
+            Self::BeyondSheet => "It's larger than its sheet.",
+            Self::Document(DocumentRefusal::Object(refusal)) => refusal.message(),
+        }
+    }
+}
+
+/// What a formula reads whose table is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WithoutTable {
+    /// The same cells, by a plain reference: when a change to objects removes the table, as
+    /// turning it into cells, undoing a new one or going back to an older version do.
+    ItsCells,
+    /// `#REF!`: when a move takes the table away, with its cells or under others.
+    Nothing,
+}
 
 /// Makes the new entry of the formula in the cell it is given after a table
 /// edit, reading the tables (and the defined names) of the formula's sheet as
@@ -85,7 +126,8 @@ fn table_columns(ids: &[String], names: &[String]) -> Option<TableColumns> {
         Some(ColumnInDocument {
             id: ColumnId::new(id)?,
             name: HeaderText::new(name)?,
-            total: None,
+            formula: None,
+            hidden_total: None,
         })
     });
 
@@ -116,47 +158,93 @@ impl CellStore {
         column_names: Vec<String>,
         made_by: MadeBy,
     ) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        let tables = &self.bindings.tables;
-        let known_on = tables.with_id(id).map(|(_, table)| table.sheet);
-        if (known_on.is_none() && tables.len() >= MAX_TABLES)
-            || known_on.is_some_and(|sheet| sheet != handle)
-            || !self.is_live(handle)
-            || row_start > row_end
-            || col_start > col_end
-            || row_end >= self.sheets[handle].cells.row_count()
-            || col_end >= self.sheets[handle].cells.n_cols()
-            || !matches!(parse(name), Ok(Ast::Name(_)))
-            // The document doesn't have the defined names yet.
-            || self.bindings.names.defines(&workbook_name_key(name))
-        {
+        if row_start > row_end || col_start > col_end {
             return false;
         }
 
         let corners = [row_start, col_start, row_end, col_end].map(crate::convert::u32_from_usize);
         let [first_row, first_column, last_row, last_column] = corners;
-        let checked = (|| {
+        let described = (|| {
             Some(TableInDocument {
                 id: ObjectId::new(id)?,
                 name: TableName::new(name)?,
                 area: area_between((first_row, first_column), (last_row, last_column))?,
                 hides_header: !header_row,
                 has_totals: totals_row,
+                had_totals: false,
                 columns: table_columns(&column_ids, &column_names)?,
+                last_removed_number: None,
                 style: None,
                 filter: None,
                 sort_keys: None,
             })
         })();
-        let Some((table, scope)) = checked.zip(self.scope_of_sheet(handle)) else {
+        let Some(table) = described else {
             return false;
         };
 
-        let put = ObjectChange::Put {
-            scope,
-            object: DocumentObject::Table(Box::new(table)),
+        let on_sheet = SheetHandle::from_raw(sheet);
+        let whole = match self.table_with_id(on_sheet, id) {
+            Some(before) => table.with_the_rest_of(before),
+            None => table,
         };
-        self.change_tables(vec![put], made_by)
+        self.put_table(on_sheet, whole, made_by).is_ok()
+    }
+
+    /// Puts the table on the sheet, new or in place of the one with its id.
+    pub(crate) fn put_table(
+        &mut self,
+        sheet: SheetHandle,
+        table: TableInDocument,
+        made_by: MadeBy,
+    ) -> Result<(), TableRefusal> {
+        let tables = &self.bindings.tables;
+        let known_on = tables.with_id(table.id.as_str()).map(|(_, own)| own.sheet);
+        if known_on.is_none() && tables.len() >= MAX_TABLES {
+            return Err(TableRefusal::TooMany);
+        }
+        if known_on.is_some_and(|own| own != sheet) || !self.is_live(sheet) {
+            return Err(TableRefusal::Sheet);
+        }
+        if !matches!(parse(table.name.as_str()), Ok(Ast::Name(_))) {
+            return Err(TableRefusal::Name);
+        }
+
+        let cells = &self.sheets[sheet].cells;
+        let last = table.area.last();
+        if !cells.is_inside(
+            usize_from_u32(last.row.index()),
+            usize_from_u32(last.col.index()),
+        ) {
+            return Err(TableRefusal::BeyondSheet);
+        }
+
+        let scope = self.scope_of_sheet(sheet).ok_or(TableRefusal::Sheet)?;
+        let object = DocumentObject::Table(Box::new(table));
+        let key = ObjectKey::of(&object, &scope);
+        let changes = ObjectChanges::of_one(&scope, object).into();
+        self.change_document(changes, made_by, WithoutTable::ItsCells)
+            .map_err(TableRefusal::Document)?;
+        self.recompute_all_sheets();
+        if known_on.is_none() {
+            self.check_headers_of(key);
+        }
+
+        Ok(())
+    }
+
+    pub(crate) fn table_on(&self, sheet: SheetHandle, name: &str) -> Option<&TableInDocument> {
+        let (_, found) = self.bindings.tables.named(name)?;
+        self.table_with_id(sheet, &found.id)
+    }
+
+    fn table_with_id(&self, sheet: SheetHandle, id: &str) -> Option<&TableInDocument> {
+        let key = self.table_key(sheet, id)?;
+        let DocumentObject::Table(table) = self.document().objects().object(&key)? else {
+            return None;
+        };
+
+        Some(table)
     }
 
     pub fn has_table(&self, id: &str) -> bool {
@@ -173,18 +261,16 @@ impl CellStore {
             return false;
         };
 
-        self.change_tables(vec![ObjectChange::Remove(key)], MadeBy::ThisPerson)
-    }
-
-    /// Whether the document takes the changes. Then everything is calculated.
-    fn change_tables(&mut self, list: Vec<ObjectChange>, made_by: MadeBy) -> bool {
-        let made = ObjectChanges::new(list)
-            .is_some_and(|changes| self.change_document(changes.into(), made_by).is_ok());
-        if made {
+        let is_removed =
+            ObjectChanges::new(vec![ObjectChange::Remove(key)]).is_some_and(|changes| {
+                self.change_document(changes.into(), MadeBy::ThisPerson, WithoutTable::ItsCells)
+                    .is_ok()
+            });
+        if is_removed {
             self.recompute_all_sheets();
         }
 
-        made
+        is_removed
     }
 
     fn scope_of_sheet(&self, sheet: SheetHandle) -> Option<ObjectScope> {
@@ -201,10 +287,66 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Has the formulas follow the tables among changed objects.
-    pub(super) fn tables_have_changed(&mut self, before: &ObjectChanges) {
-        let edits = self.read_changed_tables(&tables_among(before));
-        self.after_table_edits(&edits);
+    /// Has the formulas follow the tables among changed objects. Returns those that
+    /// changing the tables back doesn't restore, such as `Sales[Units]` after that column
+    /// left the table.
+    pub(super) fn tables_have_changed(
+        &mut self,
+        before: &ObjectChanges,
+        without: WithoutTable,
+    ) -> Vec<CellBefore> {
+        let keys = tables_among(before);
+        let users = self.users_of_reduced_tables(&keys);
+        let edits = self.read_changed_tables(&keys);
+        self.after_table_edits(&edits, without);
+
+        self.changed_since(users)
+    }
+
+    /// Those whose cells hold something else by now.
+    pub(crate) fn changed_since(&self, mut before: Vec<CellBefore>) -> Vec<CellBefore> {
+        let text_now = |at: AbsCellKey| {
+            let (row, column) = at.local();
+            self.formula_source(at.sheet.raw(), usize_from_u32(row), usize_from_u32(column))
+        };
+        before.retain(|cell| text_now(cell.at).as_ref() != Some(&cell.source));
+        before
+    }
+
+    /// For a move whose objects are in their new places, but not yet its cells.
+    pub(crate) fn users_of_tables_reduced_along(&self) -> Vec<CellBefore> {
+        self.objects_changed_along().map_or_else(Vec::new, |moved| {
+            self.users_of_reduced_tables(&tables_among(&moved.previous))
+        })
+    }
+
+    /// Before the tables are read again: the formulas are written with their names.
+    fn users_of_reduced_tables(&self, keys: &[ObjectKey]) -> Vec<CellBefore> {
+        let reduced = keys.iter().filter_map(|key| {
+            let (slot, table) = self.bindings.tables.with_id(key.id.as_str())?;
+            let after = self.table_from_document(key);
+            let is_whole = after.is_some_and(|now| now.has_all_of(table));
+            (!is_whole).then_some(slot)
+        });
+
+        self.table_users_as_written(reduced)
+    }
+
+    /// The formulas that use the tables in `slots`, with their text.
+    fn table_users_as_written(&self, slots: impl Iterator<Item = u16>) -> Vec<CellBefore> {
+        let names = self.written_names();
+        let users = slots.flat_map(|slot| self.formula_slots.table_users(slot, true));
+
+        users
+            .filter_map(|formula| {
+                let entry = self.formula_slots.get(formula)?;
+
+                Some(CellBefore {
+                    at: self.formula_slots.location(formula)?,
+                    source: entry.source(&names).into_owned(),
+                })
+            })
+            .collect()
     }
 
     /// Follow edits of tables: refresh the cells of the formulas that use them, by
@@ -213,7 +355,7 @@ impl CellStore {
     /// the dependency index and they recalculate. A defined name's formula
     /// uses tables through expansions the index does not list, so the users
     /// of such names are bound again too.
-    pub(super) fn after_table_edits(&mut self, edits: &[TableEdit]) {
+    pub(super) fn after_table_edits(&mut self, edits: &[TableEdit], without: WithoutTable) {
         if edits.is_empty() {
             return;
         }
@@ -221,8 +363,7 @@ impl CellStore {
         for TableEdit { slot, previous } in edits {
             self.recheck_spills_at(*slot, previous.as_ref());
             if let Some(table) = previous {
-                self.refresh_table_users(*slot, table);
-                self.rename_table_in_named_formulas(*slot, table);
+                self.refresh_table_users(*slot, table, without);
             }
         }
         // The formulas holding a table reference that no table bound may
@@ -248,7 +389,7 @@ impl CellStore {
     }
 
     pub(super) fn read_last_moved_tables(&mut self) -> Vec<TableEdit> {
-        let Some(moved) = self.last_moved_objects() else {
+        let Some(moved) = self.objects_changed_along() else {
             return Vec::new();
         };
 
@@ -294,7 +435,7 @@ impl CellStore {
         shift: LineShift,
         lost_cells: &mut Vec<CellBefore>,
     ) {
-        let Some(moved) = self.last_moved_objects() else {
+        let Some(moved) = self.objects_changed_along() else {
             return;
         };
 
@@ -315,16 +456,11 @@ impl CellStore {
 
             at
         };
-        let names = self.written_names();
 
-        let users = gone.flat_map(|(slot, _)| self.formula_slots.table_users(slot, true));
-        lost_cells.extend(users.filter_map(|formula| {
-            let entry = self.formula_slots.get(formula)?;
-
-            Some(CellBefore {
-                at: place_before(self.formula_slots.location(formula)?),
-                source: entry.source(&names).into_owned(),
-            })
+        let users = self.table_users_as_written(gone.map(|(slot, _)| slot));
+        lost_cells.extend(users.into_iter().map(|cell| CellBefore {
+            at: place_before(cell.at),
+            ..cell
         }));
     }
 
@@ -364,7 +500,11 @@ impl CellStore {
 
     /// Refreshes the cells of the formulas that use the table in `slot`,
     /// which was `previous`, by stable column id.
-    fn refresh_table_users(&mut self, slot: u16, previous: &Table) {
+    fn refresh_table_users(&mut self, slot: u16, previous: &Table, without: WithoutTable) {
+        // Its cells can be gone with their sheet.
+        let reads_cells = without == WithoutTable::ItsCells
+            && self.bindings.tables.get(slot).is_none()
+            && self.is_live(previous.sheet);
         let own_rows = !self
             .bindings
             .tables
@@ -379,7 +519,11 @@ impl CellStore {
         let renamed = if respelled { users.clone() } else { Vec::new() };
         self.rebind_table_users(users, &|entry, location, names| {
             let refresh = |reference: &StructuredRef| {
-                refreshed_reference(names, previous, reference, location.row)
+                let plain = reads_cells.then(|| reference.as_plain());
+                let refreshed = || refreshed_reference(names, previous, reference, location.row);
+                plain
+                    .or_else(|| refreshed().map(Ast::Structured))
+                    .unwrap_or(Ast::InvalidRef)
             };
             entry.refresh_table(slot, names, &refresh)
         });

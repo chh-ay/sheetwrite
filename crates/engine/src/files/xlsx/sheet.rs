@@ -3,7 +3,7 @@ use sheetwrite_document::{
     BlockCell, BlockFormula, Color, LineRuns, Problem, RowPatch, SheetSettings, SheetVisibility,
     TabChange,
 };
-use sheetwrite_xlsx::{Input, PlacedBlock, RowSettings, SheetReader, Table};
+use sheetwrite_xlsx::{FileTable, Input, PlacedBlock, RowSettings, SheetReader};
 
 use super::date_shift::DateShift;
 use super::formulas::{FormulaReader, SheetFormulas, SheetTable};
@@ -39,7 +39,7 @@ pub(super) struct LoadedSheet {
     cell_count: usize,
     /// Array formulas entered with Ctrl+Shift+Enter that fill several cells.
     old_arrays: Vec<CellKey>,
-    /// The array formulas that fill several cells or were saved as `#SPILL!`.
+    /// The array formulas that fill several cells, were saved as `#SPILL!` or have no result.
     spills: Vec<(CellKey, SavedSpill)>,
 }
 
@@ -47,6 +47,8 @@ pub(super) struct LoadedSheet {
 enum SavedSpill {
     Filled,
     Blocked,
+    /// By a program that doesn't calculate, so the file doesn't say which cells it fills.
+    NotCalculated,
 }
 
 impl std::fmt::Debug for LoadedSheet {
@@ -128,13 +130,15 @@ impl LoadedSheet {
         &self.old_arrays
     }
 
-    /// The formulas that filled their cells although an earlier one, saved as `#SPILL!`, may want
-    /// them too. Row by row is the order in which spills take cells without a mark.
+    /// The formulas that get their cells although an earlier one may want them too: that one was
+    /// saved as `#SPILL!`, or neither has a result, and then Excel lets the later one win. Row by
+    /// row is the order in which spills take cells without a mark.
     pub(super) fn spill_holders(&self) -> impl Iterator<Item = CellKey> + '_ {
         let spills = self.spills.iter();
-        let after_blocked = spills.skip_while(|(_, saved)| *saved == SavedSpill::Filled);
-        after_blocked
-            .filter(|(_, saved)| *saved == SavedSpill::Filled)
+        let after_first = spills.skip_while(|(_, saved)| *saved == SavedSpill::Filled);
+        after_first
+            .skip(1)
+            .filter(|(_, saved)| *saved != SavedSpill::Blocked)
             .map(|(at, _)| *at)
     }
 
@@ -209,11 +213,11 @@ impl LoadedSheet {
         &self.name
     }
 
-    pub(super) fn add_table(&mut self, table: &Table) {
-        let last = table.area.last();
+    pub(super) fn add_table(&mut self, table: &FileTable) {
+        let last = table.area().last();
         self.room.reach(last.row.index(), last.col.index());
         if table.is_filtered {
-            self.filtered_areas.push(table.area);
+            self.filtered_areas.push(table.area());
         }
     }
 
@@ -325,6 +329,7 @@ impl LoadedSheet {
         let result = formula
             .saved()
             .filter(|value| !matches!(value, BlockCell::Blank));
+        let has_result = result.is_some();
         let saved = result.map(|value| {
             if let BlockCell::Text(text) = value {
                 SavedResult::Text(text.to_owned())
@@ -345,6 +350,8 @@ impl LoadedSheet {
                 self.spills.push((at, SavedSpill::Blocked));
             } else if !is_one_cell {
                 self.spills.push((at, SavedSpill::Filled));
+            } else if !has_result {
+                self.spills.push((at, SavedSpill::NotCalculated));
             } else {
                 // One value has no cell to fight over.
             }
@@ -354,23 +361,19 @@ impl LoadedSheet {
         }
     }
 
-    pub(super) fn add_to(
+    /// Before the sheet is calculated, since spills take their cells then.
+    pub(super) fn mark_spill_holders(
         &self,
         store: &mut CellStore,
-        index: usize,
-    ) -> Result<SheetHandle, ImportError> {
-        let size = self.size();
-        let handle = store
-            .add_sheet_for(size.columns, size.rows, Some(self.cell_count()))
-            .map_err(ImportError::Store)?;
-        if !store.set_sheet_name(handle.raw(), &format!("sheet-{}", index + 1), &self.name) {
-            return Err(ImportError::Store(format!(
-                "the name of the sheet \"{}\" is taken",
-                self.name
-            )));
+        sheet: SheetHandle,
+    ) -> Result<(), ImportError> {
+        let holders: Vec<_> = self.spill_holders().collect();
+        if holders.is_empty() || store.open_spill_holders(sheet, &holders) {
+            return Ok(());
         }
 
-        Ok(handle)
+        let message = format!("The spills of {} can't be marked.", self.name);
+        Err(ImportError::Store(message))
     }
 
     pub(super) fn make_room(

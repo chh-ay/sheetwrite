@@ -1,19 +1,21 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
-use sheetwrite_document::{FileProblems, ProblemCode};
+use sheetwrite_document::{FileProblems, NameNotes, ProblemCode};
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
 use super::names::{fixed_range, insert_as, report_name, FixedRange};
 use super::sheet_size::SheetSize;
 use super::{cell_values, ImportError};
-use crate::calc::{parse, NameId};
+use crate::calc::{is_external_sheet, parse, NameId};
 use crate::cells::MAX_DENSE_CELLS;
+use crate::convert::usize_from_u32;
 use crate::formula_xlsx::renamed_workbooks;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
 use crate::store::names::NameTarget;
 use crate::store::CellStore;
+use crate::types::CellRange;
 
 /// Excel's Euro Currency Tools.
 const EURO_TOOLS: &str = "EUROTOOL.XLAM";
@@ -139,7 +141,10 @@ impl Linked {
     ) -> Result<(), ImportError> {
         // A formula that reads a sheet that isn't there is `#REF!`, as it is in Excel.
         for sheet in self.workbook.sheets.iter().filter(|sheet| !sheet.is_unread) {
-            if !attach_sheet(&self.name, sheet, store)? {
+            let is_there = store
+                .sheet_called(&format!("[{}]{}", self.name, sheet.name))
+                .is_some();
+            if !is_there && !attach_sheet(&self.name, sheet, store)? {
                 let message = format!(
                     "The saved values of [{}]{} take too much space and were left out.",
                     self.name, sheet.name
@@ -196,7 +201,48 @@ impl Linked {
             last_column.min(cells.n_cols() - 1).max(first_column),
         ];
         let sheet = handle.raw();
-        insert_as(&shown, -1, NameTarget::Range { sheet, corners }, store)
+        let target = NameTarget::Range { sheet, corners };
+        insert_as(&shown, -1, target, NameNotes::default(), store)
+    }
+}
+
+/// A larger range gets room for its first cell only, and then ends with the saved cells.
+const WHOLE_RANGE_CELLS_MAX: u64 = 100_000;
+
+/// Excel saves the cells of a linked workbook that the file's formulas read, but not the blank
+/// ones. So those are known to be blank, unlike the rest of a linked sheet.
+pub(super) fn make_room_for_read_cells(formulas: &[Vec<LoadedFormula>], store: &mut CellStore) {
+    let is_linked: Vec<bool> = SheetHandle::enumerate(store.sheets.iter())
+        .map(|(sheet, _)| is_external_sheet(&store.tabs.names()[sheet]))
+        .collect();
+    if !is_linked.contains(&true) {
+        return;
+    }
+
+    let entries = formulas
+        .iter()
+        .flatten()
+        .filter_map(|formula| formula.entry.as_ref());
+    for entry in entries {
+        let cells = entry.reads.cells.iter();
+        let ranges = entry.reads.ranges.iter();
+        let read = cells
+            .map(|cell| (cell.sheet, (cell.row, cell.column)))
+            .chain(ranges.map(|range| (range.sheet, corner_to_hold(range))));
+        for (sheet, (row, column)) in read.filter(|(sheet, _)| is_linked[sheet.index()]) {
+            // A cell too far away stays unknown.
+            _ = store.grow_to_hold(sheet, (usize_from_u32(row), usize_from_u32(column)));
+        }
+    }
+}
+
+fn corner_to_hold(range: &CellRange) -> (u32, u32) {
+    let rows = u64::from(range.row_end - range.row_start) + 1;
+    let columns = u64::from(range.col_end - range.col_start) + 1;
+    if rows * columns <= WHOLE_RANGE_CELLS_MAX {
+        (range.row_end, range.col_end)
+    } else {
+        (range.row_start, range.col_start)
     }
 }
 

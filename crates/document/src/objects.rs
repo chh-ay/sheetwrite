@@ -6,7 +6,7 @@ mod sorted_blocks;
 
 use std::collections::BTreeSet;
 
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, NameKey};
 
 use crate::formula::FormulaReferences;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
@@ -16,13 +16,13 @@ use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::{MovedBy, ObjectType};
+use crate::sheet_area::SheetArea;
 use by_area::IdsByArea;
 use by_name::IdsByName;
 use by_named_sheet::ObjectsByNamedSheet;
 
 pub(crate) use by_area::for_each_area;
 pub(crate) use by_name::own_name;
-pub(crate) use by_name::own_name_key;
 pub(crate) use by_named_sheet::references_of;
 pub(crate) use by_named_sheet::ObjectReferences;
 pub(crate) use revisions::Revisions;
@@ -56,6 +56,21 @@ struct ObjectList {
     objects: Vec<SharedObject>,
     by_area: IdsByArea,
     by_name: IdsByName,
+}
+
+/// None for an object of the workbook.
+#[must_use]
+pub fn cells_of_object(key: &ObjectKey, object: &DocumentObject) -> Vec<SheetArea> {
+    let mut cells = Vec::new();
+    if let ObjectScope::Sheet(sheet_id) = &key.scope {
+        for_each_area(object, &mut |area| {
+            cells.push(SheetArea {
+                sheet_id: sheet_id.clone(),
+                area,
+            });
+        });
+    }
+    cells
 }
 
 impl Objects {
@@ -158,12 +173,12 @@ impl Objects {
     pub(crate) fn named<'n>(
         &'n self,
         object_types: &'n [ObjectType],
-        folded_name: &'n str,
+        name: &'n NameKey,
     ) -> impl Iterator<Item = ObjectKey> + 'n {
         let of_types = move |list: &&ObjectList| object_types.contains(&list.object_type);
 
         self.lists.iter().filter(of_types).flat_map(move |list| {
-            list.by_name.ids(folded_name).map(|id| ObjectKey {
+            list.by_name.ids(name).map(|id| ObjectKey {
                 scope: list.scope.clone(),
                 object_type: list.object_type,
                 id: id.clone(),
@@ -208,6 +223,29 @@ impl Objects {
         is_found
     }
 
+    /// These objects as they are; `None` for one that isn't here.
+    #[must_use]
+    pub fn as_they_are<'k>(&self, keys: impl IntoIterator<Item = &'k ObjectKey>) -> ObjectChanges {
+        let mut all = ObjectChanges::default();
+        for key in keys {
+            all.insert(key.clone(), self.shared(key).cloned());
+        }
+        all
+    }
+
+    /// The changes without removals of objects that aren't here any more. `None` when that
+    /// leaves all of them.
+    #[must_use]
+    pub fn without_gone(&self, changes: &ObjectChanges) -> Option<ObjectChanges> {
+        let is_gone = |key: &ObjectKey, is_removed: bool| is_removed && self.object(key).is_none();
+        let mut all = changes.iter();
+        all.any(|(key, now)| is_gone(key, now.is_none())).then(|| {
+            let mut left = changes.clone();
+            left.retain(|key, now| !is_gone(key, now.is_none()));
+            left
+        })
+    }
+
     /// Those of one sheet come together.
     pub(crate) fn of_types<'o>(
         &'o self,
@@ -217,6 +255,16 @@ impl Objects {
             .iter()
             .filter(|list| object_types.contains(&list.object_type))
             .flat_map(|list| list.objects.iter().map(|object| (&list.scope, &**object)))
+    }
+
+    pub(crate) fn shared_of_type(
+        &self,
+        object_type: ObjectType,
+    ) -> impl Iterator<Item = (&ObjectScope, &SharedObject)> {
+        let lists = self.lists.iter();
+        lists
+            .filter(move |list| list.object_type == object_type)
+            .flat_map(|list| list.objects.iter().map(|object| (&list.scope, object)))
     }
 
     /// Makes the changes without a check, and returns the changed objects as

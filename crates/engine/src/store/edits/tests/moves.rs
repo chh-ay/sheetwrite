@@ -3,11 +3,12 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, DocumentObject, EditResult, EditStatus, ObjectType,
-    ProblemCode, SettingsChange, SheetId,
+    apply_edits, edits_from_json, from_json, Change, DocumentChanges, DocumentObject, EditOptions,
+    EditResult, EditStatus, NewIds, ObjectType, OnRefusedCell, ProblemCode, SettingsChange,
+    SheetId,
 };
 
-use super::{apply, check, codes, put, store};
+use super::{apply, check, codes, open, put, store, write};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 use crate::tests::support::hide_rows;
@@ -55,7 +56,7 @@ fn cells_come_and_go_and_move_with_the_formulas_that_read_them() {
         ),
         (
             r#"{"action":"insertCells","target":"Data!A2","shift":"down"}"#,
-            changed(&["Data!A2:A11 to Data!A3:A12"]),
+            changed(&["Data!A2:A12 to Data!A3:A13"]),
             "=A5",
             "1 _ 2 3 4 5",
         ),
@@ -128,11 +129,67 @@ fn cells_come_and_go_and_move_with_the_formulas_that_read_them() {
         assert_eq!(store.formula_source(0, 0, 7).unwrap(), "=A4", "undo {edit}");
         assert_eq!(store.get_cell(0, 4, 0).num().to_bits(), 5.0f64.to_bits());
     }
+}
 
-    // Nothing is left to push below the last row.
-    let last_cell = r#"[{"action":"insertCells","target":"Data!A12","shift":"down"}]"#;
-    let result = apply(&mut numbered(), last_cell).0;
-    assert_eq!(result.status, EditStatus::Unchanged);
+/// The sheet stores 12 rows and 8 columns.
+#[test]
+fn moves_past_the_stored_cells_take_everything_along() {
+    for (edit, formula) in [
+        (
+            r#"{"action":"insertCells","target":"Data!H3","shift":"down"}"#,
+            "=A5000",
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!A2,A4","shift":"down"}"#,
+            "=A5002",
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!A4000","shift":"down"}"#,
+            "=A5001",
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!4000:4001"}"#,
+            "=A5002",
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!A5000:B5000","shift":"right"}"#,
+            "=C5000",
+        ),
+        (
+            r#"{"action":"deleteCells","target":"Data!A12:A20","shift":"up"}"#,
+            "=A4991",
+        ),
+        (
+            r#"{"action":"deleteCells","target":"Data!10:4000"}"#,
+            "=A1009",
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A1:A12","startCell":"Data!A5001"}"#,
+            "=A5000",
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A5000","startCell":"Data!J20"}"#,
+            "=J20",
+        ),
+    ] {
+        let mut store = numbered();
+        store.begin_mutation();
+        store.set_formula(0, 0, 6, "=A5000", 0);
+        store.set_number(0, 11, 0, 12.0, 0);
+        store.commit_sources();
+        put(
+            &mut store,
+            &[("note", r#"{"id":"n1","cell":"H12","text":"last"}"#)],
+        );
+        let before = whole_store(&store);
+
+        let (result, made) = apply(&mut store, &format!("[{edit}]"));
+        assert_eq!(codes(&result), [], "{edit}");
+        assert_eq!(store.formula_source(0, 0, 6).unwrap(), formula, "{edit}");
+        store.make_undo(&made.unwrap().changes.undo).unwrap();
+        // The first line counts the edits, and an undo is one.
+        assert_eq!(whole_store(&store)[1..], before[1..], "undo {edit}");
+    }
 }
 
 #[test]
@@ -273,6 +330,69 @@ fn a_table_that_loses_all_rows_keeps_an_empty_one() {
     }
 }
 
+/// "Long" stores more rows than "Data".
+#[test]
+fn a_whole_column_is_moved_whole_whatever_the_sheets_store() {
+    let mut store = numbered();
+    let long = store.add_sheet(8, 36);
+    store.set_sheet_name(long, "s2", "Long");
+    apply(&mut store, &write("Long!B:B", "9"));
+
+    let cut = r#"[{"action":"moveCells","source":"Data!A:A","startCell":"Long!B1"}]"#;
+    let result = apply(&mut store, cut).0;
+    assert_eq!(result.status, EditStatus::Changed);
+    let left: Vec<_> = (5..36)
+        .filter(|&row| store.get_cell(long, row, 1).kind() != KIND_EMPTY)
+        .collect();
+    assert_eq!(
+        left,
+        [],
+        "nothing of the old column stays below the new one"
+    );
+}
+
+/// How many rows the sheet stores must not matter.
+#[test]
+fn cells_deleted_at_the_end_of_the_sheet_are_gone_too() {
+    for (row, cell) in [(10, "A11"), (11, "A12")] {
+        let mut store = numbered();
+        let note = format!(r#"{{"id":"n1","cell":"{cell}","text":"Mine"}}"#);
+        put(&mut store, &[("note", &note)]);
+        store.begin_mutation();
+        store.set_number(0, row, 0, 7.0, 0);
+        store.set_formula(0, 1, 7, &format!("={cell}"), 0);
+        store.commit_sources();
+
+        let delete = format!(r#"[{{"action":"deleteCells","target":"Data!{cell}","shift":"up"}}]"#);
+        let result = apply(&mut store, &delete).0;
+        assert_eq!(result.status, EditStatus::Changed, "{cell}");
+        assert_eq!(store.formula_source(0, 1, 7).unwrap(), "=#REF!", "{cell}");
+        let notes = store.sheet_objects(0, "note").unwrap();
+        assert!(!notes.contains("Mine"), "{cell}: {notes}");
+    }
+}
+
+/// A table keeps one empty row, so row 2 is cleared and rows 3 and 4 go. Row 3 is locked.
+#[test]
+fn rows_are_deleted_all_or_not_at_all() {
+    let table = r#"{"id":"t1","name":"Sales","area":"A1:B4","columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}"#;
+    let lock = r#"{"id":"r1","areas":["A3:B3"]}"#;
+    let mut store = numbered();
+    put(&mut store, &[("table", table), ("protectedRange", lock)]);
+    let before = whole_store(&store);
+
+    let list = edits_from_json(r#"[{"action":"deleteCells","target":"Data!2:4"}]"#).unwrap();
+    let options = EditOptions {
+        on_refused_cell: OnRefusedCell::Skip,
+        ..EditOptions::default()
+    };
+    let (result, _) = open(&mut store, &NewIds::new(1), |workbook| {
+        apply_edits(list, workbook, &options)
+    });
+    assert_eq!(codes(&result)[0].0, ProblemCode::Protected);
+    assert_eq!(whole_store(&store)[1..], before[1..]);
+}
+
 /// It does what an edit for each area does, from the end of the sheet.
 #[test]
 fn an_insert_of_several_areas_loses_nothing() {
@@ -293,9 +413,7 @@ fn an_insert_of_several_areas_loses_nothing() {
             (status, whole_store(&store))
         });
         assert_eq!(at_once, separate, "{places:?}");
-        // Four rows are free behind the 9 in A8, and an insert at A9 doesn't push it.
-        let has_room = places.iter().filter(|place| *place != "A9").count() <= 4;
-        assert_eq!(at_once.0 == EditStatus::Changed, has_room, "{places:?}");
+        assert_eq!(at_once.0, EditStatus::Changed, "{places:?}");
     }
 }
 
@@ -326,11 +444,27 @@ fn on_a_sheet_of_full_size_only_blank_rows_fall_off_the_end() {
     assert_eq!(store.formula_source(0, 0, 1).unwrap(), "=SUM(A5:A1048576)");
 
     let mut filled = full(Some(9.0));
-    let refused = [(
-        ProblemCode::OutsideSheet,
-        "Data!A1048575:B1048576".to_owned(),
-    )];
+    let refused = [(ProblemCode::OutsideSheet, "Data!1048575:1048576".to_owned())];
     assert_eq!(codes(&apply(&mut filled, insert).0), refused);
+    let part = r#"[{"action":"insertCells","target":"Data!A9","shift":"down"}]"#;
+    let refused = [(ProblemCode::OutsideSheet, "Data!A1048576".to_owned())];
+    assert_eq!(codes(&apply(&mut filled, part).0), refused);
+    // Nothing is left to push below the last row.
+    let last_cell = r#"[{"action":"insertCells","target":"Data!A1048576","shift":"down"}]"#;
+    let unchanged = apply(&mut full(None), last_cell).0;
+    assert_eq!(unchanged.status, EditStatus::Unchanged);
+
+    // The last rows are loaded as far as the sheet goes.
+    let mut wide = CellStore::new();
+    let sheet = wide.new_paged_sheet(2, rows, 0, 1 << 20, 0).unwrap();
+    wide.set_sheet_name(sheet, "s1", "Data");
+    wide.begin_page_load();
+    for (row, column) in [(2, 0), (2, 1), (1, 0), (1, 1)] {
+        wide.clear_cell(sheet, rows - row, column, 0);
+    }
+    wide.commit_sources();
+    let result = apply(&mut wide, insert).0;
+    assert_eq!(codes(&result), [], "{result:?}");
 
     let mut unloaded = CellStore::new();
     let sheet = unloaded.new_paged_sheet(2, rows, 0, 1 << 20, 0).unwrap();
@@ -352,21 +486,6 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
             r#"{"action":"insertCells","target":"Data!3:3","shift":"right"}"#,
             ProblemCode::InvalidEdit,
         ),
-        // Each push alone has room, both together don't.
-        (
-            r#"{"action":"insertCells","target":"Data!B2,B4","shift":"down"}"#,
-            ProblemCode::OutsideSheet,
-        ),
-        // The note in H12 would leave the sheet.
-        (
-            r#"{"action":"insertCells","target":"Data!H3","shift":"down"}"#,
-            ProblemCode::OutsideSheet,
-        ),
-        // As would the sparkline in G12.
-        (
-            r#"{"action":"insertCells","target":"Data!G3","shift":"down"}"#,
-            ProblemCode::OutsideSheet,
-        ),
         (
             r#"{"action":"insertCells","target":"Data!C5","shift":"right"}"#,
             ProblemCode::SplitsMerge,
@@ -376,7 +495,7 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
             ProblemCode::InvalidEdit,
         ),
         (
-            r#"{"action":"moveCells","source":"Data!A1:A3","startCell":"Data!A11"}"#,
+            r#"{"action":"moveCells","source":"Data!A1:A3","startCell":"Data!A1048575"}"#,
             ProblemCode::OutsideSheet,
         ),
         (
@@ -401,6 +520,10 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
             &[
                 ("note", r#"{"id":"n1","cell":"H12","text":"last"}"#),
                 ("merge", r#"{"id":"m1","area":"D5:D6"}"#),
+                (
+                    "protectedRange",
+                    r#"{"id":"r1","areas":["F12"],"lockedWhen":"=FALSE"}"#,
+                ),
                 (
                     "sparklineGroup",
                     r#"{"id":"g1","sparklineType":"line","sparklines":[{"cell":"G12","source":{"name":"Totals"}}]}"#,

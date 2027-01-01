@@ -24,8 +24,7 @@ interface AnalysisProgress {
 function watch_progress(scenario: AnalysisScenario, grid: Grid): () => AnalysisProgress {
   const sheets = ["orders", "summary", "mix"] as const;
   const rows = () => (grid.getPivots("summary")[0]?.rows ?? []).join();
-  const region = () =>
-    (grid.getPivots("mix")[0]?.filters ?? []).map(({ values }) => values?.length).join();
+  const region = () => JSON.stringify(grid.getPivots("mix")[0]?.filters);
   const charts = () => sheets.reduce((sum, sheet) => sum + grid.getCharts(sheet).length, 0);
   const opened = { rows: rows(), region: region(), charts: charts() };
   return () => {

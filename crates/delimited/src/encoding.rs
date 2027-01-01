@@ -84,7 +84,7 @@ impl Decoder {
             return self.decode(bytes, sink);
         }
 
-        let missing = START_BYTES.saturating_sub(self.held.len()).min(bytes.len());
+        let missing = (START_BYTES - self.held.len()).min(bytes.len());
         let (start, rest) = bytes.split_at(missing);
         self.held.extend_from_slice(start);
         if self.held.len() < START_BYTES {
@@ -118,7 +118,7 @@ impl Decoder {
         let start = read_start(&bytes, self.given);
         self.source = start.source;
         self.phase = start.encoding.map_or(Phase::Ascii, Phase::Decided);
-        self.decode(bytes.get(start.mark..).unwrap_or_default(), sink)
+        self.decode(&bytes[start.mark..], sink)
     }
 
     fn decode<S: TextSink>(&mut self, bytes: &[u8], sink: &mut S) -> Result<(), S::Stop> {
@@ -164,7 +164,11 @@ impl Decoder {
             };
 
             let (valid, after) = rest.split_at(error.valid_up_to());
-            self.send_utf8(std::str::from_utf8(valid).unwrap_or_default(), sink)?;
+            // Not `expect`, which needs code to print the error.
+            let Ok(text) = std::str::from_utf8(valid) else {
+                unreachable!("the error says these bytes are valid")
+            };
+            self.send_utf8(text, sink)?;
             let Some(invalid) = error.error_len() else {
                 self.held.extend_from_slice(after);
                 return Ok(());
@@ -176,7 +180,7 @@ impl Decoder {
             }
 
             sink.invalid()?;
-            rest = after.get(invalid..).unwrap_or_default();
+            rest = &after[invalid..];
         }
 
         Ok(())
@@ -200,14 +204,14 @@ impl Decoder {
         bytes: &'a [u8],
         sink: &mut S,
     ) -> Rest<'a, S> {
-        let cut = self.held.len();
+        let mut character = std::mem::take(&mut self.held);
+        let cut = character.len();
         for (taken, &byte) in (1..).zip(bytes) {
-            self.held.push(byte);
-            let error = match std::str::from_utf8(&self.held) {
-                Ok(_) => {
-                    let character = std::mem::take(&mut self.held);
-                    self.send_utf8(std::str::from_utf8(&character).unwrap_or_default(), sink)?;
-                    return Ok(bytes.get(taken..).unwrap_or_default());
+            character.push(byte);
+            let error = match std::str::from_utf8(&character) {
+                Ok(text) => {
+                    self.send_utf8(text, sink)?;
+                    return Ok(&bytes[taken..]);
                 }
                 Err(error) => error,
             };
@@ -216,19 +220,20 @@ impl Decoder {
                 continue;
             };
 
-            let mut start = std::mem::take(&mut self.held);
             if matches!(self.phase, Phase::Ascii) {
                 self.guess_windows_1252();
-                start.truncate(cut);
-                self.decode(&start, sink)?;
+                character.truncate(cut);
+                self.decode(&character, sink)?;
                 self.decode(bytes, sink)?;
                 return Ok(&[]);
             }
 
             sink.invalid()?;
-            return Ok(bytes.get(invalid.saturating_sub(cut)..).unwrap_or_default());
+            // The cut bytes start a character correctly, so all of them count as invalid.
+            return Ok(&bytes[invalid - cut..]);
         }
 
+        self.held = character;
         Ok(&[])
     }
 

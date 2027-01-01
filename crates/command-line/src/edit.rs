@@ -1,22 +1,23 @@
+use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::path::Path;
 
 use serde::Serialize;
+use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    apply_edits, edits_from_json, Edit, EditOptions, EditStatus, Problem, ProblemCode,
-    ProblemSeverity,
+    change_problem, edits_from_json, A1Reference, BlockCell, ClearedPart, CopiedContent,
+    CopiedParts, Edit, EditOptions, EditStatus, NewIds, Problem, ProblemCode, ProblemSeverity,
+    SheetArea,
 };
+use sheetwrite_engine::Workbook;
 
 use crate::arguments::EditArguments;
-use crate::calculation::Calculation;
+use crate::calculation::{store_before_edits, Calculation, Spill, Start};
 use crate::cell_content::CellContent;
-use crate::edited_workbook::FileEdits;
 use crate::recalculate::ChangedResults;
-use crate::report::{
-    counted, write_json_line, write_problems, ExitStatus, Failure, Outcome, ProblemList, Report,
-};
+use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, ProblemList, Report};
 use crate::saved_workbook::SaveTarget;
-use crate::workbook_file::WorkbookFile;
+use crate::workbook_file::{id_of_sheet, FileSheet, WorkbookFile};
 
 const PROBLEMS_LISTED_MAX: usize = 1_000;
 
@@ -28,6 +29,7 @@ struct EditReport {
     /// `null` when nothing was saved.
     saved_to: Option<String>,
     status: &'static str,
+    #[serde(flatten)]
     problems: ProblemList,
     written_count: usize,
     omitted_written_count: usize,
@@ -35,7 +37,7 @@ struct EditReport {
     results: ChangedResults,
 }
 
-/// A cell that an edit wrote or cleared, in the form that edits take.
+/// A cell that holds something else after the edits, in the form that edits take.
 #[derive(Debug, Serialize)]
 struct WrittenCell {
     cell: String,
@@ -47,13 +49,38 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let source = &asked.calculation.source;
     let target = SaveTarget::of(source, &asked.save)?;
     let edits = read_edits(&asked.edits)?;
-    let mut workbook = WorkbookFile::open(source)?;
+    let mut workbook = WorkbookFile::open_for_edit(source)?;
 
-    let result = apply_edits(edits, FileEdits(&mut workbook), &EditOptions::default());
-    let mut problems = listed(result.problems);
-    if result.status == EditStatus::Refused {
-        return Err(Failure::new(ExitStatus::Refused, problems));
+    let refused = |problems| Failure::new(ExitStatus::Refused, problems);
+    let not_saved: Vec<_> = (0..)
+        .zip(&edits)
+        .filter_map(|(index, edit)| Some(not_saved_yet(edit)?.in_edit(index)))
+        .collect();
+    if !not_saved.is_empty() {
+        return Err(refused(not_saved));
     }
+
+    let start = Start::of(&asked.calculation);
+    let mut cells = Workbook::new(
+        store_before_edits(&workbook, &start).map_err(refused)?,
+        NewIds::new(asked.calculation.seed),
+    );
+    let (result, changed) = cells.edit_cells(edits, &EditOptions::default());
+    let mut list = listed(result.problems);
+    if result.status == EditStatus::Refused {
+        return Err(Failure::new(ExitStatus::Refused, list));
+    }
+
+    let fixed = fixed_cells(&workbook, &changed.areas);
+    if !fixed.is_empty() {
+        return Err(refused(fixed));
+    }
+    if changed.has_more {
+        return Err(refused(vec![more_than_content()]));
+    }
+    workbook
+        .take_over(&cells, &changed.areas)
+        .map_err(|refusal| refused(vec![change_problem(refusal)]))?;
 
     let headers = changed_headers(&workbook);
     if !headers.is_empty() {
@@ -65,30 +92,29 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         return Err(Failure::new(ExitStatus::Refused, protected));
     }
 
-    problems.extend(unchecked_content(&workbook));
-    let calculation = Calculation::of(&workbook, &asked.calculation)
-        .map_err(|reasons| Failure::new(ExitStatus::Refused, reasons))?;
-    problems.extend(calculation.warnings_after_edits());
+    list.problems.extend(unchecked_content(&workbook));
+    let calculation =
+        Calculation::after_edits(&workbook, start, cells.into_store()).map_err(refused)?;
+    list.problems.extend(calculation.warnings_after_edits());
 
-    let is_changed = result.status == EditStatus::Changed;
+    // Edits can also cancel each other out. The file then keeps its own results.
+    let is_changed = result.status == EditStatus::Changed && workbook.has_edits();
     let saved_to = match target {
         Some(place) if is_changed => Some(place.save(&workbook, &calculation)?),
-        Some(_) | None => None,
+        Some(place) => place.save_unchanged(&workbook)?,
+        None => None,
     };
 
-    let written_count = workbook
-        .sheets
-        .iter()
-        .map(|sheet| sheet.changed_cells().count())
-        .sum();
-    let written = written_cells(&workbook, asked.calculation.limit);
+    let mut others = written_cells(&workbook, &calculation);
+    let written: Vec<_> = others.by_ref().take(asked.calculation.limit).collect();
+    let omitted_written_count = others.count();
     let report = EditReport {
         file: workbook.name.clone(),
-        saved_to,
+        saved_to: saved_to.clone(),
         status: if is_changed { "changed" } else { "unchanged" },
-        problems: ProblemList(problems),
-        written_count,
-        omitted_written_count: written_count - written.len(),
+        problems: list,
+        written_count: written.len() + omitted_written_count,
+        omitted_written_count,
         written,
         results: ChangedResults::of(&calculation, asked.calculation.limit),
     };
@@ -97,6 +123,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         status: ExitStatus::Done,
         report: Box::new(report),
         missing_zone: calculation.missing_zone,
+        saved_to,
     })
 }
 
@@ -114,26 +141,128 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
         let problem = Problem::new(ProblemCode::FileAccess, message);
         Failure::new(ExitStatus::FileFailed, vec![problem])
     })?;
-    edits_from_json(&list)
-        .map_err(|problems| Failure::new(ExitStatus::WrongArguments, listed(problems)))
+    edits_from_json(&list).map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems))
+}
+
+/// The file keeps formats, the places of cells and objects as they are, so an edit of these can't
+/// be saved.
+fn not_saved_yet(edit: &Edit) -> Option<Problem> {
+    let (action, target) = match edit {
+        Edit::CopyCells { target, parts, .. } if takes_results(parts.as_ref()) => {
+            ("copyCells with values", Some(target))
+        }
+        Edit::FillCells { target, parts, .. } if takes_results(parts.as_ref()) => {
+            ("fillCells with values", Some(target))
+        }
+        Edit::WriteCells {
+            target,
+            styles: Some(_),
+            ..
+        } => ("writeCells with styles", Some(target)),
+        Edit::SetCellStyle { target, .. } => ("setCellStyle", Some(target)),
+        Edit::CopyCells { target, parts, .. } if takes_formats(parts.as_ref()) => {
+            ("copyCells with formats", Some(target))
+        }
+        Edit::FillCells { target, parts, .. } if takes_formats(parts.as_ref()) => {
+            ("fillCells with formats", Some(target))
+        }
+        Edit::ClearCells {
+            target,
+            parts: Some(parts),
+        } if parts.has(ClearedPart::Styles) => ("clearCells with formats", Some(target)),
+        Edit::InsertCells { target, .. } => ("insertCells", Some(target)),
+        Edit::DeleteCells { target, .. } => ("deleteCells", Some(target)),
+        Edit::MoveCells { source, .. } => ("moveCells", Some(source)),
+        Edit::SortRows { target, .. } => ("sortRows", Some(target)),
+        Edit::MergeCells { target } => ("mergeCells", Some(target)),
+        Edit::CreateTable { target, .. } => ("createTable", Some(target)),
+        Edit::ResizeTable { target, .. } => ("resizeTable", Some(target)),
+        Edit::SetObject(_) => ("setObject", None),
+        Edit::RemoveObject(_) => ("removeObject", None),
+        Edit::SetQueryResult(_) => ("setQueryResult", None),
+        Edit::TableToCells { .. } => ("tableToCells", None),
+        Edit::SetTableRows { .. } => ("setTableRows", None),
+        Edit::WriteCells { .. }
+        | Edit::EnterText { .. }
+        | Edit::CopyCells { .. }
+        | Edit::FillCells { .. }
+        | Edit::ClearCells { .. }
+        | Edit::NotSupported(_) => return None,
+    };
+
+    let message = format!("The edit {action} can't be saved to a file yet.");
+    let problem = Problem::new(ProblemCode::EditNotSupported, message)
+        .with_hint("Only the content of cells can be changed here.");
+    Some(match target {
+        Some(cells) => problem.at(cells.clone()),
+        None => problem,
+    })
+}
+
+/// Such a copy writes what the engine calculates in place of a formula. It would be saved as fixed
+/// content, also where the engine can't calculate the formula or gets another result than Excel.
+fn takes_results(parts: Option<&CopiedParts>) -> bool {
+    parts.is_some_and(|taken| taken.content == Some(CopiedContent::Values))
+}
+
+fn takes_formats(parts: Option<&CopiedParts>) -> bool {
+    parts.is_none_or(|taken| taken.styles.is_some())
+}
+
+/// Such as a typed 5%, which gives its cell a format.
+fn more_than_content() -> Problem {
+    let message =
+        "An edit changes more than the content of cells, which can't be saved to a file yet.";
+    Problem::new(ProblemCode::EditNotSupported, message)
+        .with_hint("Write the plain value with writeCells.")
+}
+
+/// What the engine would refuse if the file's reader told it: a write into a pivot table, and into
+/// a part of an array entered with Ctrl+Shift+Enter. Excel changes all of such an array, or none.
+fn fixed_cells(workbook: &WorkbookFile, changed: &[SheetArea]) -> Vec<Problem> {
+    let sheets = workbook.sheets.iter().enumerate();
+    let fixed = sheets.filter_map(|(index, sheet)| {
+        let id = id_of_sheet(index);
+        let on_sheet = changed.iter().filter(|cells| cells.sheet_id.as_str() == id);
+        let areas: Vec<_> = on_sheet.map(|cells| cells.area).collect();
+
+        let mut pivots = sheet.pivot_areas.areas.iter();
+        let is_hit = |pivot: &&Area| areas.iter().any(|area| area.intersects(**pivot));
+        if let Some(&pivot) = pivots.find(is_hit) {
+            let cells = A1Reference::new(Some(&sheet.name), pivot);
+            let message = format!("{cells} shows a pivot table.");
+            return Some(Problem::new(ProblemCode::PivotOutput, message).at(cells));
+        }
+
+        let array = A1Reference::new(Some(&sheet.name), sheet.split_array(&areas)?);
+        let message = format!("One formula fills all of {array}.");
+        let problem = Problem::new(ProblemCode::SplitsSpill, message).at(array);
+        Some(problem.with_hint("Clear the cell that holds the formula."))
+    });
+    fixed.collect()
 }
 
 /// When there are too many to read, errors stay before the others.
-fn listed(mut problems: Vec<Problem>) -> Vec<Problem> {
-    if problems.len() > PROBLEMS_LISTED_MAX {
+fn listed(mut problems: Vec<Problem>) -> ProblemList {
+    let omitted_problem_count = problems.len().saturating_sub(PROBLEMS_LISTED_MAX);
+    if omitted_problem_count > 0 {
         problems.sort_by_key(|problem| problem.severity != ProblemSeverity::Error);
         problems.truncate(PROBLEMS_LISTED_MAX);
     }
-    problems
+
+    ProblemList {
+        problems,
+        omitted_problem_count,
+    }
 }
 
 /// A table keeps the names of its columns outside the cells too. Excel repairs a workbook in which
 /// the two differ.
 fn changed_headers(workbook: &WorkbookFile) -> Vec<Problem> {
     let of_sheets = workbook.sheets.iter().filter_map(|sheet| {
-        let mut headers = sheet.table_headers.iter();
+        let is_header = |at: &CellPos| sheet.table_headers.iter().any(|row| row.contains(*at));
         let mut changed = sheet.changed_cells().map(|(at, _)| at);
-        let found = changed.find(|at| headers.any(|header| header.contains(*at)));
+        let found = changed.find(is_header);
         found.map(|at| sheet.location_of(at))
     });
     of_sheets
@@ -175,6 +304,13 @@ fn unchecked_content(workbook: &WorkbookFile) -> Vec<Problem> {
             );
             problems.push(Problem::new(ProblemCode::NotChecked, message));
         }
+        if sheet.pivot_areas.has_unread {
+            let message = format!(
+                "A pivot table on the sheet {} can't be read. The edits can have changed its cells.",
+                sheet.name
+            );
+            problems.push(Problem::new(ProblemCode::NotChecked, message));
+        }
     }
 
     let mut codes = workbook.problems.iter().map(|problem| problem.code);
@@ -188,15 +324,52 @@ fn unchecked_content(workbook: &WorkbookFile) -> Vec<Problem> {
     problems
 }
 
-fn written_cells(workbook: &WorkbookFile, limit: usize) -> Vec<WrittenCell> {
-    let of_sheets = workbook.sheets.iter().flat_map(|sheet| {
-        sheet.changed_cells().map(move |(at, cell)| WrittenCell {
-            cell: sheet.location_of(at).to_string(),
-            before: CellContent::input_of(sheet.cell_in_file(at)),
-            after: CellContent::input_of(cell),
-        })
-    });
-    of_sheets.take(limit).collect()
+/// Without the cells of a written block that hold the same as before. A cell that a formula filled
+/// has changed when it holds a value of its own now, or nothing.
+fn written_cells<'a>(
+    workbook: &'a WorkbookFile,
+    calculation: &'a Calculation<'_>,
+) -> impl Iterator<Item = WrittenCell> + 'a {
+    let sheets = workbook.sheets.iter().enumerate();
+    sheets.flat_map(move |(sheet_index, sheet)| {
+        let changed = sheet.changed_cells().filter_map(|(at, cell)| {
+            let after = CellContent::input_of(cell);
+            let before = CellContent::input_of(sheet.shown_in_file(at));
+            let own = CellContent::input_of(sheet.cell_in_file(at));
+            (before != after || own != after).then_some((at, before, after))
+        });
+        let emptied = emptied_cells(sheet, sheet_index, &calculation.spills)
+            .into_iter()
+            .map(|(at, value)| (at, CellContent::input_of(value), CellContent::Blank));
+
+        changed
+            .chain(emptied)
+            .map(|(at, before, after)| WrittenCell {
+                cell: sheet.location_of(at).to_string(),
+                before,
+                after,
+            })
+    })
+}
+
+/// The cells that a replaced formula filled and that no formula fills now, with what they held.
+fn emptied_cells<'a>(
+    sheet: &'a FileSheet,
+    sheet_index: usize,
+    spills: &[Spill],
+) -> BTreeMap<CellPos, BlockCell<'a>> {
+    let mut left: BTreeMap<_, _> = sheet.cells_left_by_formulas().collect();
+    if left.is_empty() {
+        return left;
+    }
+
+    let on_sheet = spills
+        .iter()
+        .filter(|spill| spill.sheet_index == sheet_index);
+    for (at, _) in on_sheet.flat_map(|spill| &spill.results) {
+        left.remove(at);
+    }
+    left
 }
 
 fn shown(content: &CellContent) -> String {
@@ -223,8 +396,14 @@ impl Report for EditReport {
         }
 
         self.results.write_text(output)?;
-        write_problems(&self.problems.0, output)?;
+        self.problems.write_text(output)?;
         match &self.saved_to {
+            Some(path) if self.status == "unchanged" => {
+                writeln!(
+                    output,
+                    "The cells hold this already. Saved to {path} as it was."
+                )
+            }
             Some(path) => writeln!(
                 output,
                 "{} written. Saved to {path}.",

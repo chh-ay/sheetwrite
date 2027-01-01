@@ -1,10 +1,15 @@
-use sheetwrite_base::number_conversion::usize_from_u32;
-
 use crate::ids::SheetId;
-use crate::record::{choice, record, whole_number, write_list_with, Input, Record};
+use crate::record::choice;
+use crate::record::record;
+use crate::record::whole_number;
+use crate::record::write_list_with;
+use crate::record::Input;
+use crate::record::Record;
 use crate::sheet_name::SheetName;
 use crate::style::Color;
 use crate::text_rules::is_within;
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::SheetNameKey;
 
 choice! {
     SheetVisibility {
@@ -168,7 +173,7 @@ impl Tabs {
 
     /// `key` is what `sheet_name_key` gives for a name.
     #[must_use]
-    pub fn sheet_id_of_name_key(&self, key: &str) -> Option<&SheetId> {
+    pub fn sheet_id_of_name_key(&self, key: &SheetNameKey) -> Option<&SheetId> {
         let named = self.0.iter().find(|tab| tab.name.key() == key);
         named.map(|tab| &tab.sheet_id)
     }
@@ -352,7 +357,7 @@ impl Tabs {
 
     /// Sorted, because a file can bring thousands of sheets in one change.
     fn has_name_twice(&self) -> bool {
-        let mut keys: Vec<&str> = self.0.iter().map(|tab| tab.name.key()).collect();
+        let mut keys: Vec<_> = self.0.iter().map(|tab| tab.name.key()).collect();
         keys.sort_unstable();
         keys.windows(2).any(|pair| pair[0] == pair[1])
     }

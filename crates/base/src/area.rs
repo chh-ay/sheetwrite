@@ -65,6 +65,17 @@ pub struct Area {
 }
 
 impl Area {
+    /// Row by row, from left to right.
+    pub fn cells(self) -> impl Iterator<Item = CellPos> {
+        let columns = self.first.col.index()..=self.last.col.index();
+        let rows = self.first.row.index()..=self.last.row.index();
+
+        rows.filter_map(Row::new).flat_map(move |row| {
+            let in_row = columns.clone().filter_map(Col::new);
+            in_row.map(move |column| CellPos { row, col: column })
+        })
+    }
+
     /// The rectangle between two opposite corners, in any order.
     #[must_use]
     pub const fn new(corner: CellPos, opposite: CellPos) -> Self {
@@ -133,6 +144,14 @@ impl Area {
         Lines { axis, first, last }
     }
 
+    pub fn rows(self) -> impl Iterator<Item = Row> {
+        (self.first.row.0..=self.last.row.0).map(Row)
+    }
+
+    pub fn columns(self) -> impl Iterator<Item = Col> {
+        (self.first.col.0..=self.last.col.0).map(Col)
+    }
+
     #[must_use]
     pub fn intersection(self, other: Self) -> Option<Self> {
         let rows = self.lines(Axis::Row).intersection(other.lines(Axis::Row))?;
@@ -142,18 +161,19 @@ impl Area {
         Some(self.with_lines(rows).with_lines(columns))
     }
 
-    /// The smallest area that holds both.
+    /// The smallest area with all cells of both.
     #[must_use]
-    pub fn joined_with(self, other: Self) -> Self {
-        let first = CellPos {
-            row: self.first.row.min(other.first.row),
-            col: self.first.col.min(other.first.col),
-        };
-        let last = CellPos {
-            row: self.last.row.max(other.last.row),
-            col: self.last.col.max(other.last.col),
-        };
-        Self { first, last }
+    pub fn around(self, other: Self) -> Self {
+        Self {
+            first: CellPos {
+                row: self.first.row.min(other.first.row),
+                col: self.first.col.min(other.first.col),
+            },
+            last: CellPos {
+                row: self.last.row.max(other.last.row),
+                col: self.last.col.max(other.last.col),
+            },
+        }
     }
 
     /// Up to four areas that together hold the cells outside `hole`.

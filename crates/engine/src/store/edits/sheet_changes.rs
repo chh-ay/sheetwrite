@@ -6,15 +6,17 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Axis, CellPos};
 use sheetwrite_document::{
-    BlockParts, Change, ChangeRefusal, DocumentChanges, MadeBy, NoRoom, SheetId, Tab, TabChange,
+    BlockParts, CellChange, ChangeRefusal, DocumentChanges, InPlaceChange, MadeBy, NoRoom, SheetId,
+    Tab, TabChange,
 };
 
-use super::made_changes::no_memory;
-use crate::calc::invalidate_sheet_refs;
+use crate::calc::{invalidate_sheet_refs, SheetNameKey};
 use crate::cell_area::cell_at;
 use crate::convert::usize_from_u32;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
+use crate::store::names::from_document::{names_among, ChangedName};
+use crate::store::tables::WithoutTable;
 use crate::store::tabs::RemovedSheet;
 use crate::store::CellStore;
 
@@ -31,7 +33,8 @@ impl CellStore {
         &mut self,
         changes: &DocumentChanges,
         made_by: MadeBy,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
+        without: WithoutTable,
+    ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         let mut lost = Vec::new();
         let mut new_sheets = NewSheets::default();
         for change in &changes.tabs {
@@ -54,23 +57,25 @@ impl CellStore {
         let undo = self
             .change_document_with_tabs(changes.clone(), made_by)
             .map_err(ChangeRefusal::Document)?;
+        let names = names_among(&undo.objects_before());
         for change in &changes.tabs {
-            self.follow_tab(change, &mut new_sheets);
+            self.follow_tab(change, &mut new_sheets, &names);
         }
         self.follow_order_of_tabs();
-        self.document_changed(&undo);
+        let lost_formulas = self.document_changed(&undo, without);
         for change in &changes.tabs {
             if let TabChange::Add { tab, .. } = change {
                 self.read_hidden_rows_of(&tab.sheet_id);
             }
         }
 
-        let mut all = vec![Change::Document(undo)];
+        let mut all = vec![InPlaceChange::Objects(undo)];
         all.append(&mut lost);
+        all.extend(self.formulas_back(lost_formulas)?);
         Ok(all)
     }
 
-    fn lost_with(&self, sheet_id: &SheetId) -> Result<Vec<Change>, ChangeRefusal> {
+    fn lost_with(&self, sheet_id: &SheetId) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         // The document refuses to remove a sheet that isn't there.
         let Some(sheet) = self.tabs.with_id(sheet_id) else {
             return Ok(Vec::new());
@@ -96,7 +101,13 @@ impl CellStore {
             .map_err(|_| ChangeRefusal::NoRoom(NoRoom::Memory))
     }
 
-    fn follow_tab(&mut self, change: &TabChange, new_sheets: &mut NewSheets) {
+    /// `names` are the ones that the document has changed along.
+    fn follow_tab(
+        &mut self,
+        change: &TabChange,
+        new_sheets: &mut NewSheets,
+        names: &[ChangedName],
+    ) {
         match change {
             TabChange::Add { tab, .. } => {
                 if let Some(cells) = new_sheets.remove(&tab.sheet_id) {
@@ -105,12 +116,12 @@ impl CellStore {
             }
             TabChange::Remove { sheet_id } => {
                 if let Some(sheet) = self.tabs.with_id(sheet_id) {
-                    self.remove_cells_of_sheet(sheet, sheet_id);
+                    self.remove_cells_of_sheet(sheet, sheet_id, names);
                 }
             }
             TabChange::Rename { sheet_id, name } => {
                 if let Some(sheet) = self.tabs.with_id(sheet_id) {
-                    let key = name.key().to_owned();
+                    let key = name.key().clone();
                     self.rename_in_formulas(sheet, sheet_id.clone(), name.as_str(), key);
                     self.bind_names_to_sheet(name.as_str());
                 }
@@ -131,7 +142,7 @@ impl CellStore {
             self.tabs.add()
         };
 
-        let (name, key) = (tab.name.as_str(), tab.name.key().to_owned());
+        let (name, key) = (tab.name.as_str(), tab.name.key().clone());
         self.tabs.rename(sheet, tab.sheet_id.clone(), name, key);
         self.bind_pending_sheet_formulas(name);
         self.bind_names_to_sheet(name);
@@ -142,10 +153,11 @@ impl CellStore {
         &mut self,
         sheet: SheetHandle,
         sheet_id: &SheetId,
+        names: &[ChangedName],
     ) {
         let cells = &self.sheets[sheet].cells;
         let (n_cols, row_count) = (cells.n_cols(), cells.row_count());
-        let taken = self.take_sheet_out(sheet);
+        let taken = self.take_sheet_out(sheet, names);
         let place = RemovedSheet {
             sheet,
             n_cols,
@@ -203,7 +215,7 @@ impl CellStore {
     pub(in crate::store) fn cells_of_sheet(
         &self,
         sheet: SheetHandle,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
+    ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         let cells = &self.sheets[sheet].cells;
         // What isn't loaded would come back as blank and be saved like that.
         if cells.is_datasource_paged() {
@@ -220,7 +232,7 @@ impl CellStore {
     }
 
     /// The formulas on other sheets that lose a reference with this one.
-    fn formulas_reading(&self, sheet: SheetHandle) -> Result<Vec<Change>, ChangeRefusal> {
+    fn formulas_reading(&self, sheet: SheetHandle) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         let mut all = Vec::new();
         for (own, data) in SheetHandle::enumerate(self.sheets.iter()) {
             if own == sheet || !self.is_live(own) {
@@ -243,7 +255,10 @@ impl CellStore {
 
     /// The formulas with a reference such as `Jan:Mar!A1` that gets another end, because
     /// that sheet goes or moves out. The change back doesn't give them the old one.
-    fn formulas_over_sheets(&self, changes: &[TabChange]) -> Result<Vec<Change>, ChangeRefusal> {
+    fn formulas_over_sheets(
+        &self,
+        changes: &[TabChange],
+    ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         let mut tabs = self.document().tabs().clone();
         // What the tabs refuse, the document refuses with them.
         if tabs.change(changes.to_vec()).is_err() {
@@ -267,12 +282,12 @@ impl CellStore {
     }
 
     /// The formulas that wait for a sheet with this name, and read it from now on.
-    fn formulas_awaiting(&self, name_key: &str) -> Result<Vec<Change>, ChangeRefusal> {
+    fn formulas_awaiting(
+        &self,
+        name_key: &SheetNameKey,
+    ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         let mut places: FxHashMap<SheetHandle, Vec<CellPos>> = FxHashMap::default();
-        for formula in self
-            .formula_slots
-            .unresolved_sheet_users(&name_key.to_owned())
-        {
+        for formula in self.formula_slots.unresolved_sheet_users(name_key) {
             let cell = self.formula_slots.location(formula);
             if let Some(at) = cell {
                 let own = places.entry(at.sheet).or_default();
@@ -292,7 +307,7 @@ impl CellStore {
         sheet: SheetHandle,
         places: &[CellPos],
         parts: BlockParts,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
+    ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         // A sheet without an id has nobody to undo a change on it.
         let Some(sheet_id) = self.tabs.id(sheet) else {
             return Ok(Vec::new());
@@ -302,11 +317,10 @@ impl CellStore {
         places
             .chunks(usize_from_u32(Axis::Row.length()))
             .map(|some| {
-                let cells = self.scattered_before(sheet, some.to_vec(), parts);
-                Ok(Change::ScatteredCells {
+                Ok(InPlaceChange::Cells(CellChange::ScatteredCells {
                     sheet: sheet_id.clone(),
-                    cells: cells.map_err(no_memory)?,
-                })
+                    cells: self.scattered_before(sheet, some.to_vec(), parts)?,
+                }))
             })
             .collect()
     }

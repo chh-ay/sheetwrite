@@ -1,12 +1,12 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
-use sheetwrite_document::{GroupDepth, HeightInPoints, HeightSource, ObjectChanges};
-use sheetwrite_document::{RowHeight, RowSettings};
+use sheetwrite_document::{
+    GroupDepth, HeightInPoints, HeightSource, MadeBy, ObjectChanges, RowHeight, RowSettings,
+};
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::objects::{NotMoved, ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::CellStore;
 use crate::tests::support::{freeze, hide_rows, number, string, test_clock};
-use sheetwrite_document::MadeBy;
 
 fn cell(row: u32, column: u32) -> CellPos {
     CellPos {
@@ -76,8 +76,8 @@ fn objects_follow_an_edit_and_its_undo() {
     let answer = format!(
         r#"{{"changed":[{{"type":"note","sheetId":"s1"}}],"undo":{undo},"afterMovingBack":[{{"type":"note","sheetId":"s1","remove":"n1"}}]}}"#
     );
-    assert_eq!(store.take_moved_objects(), Some(answer));
-    assert_eq!(store.take_moved_objects(), None);
+    assert_eq!(store.take_side_effects(), Some(answer));
+    assert_eq!(store.take_side_effects(), None);
 
     assert!(store.move_only_objects([sheet; 2], ObjectMove::Shift(remove_rows(2, 1).reversed())));
     store.change_objects(&undo);
@@ -94,7 +94,7 @@ fn a_refused_edit_says_why_and_changes_nothing() {
     assert!(!store.move_only_objects([sheet; 2], ObjectMove::Shift(Shift::Cut(cut))));
 
     let refusal = r#"{"refused":{"code":"splits-merge","type":"merge","sheetId":"s1","id":"m1"}}"#;
-    assert_eq!(store.take_moved_objects().as_deref(), Some(refusal));
+    assert_eq!(store.take_side_effects().as_deref(), Some(refusal));
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
 }
 
@@ -112,7 +112,7 @@ fn objects_go_back_when_their_cells_could_not_move() {
     assert!(matches!(moved, Err(NotMoved::NoRoom)));
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
     assert_eq!(notes(&store, other), "[]");
-    assert_eq!(store.take_moved_objects(), None);
+    assert_eq!(store.take_side_effects(), None);
 }
 
 /// `A1` spills three rows down.
@@ -169,7 +169,7 @@ fn a_removed_sheet_takes_its_objects_along_until_it_comes_back() {
     assert!(store.remove_sheet(sheet.raw()));
     assert_eq!(store.sheet_objects(sheet.raw(), "note"), None);
 
-    let answer = store.take_moved_objects().unwrap();
+    let answer = store.take_side_effects().unwrap();
     assert!(answer.contains(&format!(r#""undo":{},"#, put_note("s1", 2))));
 }
 
@@ -287,7 +287,7 @@ fn the_answer_of_a_move_names_the_settings_that_moved_and_those_that_are_gone() 
     hide_rows(&mut store, sheet.raw(), 12, 13);
 
     assert!(store.remove_rows(sheet.raw(), 13, 1).is_some());
-    let answer = store.take_moved_objects().unwrap();
+    let answer = store.take_side_effects().unwrap();
     assert!(
         answer.contains(r#"{"type":"settings","sheetId":"s1"}"#),
         "{answer}"
@@ -308,7 +308,7 @@ fn the_answer_of_a_move_names_the_settings_that_moved_and_those_that_are_gone() 
         &ObjectChanges::default(),
     );
     assert!(store.move_only_objects([sheet, SheetHandle::from_raw(1)], cut));
-    let moved = store.take_moved_objects().unwrap();
+    let moved = store.take_side_effects().unwrap();
     for id in ["s1", "s2"] {
         let named = format!(r#"{{"type":"settings","sheetId":"{id}"}}"#);
         assert!(moved.contains(&named), "{moved}");
@@ -322,7 +322,7 @@ fn the_answer_of_a_move_names_the_settings_that_moved_and_those_that_are_gone() 
         )
         .contains("undo"));
     assert!(store.add_rows(1, 0, 1).is_some());
-    assert_eq!(store.take_moved_objects(), None);
+    assert_eq!(store.take_side_effects(), None);
 }
 
 #[test]

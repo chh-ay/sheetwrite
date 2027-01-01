@@ -1,8 +1,9 @@
-use super::{NameTarget, NameText};
+use super::{DefinedName, NameTarget, NameText};
 use crate::document::recorded_edits::{edit, empty_document, objects};
 use crate::document::DocumentChanges;
 use crate::formula::Formula;
-use crate::ids::SheetId;
+use crate::ids::{ObjectId, SheetId};
+use crate::moved_cells::OwnFormulas;
 use crate::object::change::ObjectChanges;
 use crate::object::DocumentObject;
 use crate::record::from_json;
@@ -26,6 +27,19 @@ fn a_name_is_what_excel_takes() {
         "Print_Area",
         "é",
         "日",
+        "តម្លៃ",
+        "मूल्य",
+        "ខ្មែរ",
+        "ក១២",
+        "ที่",
+        "سِعْر",
+        "gia\u{301}",
+        "क\u{94D}\u{200D}ष",
+        "😀",
+        "a€b",
+        "\u{E35}a",
+        "→",
+        "½",
         &longest,
     ];
     for name in taken {
@@ -34,8 +48,30 @@ fn a_name_is_what_excel_takes() {
 
     let too_long = "n".repeat(256);
     let refused = [
-        "A1", "XFD1", "R1C1", "R", "c", "RC", "R2", "TRUE", "true", "a b", "1a", ".a", "\\a", "?a",
-        "a'b", "a-b", "a!b", "_xlnm.x", "", &too_long,
+        "A1",
+        "XFD1",
+        "R1C1",
+        "R",
+        "c",
+        "RC",
+        "R2",
+        "TRUE",
+        "true",
+        "a b",
+        "1a",
+        ".a",
+        "\\a",
+        "?a",
+        "a'b",
+        "a-b",
+        "a!b",
+        "_xlnm.x",
+        "",
+        "€",
+        "\u{301}a",
+        "\u{200D}a",
+        "១a",
+        &too_long,
     ];
     for name in refused {
         assert_eq!(NameText::new(name), None, "{name}");
@@ -93,6 +129,23 @@ fn a_name_follows_its_cells() {
             "{words} of {target}"
         );
     }
+}
+
+/// The code that reads formulas is loaded when it is first needed, and cells of a name can go
+/// before that.
+#[test]
+fn a_broken_name_moves_without_reading_its_formula() {
+    let broken = DefinedName {
+        id: ObjectId::new("n").unwrap(),
+        name: NameText::new("Net").unwrap(),
+        target: NameTarget::broken().unwrap(),
+        comment: None,
+        is_hidden: false,
+    };
+
+    let moved = broken.with_formulas(None, &mut |_| panic!("nothing is read"));
+
+    assert_eq!(moved, None);
 }
 
 /// Each step is one change of `id=name`, or of `id` alone to remove it.

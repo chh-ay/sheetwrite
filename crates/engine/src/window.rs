@@ -3,6 +3,7 @@
 
 use sheetwrite_document::{is_within, Formula};
 
+use crate::convert::u32_from_usize;
 use crate::eval::statistics::percentile;
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
@@ -10,21 +11,19 @@ use crate::sheet_handle::SheetHandle;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{payload_num, payload_str_id, DenseColumn, StyledCell};
-use crate::query::find::TextNeedle;
 use crate::sheet::{formula_error_kind, formula_error_with_entry, SheetData};
 use crate::store::CellStore;
 use crate::types::{
-    cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
-    KIND_NUMBER, KIND_STRING, NO_STRING,
+    cell_key, FormulaError, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING, NO_STRING,
 };
+use conditional::{cond_matches_for_window, CondWindow, Shown, WindowRows};
 
 mod conditional;
 mod made_rules;
 mod rules;
 
 pub(crate) use rules::ConditionalRules;
-
-use conditional::{cond_matches_for_window, CondWindow, Shown, WindowRows};
 
 /// Global style id of a cell with no style of its own.
 const NO_STYLE_ID: u32 = 0;
@@ -284,7 +283,7 @@ impl CellStore {
         }
 
         let window_rows = WindowRows {
-            at: |ri: usize| rows.get(ri).copied().unwrap_or(u32::MAX),
+            at: |ri: usize| rows[ri],
             first: rows.iter().copied().min().unwrap_or_default(),
             last: rows.iter().copied().max().unwrap_or_default(),
         };
@@ -316,7 +315,7 @@ fn visit_column_cells(
     while start < end {
         let run = sheet.cells.run(start, end);
         run.visit_paged(|cell_index, resolved| {
-            visit(cell_index - column * sheet.cells.row_count(), resolved);
+            visit(cell_index - sheet.cells.column_start(column), resolved);
         });
         start = run.end;
     }
@@ -497,9 +496,7 @@ impl WindowCells {
     }
 
     fn set_kind(&mut self, slot: usize, kind: u8) {
-        if let Some(kind_byte) = self.packed.get_mut(WINDOW_PACKED_HEADER_BYTES + slot) {
-            *kind_byte = kind;
-        }
+        self.packed[WINDOW_PACKED_HEADER_BYTES + slot] = kind;
     }
 
     /// Show an error's sentinel in the cell at `slot`, of its kind (`SheetData::stored_error`).
@@ -513,32 +510,27 @@ impl WindowCells {
     #[inline(always)]
     fn write<const N: usize>(&mut self, section_start: usize, slot: usize, bytes: [u8; N]) {
         let at = section_start + slot * N;
-        if let Some(value_bytes) = self.packed.get_mut(at..at + N) {
-            value_bytes.copy_from_slice(&bytes);
-        }
+        self.packed[at..at + N].copy_from_slice(&bytes);
     }
 
     /// The `N`-byte value of the cell at `slot` in the section at `section_start`.
-    fn read<const N: usize>(&self, section_start: usize, slot: usize) -> Option<[u8; N]> {
+    fn read<const N: usize>(&self, section_start: usize, slot: usize) -> [u8; N] {
         let at = section_start + slot * N;
-        self.packed.get(at..at + N)?.try_into().ok()
+        let mut bytes = [0; N];
+        bytes.copy_from_slice(&self.packed[at..at + N]);
+        bytes
     }
 
     fn kind(&self, slot: usize) -> u8 {
-        self.packed
-            .get(WINDOW_PACKED_HEADER_BYTES + slot)
-            .copied()
-            .unwrap_or(KIND_EMPTY)
+        self.packed[WINDOW_PACKED_HEADER_BYTES + slot]
     }
 
     fn number(&self, slot: usize) -> f64 {
-        self.read(self.numbers_start, slot)
-            .map_or(0.0, f64::from_le_bytes)
+        f64::from_le_bytes(self.read(self.numbers_start, slot))
     }
 
     fn pool_string_id(&self, slot: usize) -> u32 {
-        self.read(self.string_ids_start, slot)
-            .map_or(NO_STRING, u32::from_le_bytes)
+        u32::from_le_bytes(self.read(self.string_ids_start, slot))
     }
 
     /// The packed window with the conditional section of `cond` and the
@@ -616,13 +608,16 @@ fn local_error_index(
     *slot
 }
 
-/// Whether the formula at (`row`, `column`) of `data` holds an error.
-fn formula_has_error(store: &CellStore, data: &SheetData, row: usize, column: usize) -> bool {
-    let Some(cell) = cell_key(row, column) else {
-        return false;
-    };
+/// The error that the formula at (`row`, `column`) of `data` holds.
+fn formula_error(
+    store: &CellStore,
+    data: &SheetData,
+    row: usize,
+    column: usize,
+) -> Option<FormulaError> {
+    let cell = cell_key(row, column)?;
     let entry = data.formulas.get(cell, &store.formula_slots);
-    formula_error_with_entry(data, cell, entry).is_some()
+    formula_error_with_entry(data, cell, entry)
 }
 
 /// [`visit_rule_values`] over the rows and columns of one area.
@@ -635,16 +630,19 @@ fn visit_area_values<'a>(
     for column in columns {
         visit_column_cells(data, rows.clone(), column, |row, resolved| {
             let Some(StyledCell { kind, payload, .. }) = resolved else {
+                visit(Shown::NotLoaded);
                 return;
             };
             let shown = match kind {
-                KIND_FORMULA if formula_has_error(store, data, row, column) => return,
-                KIND_NUMBER | KIND_FORMULA => Shown::Number(payload_num(payload)),
+                KIND_FORMULA => formula_error(store, data, row, column)
+                    .map_or_else(|| Shown::Number(payload_num(payload)), Shown::Error),
+                KIND_NUMBER => Shown::Number(payload_num(payload)),
                 KIND_BOOL => Shown::Logical(payload_num(payload) != 0.0),
-                KIND_STRING => match store.strings.get(payload_str_id(payload)) {
-                    Some(text) => Shown::Text(text),
-                    None => return,
-                },
+                KIND_STRING => {
+                    let text = store.strings.get(payload_str_id(payload));
+                    Shown::Text(text.unwrap_or_default())
+                }
+                KIND_ERROR => Shown::Error(FormulaError::from_calculated_or_value_error(payload)),
                 _ => return,
             };
             visit(shown);
@@ -673,9 +671,10 @@ pub struct WindowView {
 
 impl WindowView {
     fn new(string_pool_epoch: u32, mut cells: WindowCells, cond: CondWindow) -> Self {
-        let n_rows = cells.n_rows.try_into().unwrap_or_default();
-        let n_cols = cells.n_cols.try_into().unwrap_or_default();
+        let n_rows = u32_from_usize(cells.n_rows);
+        let n_cols = u32_from_usize(cells.n_cols);
         let strings = std::mem::take(&mut cells.strings);
+        // The host refuses a window without a header.
         let packed = cells.into_packed(&cond, strings.len()).unwrap_or_default();
         Self {
             string_pool_epoch,

@@ -1,7 +1,6 @@
 use super::super::almost_whole::almost_whole;
-use super::super::functions::ensure;
 use super::super::functions::{
-    number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
+    ensure, number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
 };
 use super::super::lift::ValueArgs;
 use super::distributions::{f_probability, gamma_probability, normal_cdf, student_tail};

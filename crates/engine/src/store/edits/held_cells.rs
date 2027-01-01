@@ -1,8 +1,10 @@
 use sheetwrite_base::{Area, CellError, CellPos};
 use sheetwrite_document::{
-    BlockCell, CellBlock, CellOffset, DocumentObject, Link, ObjectType, SheetArea, SheetId,
+    BlockCell, CellBlock, CellOffset, DocumentObject, Link, ObjectType, ProtectedRange, SheetArea,
+    SheetId,
 };
 
+use super::room::corners;
 use crate::cell_area::area_between;
 use crate::cells::{payload_num, payload_str_id};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -22,19 +24,16 @@ pub(super) fn cells_of(area: Area) -> impl Iterator<Item = (u32, u32)> {
     columns.flat_map(move |column| rows.clone().map(move |row| (row, column)))
 }
 
-fn places_of(area: Area) -> [usize; 4] {
-    let (first, last) = (area.first(), area.last());
-    [
-        first.row.index(),
-        first.col.index(),
-        last.row.index(),
-        last.col.index(),
-    ]
-    .map(usize_from_u32)
-}
-
 const fn link(object: &DocumentObject) -> Option<&Link> {
     if let DocumentObject::Link(own) = object {
+        Some(own)
+    } else {
+        None
+    }
+}
+
+const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
+    if let DocumentObject::ProtectedRange(own) = object {
         Some(own)
     } else {
         None
@@ -44,7 +43,7 @@ const fn link(object: &DocumentObject) -> Option<&Link> {
 impl CellStore {
     pub(super) fn first_cell_not_loaded(&self, area: &SheetArea) -> Option<CellPos> {
         let data = self.sheet_data(area)?;
-        let [r0, c0, r1, c1] = places_of(area.area);
+        let [r0, c0, r1, c1] = corners(area.area);
         if data.cells.range_fully_loaded(r0, c0, r1, c1) {
             return None;
         }
@@ -62,7 +61,7 @@ impl CellStore {
     /// Row by row. A cell that shows a part of a spill holds nothing itself.
     pub(super) fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
         let data = self.sheet_data(area)?;
-        let [r0, c0, r1, c1] = places_of(area.area);
+        let [r0, c0, r1, c1] = corners(area.area);
         let has_content = |row, column| {
             data.cells
                 .loaded_source_at(row, column)
@@ -82,7 +81,8 @@ impl CellStore {
         found.and_then(|at| area_between(at, at)).map(Area::first)
     }
 
-    /// Blank, and without a sparkline, a note, a link or a merge that has all its cells there.
+    /// Blank, and without a sparkline, a note, a link, or a merge or protected range that has
+    /// all its cells there.
     pub(super) fn has_nothing(&self, area: &SheetArea) -> bool {
         let is_there = |own: Area| area.area.covers(own);
         let on_cells = |kind| self.objects_on(&area.sheet_id, kind, &[area.area]);
@@ -91,12 +91,16 @@ impl CellStore {
             .flat_map(on_cells)
             .filter_map(DocumentObject::only_place);
         let mut linked = on_cells(ObjectType::Link).into_iter().filter_map(link);
+        let mut protected = on_cells(ObjectType::ProtectedRange)
+            .into_iter()
+            .filter_map(protected_range);
 
         self.first_cell_not_loaded(area).is_none()
             && self.first_content(area).is_none()
             && on_cells(ObjectType::SparklineGroup).is_empty()
             && !placed.any(is_there)
             && !linked.any(|own| own.areas.as_slice().iter().copied().any(is_there))
+            && !protected.any(|own| own.areas.as_slice().iter().copied().all(is_there))
     }
 
     pub(super) fn holds_block(&self, area: &SheetArea, block: &CellBlock) -> bool {
@@ -163,7 +167,7 @@ impl CellStore {
         sheet_id: &SheetId,
         area: Area,
     ) -> impl Iterator<Item = (u32, u32)> + '_ {
-        let [r0, c0, r1, c1] = places_of(area);
+        let [r0, c0, r1, c1] = corners(area);
         let sheet = self.tabs.with_id(sheet_id);
         let data = sheet.and_then(|handle| self.sheets.get(handle.index()));
 

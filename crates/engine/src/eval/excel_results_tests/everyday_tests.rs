@@ -86,6 +86,60 @@ fn typed_values_and_fractions_count_as_in_excel() {
 }
 
 #[test]
+fn an_array_expression_may_end_in_one_value_or_fail() {
+    assert_results_on(
+        &[&["1", "=NA()"], &["2"], &["3"]],
+        &[
+            ("=TYPE(A1:A3)", "64"),
+            ("=TYPE({5})", "64"),
+            ("=TYPE(LET(p,A1:A3,SUM(p)))", "1"),
+            ("=TYPE(LET(p,A1:A3,\"text\"))", "2"),
+            ("=TYPE(LET(p,A1:A3,INDEX(p,2))*3)", "1"),
+            ("=TYPE(IFERROR(LET(p,A1:A3,NA()),15))", "1"),
+            ("=TYPE(IF(TRUE,NA(),A1:A3))", "16"),
+            ("=TYPE(FILTER(A1:A3,A1:A3>99))", "16"),
+            ("=ROWS(VSTACK(IF(TRUE,NA(),A1:A3),1))", "#N/A"),
+            ("=EXPAND(IF(TRUE,NA(),A1:A3),2,2,0)", "#N/A"),
+            ("=COLUMNS(IF(TRUE,B1,A1:A3)&{1,2})", "2"),
+            ("=COLUMNS(IF(TRUE,IF(TRUE,B1,A1:A3),A1:A3)&{1,2})", "2"),
+            ("=SUM(IFERROR(IF(TRUE,B1,A1:A3)*{1,2},5))", "10"),
+            ("=COLUMNS(IF(TRUE,NA(),A1:A3)&{1,2})", "2"),
+            ("=COLUMNS(FILTER(A1:A3,A1:A3>99)&{1,2})", "2"),
+            ("=ROWS(VSTACK(IF(TRUE,B1,A1:A3),1))", "2"),
+            ("=ROWS(VSTACK(LET(p,A1:A3,B1),1))", "2"),
+            ("=ROWS(VSTACK(LET(p,A1:A3,NA()),1))", "#N/A"),
+            ("=EXPAND(LET(p,A1:A3,B1),1,2,0)", "#N/A"),
+            ("=EXPAND(B1,1,2,0)", "#N/A"),
+            ("=INDEX(EXPAND(LAMBDA(x,x),2,2,0),2,2)", "0"),
+            ("=LAMBDA(x,IFERROR(x,0))(FILTER(A1:A3,A1:A3>99))", "0"),
+            ("=LAMBDA(x,5)(FILTER(A1:A3,A1:A3>99))", "5"),
+            ("=LAMBDA(x,TYPE(x))(FILTER(A1:A3,A1:A3>99))", "16"),
+            ("=LAMBDA(x,ROWS(x))(FILTER(A1:A3,A1:A3>99))", "#CALC!"),
+            (
+                "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,IF(TRUE,NA(),v))),1)",
+                "{1,#N/A;2,#N/A;3,#N/A;\"Total\",#N/A}",
+            ),
+            (
+                "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,TAKE(v,1))),1)",
+                "{1,#VALUE!;2,#VALUE!;3,#VALUE!;\"Total\",#VALUE!}",
+            ),
+            (
+                "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,XLOOKUP(2,v,v,0))),1)",
+                "{1,0;2,2;3,0;\"Total\",2}",
+            ),
+            (
+                "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,INDEX(v,1,1))),1)",
+                "{1,1;2,2;3,3;\"Total\",1}",
+            ),
+            (
+                "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,IF(SUM(v)=2,NA(),SUM(v)))),1)",
+                "{1,1;2,#N/A;3,3;\"Total\",6}",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn lookups_read_modes_and_patterns_as_excel_does() {
     assert_results_on(
         LISTS,
@@ -264,4 +318,50 @@ fn lookup_reads_on_past_a_short_result_range() {
             ("=LOOKUP(7,A1:A4,{1,2})", "#N/A"),
         ],
     );
+}
+
+/// A function whose arguments are all single values gives a single value, also where one of them
+/// could have been an array.
+#[test]
+fn a_function_of_single_values_is_one_value_in_a_group() {
+    let functions = [
+        ("ROUND(XLOOKUP(2,v,v,0),2)", ["0", "2", "0"]),
+        (r#"LEN(TEXT(XLOOKUP(2,v,v,0),"0.0"))"#, ["3", "3", "3"]),
+        ("ABS(INDEX(v,1,1))", ["1", "2", "3"]),
+        ("ABS(IF(SUM(v)>1,XLOOKUP(2,v,v,0),9))", ["9", "2", "0"]),
+        ("ROUND(CHOOSE(1,XLOOKUP(2,v,v,0),v),0)", ["0", "2", "0"]),
+        ("IFERROR(XLOOKUP(2,v,v),0)", ["0", "2", "0"]),
+    ];
+    let mut formulas = Vec::new();
+    for (body, values) in functions {
+        for (row, value) in (1..=3).zip(values) {
+            for formula in [
+                format!("=INDEX(GROUPBY(A1:A3,A1:A3,LAMBDA(v,{body}),0,0),{row},2)"),
+                format!(
+                    "=INDEX(PIVOTBY(A1:A3,A1:A3,A1:A3,LAMBDA(v,{body}),0,0,,0),{row}+1,{row}+1)"
+                ),
+                format!("=INDEX(BYROW(A1:A3,LAMBDA(v,{body})),{row})"),
+                format!("=INDEX(MAP(A1:A3,LAMBDA(v,{body})),{row})"),
+            ] {
+                formulas.push((formula, value));
+            }
+        }
+    }
+    for (body, expected) in [
+        ("OFFSET(A2,0,0)+0", "2"),
+        ("OFFSET(A2,0,0)", "#VALUE!"),
+        (r#"INDIRECT("A2")"#, "#VALUE!"),
+        ("IF(TRUE,A2)", "#VALUE!"),
+        ("A2", "#VALUE!"),
+        ("ROUND(v,0)", "#VALUE!"),
+        ("ROUND({5},0)", "#VALUE!"),
+    ] {
+        let formula = format!("=INDEX(GROUPBY(A1:A3,A1:A3,LAMBDA(v,{body}),0,0),1,2)");
+        formulas.push((formula, expected));
+    }
+    let cases: Vec<(&str, &str)> = formulas
+        .iter()
+        .map(|(formula, value)| (formula.as_str(), *value))
+        .collect();
+    assert_results_on(&[&["1"], &["2"], &["3"]], &cases);
 }

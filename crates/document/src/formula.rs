@@ -1,12 +1,17 @@
 //! Formulas are text here. What the objects need to know of one, its references,
 //! comes from the engine through [`FormulaReferences`].
 
-use sheetwrite_base::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::Area;
+use sheetwrite_base::Axis;
+use sheetwrite_base::CellPos;
+use sheetwrite_base::Lines;
+use sheetwrite_base::Row;
 
 use crate::ids::SheetId;
 use crate::record::checked_text;
 use crate::sheet_name::SheetName;
 use crate::text_rules::is_within;
+use crate::text_rules::FORMULA_UNITS_MAX;
 
 #[cfg(test)]
 pub(crate) mod a1_text;
@@ -20,7 +25,7 @@ checked_text! {
 
 impl Formula {
     /// As long as Excel's longest formula.
-    pub const UNITS_MAX: usize = 8_192;
+    pub const UNITS_MAX: usize = FORMULA_UNITS_MAX;
 }
 
 /// What becomes of each formula of an object.
@@ -39,6 +44,9 @@ pub trait FormulaReferences {
         formula: &str,
         replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
     ) -> String;
+
+    /// The formula of a cell that a sort puts into another row.
+    fn sorted_formula(&self, formula: &str, from: Row, to: Row) -> String;
 }
 
 /// For a formula that was written before others renamed or removed a sheet, such as one that

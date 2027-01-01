@@ -1,12 +1,7 @@
 //! What is left of changes when somebody else has changed the document since.
 
-use super::moved_formulas::with_new_formulas;
 use super::DocumentChanges;
-use crate::formula::{FormulaSheetNames, NamedSheet};
 use crate::ids::{ObjectScope, SheetId};
-use crate::object::change::ObjectChanges;
-use crate::object::shared::SharedObject;
-use crate::object::DocumentObject;
 use crate::sheet_settings::SettingsChange;
 use crate::tabs::TabChange;
 use crate::workbook_settings::WorkbookChange;
@@ -35,34 +30,6 @@ impl DocumentChanges {
         left.objects.retain(|key, _| !is_on_it(&key.scope));
         left.patches.retain(|patch| !is_on_it(patch.scope()));
         left
-    }
-
-    /// With the formulas of its objects after a sheet got another name or was removed. A
-    /// formula that would get too long keeps the earlier name, which means `#REF!`.
-    pub(crate) fn after_name(
-        mut self,
-        sheet: NamedSheet<'_>,
-        formulas: &dyn FormulaSheetNames,
-    ) -> Self {
-        let named = |object: &DocumentObject| {
-            with_new_formulas(object, None, &mut |formula| {
-                sheet.in_formula(formula.as_str(), formulas)
-            })
-        };
-
-        let mut objects = ObjectChanges::default();
-        for (key, object) in self.objects.iter() {
-            let after = object.map(|own| named(own).unwrap_or_else(|| own.clone()));
-            objects.push(key.clone(), after.map(SharedObject::from));
-        }
-        self.objects = objects;
-
-        for patch in &mut self.patches {
-            if let Some(whole) = named(patch.whole()) {
-                *patch = patch.moved_to(whole);
-            }
-        }
-        self
     }
 
     /// What somebody else set on the sheet stays theirs. Returns whether something of this

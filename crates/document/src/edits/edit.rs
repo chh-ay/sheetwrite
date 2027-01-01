@@ -4,21 +4,44 @@ use sheetwrite_base::JsonKind;
 use crate::address::A1Reference;
 use crate::column_id::ColumnName;
 use crate::column_width::WidthInPixels;
-use crate::edits::cell_input::{name_of, CellInputs};
+use crate::edits::cell_input::name_of;
+use crate::edits::cell_input::CellInputs;
 use crate::edits::cell_styles::CellStyles;
 use crate::edits::copied_parts::CopiedParts;
+use crate::edits::plan::query_result::GivenQueryResult;
+use crate::edits::received_block::ReceivedBlock;
+use crate::edits::received_block::ReceivedBlocks;
 use crate::ids::ObjectId;
-use crate::line_settings::{ColumnPatch, HeightInPixels, HeightSource, RowHeight, RowPatch};
+use crate::line_settings::ColumnPatch;
+use crate::line_settings::HeightInPixels;
+use crate::line_settings::HeightSource;
+use crate::line_settings::RowHeight;
+use crate::line_settings::RowPatch;
 use crate::object_type::ObjectType;
-use crate::problem::{Problem, ProblemCode, Problems};
-use crate::record::{
-    checked_list, choice, entries_from_json, whole_number, Choice, Fields, Input, Record,
-    RecordError,
-};
-use crate::sort_keys::{CustomList, SortKeys};
-use crate::style::{place_in_style, Color, Style};
-use crate::tabs::{SheetKind, SheetVisibility, TabIndex};
-use crate::workbook_settings::{CalculationSettings, IterationCount, LargestChange};
+use crate::problem::Problem;
+use crate::problem::ProblemCode;
+use crate::problem::Problems;
+use crate::record::checked_list;
+use crate::record::choice;
+use crate::record::entries_from_json;
+use crate::record::from_json;
+use crate::record::whole_number;
+use crate::record::Choice;
+use crate::record::Fields;
+use crate::record::Input;
+use crate::record::Record;
+use crate::record::RecordError;
+use crate::sort_keys::CustomList;
+use crate::sort_keys::SortKeys;
+use crate::style::place_in_style;
+use crate::style::Color;
+use crate::style::Style;
+use crate::tabs::SheetKind;
+use crate::tabs::SheetVisibility;
+use crate::tabs::TabIndex;
+use crate::workbook_settings::CalculationSettings;
+use crate::workbook_settings::IterationCount;
+use crate::workbook_settings::LargestChange;
 
 choice! {
     EditAction {
@@ -37,6 +60,11 @@ choice! {
         SetRowLayout = "setRowLayout",
         SetObject = "setObject",
         RemoveObject = "removeObject",
+        SetQueryResult = "setQueryResult",
+        CreateTable = "createTable",
+        TableToCells = "tableToCells",
+        ResizeTable = "resizeTable",
+        SetTableRows = "setTableRows",
         AddSheet = "addSheet",
         UpdateSheetSettings = "updateSheetSettings",
         RemoveSheet = "removeSheet",
@@ -60,7 +88,8 @@ checked_list! {
 }
 
 impl ClearedParts {
-    pub(super) fn has(&self, part: ClearedPart) -> bool {
+    #[must_use]
+    pub fn has(&self, part: ClearedPart) -> bool {
         self.0.contains(&part)
     }
 }
@@ -209,6 +238,31 @@ pub enum Edit {
     UpdateWorkbookSettings(WorkbookSettingsUpdate),
     SetObject(GivenObject),
     RemoveObject(NamedObject),
+    /// Writes what a refresh has brought into the query's table.
+    SetQueryResult(Box<GivenQueryResult>),
+    /// Leaves the cells as they are. Formulas that name the table read the same cells.
+    TableToCells {
+        name: String,
+    },
+    /// Without a header row, the cells move down to make room for one.
+    CreateTable {
+        target: A1Reference,
+        has_header_row: bool,
+        /// `Table1` or the next free number without one.
+        name: Option<String>,
+    },
+    /// Names new columns by what their header cells show, and writes the names that are missing.
+    ResizeTable {
+        name: String,
+        /// With the header and the totals row.
+        target: A1Reference,
+    },
+    /// Shows or hides the header and the totals row. What isn't named stays.
+    SetTableRows {
+        name: String,
+        header: Option<bool>,
+        totals: Option<bool>,
+    },
     /// Whole rows and columns need no `shift`.
     InsertCells {
         target: A1Reference,
@@ -404,6 +458,10 @@ impl NewColumnName {
 
 const ACTION_CHARACTERS_MAX: usize = 64;
 
+const LIST_FORM: &str = r#"a list, such as [{"action": …}]"#;
+const EDIT_FORM: &str = r#"an object, such as {"action": …}"#;
+const OPTIONS_FORM: &str = r#"an object, such as {"onRefusedCell": "skip"}"#;
+
 /// Why an entry of the list is no edit.
 enum UnknownAction {
     /// What stands there, with its article.
@@ -415,11 +473,44 @@ enum UnknownAction {
 impl Edit {
     pub const COUNT_MAX: usize = 10_000;
 
+    /// Whether a part of it alone would be wrong, such as the cleared cells of a merge that
+    /// isn't made. Then a refused cell refuses the list, also when others are skipped.
+    pub(super) const fn is_one_whole(&self) -> bool {
+        match self {
+            Self::MergeCells { .. }
+            | Self::SetQueryResult(_)
+            | Self::TableToCells { .. }
+            | Self::CreateTable { .. }
+            | Self::ResizeTable { .. }
+            | Self::SetTableRows { .. } => true,
+            // These ask every lock before they change anything.
+            Self::InsertCells { .. }
+            | Self::DeleteCells { .. }
+            | Self::MoveCells { .. }
+            | Self::SortRows { .. }
+            | Self::SetObject(_)
+            | Self::RemoveObject(_)
+            | Self::SetRowLayout { .. }
+            | Self::SetColumnLayout { .. }
+            | Self::AddSheet(_)
+            | Self::RemoveSheet { .. }
+            | Self::UpdateSheetSettings { .. }
+            | Self::UpdateWorkbookSettings(_)
+            // Each cell stands for itself.
+            | Self::WriteCells { .. }
+            | Self::EnterText { .. }
+            | Self::SetCellStyle { .. }
+            | Self::CopyCells { .. }
+            | Self::FillCells { .. }
+            | Self::ClearCells { .. } => false,
+        }
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one short arm for each kind of edit, best read as one list"
     )]
-    fn read(input: &mut Input<'_, '_>) -> Result<Self, UnknownAction> {
+    fn read(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Result<Self, UnknownAction> {
         if input.kind() != Some(JsonKind::Object) {
             return Err(UnknownAction::NoEdit(name_of(input.kind())));
         }
@@ -436,7 +527,7 @@ impl Edit {
                 let fields = Fields::open(input, &known);
                 let has_styles = fields.has("styles") || fields.has("cellStyles");
                 let values = (fields.has("values") || !has_styles)
-                    .then(|| fields.read("values", CellInputs::read));
+                    .then(|| fields.read("values", |own| CellInputs::read(own, blocks)));
                 Self::WriteCells {
                     target: fields.field("target"),
                     styles: has_styles
@@ -570,6 +661,40 @@ impl Edit {
                     id: fields.field("id"),
                 })
             }
+            EditAction::SetQueryResult => {
+                let known = ["action", "id", "definitions", "columnNames", "rows"];
+                let fields = Fields::open(input, &known);
+                Self::SetQueryResult(Box::new(GivenQueryResult::read(&fields, blocks)))
+            }
+            EditAction::TableToCells => {
+                let fields = Fields::open(input, &["action", "name"]);
+                Self::TableToCells {
+                    name: fields.field("name"),
+                }
+            }
+            EditAction::CreateTable => {
+                let fields = Fields::open(input, &["action", "target", "hasHeaderRow", "name"]);
+                Self::CreateTable {
+                    target: fields.field("target"),
+                    has_header_row: fields.field("hasHeaderRow"),
+                    name: fields.field("name"),
+                }
+            }
+            EditAction::ResizeTable => {
+                let fields = Fields::open(input, &["action", "name", "target"]);
+                Self::ResizeTable {
+                    name: fields.field("name"),
+                    target: fields.field("target"),
+                }
+            }
+            EditAction::SetTableRows => {
+                let fields = Fields::open(input, &["action", "name", "header", "totals"]);
+                Self::SetTableRows {
+                    name: fields.field("name"),
+                    header: fields.field("header"),
+                    totals: fields.field("totals"),
+                }
+            }
             EditAction::InsertCells => {
                 let fields = Fields::open(input, &["action", "target", "shift"]);
                 Self::InsertCells {
@@ -616,14 +741,26 @@ fn read_copied_parts(fields: &Fields<'_, '_>) -> Option<CopiedParts> {
     has_parts.then(|| fields.read("parts", CopiedParts::read))?
 }
 
-/// Reads a list of edits.
+/// Reads a list of edits that comes alone.
 ///
 /// # Errors
 ///
-/// One problem for each edit that can't be read.
+/// As [`edits_with_blocks`].
 pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
-    let entries = entries_from_json(text, Edit::COUNT_MAX, Edit::read)
-        .map_err(|error| vec![unreadable("edits", &error)])?;
+    edits_with_blocks(text, Vec::new())
+}
+
+/// Reads a list of edits. `{"block":0}` as `values` names the first of the blocks that
+/// came with it.
+///
+/// # Errors
+///
+/// One problem for each edit that can't be read, or for a block that no edit names.
+pub fn edits_with_blocks(text: &str, blocks: Vec<ReceivedBlock>) -> Result<Vec<Edit>, Problems> {
+    let mut unnamed = ReceivedBlocks::new(blocks);
+    let read = |input: &mut Input<'_, '_>| Edit::read(input, &mut unnamed);
+    let entries = entries_from_json(text, Edit::COUNT_MAX, read)
+        .map_err(|error| vec![unreadable("edits", LIST_FORM, &error)])?;
 
     let mut edits = Vec::with_capacity(entries.len());
     let mut problems = Vec::new();
@@ -635,9 +772,14 @@ pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
                 continue;
             }
             Ok(Err(unknown)) => unknown_edit(&place, &unknown),
-            Err(error) => unreadable(&place, &error),
+            Err(error) => unreadable(&place, EDIT_FORM, &error),
         };
         problems.push(problem.in_edit(u32_from_usize(index)));
+    }
+
+    if let Some(place) = unnamed.first_unnamed().filter(|_| problems.is_empty()) {
+        let message = format!("The block {place} belongs to no edit.");
+        problems.push(Problem::new(ProblemCode::InvalidEdit, message));
     }
 
     if problems.is_empty() {
@@ -647,6 +789,15 @@ pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     }
 }
 
+/// Reads the options of a call: [`crate::EditOptions`] or [`crate::UndoOptions`].
+///
+/// # Errors
+///
+/// What is wrong with them.
+pub fn options_from_json<T: Record>(text: &str) -> Result<T, Problems> {
+    from_json(text).map_err(|error| vec![unreadable("options", OPTIONS_FORM, &error)])
+}
+
 fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
     let message = match unknown {
         UnknownAction::NoEdit(given) => format!("{place} is {given}, not an edit."),
@@ -654,11 +805,12 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
         UnknownAction::Word(word) => format!("{place}.action is \"{word}\", which doesn't exist."),
     };
 
-    Problem::new(ProblemCode::UnknownEdit, message)
+    let actions = EditAction::WORDS.join(", ");
+    Problem::new(ProblemCode::UnknownEdit, message).with_hint(format!("The actions are {actions}."))
 }
 
-/// `place` is that of the edit, or of the list.
-pub(super) fn unreadable(place: &str, error: &RecordError) -> Problem {
+/// `place` holds something else than `form`, or something is wrong inside it.
+pub(super) fn unreadable(place: &str, form: &str, error: &RecordError) -> Problem {
     let invalid = |message: String| Problem::new(ProblemCode::InvalidEdit, message);
     let at = |field: &str| {
         let separator = if field.is_empty() { "" } else { "." };
@@ -669,9 +821,9 @@ pub(super) fn unreadable(place: &str, error: &RecordError) -> Problem {
         RecordError::NotJson => invalid("The text is not JSON.".to_owned()),
         RecordError::NotLoaded => invalid(format!("{place} needs code that isn't loaded yet.")),
         RecordError::MissingField(field) => invalid(format!("{} is missing.", at(field))),
-        RecordError::InvalidField(field) if field.is_empty() => invalid(format!(
-            "{place} is not a list, such as [{{\"action\": …}}]."
-        )),
+        RecordError::InvalidField(field) if field.is_empty() => {
+            invalid(format!("{place} is not {form}."))
+        }
         RecordError::InvalidField(field) => invalid(format!(
             "{} has a value that isn't allowed there, or is there twice.",
             at(field)

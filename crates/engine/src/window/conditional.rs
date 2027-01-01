@@ -3,16 +3,17 @@
 
 use std::cmp::Ordering;
 
-use rustc_hash::FxHashMap;
-use sheetwrite_base::{compare_texts, equal_texts, Axis, CellPos, Col, Row};
-use sheetwrite_document::{AverageCondition, RangeEnd, TextCondition, TopCondition};
+use sheetwrite_base::{compare_texts, Axis, CellPos, Col, Row};
+use sheetwrite_document::{AverageCondition, BlockCell, RangeEnd, TopCondition};
 
 use super::rules::{FormatRule, PointValue, ScalePoint, SharedStats, Test};
 use super::*;
 use crate::calc::CmpOp;
 use crate::convert::usize_from_u32;
-use crate::eval::{compare_operands, ordering_passes};
-use crate::sorting::number_key;
+use crate::eval::{
+    boolean_text, compare_operands, ordering_passes, text_from_value, CountedValues, FoundValues,
+    SearchedText,
+};
 
 /// A window's conditional-format result: the rules that reach it, each
 /// cell's matches among them, and the resolved thresholds of its scales.
@@ -68,15 +69,16 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
     cells: &WindowCells,
 ) -> CondWindow {
     let n_rows = cells.n_rows;
-    if n_rows == 0 || columns.is_empty() {
+    if n_rows == 0 {
         return CondWindow::default();
     }
     let Some(rules) = store.rules_of(sheet_index) else {
         return CondWindow::default();
     };
 
-    let first_col = columns.iter().copied().min().unwrap_or_default();
-    let last_col = columns.iter().copied().max().unwrap_or_default();
+    let (Some(&first_col), Some(&last_col)) = (columns.iter().min(), columns.iter().max()) else {
+        return CondWindow::default();
+    };
     let in_window = rules.iter().enumerate().filter(|(_, rule)| {
         let (first, last) = (rule.bounds.first(), rule.bounds.last());
         first.row.index() <= rows.last
@@ -271,26 +273,69 @@ impl ShownCell<'_> {
         results: &mut FormulaResults,
     ) -> bool {
         let is_number = self.kind == KIND_NUMBER;
-        let count = || {
-            stats.map_or(0, |read| {
-                read.count_at(self.cells, self.slot, &self.store.strings)
-            })
+        let range = || stats.expect("`RangeStats::read` reads the range of this rule");
+        let counts = |is_met: fn(Occurrences) -> bool| {
+            let value = self.counted_value();
+            value.is_some_and(|own| is_met(range().occurrences_of(&own)))
         };
 
         match &rule.test {
             Test::CellValue(constants) => constants.pass(|op, value| self.compares(op, value)),
-            Test::Contains(condition) => self.text().is_some_and(|text| contains(text, condition)),
+            Test::Contains(searched) => self.contains(searched),
             Test::Top(_) | Test::Average(_) => {
-                is_number
-                    && stats.is_some_and(|read| read.number_holds(self.cells.number(self.slot)))
+                is_number && range().number_holds(self.cells.number(self.slot))
             }
-            Test::Duplicate => count() > 1,
-            Test::Unique => count() == 1,
+            Test::Duplicate => counts(|found| found.count > 1),
+            Test::Unique => counts(|found| found.count == 1 && found.is_final),
             Test::Scale(_) => is_number,
             Test::Formula(formula) => {
                 let covered = CoveredCell::new(indexes(self.target), indexes(rule.first_cell));
                 formula.holds(self.store, self.sheet, covered, results)
             }
+        }
+    }
+
+    /// In its value, not in what the cell shows: a date is its number.
+    fn contains(&self, searched: &SearchedText) -> bool {
+        let is_in = |text: &str| searched.find_in(text, 0).is_some();
+        let number = self.cells.number(self.slot);
+        match self.kind {
+            KIND_STRING => self.text().is_some_and(is_in),
+            KIND_NUMBER => {
+                text_from_value(&Value::Number(number)).is_ok_and(|written| is_in(&written))
+            }
+            KIND_BOOL => is_in(boolean_text(number != 0.0)),
+            KIND_ERROR => false,
+            _ => is_in(""),
+        }
+    }
+
+    /// `None` for a blank cell, which is neither a duplicate nor unique.
+    fn counted_value(&self) -> Option<Value> {
+        let number = self.cells.number(self.slot);
+        match self.kind {
+            KIND_STRING | KIND_ERROR => {
+                let text = self.text().map(|text| Value::Text(text.into()));
+                text.or_else(|| self.error().map(Value::Error))
+            }
+            KIND_NUMBER => Some(Value::Number(number)),
+            KIND_BOOL => Some(Value::Bool(number != 0.0)),
+            _ => None,
+        }
+    }
+
+    /// The window has only the text of an error, so it's read from the sheet.
+    fn error(&self) -> Option<FormulaError> {
+        let (row, column) = indexes(self.target);
+        let own = self.store.shown_value(
+            self.sheet.raw(),
+            usize_from_u32(row),
+            usize_from_u32(column),
+        );
+        if let BlockCell::Error(error) = own {
+            Some(error)
+        } else {
+            None
         }
     }
 
@@ -312,7 +357,9 @@ impl ShownCell<'_> {
         let own = match (self.kind, constant) {
             (KIND_ERROR, _) => return None,
             (KIND_STRING, Value::Text(other)) => {
-                return self.text().map(|text| text_passes(op, text, other));
+                return self
+                    .text()
+                    .map(|text| ordering_passes(op, compare_texts(text, other)));
             }
             // Numbers come before texts, and texts before logical values.
             (KIND_STRING, Value::Blank | Value::Number(_)) => {
@@ -332,17 +379,6 @@ impl ShownCell<'_> {
     }
 }
 
-/// Whether two texts are equal is found without their order.
-fn text_passes(op: CmpOp, text: &str, other: &str) -> bool {
-    match op {
-        CmpOp::Eq => equal_texts(text, other),
-        CmpOp::Ne => !equal_texts(text, other),
-        CmpOp::Lt | CmpOp::Gt | CmpOp::Le | CmpOp::Ge => {
-            ordering_passes(op, compare_texts(text, other))
-        }
-    }
-}
-
 const fn indexes(cell: CellPos) -> (u32, u32) {
     (cell.row.index(), cell.col.index())
 }
@@ -356,10 +392,21 @@ pub(super) enum RangeStats {
         low: bool,
         or_equal: bool,
     },
-    /// A Duplicate rule: how often each value occurs.
-    Counts(ValueCounts),
+    /// What a Duplicate or Unique rule counts among.
+    Counts {
+        values: CountedValues,
+        is_loaded: bool,
+    },
     /// A scale: each threshold's value, NaN when the range has no number.
     Thresholds(Vec<f64>),
+}
+
+/// How often a value is in the range of a rule.
+#[derive(Clone, Copy)]
+struct Occurrences {
+    count: u32,
+    /// Cells that aren't loaded can have it, too.
+    is_final: bool,
 }
 
 impl RangeStats {
@@ -382,7 +429,7 @@ impl RangeStats {
                 low: average.is_below,
                 or_equal: average.includes_average,
             },
-            Test::Duplicate | Test::Unique => Self::Counts(ValueCounts::read(store, sheet, rule)),
+            Test::Duplicate | Test::Unique => counted_values(store, sheet, rule),
             Test::Scale(points) => {
                 Self::Thresholds(scale_thresholds(store, sheet, rule, points, results))
             }
@@ -405,60 +452,53 @@ impl RangeStats {
                 };
                 past || (*or_equal && number == *bound)
             }
-            Self::Counts(_) | Self::Thresholds(_) => false,
+            Self::Counts { .. } | Self::Thresholds(_) => false,
         }
     }
 
-    /// How often the value at window `slot` occurs in a Duplicate rule's range.
-    fn count_at(&self, cells: &WindowCells, slot: usize, strings: &StringStorage) -> u32 {
-        match self {
-            Self::Counts(counts) => counts.of(cells, slot, strings),
-            Self::Bound { .. } | Self::Thresholds(_) => 0,
-        }
+    /// What a Duplicate or Unique rule finds of `value` in its range.
+    fn occurrences_of(&self, value: &Value) -> Occurrences {
+        let (count, is_final) = match self {
+            Self::Counts { values, is_loaded } => (values.count_equal_to(value), *is_loaded),
+            Self::Bound { .. } | Self::Thresholds(_) => (0, true),
+        };
+        Occurrences { count, is_final }
     }
 }
 
-/// How often each value occurs in a range: numbers by value, text without
-/// regard to case, as Excel's Duplicate Values compares them. The map types
-/// are ones the engine already has, so they add no code.
-#[derive(Default)]
-pub(super) struct ValueCounts {
-    numbers: FxHashMap<u64, u32>,
-    texts: FxHashMap<String, usize>,
-    /// FALSE, then TRUE.
-    logicals: [u32; 2],
-}
-
-impl ValueCounts {
-    fn read(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> Self {
-        let mut counts = Self::default();
-        visit_rule_values(store, sheet, rule, &mut |value| match value {
-            Shown::Number(number) => *counts.numbers.entry(number_key(number)).or_default() += 1,
-            Shown::Text(text) => *counts.texts.entry(text.to_lowercase()).or_default() += 1,
-            Shown::Logical(logical) => {
-                if let Some(count) = counts.logicals.get_mut(usize::from(logical)) {
-                    *count += 1;
-                }
+fn counted_values(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> RangeStats {
+    let mut found = FoundValues::default();
+    let mut is_loaded = true;
+    let mut visited_count = 0_u64;
+    visit_rule_values(store, sheet, rule, &mut |value| {
+        visited_count += 1;
+        match value {
+            Shown::Number(number) => found.numbers.push(number),
+            Shown::Logical(logical) => found.logicals.push(logical),
+            Shown::Text(text) => found.add_text(text),
+            Shown::NotLoaded | Shown::Error(FormulaError::Loading | FormulaError::Busy) => {
+                is_loaded = false;
             }
-        });
-        counts
-    }
-
-    /// How often the value at window `slot` occurs.
-    fn of(&self, cells: &WindowCells, slot: usize, strings: &StringStorage) -> u32 {
-        match cells.kind(slot) {
-            KIND_NUMBER => self.numbers.get(&number_key(cells.number(slot))).copied(),
-            KIND_BOOL => self
-                .logicals
-                .get(usize::from(cells.number(slot) != 0.0))
-                .copied(),
-            KIND_STRING => strings
-                .get(cells.pool_string_id(slot))
-                .and_then(|text| self.texts.get(&text.to_lowercase()))
-                .map(|&count| u32::try_from(count).unwrap_or(u32::MAX)),
-            _ => None,
+            Shown::Error(error) => found.add_error(error),
         }
-        .unwrap_or_default()
+    });
+
+    // The cells that the sheet doesn't store are blank, too.
+    let cell_count: u64 = rule
+        .areas
+        .iter()
+        .map(|area| {
+            let length = |axis| {
+                let own = area.lines(axis);
+                u64::from(own.last() - own.first() + 1)
+            };
+            length(Axis::Row) * length(Axis::Column)
+        })
+        .sum();
+    found.has_blank = visited_count < cell_count;
+    RangeStats::Counts {
+        values: CountedValues::new(found),
+        is_loaded,
     }
 }
 
@@ -467,12 +507,13 @@ pub(super) enum Shown<'a> {
     Number(f64),
     Text(&'a str),
     Logical(bool),
+    Error(FormulaError),
+    NotLoaded,
 }
 
-/// Calls `visit` with the value of each loaded cell of `rule`'s range,
-/// clipped to the sheet, that holds a number, text or a logical value;
-/// blanks and errors are left out, as Excel's rules leave them out. The
-/// visitor is dynamic, so the range walk is compiled once for every rule.
+/// Calls `visit` for each cell of `rule`'s range that the sheet stores and
+/// that isn't blank. The visitor is dynamic, so the range walk is compiled
+/// once for every rule.
 pub(super) fn visit_rule_values<'a>(
     store: &'a CellStore,
     sheet: SheetHandle,
@@ -597,13 +638,4 @@ fn scale_thresholds(
             }
         })
         .collect()
-}
-
-fn contains(shown: &str, condition: &TextCondition) -> bool {
-    let needle = TextNeedle {
-        text: &condition.text,
-        case_insensitive: !condition.matches_case,
-        whole_cell: false,
-    };
-    !condition.text.is_empty() && needle.matches(shown)
 }

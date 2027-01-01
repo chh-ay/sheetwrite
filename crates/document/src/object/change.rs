@@ -1,16 +1,24 @@
 use std::cmp::Ordering;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Axis, Shift};
+use sheetwrite_base::Axis;
+use sheetwrite_base::Shift;
 
+use crate::ids::ObjectId;
+use crate::ids::ObjectScope;
 use crate::ids::SheetId;
-use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, MadeBy, MovedCells};
+use crate::moved_cells::AfterMove;
+use crate::moved_cells::MadeBy;
+use crate::moved_cells::MovedCells;
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::record::{write_list_with, Fields, Input, ObjectWriter, Record};
-use crate::sorted_positions::sorted_positions;
+use crate::record::write_list_with;
+use crate::record::Fields;
+use crate::record::Input;
+use crate::record::ObjectWriter;
+use crate::record::Record;
+use crate::sorted_positions::sorted_if_different;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectKey {
@@ -81,17 +89,11 @@ impl ObjectChanges {
             changes.push(entry);
         }
 
-        if !is_in_order(&changes) {
-            let order = sorted_positions(changes.len(), &|one, other| {
-                changes[one].0.cmp(&changes[other].0)
-            });
-            changes = order.into_iter().map(|at| changes[at].clone()).collect();
-        }
-
-        is_in_order(&changes).then_some(Self(changes))
+        sorted_if_different(changes, |(one, _), (other, _)| one.cmp(other)).map(Self)
     }
 
-    pub(crate) fn of_one(scope: &ObjectScope, object: DocumentObject) -> Self {
+    #[must_use]
+    pub fn of_one(scope: &ObjectScope, object: DocumentObject) -> Self {
         Self(vec![(ObjectKey::of(&object, scope), Some(object.into()))])
     }
 
@@ -272,10 +274,6 @@ impl ObjectChanges {
 /// What becomes of an object in one of two lists of changes: `None` when it isn't
 /// in that list, `Some(None)` when it goes.
 pub(crate) type Change<'a> = Option<&'a Option<SharedObject>>;
-
-fn is_in_order(changes: &[ChangedObject]) -> bool {
-    changes.windows(2).all(|pair| pair[0].0 < pair[1].0)
-}
 
 /// `{"type":"note","sheetId":"s1","put":{…}}` or
 /// `{"type":"note","sheetId":"s1","remove":"n1"}`. Without a sheet, the object

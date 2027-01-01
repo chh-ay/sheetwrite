@@ -3,9 +3,10 @@
 use super::*;
 use crate::calc::RefFlags;
 use crate::formula_rewrite::{
-    remove_formula_sheet, rename_formula_sheet, rewrite_references, OnSheet, WrittenSheet,
+    remove_formula_sheet, rename_formula_sheet, rewrite_references, sort_formula, OnSheet,
+    WrittenSheet,
 };
-use sheetwrite_base::Axis;
+use sheetwrite_base::{Axis, Row};
 use sheetwrite_document::{
     FormulaReference, FormulaReferences, FormulaSheetNames, ReferenceEnd, ReferenceLines, SheetId,
     SheetName,
@@ -40,6 +41,11 @@ impl FormulaReferences for ObjectFormulas<'_> {
 
             sheet
         })
+    }
+
+    fn sorted_formula(&self, formula: &str, from: Row, to: Row) -> String {
+        let down = to.index().wrapping_sub(from.index()).cast_signed();
+        sort_formula(formula, down)
     }
 }
 

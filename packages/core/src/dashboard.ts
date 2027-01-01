@@ -109,6 +109,7 @@ function is_item_body(item: PlainRecord): boolean {
     (title === undefined || is_text(title)) &&
     (selected === undefined ||
       (Array.isArray(selected) &&
+        selected.length > 0 &&
         selected.length <= MAX_PIVOT_FILTER_VALUES &&
         selected.every(isPivotScalar)))
   );

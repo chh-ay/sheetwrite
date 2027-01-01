@@ -4,11 +4,13 @@ mod color;
 mod fill;
 mod font;
 
+use std::collections::BTreeSet;
+
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_document::{
     Alignment, Borders, BuiltInFormat, CellProtection, FileProblems, Fill, Font, FormatCode,
-    NumberFormat, Pattern, PatternFill, Problem, Style,
+    NumberFormat, Pattern, PatternFill, Problem, ProblemCode, Style,
 };
 
 use self::alignment::parse_alignment;
@@ -50,6 +52,10 @@ struct CellFormat {
     border: usize,
     alignment: Alignment,
     protection: CellProtection,
+}
+
+fn built_in_format(id: u32) -> Option<BuiltInFormat> {
+    u8::try_from(id).ok().and_then(BuiltInFormat::new)
 }
 
 impl Styles {
@@ -100,9 +106,32 @@ impl Styles {
                     b"numFmts" | b"fonts" | b"fills" | b"borders" | b"cellXfs" | b"dxfs" => {}
                     _ => xml.skip_element()?,
                 },
-                Token::Finish => return Ok(styles),
+                Token::Finish => {
+                    styles.report_unknown_numbers();
+                    return Ok(styles);
+                }
                 Token::End | Token::Text(_) => {}
             }
+        }
+    }
+
+    /// Reports each number format that cells have only by a number that says nothing.
+    fn report_unknown_numbers(&mut self) {
+        let numbers = self.cell_formats.iter().map(|format| format.number_format);
+        let unknown: BTreeSet<u32> = numbers
+            .filter(|id| !self.number_formats.contains_key(id))
+            .filter(|&id| built_in_format(id).and_then(BuiltInFormat::code).is_none())
+            .collect();
+
+        for id in unknown {
+            let message = format!(
+                "The file doesn't say what its number format {id} is. The cells show plain numbers."
+            );
+            let the_rest = |count| {
+                format!("{count} more number formats aren't known. Their cells show plain numbers.")
+            };
+            let loss = (ProblemCode::UnknownFormat, message.as_str());
+            self.problems.report_own(loss, the_rest, None);
         }
     }
 
@@ -161,13 +190,9 @@ impl Styles {
     }
 
     /// The file's own format goes before a built-in one with the same id. A number without a
-    /// format is General, as in Excel.
+    /// format shows as General, as in Excel, but keeps its number.
     fn number_format(&self, id: u32) -> Option<NumberFormat> {
-        let built_in = || {
-            let number = u8::try_from(id).ok()?;
-            BuiltInFormat::new(number).map(NumberFormat::BuiltIn)
-        };
-
+        let built_in = || built_in_format(id).map(NumberFormat::BuiltIn);
         let format = self.number_formats.get(&id).cloned().or_else(built_in);
         format.filter(|known| *known != GENERAL)
     }

@@ -11,6 +11,15 @@ import { serialToDate } from "../date-serial.js";
 import { numberFormatDateKind } from "../number-texts.js";
 import { AGGREGATION_LABELS, pivotValueCaption } from "../pivot-calculations.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
+import {
+  chosenItems,
+  everyItem,
+  itemChoice,
+  LISTED_ITEMS_MAX,
+  takesAll,
+  withItemChoice,
+  withTickedItems,
+} from "../pivot-item-choice.js";
 import { sourceFieldSpan } from "../pivot-source-cells.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
@@ -48,8 +57,8 @@ import {
 
 /** Excel's message for a custom name that a source field already has. */
 const NAME_EXISTS = "PivotTable field name already exists.";
-/** Most items a field's keep-list reads, as the field list's filter limit. */
-const ITEM_LIMIT = 10_000;
+/** One more than a filter lists, so an overflow is visible. */
+const ITEM_LIMIT = LISTED_ITEMS_MAX + 1;
 /** The aggregations Summarize Values By lists before More Options…, in Excel's order. */
 const SUMMARIZE_BY = ["SUM", "COUNT", "AVERAGE", "MAX", "MIN"] as const;
 
@@ -64,8 +73,9 @@ export interface PivotFieldListHooks {
 }
 
 /** Commit `next` for the pivot of `cell` as one undo step; a refusal is shown. */
-function commit(grid: Grid, cell: PivotCell, next: PivotDefinition): void {
-  const message = rejectionMessage(grid.setPivot(next, cell.sheet));
+function commit(grid: Grid, cell: PivotCell, next: PivotDefinition | string): void {
+  const message =
+    typeof next === "string" ? next : rejectionMessage(grid.setPivot(next, cell.sheet));
   if (message !== null) pivotAlert(grid, message);
 }
 
@@ -161,17 +171,11 @@ function filter_rows(
   const { pivot } = cell;
   const field = cell.field?.field;
   if (field === undefined) return [];
+  const choice = itemChoice(pivot, field);
   const filtered =
-    (pivot.filters ?? []).some((filter) => filter.field === field) ||
+    !takesAll(choice) ||
     (pivot.labelFilters ?? []).some((filter) => filter.field === field) ||
     (pivot.valueFilters ?? []).some((filter) => filter.field === field);
-  const keep = (values: CellScalar[]): PivotDefinition => ({
-    ...pivot,
-    filters: [
-      ...(pivot.filters ?? []).filter((filter) => filter.field !== field),
-      { field, values },
-    ],
-  });
   return [
     {
       id: "pivotClearFilter",
@@ -180,8 +184,7 @@ function filter_rows(
       disabled: !filtered,
       onClick: () =>
         commit(grid, cell, {
-          ...pivot,
-          filters: (pivot.filters ?? []).filter((filter) => filter.field !== field),
+          ...withItemChoice(pivot, field, everyItem(choice)),
           labelFilters: (pivot.labelFilters ?? []).filter((filter) => filter.field !== field),
           valueFilters: (pivot.valueFilters ?? []).filter((filter) => filter.field !== field),
         }),
@@ -190,7 +193,16 @@ function filter_rows(
       id: "pivotKeepSelected",
       label: "Keep Only Selected Items",
       icon: "filter",
-      onClick: () => commit(grid, cell, keep(selected_items(grid, cell, address))),
+      onClick: () => {
+        const only = selected_items(grid, cell, address);
+        commit(
+          grid,
+          cell,
+          choice?.allBut
+            ? withTickedItems(pivot, field, field_values(grid, pivot, field), only)
+            : withItemChoice(pivot, field, { only }),
+        );
+      },
     },
     {
       id: "pivotHideSelected",
@@ -198,12 +210,9 @@ function filter_rows(
       icon: "pivotHideItems",
       onClick: () => {
         const hidden = new Set(selected_items(grid, cell, address));
-        const kept = pivot.filters?.find((filter) => filter.field === field)?.values;
-        commit(
-          grid,
-          cell,
-          keep((kept ?? field_values(grid, pivot, field)).filter((value) => !hidden.has(value))),
-        );
+        const items = field_values(grid, pivot, field);
+        const kept = chosenItems(choice, items).filter((value) => !hidden.has(value));
+        commit(grid, cell, withTickedItems(pivot, field, items, kept));
       },
     },
   ];
@@ -361,7 +370,7 @@ function move_rows(
   const fields = area === "rows" ? pivot.rows : pivot.columns;
   const field = fields[index];
   if (field === undefined) return [];
-  const facts = { type: undefined, distinctValues: () => [] };
+  const facts = { type: undefined };
   const last = fields.length - 1;
   const move = (to: number) => () =>
     commit(grid, cell, placeField(pivot, field, area, facts, placement, to));

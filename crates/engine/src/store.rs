@@ -10,6 +10,7 @@ use crate::calc::{
     parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
     ParsedFormula, StructuredRef, WrittenNames,
 };
+use crate::cell_area::area_between;
 use crate::cell_move::CellMove;
 use crate::cells::{
     encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
@@ -30,8 +31,15 @@ use crate::types::{
     NO_STRING,
 };
 use crate::window::ConditionalRules;
+use circular::Circular;
+use edit_state::{EditState, WriteMode};
+use edits::room::EditedCells;
 use names::NameScope;
 use objects::WorkbookObjects;
+use sheetwrite_base::Area;
+use sheetwrite_document::StyleTable;
+use storage_limits::StorageLimits;
+use tabs::Tabs;
 
 mod always_calculated;
 #[cfg(test)]
@@ -47,6 +55,9 @@ mod cell_reads;
 mod circular;
 #[cfg(test)]
 mod dax_measure_tests;
+mod dependents;
+#[cfg(test)]
+mod dependents_tests;
 mod edit_state;
 pub(crate) mod edits;
 mod external_links;
@@ -61,23 +72,23 @@ pub(crate) mod measures;
 mod model_axis_tests;
 mod model_items;
 mod model_layout;
-pub(crate) mod model_rows;
 mod model_source;
 #[cfg(test)]
 mod time_intelligence_tests;
 pub(crate) use model_source::model_error;
 pub(crate) mod names;
+mod new_names;
 mod object_formulas;
 #[cfg(test)]
 mod object_formulas_tests;
 pub(crate) mod objects;
 #[cfg(test)]
 mod objects_tests;
+pub(crate) mod pivot_output;
+#[cfg(test)]
+pub(crate) mod pivot_tests;
 pub(crate) mod pivots;
 pub(crate) mod planned_unsaved_cells;
-mod precedents;
-#[cfg(test)]
-mod precedents_tests;
 pub(crate) mod range_transfer;
 mod recalculation;
 #[cfg(test)]
@@ -93,7 +104,7 @@ mod stored_table_tests;
 pub(crate) mod stored_tables;
 mod structural;
 mod styles;
-mod tables;
+pub(crate) mod tables;
 mod tabs;
 mod transfer;
 #[cfg(test)]
@@ -101,17 +112,8 @@ mod undo_tests;
 mod unloaded_cells;
 mod unsaved_before;
 
-use crate::cell_area::area_between;
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-pub use cell_reads::CellOut;
-pub use cell_reads::CellSnapshot;
-use circular::Circular;
-use edit_state::{EditState, WriteMode};
-use edits::room::EditedCells;
-use sheetwrite_base::Area;
-use sheetwrite_document::StyleTable;
-use storage_limits::StorageLimits;
-use tabs::Tabs;
+pub use cell_reads::{CellOut, CellSnapshot};
 
 /// The workbook-wide store: every sheet, one string pool.
 pub struct CellStore {
@@ -137,7 +139,8 @@ pub struct CellStore {
     /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     pub(crate) edit: EditState,
-    unsaved_before: unsaved_before::UnsavedBefore,
+    /// One inside the other.
+    unsaved_before: Vec<unsaved_before::UnsavedBefore>,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
     _formula_templates: crate::calc::FormulaTemplatesHold,
@@ -304,10 +307,6 @@ impl CellStore {
         self.sheets[sheet].cells.unsaved_places().collect()
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn range_fully_loaded(
         &self,
         sheet: u32,
@@ -347,10 +346,6 @@ impl CellStore {
         })
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn mark_range_clean(
         &mut self,
         sheet: u32,
@@ -366,6 +361,12 @@ impl CellStore {
         }
     }
 
+    /// The next edit gets `revision`, as it had in an engine that stopped, so that the host can
+    /// still confirm it.
+    pub const fn repeat_revision(&mut self, revision: u64) {
+        self.edit.repeat_edit(revision);
+    }
+
     pub fn acknowledge_revision(&mut self, revision: u64) {
         if revision == 0 {
             return;
@@ -376,10 +377,6 @@ impl CellStore {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn pin_read_window(
         &mut self,
         sheet: u32,
@@ -438,10 +435,6 @@ impl CellStore {
         self.edit.begin_peer_edit();
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_number(&mut self, sheet: u32, row: usize, column: usize, value: f64, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
         let revision = self.edit.next_cell_revision();
@@ -458,10 +451,6 @@ impl CellStore {
         });
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_bool(&mut self, sheet: u32, row: usize, column: usize, value: bool, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
         let revision = self.edit.next_cell_revision();
@@ -478,10 +467,6 @@ impl CellStore {
         });
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_error(
         &mut self,
         sheet: u32,
@@ -509,10 +494,6 @@ impl CellStore {
         true
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_string(&mut self, sheet: u32, row: usize, column: usize, value: &str, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
         if cell_key(row, column).is_none() {
@@ -636,10 +617,6 @@ impl CellStore {
         true
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn range_style_ids(
         &self,
         sheet: u32,
@@ -665,7 +642,7 @@ impl CellStore {
                 continue;
             }
 
-            let base = column * data.cells.row_count();
+            let base = data.cells.column_start(column);
             let loaded = (r0..=r1).filter(|&row| data.cells.is_loaded(row, column));
             ids.extend(loaded.map(|row| data.cells.style_at(base + row)));
         }
@@ -818,10 +795,6 @@ impl CellStore {
         true
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_formula(
         &mut self,
         sheet: u32,
@@ -903,6 +876,9 @@ impl CellStore {
     #[inline(never)]
     pub fn commit_sources(&mut self) -> i32 {
         self.edit.commit_count = self.edit.commit_count.wrapping_add(1);
+        if self.edit.is_in_last_load() {
+            self.name_columns_after_load();
+        }
         let ended_load = self.edit.end_load();
         self.move_filled_sheets_to_dense();
 
@@ -921,10 +897,6 @@ impl CellStore {
         self.recalculated_rect_count()
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn admit_source_range(
         &self,
         sheet: u32,

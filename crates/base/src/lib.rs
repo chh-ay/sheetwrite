@@ -12,10 +12,11 @@ pub mod format_code;
 mod json;
 mod lines;
 mod name_key;
+mod name_letters;
 pub mod number_conversion;
 mod number_key;
 mod runs;
-mod sheet_name_key;
+
 mod shift;
 mod text_order;
 
@@ -30,49 +31,30 @@ mod excel_decimal_tests;
 #[cfg(test)]
 mod json_tests;
 #[cfg(test)]
+mod name_key_tests;
+#[cfg(test)]
 mod runs_tests;
+
 #[cfg(test)]
 mod shift_tests;
 #[cfg(test)]
 mod text_order_tests;
 
-pub use area::Area;
-pub use area::CellPos;
-pub use area::Col;
-pub use area::Row;
+pub use area::{Area, CellPos, Col, Row};
 pub use cell_error::CellError;
 pub use cell_kind::CellKind;
-pub use excel_decimal::excel_decimal;
-pub use excel_decimal::ExcelDecimal;
-pub use json::JsonError;
-pub use json::JsonKind;
-pub use json::JsonReader;
-pub use json::NextKey;
-pub use lines::Axis;
-pub use lines::Lines;
-pub use name_key::is_same_name;
-pub use name_key::name_key;
+pub use excel_decimal::{excel_decimal, ExcelDecimal};
+pub use json::{JsonError, JsonKind, JsonReader, NextKey};
+pub use lines::{Axis, Lines};
+pub use name_key::{name_key, same_local_name, same_name, sheet_name_key, NameKey, SheetNameKey};
+pub use name_letters::{is_in_name, is_letter_or_digit, starts_name};
 pub use number_key::NumberKey;
-pub use runs::HeapBytes;
-pub use runs::Runs;
-pub use sheet_name_key::sheet_name_key;
-pub use shift::Carried;
-pub use shift::Cut;
-pub use shift::CutAway;
-pub use shift::LineMove;
-pub use shift::LineShift;
-pub use shift::PartShift;
-pub use shift::Shift;
-pub use text_order::compare_texts;
-pub use text_order::equal_texts;
-pub use text_order::push_text_key;
+pub use runs::{HeapBytes, Runs};
+pub use shift::{Carried, Cut, CutAway, LineMove, LineShift, PartShift, Shift};
+pub use text_order::{compare_texts, push_text_key};
 
 // These go when the engine's storage takes a `CellKind`.
-pub use cell_kind::is_source_kind;
-pub use cell_kind::KIND_BOOL;
-pub use cell_kind::KIND_EMPTY;
-pub use cell_kind::KIND_ERROR;
-pub use cell_kind::KIND_FORMULA;
-pub use cell_kind::KIND_NUMBER;
-pub use cell_kind::KIND_STRING;
-pub use cell_kind::LITERAL_KIND_BITS;
+pub use cell_kind::{
+    is_source_kind, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+    LITERAL_KIND_BITS,
+};

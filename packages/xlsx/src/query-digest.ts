@@ -1,5 +1,12 @@
-import type { ExternalLink, SavedQuery, WorkbookSnapshot } from "@sheetwrite/core";
+import type {
+  ExternalLink,
+  SavedQuery,
+  WorkbookSnapshot,
+  XlsxSourceDataModel,
+  XlsxSourceModelTable,
+} from "@sheetwrite/core";
 
+import { daxTable, withDaxTables } from "./model/dax-pieces.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 
 // Stale-part checks run on every export, so they stay outside the lazily
@@ -46,19 +53,79 @@ export function queriesDigest(queries: readonly SavedQuery[] | undefined): strin
 }
 
 /**
- * Fingerprint of `workbook.dataModel`, `workbook.queries` and the pivots
- * over the data model; a kept Excel data model part is valid only while it
- * matches, as a new model pivot needs the model Sheetwrite writes.
+ * Digest of what a kept Excel data model part must match: the data model and the saved queries.
+ * What the pivots need from it is in `modelNeeds`. A renamed worksheet table changes the formulas
+ * that name it, but not Excel's model, so they count with the names at import, which `tables` has.
  */
-export function modelDigest(snapshot: WorkbookSnapshot): string {
-  const pivots = snapshot.sheets.flatMap((sheet) =>
-    (sheet.pivots ?? []).filter((pivot) => "model" in pivot.source),
+export function modelDigest(
+  snapshot: WorkbookSnapshot,
+  tables: readonly XlsxSourceModelTable[],
+): string {
+  const now = new Map(
+    snapshot.sheets.flatMap((sheet) => (sheet.tables ?? []).map((table) => [table.id, table])),
   );
+  const names = new Map(
+    tables.flatMap(({ worksheetTable: id, worksheetTableName: name }) => {
+      const current = now.get(id ?? "");
+      return current === undefined || name === undefined
+        ? []
+        : [[current.name.toLowerCase(), name]];
+    }),
+  );
+  // Another table can have the name now that one of the model's had at import.
+  const imported = new Set([...names.values()].map((name) => name.toLowerCase()));
+  for (const { id, name } of now.values()) {
+    const key = name.toLowerCase();
+    if (!names.has(key) && imported.has(key)) names.set(key, id);
+  }
+  const imported_name = (table: string, piece: string) => {
+    const name = names.get(table.toLowerCase());
+    return name === undefined ? piece : daxTable(name);
+  };
+  const as_imported = <Entry extends { readonly formula: string }>(entries?: readonly Entry[]) =>
+    entries?.map((entry) => ({ ...entry, formula: withDaxTables(entry.formula, imported_name) }));
+  const model = snapshot.workbook.dataModel;
   return textDigest(
     JSON.stringify(
-      canonical([snapshot.workbook.dataModel ?? null, snapshot.workbook.queries ?? [], pivots]),
+      canonical([
+        model
+          ? {
+              ...model,
+              measures: as_imported(model.measures),
+              calculatedColumns: as_imported(model.calculatedColumns),
+            }
+          : null,
+        snapshot.workbook.queries ?? [],
+      ]),
     ),
   );
+}
+
+/** The columns, with their names of today, and the summaries that the pivots over the model need. */
+export function modelNeeds(snapshot: WorkbookSnapshot): XlsxSourceDataModel["needs"] {
+  const tables = new Map(
+    snapshot.sheets.flatMap((sheet) => (sheet.tables ?? []).map((table) => [table.id, table])),
+  );
+  const needs = snapshot.sheets.flatMap((sheet) =>
+    (sheet.pivots ?? []).flatMap(({ source, values }) => {
+      if (!("model" in source)) return [];
+      const fields = source.model.fields.map(({ table, column }) => {
+        const columns = tables.get(table)?.columns;
+        const name = columns?.find((candidate) => candidate.id === column)?.name;
+        return { table, column, ...(name === undefined ? {} : { name }) };
+      });
+      const summaries = values.flatMap((value) => {
+        const field = "measure" in value ? undefined : fields[value.field];
+        return field && "aggregation" in value ? [{ ...field, summary: value.aggregation }] : [];
+      });
+      return [...fields, ...summaries];
+    }),
+  );
+  return [...new Map(needs.map((need) => [modelNeedKey(need), need])).values()];
+}
+
+export function modelNeedKey(need: XlsxSourceDataModel["needs"][number]): string {
+  return JSON.stringify([need.table, need.column, need.name, need.summary]);
 }
 
 /** Fingerprint of one external link; its retained part is valid only while a link matches it. */

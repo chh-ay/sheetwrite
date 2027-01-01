@@ -3,12 +3,14 @@
 
 mod merges_in_spills;
 
+use super::lost_formulas::CellBefore;
 use super::object_formulas::ObjectFormulas;
-use super::tables::tables_among;
+use super::tables::{tables_among, WithoutTable};
 use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_from};
 use crate::formula_slots::FormulaBits;
+use crate::store::new_names::{write_cells_of_tables, write_lost_names, write_new_names};
 use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
@@ -16,7 +18,7 @@ use sheetwrite_document::{
     refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
     DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, MadeBy, MovedCells,
     MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope, ObjectType, OnDemandCode,
-    RecordError, RowOrder, SettingsChange, SheetId, SheetKind, SheetName, SheetSettings,
+    Problem, RecordError, RowOrder, SettingsChange, SheetId, SheetKind, SheetName, SheetSettings,
     SheetVisibility, SortedRows, Tab, TabChange, WorkbookSettings,
 };
 
@@ -25,7 +27,7 @@ use sheetwrite_document::{
 #[derive(Debug, Default)]
 pub(crate) struct WorkbookObjects {
     document: Document,
-    last_move: LastMove,
+    side_effect: SideEffect,
     /// What an undo of the last move has to change.
     lost_settings: Vec<(SheetId, SettingsChange)>,
     /// The sheets of the last move that had settings.
@@ -33,6 +35,15 @@ pub(crate) struct WorkbookObjects {
     /// Where merges came or went since the last calculation. The spills there run
     /// again.
     pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
+    /// New tables whose header cells no load has brought yet.
+    pub(in crate::store) unchecked_tables: Vec<ObjectKey>,
+}
+
+/// What undoes a change of the document.
+pub(crate) struct DocumentUndo {
+    pub(crate) changes: DocumentChanges,
+    /// The formulas that these don't restore.
+    pub(crate) lost_formulas: Vec<CellBefore>,
 }
 
 fn on_demand_code() -> OnDemandCode {
@@ -58,25 +69,28 @@ const fn spill_holder_cell(object: &DocumentObject) -> Option<CellKey> {
     }
 }
 
-/// What the last edit that moved cells did to the objects.
+/// What an edit or a load did to the objects without being asked: they moved with their
+/// cells, followed a sheet, or were corrected.
 #[derive(Debug, Default)]
-enum LastMove {
+enum SideEffect {
     #[default]
     Untouched,
-    Moved(MovedObjects),
+    Changed(MovedObjects),
     Refused(ChangeError),
 }
 
 /// The status of an edit that an object refuses, such as a cut through a merge.
-/// [`CellStore::take_moved_objects`] says which.
+/// [`CellStore::take_side_effects`] says which.
 pub(crate) const REFUSED_BY_OBJECT: u32 = 5;
 
 /// Why cells stayed where they were.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum NotMoved {
-    /// [`CellStore::take_moved_objects`] says by which object.
+    /// [`CellStore::take_side_effects`] says by which object.
     Refused,
     NoRoom,
+    /// The sheet doesn't have the lines.
+    Invalid,
 }
 
 pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
@@ -84,6 +98,7 @@ pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
         Ok(()) => BLOCK_OK,
         Err(NotMoved::Refused) => REFUSED_BY_OBJECT,
         Err(NotMoved::NoRoom) => BLOCK_RESOURCE_LIMIT,
+        Err(NotMoved::Invalid) => BLOCK_INVALID,
     }
 }
 
@@ -103,6 +118,11 @@ pub(crate) enum ObjectMove<'a> {
 }
 
 impl CellStore {
+    pub(crate) fn has_spill_holders(&self) -> bool {
+        let objects = self.objects.document.objects();
+        objects.has(ObjectType::SpillHolder)
+    }
+
     /// The formulas with a [`sheetwrite_document::SpillHolder`], and the cells that
     /// have one but no formula any more, each once.
     pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {
@@ -167,8 +187,8 @@ impl CellStore {
                 Ok(before) => given_back = given_back.joined_with(before),
                 Err(refusal) => {
                     undo.objects = undo.objects.joined_with(given_back);
-                    let is_back = document.change_made_by(undo, MadeBy::Undo).is_ok();
-                    debug_assert!(is_back, "the change was made here");
+                    let taken_back = document.change_made_by(undo, MadeBy::TakingBack);
+                    assert!(taken_back.is_ok(), "the document was like this before");
                     return Err(DocumentRefusal::Object(refusal));
                 }
             }
@@ -189,9 +209,14 @@ impl CellStore {
         }
     }
 
-    /// Everything that follows the document, given what undoes the change.
-    pub(super) fn document_changed(&mut self, undo: &DocumentChanges) {
-        self.objects_changed(&undo.objects);
+    /// Everything that follows the document, given what undoes the change. Returns the
+    /// formulas that the undo doesn't restore.
+    pub(super) fn document_changed(
+        &mut self,
+        undo: &DocumentChanges,
+        without: WithoutTable,
+    ) -> Vec<CellBefore> {
+        let lost = self.objects_changed(&undo.objects_before(), without);
         if !undo.workbook.is_empty() {
             self.read_calculation_settings();
         }
@@ -206,23 +231,34 @@ impl CellStore {
         for sheet in sheets {
             self.read_hidden_rows(sheet);
         }
+        lost
     }
 
-    fn objects_changed(&mut self, undo: &ObjectChanges) {
+    /// Returns the formulas that changing the objects back doesn't restore.
+    fn objects_changed(&mut self, undo: &ObjectChanges, without: WithoutTable) -> Vec<CellBefore> {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
-        self.tables_have_changed(undo);
+        let lost = self.tables_have_changed(undo, without);
+        self.names_have_changed(undo);
+
+        lost
     }
 
     pub(crate) const fn document(&self) -> &Document {
         &self.objects.document
     }
 
-    /// `None` when the last move changed no object or was refused.
-    pub(super) const fn last_moved_objects(&self) -> Option<&MovedObjects> {
-        match &self.objects.last_move {
-            LastMove::Moved(moved) => Some(moved),
-            LastMove::Untouched | LastMove::Refused(_) => None,
+    /// What the load that ended last has corrected.
+    pub(crate) fn load_problems(&self) -> &[Problem] {
+        self.objects_changed_along()
+            .map_or(&[], |changed| &changed.problems)
+    }
+
+    /// `None` when no object changed or one refused.
+    pub(super) const fn objects_changed_along(&self) -> Option<&MovedObjects> {
+        match &self.objects.side_effect {
+            SideEffect::Changed(moved) => Some(moved),
+            SideEffect::Untouched | SideEffect::Refused(_) => None,
         }
     }
 
@@ -266,7 +302,7 @@ impl CellStore {
 
         match changed {
             Ok(undo) => {
-                self.document_changed(&undo);
+                self.document_changed(&undo, WithoutTable::ItsCells);
                 if !tables_among(&undo.objects).is_empty() {
                     self.recompute_all_sheets();
                 }
@@ -284,12 +320,21 @@ impl CellStore {
     }
 
     /// Marks the holders of spills on a sheet that is opened, see [`Document::open_spill_holders`].
+    /// A sheet that has some already keeps just those.
     pub(crate) fn open_spill_holders(&mut self, sheet: SheetHandle, cells: &[CellKey]) -> bool {
         let Some(sheet_id) = self.tabs.id(sheet) else {
             return false;
         };
 
-        self.objects.document.open_spill_holders(sheet_id, cells)
+        let document = &mut self.objects.document;
+        let scope = ObjectScope::Sheet(sheet_id.clone());
+        let objects = document.objects();
+        let has_marks = objects
+            .iter(&scope, ObjectType::SpillHolder)
+            .next()
+            .is_some();
+
+        has_marks || document.open_spill_holders(sheet_id, cells)
     }
 
     /// The objects of one type on a sheet as a JSON list; `None` for a type or a
@@ -322,18 +367,18 @@ impl CellStore {
         self.objects.document.tabs()
     }
 
-    /// What the last edit that moved cells did, as [`Self::change_objects`]
-    /// answers, with `afterMovingBack`; `None` when it touched no object.
-    pub fn take_moved_objects(&mut self) -> Option<String> {
-        match std::mem::take(&mut self.objects.last_move) {
-            LastMove::Untouched => None,
-            LastMove::Moved(moved) => {
+    /// What the last edit or load did to objects without being asked, in the form of
+    /// [`Self::change_objects`]; `None` when it touched no object.
+    pub fn take_side_effects(&mut self) -> Option<String> {
+        match std::mem::take(&mut self.objects.side_effect) {
+            SideEffect::Untouched => None,
+            SideEffect::Changed(moved) => {
                 let sheets = std::mem::take(&mut self.objects.moved_settings);
                 let lost_settings = std::mem::take(&mut self.objects.lost_settings);
                 let is_untouched = moved.is_empty() && sheets.is_empty();
                 (!is_untouched).then(|| move_answer(&moved, &sheets, lost_settings))
             }
-            LastMove::Refused(error) => Some(refusal_answer(&error)),
+            SideEffect::Refused(error) => Some(refusal_answer(&error)),
         }
     }
 
@@ -363,7 +408,7 @@ impl CellStore {
         };
 
         moved_tables.extend(self.read_last_moved_tables());
-        self.after_table_edits(&moved_tables);
+        self.after_table_edits(&moved_tables, WithoutTable::Nothing);
         self.settings_follow(sheets, cells);
 
         Ok(moved)
@@ -414,46 +459,94 @@ impl CellStore {
         self.read_calculation_settings();
     }
 
-    /// Changes objects and settings together, or none of them. Returns what undoes it.
+    /// The formulas of objects follow the tables that have just changed.
+    fn write_object_formulas(
+        &mut self,
+        undo: &mut DocumentChanges,
+        made_by: MadeBy,
+        without: WithoutTable,
+    ) -> Result<(), DocumentRefusal> {
+        let document = &mut self.objects.document;
+        write_new_names(document, undo, made_by)?;
+        match without {
+            WithoutTable::ItsCells => {
+                write_cells_of_tables(document, undo, &self.bindings.tables, self.tabs.names())
+            }
+            WithoutTable::Nothing => Ok(()),
+        }
+    }
+
+    /// After a move: `#REF!` for the tables and columns that it took away, where the formulas
+    /// of objects name them. `before` has what moving the cells back doesn't restore. Returns
+    /// what undoes it, if there was anything to write.
+    pub(crate) fn write_lost_references(
+        &mut self,
+        before: &ObjectChanges,
+        made_by: MadeBy,
+    ) -> Result<Option<DocumentChanges>, DocumentRefusal> {
+        let document = &mut self.objects.document;
+        let patches = write_lost_names(document, before, &self.bindings.tables, made_by)?;
+        if patches.is_empty() {
+            return Ok(None);
+        }
+
+        let undo = DocumentChanges {
+            patches,
+            ..DocumentChanges::default()
+        };
+        self.objects_changed(&undo.objects_before(), WithoutTable::Nothing);
+        Ok(Some(undo))
+    }
+
+    /// Changes objects and settings together, or none of them.
     pub(crate) fn change_document(
         &mut self,
         changes: DocumentChanges,
         made_by: MadeBy,
-    ) -> Result<DocumentChanges, DocumentRefusal> {
-        let undo = self.objects.document.change_made_by(changes, made_by)?;
-        self.document_changed(&undo);
-        Ok(undo)
+        without: WithoutTable,
+    ) -> Result<DocumentUndo, DocumentRefusal> {
+        self.check_names(&changes.objects)?;
+        let mut undo = self.objects.document.change_made_by(changes, made_by)?;
+        if let Err(refusal) = self.write_object_formulas(&mut undo, made_by, without) {
+            let document = &mut self.objects.document;
+            let taken_back = document.change_made_by(undo, MadeBy::TakingBack);
+            assert!(taken_back.is_ok(), "the document was like this before");
+            return Err(refusal);
+        }
+
+        let lost_formulas = self.document_changed(&undo, without);
+        Ok(DocumentUndo {
+            changes: undo,
+            lost_formulas,
+        })
     }
 
-    /// The objects and settings that moving the cells back doesn't restore after the
-    /// last move; `None` when it restores all.
-    pub(crate) fn take_document_back(&mut self) -> Option<DocumentChanges> {
-        let objects = match std::mem::take(&mut self.objects.last_move) {
-            LastMove::Moved(moved) => moved.not_restored_by_moving_back,
-            LastMove::Untouched | LastMove::Refused(_) => ObjectChanges::default(),
-        };
-        let settings = std::mem::take(&mut self.objects.lost_settings);
+    /// What the last move did to the objects; `None` when it changed none.
+    pub(crate) fn take_moved_objects(&mut self) -> Option<MovedObjects> {
+        match std::mem::take(&mut self.objects.side_effect) {
+            SideEffect::Changed(moved) => Some(moved),
+            SideEffect::Untouched | SideEffect::Refused(_) => None,
+        }
+    }
 
-        let is_restored = objects.is_empty() && settings.is_empty();
-        (!is_restored).then(|| DocumentChanges {
-            settings,
-            ..objects.into()
-        })
+    /// The settings that moving the cells back doesn't restore after the last move.
+    pub(crate) fn take_lost_settings(&mut self) -> Vec<(SheetId, SettingsChange)> {
+        std::mem::take(&mut self.objects.lost_settings)
     }
 
     /// Why an object refused the last move, if one did.
     pub(crate) fn take_objects_refusal(&mut self) -> Option<DocumentRefusal> {
-        match std::mem::take(&mut self.objects.last_move) {
-            LastMove::Refused(ChangeError::Refused(refusal)) => Some(refusal),
-            LastMove::Refused(ChangeError::Unreadable(_))
-            | LastMove::Untouched
-            | LastMove::Moved(_) => None,
+        match std::mem::take(&mut self.objects.side_effect) {
+            SideEffect::Refused(ChangeError::Refused(refusal)) => Some(refusal),
+            SideEffect::Refused(ChangeError::Unreadable(_))
+            | SideEffect::Untouched
+            | SideEffect::Changed(_) => None,
         }
     }
 
     /// Puts the objects back when their cells couldn't move after all.
     fn take_back_objects(&mut self) {
-        if let LastMove::Moved(moved) = std::mem::take(&mut self.objects.last_move) {
+        if let SideEffect::Changed(moved) = std::mem::take(&mut self.objects.side_effect) {
             let tables = tables_among(&moved.previous);
             self.objects.document.take_back_objects(moved);
             self.read_changed_tables(&tables);
@@ -487,6 +580,26 @@ impl CellStore {
 impl WorkbookObjects {
     pub(crate) const fn document(&self) -> &Document {
         &self.document
+    }
+
+    /// A load can't be undone, so [`CellStore::take_side_effects`] gives no undo.
+    pub(in crate::store) fn note_load(&mut self, previous: ObjectChanges, problems: Vec<Problem>) {
+        assert!(
+            match &self.side_effect {
+                SideEffect::Untouched | SideEffect::Refused(_) => true,
+                SideEffect::Changed(changed) => changed.is_empty(),
+            },
+            "a load would replace what an edit did to objects and nobody has read"
+        );
+        self.side_effect = SideEffect::Changed(MovedObjects {
+            previous,
+            problems,
+            ..MovedObjects::default()
+        });
+    }
+
+    pub(in crate::store) fn note_refused_load(&mut self, refusal: DocumentRefusal) {
+        self.side_effect = SideEffect::Refused(refusal.into());
     }
 
     /// Gives the sheet that had the id `earlier` this id and name. Returns `false`,
@@ -528,6 +641,19 @@ impl WorkbookObjects {
         }
 
         self.change_tabs(changes).is_ok()
+    }
+
+    /// For the names, which the engine reads again by itself.
+    pub(in crate::store) fn change_objects(
+        &mut self,
+        changes: ObjectChanges,
+    ) -> Result<ObjectChanges, DocumentRefusal> {
+        let changes = DocumentChanges {
+            objects: changes,
+            ..DocumentChanges::default()
+        };
+        let undo = self.document.change_made_by(changes, MadeBy::ThisPerson)?;
+        Ok(undo.objects)
     }
 
     /// Returns the changes that undo what this did to objects.
@@ -583,34 +709,34 @@ impl WorkbookObjects {
     }
 
     /// Writes the new name of a sheet in the formulas of objects. Its earlier name
-    /// undoes that, so [`CellStore::take_moved_objects`] gives no undo.
+    /// undoes that, so [`CellStore::take_side_effects`] gives no undo.
     pub(crate) fn rename_sheet_in_formulas(&mut self, earlier: &str, name: &str) {
         let rename = |text: &str| rename_formula_sheet(text, earlier, name);
-        self.last_move = match self.document.change_formulas(&rename) {
-            Ok(previous) => LastMove::Moved(MovedObjects {
+        self.side_effect = match self.document.change_formulas(&rename) {
+            Ok(previous) => SideEffect::Changed(MovedObjects {
                 previous,
                 ..MovedObjects::default()
             }),
-            Err(refusal) => LastMove::Refused(DocumentRefusal::Object(refusal).into()),
+            Err(refusal) => SideEffect::Refused(DocumentRefusal::Object(refusal).into()),
         };
     }
 
     /// Removes the sheet with its objects, and its cells from the formulas of others.
-    /// [`CellStore::take_moved_objects`] gives the undo.
+    /// [`CellStore::take_side_effects`] gives the undo.
     pub(crate) fn remove_sheet(&mut self, sheet_id: SheetId, name: &str) {
-        self.last_move = match self.change_tabs(vec![TabChange::Remove { sheet_id }]) {
+        self.side_effect = match self.change_tabs(vec![TabChange::Remove { sheet_id }]) {
             Ok(removed) => {
                 let remove = |text: &str| remove_formula_sheet(text, name);
                 // A formula that would get too long keeps the name, which means `#REF!` too.
                 let changed = self.document.change_formulas(&remove).unwrap_or_default();
                 let undo = removed.joined_with(changed);
-                LastMove::Moved(MovedObjects {
+                SideEffect::Changed(MovedObjects {
                     previous: undo.clone(),
                     not_restored_by_moving_back: undo,
                     ..MovedObjects::default()
                 })
             }
-            Err(refusal) => LastMove::Refused(refusal.into()),
+            Err(refusal) => SideEffect::Refused(refusal.into()),
         };
     }
 
@@ -643,7 +769,7 @@ impl WorkbookObjects {
         cells: ObjectMove<'_>,
         made_by: MadeBy,
     ) -> bool {
-        self.last_move = LastMove::Untouched;
+        self.side_effect = SideEffect::Untouched;
         self.lost_settings.clear();
         self.moved_settings.clear();
         let changes = match cells {
@@ -661,7 +787,8 @@ impl WorkbookObjects {
                 .document
                 .move_objects(moved, changes.clone(), &formulas)?;
             // Where an undo puts a merge, it was before.
-            if made_by == MadeBy::Undo || matches!(cells, ObjectMove::Shift(_)) {
+            let was_there = matches!(made_by, MadeBy::Undo | MadeBy::TakingBack);
+            if was_there || matches!(cells, ObjectMove::Shift(_)) {
                 return Ok(outcome);
             }
 
@@ -675,7 +802,7 @@ impl WorkbookObjects {
                 MadeBy::ThisPerson => {
                     return Err(DocumentRefusal::Object(ObjectRefusal::TearsMerge(merge)));
                 }
-                MadeBy::Undo | MadeBy::Peer => {}
+                MadeBy::Undo | MadeBy::TakingBack | MadeBy::Peer => {}
             }
 
             across.push(merge);
@@ -690,11 +817,11 @@ impl WorkbookObjects {
             Some(Ok(outcome)) => {
                 self.note_merges(&outcome.previous);
                 self.note_shifted_merges(&outcome);
-                self.last_move = LastMove::Moved(outcome);
+                self.side_effect = SideEffect::Changed(outcome);
                 true
             }
             Some(Err(refusal)) => {
-                self.last_move = LastMove::Refused(refusal.into());
+                self.side_effect = SideEffect::Refused(refusal.into());
                 false
             }
         }

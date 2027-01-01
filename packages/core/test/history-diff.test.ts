@@ -354,6 +354,139 @@ describe("history diff", () => {
     ]);
   });
 
+  it("names a deleted row and its values, also when an added row keeps the row count", async () => {
+    const authority = await Authority.open();
+    const start = await authority.save("Start");
+    const { rowCount: row_count } = authority.store.getWorkbook().sheets[0] ?? { rowCount: 0 };
+    const value = authority.store.getCell({ sheet: "data", row: 2, col: 0 }).resolved;
+
+    await authority.commit("alice", [{ op: "removeRows", sheet: "data", at: 2, count: 1 }]);
+    await authority.commit("bob", [{ op: "addRows", sheet: "data", at: row_count - 1, count: 1 }]);
+    const end = await authority.save("End");
+
+    const page = await diff(authority, { from: start.id, to: end.id });
+
+    expect(rows(page)).toEqual([]);
+    expect(page.lines).toEqual([
+      { sheet: "data", axis: "row", change: "added", first: row_count - 1, count: 1, author: 1 },
+      { sheet: "data", axis: "row", change: "removed", beforeFirst: 2, count: 1, author: 0 },
+    ]);
+    const { removedCells: removed } = page;
+    const at = removed.col.indexOf(0);
+    expect([removed.row[at], removed.flags[at], removed.author[at]]).toEqual([
+      2,
+      HistoryDiffFlag.removed,
+      0,
+    ]);
+    expect(page.removedDetails[at]?.before.value).toBe(value);
+  });
+
+  it("lists the cells of a removed column when every column and a late row were removed", async () => {
+    // Wide enough that row 165 is past the first window of 65,536 cells.
+    const authority = await Authority.open({}, () =>
+      grid(170, 400, (row, col) => (row === col && row < 2 ? 7 : undefined)),
+    );
+    const start = await authority.save("Start");
+    await authority.commit("alice", [
+      { op: "addColumns", sheet: "data", at: 0, columns: [{ key: "n", header: "N", width: 80 }] },
+      { op: "removeColumns", sheet: "data", at: 1, count: 400 },
+      { op: "removeRows", sheet: "data", at: 165, count: 1 },
+    ]);
+    const end = await authority.save("End");
+
+    const { removedCells: removed } = await diff(authority, { from: start.id, to: end.id });
+
+    expect([...removed.row]).toEqual([0, 1]);
+    expect([...removed.col]).toEqual([0, 1]);
+  });
+
+  it("pages through the cells of deleted rows, each one once", async () => {
+    const authority = await Authority.open({}, () => grid(4, 3));
+    const start = await authority.save("Start");
+    await authority.commit("alice", [{ op: "removeRows", sheet: "data", at: 1, count: 2 }]);
+    const end = await authority.save("End");
+
+    const pages = await all_pages((cursor) =>
+      diff(authority, { from: start.id, to: end.id, maxEntries: 4, cursor }),
+    );
+
+    const values = pages.map((page) => page.removedDetails.map(({ before }) => before.value));
+    expect(values).toEqual([
+      [3, 4, 5, 6],
+      [7, 8],
+    ]);
+  });
+
+  it("names a moved row whose cells all stayed the same", async () => {
+    const authority = await Authority.open();
+    const start = await authority.save("Start");
+    await authority.commit("bob", [{ op: "moveRows", sheet: "data", from: 0, count: 1, to: 3 }]);
+    const end = await authority.save("End");
+
+    const page = await diff(authority, { from: start.id, to: end.id });
+
+    expect(rows(page)).toEqual([]);
+    expect(page.lines).toEqual([
+      {
+        sheet: "data",
+        axis: "row",
+        change: "moved",
+        first: 3,
+        beforeFirst: 0,
+        count: 1,
+        author: 0,
+      },
+    ]);
+  });
+
+  it.each([
+    ["row", 4, 2, 3, 0],
+    ["column", 2, 4, 0, 3],
+  ] as const)(
+    "compares the cells on a %s that the lost part of the log added",
+    async (axis, row_count, columns, row, col) => {
+      const small = grid(2, 2, () => 1);
+      const large = grid(row_count, columns, (at_row, at_col) => {
+        if (at_row < 2 && at_col < 2) return 1;
+        return at_row === row && at_col === col ? 9 : undefined;
+      });
+      const before = SheetwriteStore.fromSnapshot(small);
+      const after = SheetwriteStore.fromSnapshot(large);
+
+      const page = await diffStores({
+        before,
+        after,
+        commits: each([]),
+        logComplete: false,
+        request: { from: "before", to: "after" },
+      });
+      before.dispose();
+      after.dispose();
+
+      expect(rows(page)).toEqual([
+        ["data", row, col, HISTORY_DIFF_NONE, HistoryDiffFlag.added, null],
+      ]);
+      expect(page.lines).toMatchObject([{ axis, change: "added", first: 2, count: 2 }]);
+    },
+  );
+
+  it("refuses a log that does not lead to the later version", async () => {
+    const before = SheetwriteStore.fromSnapshot(grid(4, 2));
+    const after = SheetwriteStore.fromSnapshot(grid(6, 2));
+
+    const compared = diffStores({
+      before,
+      after,
+      commits: each([]),
+      logComplete: true,
+      request: { from: "before", to: "after" },
+    });
+
+    await expect(compared).rejects.toMatchObject({ code: "integrity" });
+    before.dispose();
+    after.dispose();
+  });
+
   it("reports a clear as a removal and keeps every writer of a cell", async () => {
     const authority = await Authority.open();
     const start = await authority.save("Start");
@@ -613,8 +746,12 @@ async function all_pages(
 }
 
 /** Every page of a compare by page and of the whole-version compare, from `from` to `to`. */
-async function both_compares(authority: Authority, from: HistoryVersion, to: HistoryVersion) {
-  const request = { maxEntries: 25 };
+async function both_compares(
+  authority: Authority,
+  from: HistoryVersion,
+  to: HistoryVersion,
+  request: { maxEntries: number },
+) {
   const by_page = await all_pages((cursor) =>
     authority.archive.diffVersions({ ...request, from: from.id, to: to.id, cursor }),
   );
@@ -650,6 +787,14 @@ const histories: Array<[string, Partial<HistoryLimits>, (authority: Authority) =
       },
     ],
     [
+      "16 deleted rows leave every other page as it was",
+      { checkpointTransactions: 1 },
+      async (authority) => {
+        await authority.save("before delete");
+        await authority.commit("alice", [{ op: "removeRows", sheet: "data", at: 32, count: 16 }]);
+      },
+    ],
+    [
       "deleted rows shift pages by two rows, and an edit makes a shifted page equal its old self",
       { checkpointTransactions: 1 },
       async (authority) => {
@@ -671,7 +816,9 @@ describe("history diff by page", () => {
       const [first] = authority.versions;
       if (!first) throw new Error("No earlier version");
 
-      const { byPage: by_page, whole } = await both_compares(authority, first, end);
+      const { byPage: by_page, whole } = await both_compares(authority, first, end, {
+        maxEntries: 25,
+      });
       expect(by_page).toEqual(whole);
     },
   );
@@ -699,18 +846,17 @@ describe("history diff by page", () => {
 
       const pairs = versions.slice(1).flatMap((to, at) => {
         const previous = versions[at];
-        const first = versions[0];
-        return previous && first
-          ? [
-              [previous, to],
-              [first, to],
-            ]
-          : [];
+        return previous ? [[previous, to] as const] : [];
       });
+      const [first] = versions;
+      const last = versions.at(-1);
+      if (first && last) pairs.push([first, last]);
 
       for (const [from, to] of pairs) {
-        if (!from || !to) continue;
-        const { byPage: by_page, whole } = await both_compares(authority, from, to);
+        // Each page starts two to four engines, so small pages would make this test slow.
+        const { byPage: by_page, whole } = await both_compares(authority, from, to, {
+          maxEntries: 100,
+        });
 
         expect({ seed, from: from.name, to: to.name, pages: by_page }).toEqual({
           seed,

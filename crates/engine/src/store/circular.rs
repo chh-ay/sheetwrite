@@ -1,6 +1,7 @@
 //! Circular references: iterative calculation, and the loops a workbook
 //! shows while iteration is off.
 
+use super::tables::WithoutTable;
 use super::transfer::sheet_handle;
 use super::CellStore;
 use crate::eval::IterationLimits;
@@ -261,8 +262,8 @@ impl CellStore {
             ..DocumentChanges::default()
         };
 
-        let changed = self.change_document(changes, MadeBy::Peer);
-        if changed.is_ok_and(|undo| !undo.workbook.is_empty()) {
+        let changed = self.change_document(changes, MadeBy::Peer, WithoutTable::Nothing);
+        if changed.is_ok_and(|undo| !undo.changes.workbook.is_empty()) {
             self.keeping_circular_values(Self::recompute_all_sheets);
         }
         true

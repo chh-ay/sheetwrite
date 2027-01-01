@@ -48,7 +48,8 @@ import {
   insertOrDelete,
   runCellCommand,
 } from "./cell-commands.js";
-import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
+import { openedCell } from "./cell-entry.js";
+import { cellDisplayText, cellScalarToText } from "./cell-input.js";
 import { columnsLookAlike } from "./cell-look.js";
 import {
   CIRCULAR_REFERENCE_TITLE,
@@ -85,6 +86,7 @@ import {
   engineGeneration,
   isEngineLoaded as isLoaded,
   loadEngine,
+  loadEngineFamilies,
   onEngineFailure,
   onEngineFamilyFailure,
   stopEngine,
@@ -132,6 +134,7 @@ import {
   schedulePreload,
   sheetTabsModule,
   tabsShowAtOnce,
+  whenIdle,
 } from "./lazy-ui.js";
 import { warnDataProblem } from "./load-problems.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
@@ -172,7 +175,7 @@ import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.j
 import type { Ribbon } from "./ribbon/ribbon.js";
 import { createRowSelection, type RowSelection, rowCheckWidth } from "./row-selection.js";
 import { registerSheetViews, type SavedSheetView, withSheetViews } from "./saved-sheet-views.js";
-import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
+import { FirstFailure, runApart, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
 import { SelectionModel, type SelRect } from "./selection.js";
 import {
@@ -187,7 +190,12 @@ import { validateSheetName } from "./sheet-name.js";
 import type { SheetTabs } from "./sheet-tabs.js";
 import { ShownMerges } from "./shown-merges.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
-import { slicerSelectionOps, workbookSlicers } from "./slicers.js";
+import {
+  selectionProblem,
+  type SlicerChoice,
+  slicerSelectionOps,
+  workbookSlicers,
+} from "./slicers.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
@@ -297,6 +305,7 @@ import type {
   ChangeEvent,
   GridTransaction,
   RemoteOperationOptions,
+  Transaction,
   TransactionResourceLimits,
 } from "./types/transaction.js";
 import type { GridViewState, ScrollPosition } from "./types/view-state.js";
@@ -349,6 +358,8 @@ const DEFAULT_FONT_SIZE = 13;
 const DEFAULT_OVERSCAN = 6;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
 const FLASH_MS = 600;
+/** How long a grid waits before it keeps its document outside the engine. */
+const KEEP_AFTER_MS = 1_000;
 /** Changed ranges tinted at most; a step that changes more cells tints the first ones. */
 const FLASH_RANGES = 256;
 /** Clear CSS pixels between a new chart and a docked side panel, whose edge would cover it. */
@@ -847,6 +858,7 @@ export class GridImpl implements Grid {
     "picture-select": new Set(),
     "chart-activate": new Set(),
     "engine-failed": new Set(),
+    "engine-restarted": new Set(),
     "engine-family-error": new Set(),
     "key-bindings-change": new Set(),
     "custom-lists-change": new Set(),
@@ -924,9 +936,15 @@ export class GridImpl implements Grid {
   /** The panel `side_panels` holds open, which `trimMemory` asks to trim. */
   private open_side_panel: GridPanel | null = null;
   /** Engine generation of this grid's store; traps from its reads stop that instance only. */
-  private readonly engine_generation: number;
+  private engine_generation: number;
   /** Set once the engine stopped; read-only stays on until the host recreates the grid. */
   private engine_failure: SheetwriteError | null = null;
+  /** The epoch in which the last restart ended, or -1. */
+  private restarted_at = -1;
+  /** Set from the wait for a quiet moment until the document is kept. */
+  private keep_timer: number | undefined;
+  /** Whether the app has heard that the document isn't kept. */
+  private is_unkept_told = false;
   private readonly remove_engine_failure_listener: () => void;
   private store_epoch = 0;
   private window_content_revision = 0;
@@ -1097,6 +1115,7 @@ export class GridImpl implements Grid {
     });
     registerGridDocument(this, this.document);
     this.lifetime.add(() => window.clearTimeout(this.flash_timer));
+    this.lifetime.add(() => window.clearTimeout(this.keep_timer));
     // Turned, stacked and spread text paints level until its painter loads.
     this.lifetime.add(
       onExcelTextLayoutInstalled(() => {
@@ -1180,6 +1199,7 @@ export class GridImpl implements Grid {
           this.store_epoch += 1;
           this.window_content_revision += 1;
           this.schedule_render();
+          for (const listener of this.edit_draft_listeners) listener.rowsLoaded?.();
         },
         onVisibleWaitChange: (waiting) => {
           if (waiting) this.loading_sheet = this.active_sheet;
@@ -1572,7 +1592,12 @@ export class GridImpl implements Grid {
         this.apply_layout();
         this.schedule_render();
       },
-      dataEdge: (row, col, d_row, d_col) => this.dataEdge(row, col, d_row, d_col),
+      dataEdge: (row, col, d_row, d_col) => {
+        const capability = this.loadable?.queryCapability(this.active_sheet);
+        // While rows are on their way, nobody knows where the data ends.
+        if (capability?.status === "incomplete") return d_row === 0 ? col : row;
+        return this.dataEdge(row, col, d_row, d_col);
+      },
       keyboard: () => this.keyboard_policy,
       keymap: () => this.keymap,
       contentXAt: (viewport_x) => this.content_x_at(viewport_x),
@@ -1602,6 +1627,7 @@ export class GridImpl implements Grid {
       refuseUnloaded: (cells) => {
         this.document.refuseUnloaded(unloadedCellsIssue(cells, 0), "fill");
       },
+      refusedEdit: this.refused_edit,
       readOnly: () => this.read_only,
       onEditStart: () => {
         this.notes?.hideCard();
@@ -1973,18 +1999,152 @@ export class GridImpl implements Grid {
     if (this.lifetime.closed || this.engine_failure) return;
 
     this.engine_failure = failure;
+    const was_read_only = this.read_only;
     this.read_only = true;
     this.read_windows.freeze();
+    runApart(() => this.loadable?.answerNotLoaded());
     // A microtask cannot be cancelled, so it reads the closed state instead.
     queueMicrotask(() => {
       if (this.lifetime.closed) return;
 
-      try {
-        this.sync_read_only_chrome(true);
-      } finally {
-        for (const fn of this.listeners["engine-failed"]) fn({ error: failure });
-      }
+      const stopped = this.loadable?.stoppedChange ?? null;
+      let is_prevented = false;
+      const event: GridEvents["engine-failed"] = {
+        error: failure,
+        change: stopped,
+        get defaultPrevented() {
+          return is_prevented;
+        },
+        preventDefault: () => {
+          is_prevented = true;
+        },
+      };
+      runApart(() => this.sync_read_only_chrome(true, this.interactions.openEditor !== null));
+      for (const fn of this.listeners["engine-failed"]) runApart(() => fn(event));
+      // A listener may have destroyed the grid to make a new one.
+      if (this.lifetime.closed) return;
+      if (is_prevented) this.interactions.reconcile("read-only");
+      else void this.restart_after_stop(stopped, was_read_only);
     });
+  }
+
+  private async restart_after_stop(stopped: Transaction | null, read_only: boolean): Promise<void> {
+    const store = this.loadable;
+    const stopped_at = store?.currentEpoch;
+    // Without a change, the same picture or calculation would stop the next engine too.
+    // Two grids of a page share the engine. When a picture of one stops the new engine as well,
+    // the other can't tell that it wasn't its own and gives up too, if it wasn't edited in between.
+    const stops_again = stopped === null && this.restarted_at === this.store_epoch;
+    if (!store?.isKept || stopped_at === undefined) {
+      this.say_stopped();
+      return;
+    }
+
+    try {
+      const { restartAfterStop: restart_after_stop } = await import("./engine-restart.js");
+      await restart_after_stop(
+        {
+          store,
+          stoppedAt: stopped_at,
+          signal: this.lifetime.signal,
+          resume: () => this.resume(read_only),
+          tellRestarted: (notMade) => {
+            for (const fn of this.listeners["engine-restarted"]) runApart(() => fn({ notMade }));
+          },
+          notify: (options) => this.notify(options),
+          sayStopped: (action) => this.say_stopped(action),
+        },
+        stopped,
+        stops_again,
+      );
+    } catch (error) {
+      if (this.lifetime.closed) return;
+      this.say_stopped();
+      reportError(error);
+    }
+  }
+
+  private say_stopped(action?: NoticeOptions["action"]): void {
+    this.notify({
+      kind: "error",
+      duration: 0,
+      message:
+        "The spreadsheet stopped and can't go on. You see its last picture. Reload the page.",
+      action,
+    });
+  }
+
+  /** Shows the store again, whose workbook a new engine made, at the same place. */
+  private resume(read_only: boolean): void {
+    const editor = this.interactions.openEditor;
+    const draft = editor?.draft;
+    const edited = this.interactions.editedCell;
+    const root = this.host.getRootNode() as Document | ShadowRoot;
+    const focused = root.activeElement ?? document.activeElement;
+    // He may be typing in the formula bar or in another part of the page.
+    const is_elsewhere = !this.host.contains(focused) && focused?.contains(this.host) === false;
+    this.engine_failure = null;
+    this.engine_generation = engineGeneration();
+    this.read_only = read_only;
+
+    this.document_operations?.close();
+    this.read_windows.thaw();
+    this.read_windows.resetDocument();
+    this.document.destroy();
+    this.clipboard.cancel();
+    this.reached_columns.clear();
+    this.store_epoch += 1;
+    this.window_content_revision += 1;
+    this.restarted_at = this.store_epoch;
+
+    runApart(() => this.sync_read_only_chrome(read_only));
+    this.view_states.leave(this.geometry.splitView);
+    runApart(() => this.show_sheet(this.active_sheet));
+    if (!draft || !edited) return;
+    // A click may have moved the selection while nothing could be stored.
+    this.setSelection({ kind: "cell", addr: edited });
+    this.interactions.setEditText(draft.text, draft.start, draft.caret);
+    if (is_elsewhere && focused instanceof HTMLElement) focused.focus();
+    else this.interactions.openEditor?.focus();
+  }
+
+  /**
+   * Keeps the document outside the engine, so that nobody loses his work when
+   * that stops. A grid that is only read has none to lose. It waits a moment,
+   * for the first picture or for the next change of somebody who is typing.
+   */
+  private keep_document(): void {
+    const store = this.loadable;
+    const is_done = !store || (store.isKept && !store.isKeptOutdated);
+    if (is_done || this.read_only || this.keep_timer !== undefined) return;
+
+    this.keep_timer = window.setTimeout(() => {
+      whenIdle(this.lifetime.signal, () => {
+        void this.keep_when_idle(store);
+      });
+    }, KEEP_AFTER_MS);
+  }
+
+  private async keep_when_idle(store: SheetwriteStore): Promise<void> {
+    try {
+      if (!this.interactions.isEditing) {
+        // The restart's own code comes now too: later there may be no network.
+        await Promise.all([loadEngineFamilies(["memory"]), import("./engine-restart.js")]);
+        if (this.lifetime.closed || this.engine_failure) return;
+        await store.keepDocument();
+        this.is_unkept_told = false;
+      }
+    } catch (error) {
+      // Everything but the restart works without the copy, and the next change tries again.
+      if (!this.is_unkept_told) reportError(error);
+      this.is_unkept_told = true;
+      return;
+    } finally {
+      this.keep_timer = undefined;
+    }
+
+    // Again, when something changed meanwhile.
+    if (!this.lifetime.closed) this.keep_document();
   }
 
   /** Listen for first use without fetching the panel chunk on ordinary grids. */
@@ -2099,6 +2259,7 @@ export class GridImpl implements Grid {
     // Chart edits, undo and sheet changes all arrive here.
     this.sync_objects();
     this.schedule_render();
+    this.keep_document();
     this.follow_circular_references(event);
     for (const fn of this.listeners.change) fn(event);
     this.queue_command_state_change();
@@ -2614,6 +2775,7 @@ export class GridImpl implements Grid {
       () => this.mount_lazy_ui(),
       (error: unknown) => reportError(error),
     );
+    this.keep_document();
   }
 
   /**
@@ -3435,6 +3597,7 @@ export class GridImpl implements Grid {
     const selection_key = JSON.stringify(selection);
     if (selection_key !== this.last_selection_key) {
       this.last_selection_key = selection_key;
+      this.interactions.forgetRefusal();
       this.object_layer?.select(null);
       this.pending_chart = null;
       this.pending_picture = null;
@@ -3985,6 +4148,8 @@ export class GridImpl implements Grid {
       (id === this.active_sheet && !reset)
     )
       return;
+    // The open text can't be stored until the new engine is there, and it would be lost.
+    if (this.engine_failure && this.interactions.openEditor) return;
 
     if (reset) {
       this.view_states.clear();
@@ -3996,7 +4161,11 @@ export class GridImpl implements Grid {
       if (split) this.splits.set(this.active_sheet, this.with_top_left_cell(split));
       this.view_states.leave(this.geometry.splitView);
     }
+    this.show_sheet(id);
+  }
 
+  /** Shows a sheet as it was left. */
+  private show_sheet(id: SheetId): void {
     this.interactions.reconcile("sheet");
     this.hidden_active = null;
     this.notes?.dismiss();
@@ -4183,14 +4352,14 @@ export class GridImpl implements Grid {
 
   /** The editable snapshot of the cell at sheet address `address` in `column`. */
   private cell_input_at(address: CellAddress, column: Column): CellInputSnapshot {
-    const formula = this.loadable?.getFormula(address) ?? this.store.getFormula(address);
-    const stored = this.store.getCell(address);
-    const { numberFormat: number_format } = shownLook(this.store, address);
-    // The text the cell editor opens with, so the formula bar reads it back the same.
-    const text =
-      formula ?? stored.error ?? cellEditText(stored.resolved, number_format, column.numberLocale);
-
-    return { address, text, numberFormat: number_format, numberLocale: column.numberLocale };
+    const held = openedCell(this.store, address, column.numberLocale);
+    return {
+      address,
+      text: held?.text ?? "",
+      isLoading: held === null,
+      numberFormat: shownLook(this.store, address).numberFormat,
+      numberLocale: column.numberLocale,
+    };
   }
 
   scrollToCell(addr: CellAddress): void {
@@ -4882,20 +5051,24 @@ export class GridImpl implements Grid {
   }
 
   setReadOnly(readOnly: boolean): void {
-    // Only a new grid on a restarted engine can edit again.
+    // Only a running engine can edit.
     if (this.engine_failure || readOnly === this.read_only) return;
 
     this.read_only = readOnly;
     this.sync_read_only_chrome(readOnly);
+    this.keep_document();
   }
 
-  /** Bring editors, tabs, the find bar and command state in line with `read_only`. */
-  private sync_read_only_chrome(read_only: boolean): void {
+  /**
+   * Bring editors, tabs, the find bar and command state in line with `read_only`. With
+   * `keeps_editor`, somebody can type on in the open cell editor while the engine restarts.
+   */
+  private sync_read_only_chrome(read_only: boolean, keeps_editor = false): void {
     this.sheet_tabs?.setReadOnly(read_only);
     this.dashboard_view?.sync();
     if (read_only) {
       this.cancel_auto_fit();
-      this.interactions.reconcile("read-only");
+      if (!keeps_editor) this.interactions.reconcile("read-only");
       this.notes?.dismiss();
     }
     this.aria_mirror.setReadOnly(read_only);
@@ -5548,14 +5721,13 @@ export class GridImpl implements Grid {
     return this.document.commit([{ op: "removeSlicer", sheet: owner, id }], "api");
   }
 
-  setSlicerSelection(
-    id: string,
-    selection: readonly CellScalar[] | { start: number; end: number } | null,
-  ): ApplyTransactionResult {
+  setSlicerSelection(id: string, selection: SlicerChoice | null): ApplyTransactionResult {
     const sheets = this.store.getWorkbook().sheets;
     const slicer = workbookSlicers(sheets).find((entry) => entry.slicer.id === id)?.slicer;
-    const ops = slicer ? slicerSelectionOps(sheets, slicer, selection ?? undefined) : [];
-    return this.document.commit(ops, "api");
+    if (!slicer) return this.document.commit([], "api");
+    const problem = selection === null ? undefined : selectionProblem(slicer.kind, selection);
+    if (problem) return this.refuse(problem);
+    return this.document.commit(slicerSelectionOps(sheets, slicer, selection ?? undefined), "api");
   }
 
   selectChart(id: string | null, sheet: SheetId = this.active_sheet): void {
@@ -6476,18 +6648,20 @@ export class GridImpl implements Grid {
     if (plan.kind === "unchanged") {
       return { status: "noop", epoch: this.store_epoch, reason: "empty" };
     }
-    if (plan.kind === "refused") {
-      const issue: MutationIssue = {
-        kind: "invalid-operation",
-        severity: "error",
-        operationIndex: 0,
-        message: plan.message,
-      };
-      for (const fn of this.listeners["mutation-rejected"]) fn({ issues: [issue] });
-      return { status: "rejected", epoch: this.store_epoch, issues: [issue] };
-    }
+    if (plan.kind === "refused") return this.refuse(plan.message);
 
     return this.document.commit(plan.operations, "sort");
+  }
+
+  private refuse(message: string): ApplyTransactionResult {
+    const issue: MutationIssue = {
+      kind: "invalid-operation",
+      severity: "error",
+      operationIndex: 0,
+      message,
+    };
+    for (const fn of this.listeners["mutation-rejected"]) fn({ issues: [issue] });
+    return { status: "rejected", epoch: this.store_epoch, issues: [issue] };
   }
 
   /**

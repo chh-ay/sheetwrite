@@ -5,15 +5,14 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
-use sheetwrite_document::{
-    AverageCondition, ObjectScope, ObjectType, RangeEnd, TextCondition, TopCondition,
-};
+use sheetwrite_document::{AverageCondition, ObjectScope, ObjectType, RangeEnd, TopCondition};
 
 use super::conditional::RangeStats;
 use super::made_rules::format_rules_family;
 use super::FormulaRule;
 use crate::calc::{Ast, CmpOp};
 use crate::cells::{values_changed, values_revision};
+use crate::eval::SearchedText;
 use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -23,11 +22,12 @@ use crate::types::Value;
 /// tested as these.
 pub(super) enum Test {
     CellValue(Constants),
-    Contains(TextCondition),
+    /// As SEARCH, or as FIND when the letter case counts.
+    Contains(SearchedText),
     Formula(FormulaRule),
     Top(TopCondition),
     Average(AverageCondition),
-    /// Values that occur more than once.
+    /// Values whose COUNTIF is above 1.
     Duplicate,
     Unique,
     /// A colour scale, data bar or icon set. It holds at every number, and is drawn from the

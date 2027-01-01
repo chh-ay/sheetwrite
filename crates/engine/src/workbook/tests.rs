@@ -1,17 +1,24 @@
+mod beside_others;
 mod copies;
+mod locked_by_status;
+mod opened_locks;
 mod others_document;
+mod undo;
 mod undone_objects;
+mod whole_edits;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    edits_from_json, Change, DocumentChanges, EditOptions, EditResult, EditStatus, NewIds,
+    edits_from_json, CellChange, Change, DocumentChanges, EditOptions, EditResult, EditStatus,
+    MoveChange, NewIds, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
     OnRefusedCell, ProblemCode, ScatteredCells, SettingsChange, SheetId, UndoOptions,
 };
 
 use super::Workbook;
 use crate::store::edits::made_changes::tests::{at, block, cells, Content};
-use crate::store::pivots::tests::{fixture, make_fixture_pivot};
+use crate::store::pivot_tests::{fixture, make_fixture_pivot};
 use crate::store::CellStore;
+use crate::tests::support::formula_text;
 
 /// Closes the rows in which column B says "Done".
 const ROWS_THAT_ARE_DONE: &str = r#"{"id":"r1","areas":["A1:B6"],"lockedWhen":"=$B1=\"Done\""}"#;
@@ -98,6 +105,38 @@ fn codes(result: &EditResult) -> Vec<ProblemCode> {
     problems.map(|problem| problem.code).collect()
 }
 
+/// My formula waits for the server while somebody else turns its table into cells. Their
+/// edit counts first, so mine is taken off, and goes on again after it.
+#[test]
+fn a_formula_whose_table_became_cells_meanwhile_is_the_same_for_everybody() {
+    let removal = ObjectChange::Remove(ObjectKey {
+        scope: ObjectScope::Sheet(SheetId::new("s1").unwrap()),
+        object_type: ObjectType::Table,
+        id: ObjectId::new("t1").unwrap(),
+    });
+    let to_cells = Change::Document(ObjectChanges::new(vec![removal]).unwrap().into());
+    let formula = r#"[[{"formula":"=SUM(Sales[Count])"}]]"#;
+    let in_c1 = |workbook: &Workbook| {
+        let store = workbook.store();
+        let shown = store.get_cell(0, 0, 2).string();
+        (formula_text(store, 0, 0, 2), shown)
+    };
+
+    let mut mine = with_table();
+    write(&mut mine, "Data!C1", formula);
+    let taken_off = mine.undo(&UndoOptions::default());
+    assert_eq!(taken_off.status, EditStatus::Changed);
+    mine.make_confirmed(vec![to_cells.clone()]).unwrap();
+    write(&mut mine, "Data!C1", formula);
+
+    let mut theirs = with_table();
+    theirs.make_confirmed(vec![to_cells]).unwrap();
+    write(&mut theirs, "Data!C1", formula);
+
+    assert_eq!(in_c1(&mine), in_c1(&theirs));
+    assert_eq!(in_c1(&mine).1.as_deref(), Some("#NAME?"));
+}
+
 #[test]
 fn undo_and_redo_go_back_and_forth_until_a_new_edit() {
     let mut workbook = empty();
@@ -178,10 +217,10 @@ fn an_undo_that_opens_a_row_writes_to_it() {
     assert_eq!(shown(&workbook), ["1", "Open", "", ""]);
 }
 
-/// Taken together, the undo would open the row. But the cell that opens it is closed for
-/// another reason and stays as it is.
+/// The person's own "Done" closed the row, so it doesn't stop the undo. Only the cell that
+/// somebody has closed since stays.
 #[test]
-fn an_undo_does_not_write_to_a_row_that_only_its_left_out_cell_would_open() {
+fn an_undo_writes_to_a_row_that_its_own_edit_closed() {
     let mut workbook = empty();
     protect(&mut workbook, ROWS_THAT_ARE_DONE);
     write(&mut workbook, "Data!A1:B1", r#"[[1,"Open"]]"#);
@@ -190,8 +229,8 @@ fn an_undo_does_not_write_to_a_row_that_only_its_left_out_cell_would_open() {
 
     let result = workbook.undo(&skipping());
 
-    assert_eq!(result.status, EditStatus::Unchanged, "{result:?}");
-    assert_eq!(shown(&workbook), ["5", "Done", "", ""]);
+    assert_eq!(result.status, EditStatus::Changed, "{result:?}");
+    assert_eq!(shown(&workbook), ["1", "Done", "", ""]);
 }
 
 #[test]
@@ -224,7 +263,7 @@ fn a_formula_that_somebody_else_wrote_over_mine_stays() {
     write(&mut workbook, "Data!A1", r#"{"formula":"=1+1"}"#);
     write(&mut workbook, "Data!A1", r#"{"formula":"=2+2"}"#);
     let (sheet, cells) = formula_in_a1("=3+3");
-    let theirs = Change::ScatteredCells { sheet, cells };
+    let theirs = Change::Cells(CellChange::ScatteredCells { sheet, cells });
     workbook.make_confirmed(vec![theirs]).unwrap();
 
     let undone = workbook.undo(&UndoOptions::default());
@@ -238,11 +277,11 @@ fn remove_row_5_and_undo(workbook: &mut Workbook, a1: &'static str) {
     let [remove, insert] = [LineShift::Remove(row_5), LineShift::Insert(row_5)].map(|edit| {
         let sheet = SheetId::new("s1").unwrap();
         let shift = Shift::Lines(edit);
-        Change::Shift { sheet, shift }
+        Change::Move(MoveChange::Shift { sheet, shift })
     });
     let b5 = cells((4, 1), block(1, 1, &[Content::Number(7.0)], None));
     let (sheet, cells) = formula_in_a1(a1);
-    let followed = Change::FollowedFormulas { sheet, cells };
+    let followed = Change::Cells(CellChange::FollowedFormulas { sheet, cells });
     workbook.make_confirmed(vec![remove]).unwrap();
     workbook.make_confirmed(vec![insert, b5, followed]).unwrap();
 }
@@ -268,10 +307,10 @@ fn undo_finds_my_cells_in_their_new_rows() {
     write(&mut workbook, "Data!A1:B1", "[[3,4]]");
     write_as_other(&mut workbook, (0, 1), Content::Number(9.0));
     let above = LineShift::Insert(Lines::new(Axis::Row, 0, 1).unwrap());
-    let insert = Change::Shift {
+    let insert = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(above),
-    };
+    });
     workbook.make_confirmed(vec![insert]).unwrap();
     assert_eq!(shown(&workbook), ["", "", "3", "9"]);
 
@@ -374,10 +413,10 @@ fn a_sort_that_lost_a_row_stays_and_so_does_what_it_moved() {
     make(&mut workbook, SORT_DOWN);
     assert_eq!(shown(&workbook), ["9", "", "5", ""]);
     let first_row = LineShift::Remove(Lines::new(Axis::Row, 0, 1).unwrap());
-    let remove = Change::Shift {
+    let remove = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(first_row),
-    };
+    });
     workbook.make_confirmed(vec![remove]).unwrap();
 
     let sorted = workbook.undo(&UndoOptions::default());
@@ -392,7 +431,7 @@ fn a_sort_that_lost_a_row_stays_and_so_does_what_it_moved() {
 #[test]
 fn a_column_of_a_table_goes_again_after_an_undo() {
     let mut workbook = with_table();
-    write(&mut workbook, "Data!A2:B2", "[[1,2]]");
+    write(&mut workbook, "Data!A1:B2", r#"[["Item","Count"],[1,2]]"#);
     make(
         &mut workbook,
         r#"{"action":"deleteCells","target":"Data!A:A"}"#,
@@ -470,10 +509,10 @@ fn pushed_cells_come_back_in_the_rows_that_somebody_else_moved() {
     );
     assert_eq!(shown(&workbook), ["2", "", "", ""]);
     let above = LineShift::Insert(Lines::new(Axis::Row, 0, 1).unwrap());
-    let insert = Change::Shift {
+    let insert = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(above),
-    };
+    });
     workbook.make_confirmed(vec![insert]).unwrap();
 
     workbook.undo(&UndoOptions::default());
@@ -504,10 +543,10 @@ fn all_numbers(workbook: &Workbook) -> Vec<f64> {
 /// refused with its reason, the sheet has to be as if I had never pushed anything.
 fn check_pushed_cells(action: &str, shift: &str, theirs: LineShift) {
     let their_edit = || {
-        vec![Change::Shift {
+        vec![Change::Move(MoveChange::Shift {
             sheet: SheetId::new("s1").unwrap(),
             shift: Shift::Lines(theirs),
-        }]
+        })]
     };
     let mut expected = filled_4_by_4();
     expected.make_confirmed(their_edit()).unwrap();
@@ -659,6 +698,47 @@ fn insert_row_with(workbook: &mut Workbook, options: &EditOptions) {
     let edits = edits_from_json(&format!("[{INSERT_ROW_1}]")).unwrap();
     let result = workbook.edit(edits, options);
     assert_eq!(result.status, EditStatus::Changed, "{result:?}");
+}
+
+/// Its cells are closed in any case. The permission from before the edit counts.
+#[test]
+fn a_protected_range_is_changed_by_everyone_unless_it_has_a_permission() {
+    const REMOVED: &str =
+        r#"{"action":"removeObject","sheetName":"Data","type":"protectedRange","id":"r"}"#;
+    const RENAMED: &str = r#"{"action":"setObject","sheetName":"Data","type":"protectedRange","id":"r","object":{"label":"Totals"}}"#;
+    const OPENED: &str = r#"{"action":"setObject","sheetName":"Data","type":"protectedRange","id":"r","object":{"permission":null}}"#;
+    let open = r#"{"id":"r","areas":["A1"]}"#;
+    let open_with_lock = r#"{"id":"r","areas":["A1"],"lockedWhen":"=TRUE"}"#;
+    let of_finance = r#"{"id":"r","areas":["A1"],"permission":"finance"}"#;
+
+    for (range, edit, given, status) in [
+        (open, REMOVED, "[]", EditStatus::Changed),
+        (open, RENAMED, "[]", EditStatus::Changed),
+        (open_with_lock, REMOVED, "[]", EditStatus::Changed),
+        (of_finance, REMOVED, "[]", EditStatus::Refused),
+        (of_finance, RENAMED, "[]", EditStatus::Refused),
+        (of_finance, OPENED, "[]", EditStatus::Refused),
+        (of_finance, REMOVED, r#"["finance"]"#, EditStatus::Changed),
+        (of_finance, RENAMED, r#"["finance"]"#, EditStatus::Changed),
+    ] {
+        let mut workbook = empty();
+        protect(&mut workbook, range);
+        let write = r#"[{"action":"writeCells","target":"Data!A1","values":1}]"#;
+        let written = workbook.edit(edits_from_json(write).unwrap(), &EditOptions::default());
+        assert_eq!(written.status, EditStatus::Refused, "{range}");
+
+        let options = EditOptions {
+            permissions: sheetwrite_document::from_json(given).unwrap(),
+            ..EditOptions::default()
+        };
+        let edits = edits_from_json(&format!("[{edit}]")).unwrap();
+        let result = workbook.edit(edits, &options);
+
+        assert_eq!(
+            result.status, status,
+            "{edit} on {range} with {given}: {result:?}"
+        );
+    }
 }
 
 /// The user can't undo such an edit, but the own steps have to follow it.

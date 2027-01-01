@@ -1,7 +1,6 @@
-use std::fmt;
 use std::io::Write;
 use std::iter::Peekable;
-use std::vec;
+use std::{fmt, vec};
 
 use rustc_hash::FxHashSet;
 use sheetwrite_base::a1_notation::write_area;
@@ -10,7 +9,6 @@ use sheetwrite_base::{Area, CellPos, Row};
 use sheetwrite_document::{is_within, CellText, Color, SheetSettings};
 
 use super::pieces::{Ids, SheetPieces};
-use super::tables::{NewTable, TableRow};
 use super::{
     content_type, relate_all, relationship, Contents, NewWorkbook, WorkbookWriter, BUFFER_BYTES,
 };
@@ -25,6 +23,7 @@ use crate::sheet::{
 use crate::sheet_settings::{write_after_rows, write_before_rows, write_print, write_properties};
 use crate::spreadsheet::spreadsheet_part;
 use crate::subjects::{TABLES, WORKSHEETS};
+use crate::tables::{NewTable, TableRow};
 use crate::workbook::Visibility;
 use crate::xml::writer::LeftOpen;
 

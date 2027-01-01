@@ -145,8 +145,6 @@ fn number_token(source: &str, index: &mut usize) -> Result<f64, String> {
             saw_decimal = true;
         } else if !byte.is_ascii_digit() {
             break;
-        } else {
-            // A digit: the number goes on.
         }
         *index += 1;
     }
@@ -283,7 +281,7 @@ fn lex_token_after<'a>(
             && source[*index..]
                 .chars()
                 .next()
-                .is_some_and(char::is_alphabetic))
+                .is_some_and(sheetwrite_base::starts_name))
     {
         ident_token(source, index)
     } else if byte == b'<' || byte == b'>' || byte == b'=' {
@@ -329,7 +327,7 @@ fn lex_token_after<'a>(
     Ok(Some(tok))
 }
 
-/// The name at `*index`: letters, digits, `$`, `_`, `.` and `\`. ASCII
+/// The name at `*index`: letters, their marks, digits, `$`, `_`, `.` and `\`. ASCII
 /// bytes, which most names are, are read without decoding a character.
 fn ident_token<'a>(source: &'a str, index: &mut usize) -> Tok<'a> {
     let start = *index;
@@ -358,7 +356,7 @@ fn ident_token<'a>(source: &'a str, index: &mut usize) -> Tok<'a> {
         let Some(ch) = source[*index..].chars().next() else {
             break;
         };
-        if !ch.is_alphanumeric() {
+        if !sheetwrite_base::is_in_name(ch) {
             break;
         }
         *index += ch.len_utf8();

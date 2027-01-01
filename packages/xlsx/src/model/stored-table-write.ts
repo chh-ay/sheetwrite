@@ -11,20 +11,27 @@
  * binding cannot be read, cannot be loaded the same way, and is not written.
  *
  * A stored column's data identifiers are written as Excel stored them, with
- * its dictionary; a value-encoded column (`scaled`) gets a dictionary of
+ * its dictionary; a value-encoded column (`arithmetic`) gets a dictionary of
  * the values its rows use, in value order.
  */
 
-import type { StoredTable, StoredTableColumn, WorkbookSnapshot } from "@sheetwrite/core";
-import { type ExcelModelColumn, OpenExcelModel, isDamagedModel } from "@sheetwrite/core/codec";
+import type {
+  DecodedStoredColumn,
+  DecodedStoredTable,
+  StoredTable,
+  StoredTableColumn,
+  WorkbookSnapshot,
+} from "@sheetwrite/core";
 
 import { retainedPartBytes } from "../preservation.js";
 import { mashupLocation } from "../query-connection.js";
 import { queriesDigest } from "../query-digest.js";
 import type { XlsxCodecContext } from "../resources.js";
+import { readBackupFiles } from "./backup-read.js";
 import { FIRST_DATA_ID, idEncoded } from "./column-store.js";
 import { cryptKeyBytes, decryptDataSourceText } from "./data-source-cipher.js";
 import type { ModelColumn, ModelColumnType } from "./item-data.js";
+import { decodeStoredTables, isUnreadableStore } from "./stored-table-read.js";
 
 /** The Power Query query that loads a stored table, and the connection Excel names after it. */
 interface StoredQueryBinding {
@@ -71,17 +78,28 @@ function element_text(xml: string, name: string): string | undefined {
  * table ID) in the kept model part, or why it has none it can be loaded by.
  */
 function stored_query_bindings(
-  part: OpenExcelModel,
+  part: Uint8Array,
   tables: readonly string[],
+  max_bytes: number,
 ): Map<string, StoredQueryBinding | string> {
-  const files = part.files(
-    (path) =>
-      path.endsWith("CryptKey.bin") || path.endsWith(".ds.xml") || path.endsWith(".prt.xml"),
-  );
+  const paths: string[] = [];
+  const contents =
+    readBackupFiles(
+      part,
+      (path) => {
+        const wanted =
+          path.endsWith("CryptKey.bin") || path.endsWith(".ds.xml") || path.endsWith(".prt.xml");
+        if (wanted) paths.push(path);
+        return wanted;
+      },
+      max_bytes,
+    ) ?? [];
   let key: Uint8Array | undefined;
   const sources = new Map<string, string>();
   const partitions = new Map<string, string>();
-  for (const { path, content: bytes } of files) {
+  for (const [index, path] of paths.entries()) {
+    const bytes = contents[index];
+    if (bytes === undefined) continue;
     if (path.endsWith("CryptKey.bin")) {
       key = cryptKeyBytes(bytes);
       continue;
@@ -126,10 +144,19 @@ function stored_query_bindings(
 
 /** The values of a column's dictionary, in identifier order, as the model types them. */
 function dictionary(
-  { values }: ExcelModelColumn,
+  column: DecodedStoredColumn,
   type: ModelColumnType,
-): readonly (string | number | boolean)[] {
-  if (values.encoding === "texts") return values.texts;
+): (string | number | boolean)[] {
+  const { values } = column;
+  if (values.encoding === "text") {
+    const strings: string[] = [];
+    let start = 0;
+    for (const end of values.ends) {
+      strings.push(values.text.slice(start, end));
+      start = end;
+    }
+    return strings;
+  }
   if (values.encoding !== "numbers") return [];
   const numbers = Array.from(values.numbers);
   return type === "boolean" ? numbers.map((value) => value !== 0) : numbers;
@@ -142,7 +169,7 @@ function dictionary(
  * in value order.
  */
 function value_encoded(
-  column: ExcelModelColumn,
+  column: DecodedStoredColumn,
   base: number,
   magnitude: number,
   type: ModelColumnType,
@@ -259,32 +286,11 @@ export async function readStoredWrites(
     for (const table of tables) writes.set(table.id, "the workbook no longer holds its rows");
     return writes;
   }
-  try {
-    const model = await OpenExcelModel.open(part, context.limits.maxEntryUncompressedBytes);
-    try {
-      await read_writes(model, snapshot, context, writes);
-    } finally {
-      model.dispose();
-    }
-  } catch (error) {
-    if (!isDamagedModel(error)) throw error;
-    const reason = `the model part cannot be read (${error.message})`;
-    for (const table of tables) writes.set(table.id, reason);
-  }
-  return writes;
-}
-
-/** Puts what `model` has of each stored table of `snapshot` into `writes`. */
-async function read_writes(
-  model: OpenExcelModel,
-  snapshot: WorkbookSnapshot,
-  context: XlsxCodecContext,
-  writes: Map<string, StoredWrite | string>,
-): Promise<void> {
-  const tables = snapshot.workbook.dataModel?.storedTables ?? [];
+  const max_bytes = context.limits.maxEntryUncompressedBytes;
   const bindings = stored_query_bindings(
-    model,
+    part,
     tables.map((table) => table.source.table),
+    max_bytes,
   );
   for (const table of tables) {
     const binding = bindings.get(table.source.table) ?? "it has no data source";
@@ -301,27 +307,28 @@ async function read_writes(
     setTimeout(resolve, 0);
     await next_task;
     try {
-      const names = table.columns.map((column) => column.id);
-      const columns = storedModelColumns(table, model.columns(table.source.table, names));
-      writes.set(table.id, { columns, binding });
+      for (const decoded of decodeStoredTables(part, [table], max_bytes)) {
+        writes.set(table.id, { columns: storedModelColumns(table, decoded), binding });
+      }
     } catch (error) {
-      if (!isDamagedModel(error)) throw error;
+      if (!isUnreadableStore(error)) throw error;
       writes.set(table.id, `its rows cannot be read (${error.message})`);
     }
   }
+  return writes;
 }
 
-/** The columns of a stored table, each with its stored identifiers; `stored` has them in its order. */
-export function storedModelColumns(
-  table: StoredTable,
-  stored: readonly ExcelModelColumn[],
-): ModelColumn[] {
-  return stored.map((rows, index) => {
+/**
+ * The columns of a stored table, from its decoded rows (which list the
+ * table's columns in order), each with its stored identifiers.
+ */
+export function storedModelColumns(table: StoredTable, decoded: DecodedStoredTable): ModelColumn[] {
+  return decoded.columns.map((rows, index) => {
     const column = table.columns[index] as StoredTableColumn;
     const type = MODEL_TYPES[column.type];
     const { values } = rows;
     const encoded =
-      values.encoding === "scaled"
+      values.encoding === "arithmetic"
         ? value_encoded(rows, values.base, values.magnitude, type)
         : { rowIds: rows.ids, values: dictionary(rows, type) };
     return {

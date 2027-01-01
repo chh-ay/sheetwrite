@@ -1,13 +1,12 @@
 //! What a typed text and a new format make of cells, by what each of them shows.
 
-use std::iter::repeat_n;
-
 use rustc_hash::FxHashMap;
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, Col};
+use sheetwrite_base::{Area, Col};
 use sheetwrite_document::{
-    FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId, StyleRuns, TypedCells,
+    CellInput, ChangeRefusal, FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId,
+    StyleRuns, TypedCells,
 };
+use std::borrow::Cow;
 
 use crate::eval::text_entry::TypedInput;
 use crate::store::cell_look::AlikeCells;
@@ -27,11 +26,11 @@ impl CellStore {
         let mut typed = Vec::new();
         for column in columns_of(cells.area) {
             let locale = self.number_locale(cells, column);
-            let mut known: FxHashMap<StyleId, Option<TypedCells>> = FxHashMap::default();
+            let mut known: FxHashMap<_, Option<TypedCells>> = FxHashMap::default();
 
             for alike in self.looks(cells, column) {
                 let first = known
-                    .entry(alike.look.shown)
+                    .entry((alike.look.shown, alike.look.is_header))
                     .or_insert_with(|| self.typed_into(&alike, text, &locale, read_typing))
                     .as_ref()
                     .ok_or_else(|| NoTyping::UnknownLocale(locale.clone()))?;
@@ -60,9 +59,14 @@ impl CellStore {
             .unwrap_or_else(|| self.styles.plain());
         let format = style.number_format.as_ref();
         let shown_code = format.and_then(NumberFormat::shown_code);
-        let (input, entry_code) = read_typing(text, shown_code, locale)?;
+        let (mut input, entry_code) = read_typing(text, shown_code, locale)?;
+        // The header of a table column keeps what the person sees while typing.
+        if cells.look.is_header && matches!(input, CellInput::Number(_)) {
+            input = CellInput::Text(Cow::Owned(text.trim().to_owned()));
+        }
 
-        let entry_format = FormatCode::new(&entry_code).filter(|_| shown_code.is_none());
+        let entry_format =
+            FormatCode::new(&entry_code).filter(|_| shown_code.is_none() && !cells.look.is_header);
         let after = entry_format.map(|code| {
             let change = Style {
                 number_format: Some(NumberFormat::Code(code)),
@@ -81,25 +85,24 @@ impl CellStore {
         &mut self,
         cells: &SheetArea,
         change: Option<&Style>,
-    ) -> Option<StyleRuns> {
+    ) -> Result<StyleRuns, ChangeRefusal> {
         let mut known: FxHashMap<StyleId, StyleId> = FxHashMap::default();
         let mut after = Vec::new();
         for column in columns_of(cells.area) {
-            for AlikeCells { area, look } in self.looks(cells, column) {
+            for alike in self.looks(cells, column) {
+                let look = alike.look;
                 let entry = known.entry(look.shown);
                 let style = *entry.or_insert_with(|| match change {
                     Some(laid_over) => self.styles.changed(look.shown, laid_over),
                     None => StyleId::NOT_LISTED,
                 });
                 let changed = (style != look.own).then_some(style.number());
-                after.extend(repeat_n(
-                    changed,
-                    usize_from_u32(area.lines(Axis::Row).count()),
-                ));
+                after.push((alike.cell_count(), changed));
             }
         }
 
-        StyleRuns::new(cells.area, after)
+        StyleRuns::from_counts(cells.area, after)
+            .ok_or(ChangeRefusal::Fault("the styles after a change of them"))
     }
 
     fn number_locale(&self, cells: &SheetArea, column: Col) -> String {

@@ -2,14 +2,13 @@ use std::io::Cursor;
 
 use sheetwrite_base::{CellError, CellPos, Col, Row};
 
-use crate::address::parse_area;
 use crate::workbook_tests::kept_differently;
 use crate::{
-    ColumnFormula, ColumnTotal, DefinedName, ErrorKind, Limits, LinkedCell, LinkedName,
-    LinkedSheet, LinkedValue, LinkedWorkbook, PackageWriter, Result, SheetFault, Table,
-    TableColumn, Target, TotalFunction, WorkbookReader,
+    ColumnFormulas, DefinedName, ErrorKind, Limits, LinkedCell, LinkedName, LinkedSheet,
+    LinkedValue, LinkedWorkbook, ObjectFormula, PackageWriter, Result, SheetFault, Target,
+    WorkbookReader,
 };
-use sheetwrite_document::ProblemCode;
+use sheetwrite_document::{from_json, ProblemCode};
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -148,13 +147,24 @@ fn refuses_names_that_lead_nowhere() {
     }
 }
 
+fn formula(text: &str, is_array: bool) -> Option<ObjectFormula> {
+    Some(ObjectFormula {
+        text: text.to_owned(),
+        is_array,
+    })
+}
+
 #[test]
 fn reads_a_table() {
     let workbook = Parts {
-        table: "id=\"1\" name=\"x\" displayName=\"Sales\" ref=\"B2:E9\" totalsRowCount=\"1\">\
-                <autoFilter ref=\"B2:E8\"/><tableColumns count=\"4\">\
-                <tableColumn id=\"1\" name=\"Two_x000a_lines\" totalsRowLabel=\"All\"/>\
-                <tableColumn id=\"2\" name=\"Net\" totalsRowFunction=\"countNums\"/>\
+        table: "id=\"7\" name=\"x\" displayName=\"Sales\" ref=\"B2:E9\">\
+                <autoFilter ref=\"B2:E9\"><filterColumn colId=\"1\"><top10 val=\"3\"/></filterColumn>\
+                <filterColumn colId=\"1\"><top10 val=\"5\"/></filterColumn></autoFilter>\
+                <sortState ref=\"B3:E9\"><sortCondition ref=\"D3:D9\" descending=\"1\"/></sortState>\
+                <tableStyleInfo name=\"TableStyleMedium2\" showRowStripes=\"1\"/>\
+                <tableColumns count=\"4\">\
+                <tableColumn id=\"3\" name=\"Two_x000a_lines\" totalsRowLabel=\"All\"/>\
+                <tableColumn name=\"Net\" totalsRowFunction=\"countNums\"/>\
                 <tableColumn id=\"3\" name=\"Gross\" totalsRowFunction=\"custom\">\
                 <calculatedColumnFormula>Sales[[#This Row],[Net]]*2</calculatedColumnFormula>\
                 <totalsRowFormula array=\"1\">MAX(1,2)</totalsRowFormula></tableColumn>\
@@ -164,86 +174,122 @@ fn reads_a_table() {
     .open()
     .unwrap();
 
-    let column = |name: &str, total| TableColumn {
-        name: name.to_owned(),
-        calculated: None,
-        total,
-    };
-    let formula = |text: &str, is_array| ColumnFormula {
-        text: text.to_owned(),
-        is_array,
-    };
-    let table = Table {
-        sheet: 0,
-        name: "Sales".to_owned(),
-        area: parse_area(b"B2:E9").unwrap(),
-        has_header_row: true,
-        has_totals_row: true,
-        is_filtered: false,
-        columns: vec![
-            column("Two\nlines", Some(ColumnTotal::Label("All".to_owned()))),
-            column(
-                "Net",
-                Some(ColumnTotal::Function(TotalFunction::CountNumbers)),
-            ),
-            TableColumn {
-                calculated: Some(formula("Sales[[#This Row],[Net]]*2", false)),
-                ..column(
-                    "Gross",
-                    Some(ColumnTotal::Formula(formula("MAX(1,2)", true))),
-                )
-            },
-            column("Note", None),
+    // The second column has no number, and the third one that is taken.
+    let expected = r#"{
+        "id": "xlsx-table-7", "name": "Sales", "area": "B2:E9", "hadTotals": true,
+        "columns": [
+            {"id": "xlsx-table-7-column-3", "name": "Two\nlines", "hiddenTotal": {"label": "All"}},
+            {"id": "xlsx-table-7-column-1", "name": "Net", "hiddenTotal": {"function": "countNums"}},
+            {"id": "xlsx-table-7-column-2", "name": "Gross"},
+            {"id": "xlsx-table-7-column-4", "name": "Note"}
         ],
+        "style": {"name": "TableStyleMedium2", "rowStripes": true},
+        "filter": {"columns": [
+            {"columnId": "xlsx-table-7-column-1", "condition": {"top": {"count": 3}}}
+        ]},
+        "sortKeys": [
+            {"columnId": "xlsx-table-7-column-2", "by": {"value": {}}, "isDescending": true}
+        ]
+    }"#;
+    let [found] = workbook.tables() else {
+        panic!("one table is in the file")
     };
-    assert_eq!(workbook.tables(), [table]);
+    assert_eq!(found.table, from_json(expected).unwrap());
+    assert_eq!((found.sheet, found.is_filtered), (0, true));
+    assert_eq!(
+        found.formulas[2],
+        ColumnFormulas {
+            calculated: formula("Sales[[#This Row],[Net]]*2", false),
+            total: formula("MAX(1,2)", true),
+        }
+    );
     assert_eq!(problems(&workbook), [ProblemCode::UnknownTotal]);
 }
 
-/// Excel opens none of these.
+/// While the totals row is shown, its cells say what it holds, and a second answer could differ.
 #[test]
-fn refuses_tables_that_do_not_fit() {
-    let two = "<tableColumn name=\"a\"/><tableColumn name=\"b\"/>";
-
-    for (attributes, columns) in [
-        ("ref=\"A1:B3\"", "<tableColumn name=\"a\"/>"),
-        (
-            "ref=\"A1:B3\"",
-            "<tableColumn name=\"a\"/><tableColumn name=\"A\"/>",
-        ),
-        ("ref=\"A1:B3\" headerRowCount=\"2\"", two),
-        ("ref=\"?\"", two),
-        ("", two),
-    ] {
-        let table =
-            format!("displayName=\"T\" {attributes}><tableColumns>{columns}</tableColumns>");
-        let parts = Parts {
-            table: &table,
-            ..Parts::default()
-        };
-        assert_eq!(
-            parts.fault(),
-            ErrorKind::Sheet(SheetFault::Table),
-            "{table}"
-        );
+fn a_shown_totals_row_leaves_its_totals_to_the_cells() {
+    let workbook = Parts {
+        table: "displayName=\"T\" ref=\"A1:B3\" totalsRowCount=\"1\"><tableColumns>\
+                <tableColumn name=\"a\" totalsRowLabel=\"All\"/>\
+                <tableColumn name=\"b\" totalsRowFunction=\"custom\">\
+                <totalsRowFormula>1</totalsRowFormula></tableColumn></tableColumns>",
+        ..Parts::default()
     }
+    .open()
+    .unwrap();
+
+    let found = &workbook.tables()[0];
+    let mut columns = found.table.columns.as_slice().iter();
+    assert!(columns.all(|column| column.hidden_total.is_none()));
+    assert_eq!(found.formulas, vec![ColumnFormulas::default(); 2]);
 }
 
-/// Excel opens none of these. Case makes no difference.
+/// Excel opens none of these files. Here only the table is lost.
 #[test]
-fn refuses_a_table_without_a_name_of_its_own() {
+fn a_table_that_cannot_be_used_does_not_stop_the_file() {
+    let column = |name: &str| format!("<tableColumn name=\"{name}\"/>");
+    let two = column("a") + &column("b");
     let taken = names("<definedName name=\"RATE\">5</definedName>");
+    let unusable = "The table T can't be used here. Its cells were kept.";
+    let empty = "The table T had no row for data, so its cells are an ordinary range now.";
 
-    for (name, after_sheets) in [("", ""), ("Rate", taken.as_str())] {
-        let table = format!(
-            "displayName=\"{name}\" ref=\"A1:A3\"><tableColumns><tableColumn name=\"a\"/></tableColumns>"
-        );
-        let parts = Parts {
-            after_sheets,
+    let usual = "displayName=\"T\" ref=\"A1:B3\"";
+    let long = column(&"x".repeat(256));
+
+    for (attributes, columns, message) in [
+        (usual, column("a"), unusable),
+        (usual, String::new(), unusable),
+        (usual, column("a") + &column("A"), unusable),
+        (usual, column("Æ") + &column("ae"), unusable),
+        (usual, column("a") + &column(""), unusable),
+        (usual, column("a") + "<tableColumn/>", unusable),
+        (usual, column("a") + &long, unusable),
+        (
+            "displayName=\"T\" ref=\"A1:B3\" headerRowCount=\"2\"",
+            two.clone(),
+            unusable,
+        ),
+        (
+            "displayName=\"T\" ref=\"A1:B3\" totalsRowCount=\"x\"",
+            two.clone(),
+            unusable,
+        ),
+        ("displayName=\"T\" ref=\"?\"", two.clone(), unusable),
+        ("displayName=\"T\"", two.clone(), unusable),
+        ("displayName=\"T\" ref=\"A1:B1\"", two.clone(), empty),
+        (
+            "displayName=\"T\" ref=\"A1:B2\" totalsRowCount=\"1\"",
+            two.clone(),
+            empty,
+        ),
+        (
+            "displayName=\"Rate\" ref=\"A1:B3\"",
+            two.clone(),
+            "The table Rate can't be used here. Its cells were kept.",
+        ),
+        (
+            "ref=\"A1:B3\"",
+            two,
+            "The table without a name can't be used here. Its cells were kept.",
+        ),
+    ] {
+        let table = format!("{attributes}><tableColumns>{columns}</tableColumns>");
+        let workbook = Parts {
+            after_sheets: &taken,
             table: &table,
             ..Parts::default()
-        };
-        assert_eq!(parts.fault(), ErrorKind::Sheet(SheetFault::Table), "{name}");
+        }
+        .open()
+        .unwrap();
+
+        assert!(workbook.tables().is_empty(), "{table}");
+        let messages: Vec<_> = workbook
+            .problems()
+            .filter(|problem| problem.code == ProblemCode::TableNotLoaded)
+            .map(|problem| problem.message.as_str())
+            .collect();
+        assert_eq!(messages, [message], "{table}");
     }
 }
 

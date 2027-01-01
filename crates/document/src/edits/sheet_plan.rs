@@ -1,8 +1,9 @@
 //! Edits that add, remove, rename, move, show and hide sheets, and those of the workbook's
 //! own settings.
 
-use crate::edits::allowed_change::AllowedChange;
 use crate::edits::edit::{NewSheet, SheetSettingsUpdate, TabColor, WorkbookSettingsUpdate};
+use crate::edits::locks::allowed_change::AllowedChange;
+use crate::edits::locks::closed_cells::Asked;
 use crate::edits::plan::Planner;
 use crate::edits::problems::tab_problem;
 use crate::edits::target::{sheet_called, Refusal};
@@ -68,8 +69,8 @@ impl Planner<'_> {
     }
 
     fn keep_tabs(&mut self, sheet: &EditedSheet, changes: Vec<TabChange>) {
-        let given = &self.options.permissions;
-        match AllowedChange::tabs(sheet, changes, self.workbook, given) {
+        let asked = Asked::for_edit(&self.options.permissions);
+        match AllowedChange::tabs(sheet, changes, self.workbook, &asked) {
             Ok(allowed) => self.list.changes.push(allowed),
             Err(problems) => self.refuse(problems),
         }

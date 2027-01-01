@@ -3,11 +3,13 @@ pub(crate) mod bytes;
 mod selected;
 mod texts;
 
+use self::builder::BlockParts;
 use std::num::NonZeroU32;
 
-use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_base::number_conversion::{fits, u32_from_usize, usize_from_u32};
 use sheetwrite_base::{CellError, CellKind};
 
+use builder::BlockError;
 use texts::Texts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +89,7 @@ pub(crate) struct Stored {
     pub(crate) payload: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FormulaCell {
     pub(crate) text: u32,
     pub(crate) held_spill: Option<BlockSize>,
@@ -95,7 +97,7 @@ pub(crate) struct FormulaCell {
 }
 
 /// Column by column, because the engine reads sheets that way.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Content {
     pub(crate) kinds: Vec<BlockKind>,
     pub(crate) payloads: Vec<u64>,
@@ -195,25 +197,25 @@ impl Content {
             + self.texts.byte_length()
     }
 
-    /// Everything kept can be decoded. If it couldn't, the cell would count as
-    /// not loaded, which never overwrites anything.
     fn kept(&self, stored: Stored) -> BlockCell<'_> {
-        let cell = self.decode(stored);
-        debug_assert!(cell.is_some(), "a block keeps only what a cell can hold");
-        cell.unwrap_or(BlockCell::NotLoaded)
+        self.decode(stored)
+            .expect("the builder and the reader keep only what a cell can hold")
     }
 }
 
+/// The new text of the formula in a cell, `None` when it stays.
+pub(crate) type RespellAt<'r> = dyn Fn(CellOffset, &str) -> Option<String> + 'r;
+
 /// Styles are numbers of the workbook the block was taken from, so it can be
 /// written only to that workbook, and nothing sends one to a peer yet.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CellBlock {
     size: BlockSize,
     data: BlockData,
 }
 
 /// Each list has one entry per cell of the block.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum BlockData {
     Content(Content),
     Styles(Vec<u32>),
@@ -221,6 +223,29 @@ enum BlockData {
 }
 
 impl CellBlock {
+    pub(crate) const fn parts(&self) -> BlockParts {
+        match &self.data {
+            BlockData::Content(_) => BlockParts::Content,
+            BlockData::Styles(_) => BlockParts::Styles,
+            BlockData::Both(..) => BlockParts::ContentAndStyles,
+        }
+    }
+
+    /// The content and the styles as blocks of their own. One of them if it holds only one.
+    pub(crate) fn split(&self) -> Vec<Self> {
+        let block = |data| Self {
+            size: self.size,
+            data,
+        };
+        match &self.data {
+            BlockData::Content(_) | BlockData::Styles(_) => vec![self.clone()],
+            BlockData::Both(content, styles) => vec![
+                block(BlockData::Content(content.clone())),
+                block(BlockData::Styles(styles.clone())),
+            ],
+        }
+    }
+
     #[must_use]
     pub const fn size(&self) -> BlockSize {
         self.size
@@ -249,6 +274,44 @@ impl CellBlock {
             }),
             BlockData::Styles(_) => None,
         }
+    }
+
+    /// Writes each formula as `respell` gives it, which returns `None` for one that
+    /// stays as it is.
+    pub(crate) fn respell_formulas(&mut self, respell: &RespellAt<'_>) -> Result<(), BlockError> {
+        let rows = 0..self.size.rows.get();
+        let columns = 0..self.size.columns.get();
+        let places =
+            columns.flat_map(move |column| rows.clone().map(move |row| CellOffset { row, column }));
+        let (BlockData::Content(content) | BlockData::Both(content, _)) = &mut self.data else {
+            return Ok(());
+        };
+        let Content {
+            kinds,
+            payloads,
+            texts,
+            formulas,
+        } = content;
+
+        for (at, (kind, payload)) in places.zip(kinds.iter().zip(payloads)) {
+            if *kind != BlockKind::Loaded(CellKind::Formula) {
+                continue;
+            }
+            let held = usize::try_from(*payload).ok();
+            let Some(formula) = held.and_then(|index| formulas.get(index)).copied() else {
+                continue;
+            };
+            let Some(after) = texts.get(formula.text).and_then(|held| respell(at, held)) else {
+                continue;
+            };
+
+            let text = texts.push(&after).ok_or(BlockError::TooLarge)?;
+            let index = u32::try_from(formulas.len()).ok();
+            *payload = index.ok_or(BlockError::TooLarge)?.into();
+            formulas.push(FormulaCell { text, ..formula });
+        }
+
+        Ok(())
     }
 
     /// `None` when the block holds only content. Writing it to a sheet then
@@ -283,8 +346,8 @@ impl<'a> BlockContent<'a> {
         let position = position_in(self.size, at)?;
 
         Some(self.content.kept(Stored {
-            kind: *self.content.kinds.get(position)?,
-            payload: *self.content.payloads.get(position)?,
+            kind: self.content.kinds[position],
+            payload: self.content.payloads[position],
         }))
     }
 
@@ -303,7 +366,11 @@ impl<'a> BlockContent<'a> {
         self.stored().map(|Stored { kind, payload }| match kind {
             BlockKind::Loaded(CellKind::Number) => f64::from_bits(payload),
             BlockKind::Loaded(CellKind::Bool | CellKind::Error) => {
-                u32::try_from(payload).map_or(0.0, f64::from)
+                let small = u32::try_from(payload);
+                f64::from(fits(
+                    small,
+                    "a block keeps only 0, 1 and the slots of errors here",
+                ))
             }
             BlockKind::Loaded(CellKind::Empty | CellKind::String | CellKind::Formula)
             | BlockKind::NotLoaded => 0.0,
@@ -314,12 +381,32 @@ impl<'a> BlockContent<'a> {
     /// others.
     pub fn texts(self) -> impl Iterator<Item = &'a str> + 'a {
         self.stored().map(move |stored| {
-            let text = (stored.kind == BlockKind::Loaded(CellKind::String))
-                .then(|| u32::try_from(stored.payload).ok())
-                .flatten();
-            text.and_then(|index| self.content.texts.get(index))
-                .unwrap_or_default()
+            if stored.kind != BlockKind::Loaded(CellKind::String) {
+                return "";
+            }
+
+            let index = u32::try_from(stored.payload).ok();
+            index
+                .and_then(|place| self.content.texts.get(place))
+                .expect("a block keeps only cells whose text it has")
         })
+    }
+
+    /// No formula is shared, and none is left over.
+    pub(crate) fn has_one_cell_for_each_formula(self) -> bool {
+        let mut has_cell = vec![false; self.formula_count()];
+        let mut formula_cells = self
+            .stored()
+            .filter(|stored| stored.kind == BlockKind::Loaded(CellKind::Formula));
+        let is_shared = formula_cells.any(|stored| {
+            let index = usize::try_from(stored.payload).ok();
+            let formula = index
+                .and_then(|place| has_cell.get_mut(place))
+                .expect("a block keeps only cells whose formula it has");
+            std::mem::replace(formula, true)
+        });
+
+        !is_shared && !has_cell.contains(&false)
     }
 
     /// The formulas, column by column, each with its position in [`Self::kinds`].
@@ -331,11 +418,11 @@ impl<'a> BlockContent<'a> {
                     return None;
                 }
 
-                let formula = self
-                    .content
-                    .formulas
-                    .get(usize::try_from(stored.payload).ok()?)?;
                 let content = self.content;
+                let index = usize::try_from(stored.payload).ok();
+                let formula = index
+                    .and_then(|place| content.formulas.get(place))
+                    .expect("a block keeps only cells whose formula it has");
                 Some((position, BlockFormula { content, formula }))
             })
     }
@@ -373,7 +460,7 @@ impl<'a> BlockStyles<'a> {
     /// `None` outside the block.
     #[must_use]
     pub fn style(self, at: CellOffset) -> Option<u32> {
-        self.styles.get(position_in(self.size, at)?).copied()
+        Some(self.styles[position_in(self.size, at)?])
     }
 
     /// The styles of each column, from the top down.
@@ -430,8 +517,7 @@ impl<'a> BlockFormula<'a> {
     #[must_use]
     pub fn text(&self) -> &'a str {
         let text = self.content.texts.get(self.formula.text);
-        debug_assert!(text.is_some(), "a block keeps only formulas with a text");
-        text.unwrap_or_default()
+        text.expect("a block keeps only formulas whose text it has")
     }
 
     /// Of two overlapping spills the older one holds the cells, which the

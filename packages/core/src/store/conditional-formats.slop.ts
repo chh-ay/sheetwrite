@@ -138,7 +138,9 @@ function slop_areas(rule: ConditionalFormatRule): string[] {
 
 /**
  * Replaces the conditional formats of a sheet in the engine. Returns whether it has them now:
- * it doesn't while their code is loading, which this has asked for.
+ * it doesn't while their code is loading, which this has asked for. A format that the engine
+ * refuses never holds and gives a warning. It keeps its place, because a window names the
+ * formats by their position.
  */
 export function slop_send_conditional_formats(
   store: CellStore,
@@ -166,19 +168,33 @@ export function slop_send_conditional_formats(
     .map(({ id }) => ({ type, sheetId, remove: id }));
   if (puts.length === 0 && removals.length === 0) return true;
 
-  const changes = JSON.stringify([...puts, ...removals]);
-  const answer = JSON.parse(store.changeObjects(changes, true)) as {
-    refused?: { code: string };
+  const refusal = (changes: readonly object[]): string | undefined => {
+    const answer = JSON.parse(store.changeObjects(JSON.stringify(changes), true)) as {
+      refused?: { code: string };
+    };
+    return answer.refused?.code;
   };
-  if (answer.refused?.code === "not-loaded") {
+  const refused = refusal([...removals, ...puts]);
+  if (refused === "not-loaded") {
     // At the same time, so that neither waits for the other.
     for (const { when } of rules)
       if (when.kind === "formula") getEngine().requestCodeOf(when.source);
     requestEngineFamilies();
     return false;
   }
-  if (answer.refused) {
-    throw new Error(`The engine refused the conditional formats: ${answer.refused.code}`);
+  if (refused === undefined) return true;
+
+  if (removals.length > 0) refusal(removals);
+  for (const change of puts) {
+    const code = refusal([change]);
+    if (code === undefined) continue;
+
+    const { put } = change;
+    const never = { areas: put.areas.slice(0, 1), condition: { formula: "=FALSE" }, stop: false };
+    refusal([{ ...change, put: { ...put, ...never } }]);
+    console.warn(
+      `Sheetwrite: conditional format ${put.priority} of sheet "${sheetId}" was left out (${code})`,
+    );
   }
 
   return true;

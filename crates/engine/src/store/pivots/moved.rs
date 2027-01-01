@@ -1,10 +1,11 @@
-use super::output::shift_anchor;
+use sheetwrite_base::{Axis, LineShift};
+
 use super::shown::note_pivot;
 use super::{Pivot, SourceRef};
 use crate::calc::carry_bounds;
 use crate::sheet_handle::SheetHandle;
+use crate::store::pivot_output::shift_anchor;
 use crate::store::CellStore;
-use sheetwrite_base::{Axis, LineShift};
 
 #[derive(Clone, Copy)]
 struct PivotShift {

@@ -206,8 +206,10 @@ impl CellStore {
         let data = &self.sheets[sheet];
         let fits = |size: &Extent| {
             size.cells() > 1
-                && usize_from_u32(key.row) + size.rows <= data.cells.row_count()
-                && usize_from_u32(key.column) + size.columns <= data.cells.n_cols()
+                && data.cells.is_inside(
+                    usize_from_u32(key.row) + size.rows - 1,
+                    usize_from_u32(key.column) + size.columns - 1,
+                )
         };
         if let Some(size) = bound.known().filter(fits) {
             let held = data.spill.installed(key.local());
@@ -372,6 +374,13 @@ impl CellStore {
         let data = &mut self.sheets[key.sheet];
         if let Err(error) = data.spill.admit(range, &mut data.cells, &data.formulas) {
             return refused(error);
+        }
+
+        let last = (usize_from_u32(range.row_end), usize_from_u32(range.col_end));
+        if self.grow_to_hold(key.sheet, last).is_err() {
+            let data = &mut self.sheets[key.sheet];
+            data.spill.refuse(range, &mut data.cells);
+            return refused(FormulaError::Spill);
         }
 
         let has_room = self.has_room_for_spill(matrix.cell_count(), 0);

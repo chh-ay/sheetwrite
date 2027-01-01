@@ -35,13 +35,6 @@ function smoke_fixture(): DeepMutable<DataBenchmarkResult> {
     stats: stats as EngineResult["stats"],
     queries: Object.fromEntries(QUERY_SCENARIOS.map((scenario) => [scenario, stat()])),
     notes: {},
-    queryResources: {
-      composedFilterMatches: 500,
-      containsCacheConstructions: 2,
-      lowDistinctCount: 7,
-      highDistinctCount: ROWS,
-      ownedDistinctStrings: ROWS + 7,
-    },
     memory: { heapDeltaBytes: 1024, wasmDeltaBytes: 2048 },
   };
   return mutableCopy({
@@ -73,7 +66,7 @@ const validate = (result: unknown) => validateDataBenchmark(result as DataBenchm
 const sheetwrite_row = (result: DeepMutable<DataBenchmarkResult>) =>
   must(result.sheetwrite[ROWS], "Sheetwrite row");
 
-test("rejects drifted identity, metadata, matrix cells and query resources", () => {
+test("rejects drifted identity, metadata and matrix cells", () => {
   expect(() => validate(smoke_fixture())).not.toThrow();
   expectRejections(smoke_fixture, validate, [
     ...(["sheetwrite", "handsontable"] as const).map(
@@ -123,15 +116,6 @@ test("rejects drifted identity, metadata, matrix cells and query resources", () 
     [
       (result) => Reflect.deleteProperty(sheetwrite_row(result).stats.ingest, "samples"),
       "stats.ingest.samples is required",
-    ],
-    [
-      (result) =>
-        Reflect.set(
-          must(sheetwrite_row(result).queryResources, "query resources"),
-          "containsCacheConstructions",
-          ROWS,
-        ),
-      "query resource counters violate structural bounds",
     ],
   ]);
 });

@@ -14,6 +14,7 @@ import {
   type HistoryDiffCell,
   type HistoryDiffCursor,
   HistoryDiffFlag,
+  type HistoryDiffLines,
   type HistoryDiffPage,
 } from "../version-history/diff.js";
 import type { HistoryAddonOptions } from "../version-history/panel-contract.js";
@@ -70,6 +71,46 @@ function cell_text(cell: HistoryDiffCell | null, column: Column | undefined): st
   }
 
   return cellDisplayText(value, format, column?.numberLocale);
+}
+
+/** What happened to neighbouring rows or columns, such as "Rows 3–5 removed". */
+function lines_text(lines: HistoryDiffLines): string {
+  const named = (first: number): string => {
+    const label = (at: number) => (lines.axis === "row" ? String(at + 1) : colToA1(at));
+    return lines.count === 1 ? label(first) : `${label(first)}–${label(first + lines.count - 1)}`;
+  };
+  const noun = lines.axis === "row" ? "Row" : "Column";
+  const subject = lines.count === 1 ? noun : `${noun}s`;
+
+  switch (lines.change) {
+    case "added":
+      return `${subject} ${named(lines.first)} added`;
+    case "removed":
+      return `${subject} ${named(lines.beforeFirst)} removed`;
+    case "moved":
+      return `${subject} ${named(lines.beforeFirst)} moved to ${named(lines.first)}`;
+  }
+}
+
+/** How much a page of changes holds, or that there is none. */
+function summary_text(page: HistoryDiffPage): string {
+  const cells = page.details.length + page.removedDetails.length;
+  const settings = page.sheets.length + page.workbook.length;
+  if (cells === 0 && page.lines.length === 0 && settings === 0) {
+    return "No changes between these versions.";
+  }
+
+  const count_of = (axis: HistoryDiffLines["axis"]) =>
+    page.lines.reduce((total, lines) => total + (lines.axis === axis ? lines.count : 0), 0);
+  const rows = count_of("row");
+  const columns = count_of("column");
+  const counts = [
+    ...(rows > 0 ? [countText(rows, "row")] : []),
+    ...(columns > 0 ? [countText(columns, "column")] : []),
+    countText(cells, "cell"),
+  ];
+
+  return `${counts.join(", ")} changed.${page.logComplete ? "" : " Some older changes don't show who made them."}`;
 }
 
 /** The style properties that differ between two versions of a cell, as words. */
@@ -391,12 +432,7 @@ class HistoryPanel {
         ),
       );
     }
-    const changed = page.cells.flags.length;
-    const cells = `${countText(changed, "cell")} changed.`;
-    this.status.textContent =
-      changed === 0 && page.sheets.length === 0 && page.workbook.length === 0
-        ? "No changes between these versions."
-        : `${cells}${page.logComplete ? "" : " Some older changes don't show who made them."}`;
+    this.status.textContent = summary_text(page);
   }
 
   private render_diff(page: HistoryDiffPage): HTMLUListElement {
@@ -424,6 +460,21 @@ class HistoryPanel {
     const live = this.grid.store.getWorkbook().sheets;
     const names = new Map(live.map((sheet) => [sheet.id, sheet.name]));
     for (const sheet of page.sheets) names.set(sheet.sheet, sheet.name);
+    const author_text = (index: number | undefined, known: string): string => {
+      const author = page.authors[index ?? HISTORY_DIFF_NONE];
+      return author ? `${known} ${this.author(author)}` : "Author not known";
+    };
+
+    for (const lines of page.lines.slice(0, PAGE_SIZE)) {
+      const item = panelCard(`${names.get(lines.sheet) ?? lines.sheet}: ${lines_text(lines)}`);
+      item.dataset.change = lines.change;
+      item.append(panelMeta(author_text(lines.author, "By")));
+      list.append(item);
+    }
+    if (page.lines.length > PAGE_SIZE) {
+      const rest = countText(page.lines.length - PAGE_SIZE, "more change");
+      list.append(panelCard(`${rest} of rows and columns`));
+    }
     for (let at = 0; at < page.cells.flags.length; at++) {
       const flags = page.cells.flags[at] ?? 0;
       const kind =
@@ -436,7 +487,6 @@ class HistoryPanel {
       const row = page.cells.row[at] ?? 0;
       const col = page.cells.col[at] ?? 0;
       const column = live.find((candidate) => candidate.id === sheet)?.columns[col];
-      const author = page.authors[page.cells.author[at] ?? HISTORY_DIFF_NONE];
       const detail = page.details[at];
 
       const item = panelCard(
@@ -455,13 +505,24 @@ class HistoryPanel {
       if ((flags & HistoryDiffFlag.style) !== 0) {
         item.append(panelMeta(style_change_text(detail?.before?.style, detail?.after.style)));
       }
-      item.append(
-        panelMeta(author ? `Last changed by ${this.author(author)}` : "Author not known"),
-      );
+      item.append(panelMeta(author_text(page.cells.author[at], "Last changed by")));
       if (detail && detail.writers.length > 1) {
         const writers = detail.writers.map((index) => this.author(page.authors[index] ?? ""));
         item.append(panelMeta(`Edited by ${writers.join(", ")}`));
       }
+      list.append(item);
+    }
+
+    const { removedCells: removed } = page;
+    for (const [at, { before }] of page.removedDetails.entries()) {
+      const sheet = page.sheetIds[removed.sheet[at] ?? 0] ?? "";
+      const place = `${colToA1(removed.col[at] ?? 0)}${(removed.row[at] ?? 0) + 1}`;
+      const item = panelCard(`${CELL_CHANGE.removed}: ${names.get(sheet) ?? sheet}!${place}`);
+      item.dataset.change = "removed";
+      item.append(
+        h("div", null, `${cell_text(before, undefined)} → Row or column removed`),
+        panelMeta(author_text(removed.author[at], "Removed by")),
+      );
       list.append(item);
     }
 

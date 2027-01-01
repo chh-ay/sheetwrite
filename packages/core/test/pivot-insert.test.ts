@@ -327,7 +327,7 @@ it("shows Excel's empty-PivotTable box until a field is added", () => {
   // A Filters field takes a report filter row and a blank row above the
   // box, as in Excel, so the box starts two rows lower.
   const top = Number.parseFloat(placeholder()?.style.top ?? "");
-  grid.setPivot({ ...pivot, filters: [{ field: 0, values: ["East"] }] });
+  grid.setPivot({ ...pivot, filters: [{ field: 0, only: ["East"] }] });
   expect(Number.parseFloat(placeholder()?.style.top ?? "") - top).toBeGreaterThan(0);
   expect(grid.getPivotResult(grid.getActiveSheet(), pivot.id)?.pageRows).toBe(2);
 

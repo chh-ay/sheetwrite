@@ -6,11 +6,8 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Axis, Col, Cut, Lines, Shift};
 
 use crate::column_id::ColumnName;
-use crate::record::{by_id, record};
+use crate::record::{record, ById, ByIdChange, ByIdPatch, Input, Keyed, Record};
 use crate::sort_keys::column_after_shift;
-
-/// A change that gives every column a new name also removes as many old ones.
-const CHANGES_MAX: usize = 2 * usize_from_u32(Axis::Column.length());
 
 record! {
     NamedColumn {
@@ -19,20 +16,44 @@ record! {
     }
 }
 
-by_id! {
-    /// A name stands on a sheet once, and a column has at most one.
-    ColumnNames of NamedColumn, by name: ColumnName, up to CHANGES_MAX,
-    left out if empty,
-    if have_different_columns,
-    changed by ColumnNameChange in ColumnNamePatch
+impl Keyed for NamedColumn {
+    type Key = ColumnName;
+
+    /// A change that gives every column a new name also removes as many old ones.
+    const COUNT_MAX: usize = 2 * usize_from_u32(Axis::Column.length());
+
+    fn key(&self) -> &ColumnName {
+        &self.name
+    }
 }
 
-fn have_different_columns(names: &[NamedColumn]) -> bool {
-    let mut columns = BTreeSet::new();
-    names.iter().all(|named| columns.insert(named.column))
-}
+pub type ColumnNameChange = ByIdChange<NamedColumn>;
+pub type ColumnNamePatch = ByIdPatch<NamedColumn>;
+
+/// A name stands on a sheet once, and a column has at most one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ColumnNames(ById<NamedColumn>);
 
 impl ColumnNames {
+    /// `None` for two entries with the same name or the same column.
+    #[must_use]
+    pub fn new(columns: Vec<NamedColumn>) -> Option<Self> {
+        ById::new(columns).and_then(Self::of_different_columns)
+    }
+
+    fn of_different_columns(names: ById<NamedColumn>) -> Option<Self> {
+        let mut columns = BTreeSet::new();
+        let mut all = names.as_slice().iter();
+        let are_different = all.all(|named| columns.insert(named.column));
+
+        are_different.then_some(Self(names))
+    }
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[NamedColumn] {
+        self.0.as_slice()
+    }
+
     #[must_use]
     pub fn name_of(&self, column: Col) -> Option<&ColumnName> {
         let mut names = self.as_slice().iter();
@@ -42,14 +63,18 @@ impl ColumnNames {
     }
 
     pub(crate) const fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.as_slice().is_empty()
+    }
+
+    pub(crate) fn to_patch(&self) -> ColumnNamePatch {
+        self.0.to_patch()
     }
 
     /// Whether the change would change nothing.
     pub(crate) fn has(&self, patch: &ColumnNamePatch) -> bool {
         patch.as_slice().iter().all(|change| match change {
-            ColumnNameChange::Put(named) => self.get(&named.name) == Some(named),
-            ColumnNameChange::Remove(name) => self.get(name).is_none(),
+            ColumnNameChange::Put(named) => self.0.get(&named.name) == Some(named),
+            ColumnNameChange::Remove(name) => self.0.get(name).is_none(),
         })
     }
 
@@ -57,7 +82,7 @@ impl ColumnNames {
     /// the same time: the later one stays. Returns the patch that undoes it.
     pub(crate) fn change(&mut self, patch: &ColumnNamePatch) -> Option<ColumnNamePatch> {
         let whole = self.with_replaced_names(patch)?;
-        self.apply(&whole)
+        self.0.apply(&whole)
     }
 
     fn with_replaced_names(&self, patch: &ColumnNamePatch) -> Option<ColumnNamePatch> {
@@ -88,54 +113,65 @@ impl ColumnNames {
     /// The names follow their columns. The second value brings back those that are lost, for
     /// after an undo has moved the columns back.
     pub(crate) fn after_shift(&self, shift: Shift) -> (Self, ColumnNamePatch) {
-        let (mut after, mut lost) = (Vec::new(), Vec::new());
-        for named in self.as_slice() {
-            match column_after(named.column, shift) {
-                Some(column) => after.push(NamedColumn {
-                    column,
-                    ..named.clone()
-                }),
-                None => lost.push(ColumnNameChange::Put(named.clone())),
-            }
-        }
+        let after = self.0.with_each(|named| named.after(shift));
+        let lost = self.to_patch().with_each(|change| match change {
+            ColumnNameChange::Put(named) if named.after(shift).is_none() => Some(change.clone()),
+            ColumnNameChange::Put(_) | ColumnNameChange::Remove(_) => None,
+        });
 
-        // Both keep the order of the names.
-        (Self(after), ColumnNamePatch(lost))
+        (Self(after), lost)
     }
 
     /// Takes out the names of `columns`, which are cut to another sheet.
     pub(crate) fn cut(&mut self, columns: Lines) -> Self {
-        let names = std::mem::take(&mut self.0).into_iter();
-        let (cut, left) = names.partition(|named| columns.contains(named.column.index()));
-        self.0 = left;
+        let is_cut = |named: &NamedColumn| columns.contains(named.column.index());
+        let taken = self
+            .0
+            .with_each(|named| is_cut(named).then(|| named.clone()));
+        self.0 = self
+            .0
+            .with_each(|named| (!is_cut(named)).then(|| named.clone()));
 
-        Self(cut)
+        Self(taken)
     }
 
     /// Puts in the names of columns cut from another sheet, except those that a column here
     /// already has. Returns what an undo has to change after it has cut the cells back.
     pub(crate) fn paste(&mut self, names: &Self, cut: Cut) -> ColumnNamePatch {
         let replaced = self.cut(cut.target().lines(Axis::Column));
-        for named in &names.0 {
-            let place = self.0.binary_search_by(|own| own.name.cmp(&named.name));
-            if let (Err(free), Some(column)) = (place, column_after_cut(named.column, cut)) {
-                let arrived = NamedColumn {
-                    column,
-                    ..named.clone()
-                };
-                self.0.insert(free, arrived);
+        let arriving = names.to_patch().with_each(|change| match change {
+            ColumnNameChange::Put(named) if self.0.get(&named.name).is_none() => {
+                named.after(Shift::Cut(cut)).map(ColumnNameChange::Put)
             }
-        }
+            ColumnNameChange::Put(_) | ColumnNameChange::Remove(_) => None,
+        });
+        self.0.apply(&arriving);
 
         replaced.to_patch()
     }
 }
 
-impl ColumnNamePatch {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.as_slice().is_empty()
-    }
+impl NamedColumn {
+    /// `None` for a column that is removed or that whole cut columns replace.
+    fn after(&self, shift: Shift) -> Option<Self> {
+        let column = match shift {
+            Shift::Lines(lines) if lines.axis() == Axis::Column => {
+                column_after_shift(self.column, lines, None)?
+            }
+            Shift::Cut(cut) if cut.source().lines(Axis::Row).is_whole_sheet() => {
+                column_after_cut(self.column, cut)?
+            }
+            Shift::Lines(_) | Shift::Cut(_) | Shift::Part(_) => self.column,
+        };
 
+        Some(Self {
+            column,
+            ..self.clone()
+        })
+    }
+}
+
+impl ColumnNamePatch {
     fn new_columns(&self) -> impl Iterator<Item = &NamedColumn> {
         self.as_slice().iter().filter_map(|change| match change {
             ColumnNameChange::Put(named) => Some(named),
@@ -154,49 +190,30 @@ impl ColumnNamePatch {
     /// that had it before.
     pub(crate) fn after_shift(&self, shift: Shift) -> (Self, bool) {
         let mut has_lost = false;
-        let changes = self.as_slice().iter().map(|change| match change {
-            ColumnNameChange::Put(named) => {
-                let Some(column) = column_after(named.column, shift) else {
-                    has_lost = true;
-                    return ColumnNameChange::Remove(named.name.clone());
-                };
-                ColumnNameChange::Put(NamedColumn {
-                    column,
-                    ..named.clone()
-                })
-            }
-            ColumnNameChange::Remove(_) => change.clone(),
+        let after = self.with_each(|change| {
+            let ColumnNameChange::Put(named) = change else {
+                return Some(change.clone());
+            };
+            let moved = named.after(shift);
+            has_lost |= moved.is_none();
+            Some(moved.map_or_else(
+                || ColumnNameChange::Remove(named.name.clone()),
+                ColumnNameChange::Put,
+            ))
         });
-
-        let after = Self(changes.collect());
         (after, has_lost)
     }
 
     /// What somebody else named stays theirs, whether by its name or by its column.
     pub(crate) fn without_names_of(&self, others: &Self) -> Self {
         let their_columns: BTreeSet<Col> = others.new_columns().map(|named| named.column).collect();
-        let changes = self.as_slice().iter().filter(|change| {
+        self.with_each(|change| {
             let is_theirs = match change {
                 ColumnNameChange::Put(named) => their_columns.contains(&named.column),
                 ColumnNameChange::Remove(_) => false,
             };
-            !is_theirs && !others.is_about(change.key())
-        });
-
-        Self(changes.cloned().collect())
-    }
-}
-
-/// `None` for a column that is removed or that whole cut columns replace.
-fn column_after(column: Col, shift: Shift) -> Option<Col> {
-    match shift {
-        Shift::Lines(lines) if lines.axis() == Axis::Column => {
-            column_after_shift(column, lines, None)
-        }
-        Shift::Cut(cut) if cut.source().lines(Axis::Row).is_whole_sheet() => {
-            column_after_cut(column, cut)
-        }
-        Shift::Lines(_) | Shift::Cut(_) | Shift::Part(_) => Some(column),
+            (!is_theirs && !others.is_about(change.key())).then(|| change.clone())
+        })
     }
 }
 
@@ -208,6 +225,27 @@ fn column_after_cut(column: Col, cut: Cut) -> Option<Col> {
     }
 
     (!target.contains(index)).then_some(column)
+}
+
+impl Record for ColumnNames {
+    const CAN_BE_LEFT_OUT: bool = true;
+
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        if input.is_null() {
+            return Self::default();
+        }
+
+        let names = ById::read(input);
+        input.checked(Self::of_different_columns(names), Self::default)
+    }
+
+    fn write(&self, out: &mut String) {
+        self.0.write(out);
+    }
+
+    fn is_left_out(&self) -> bool {
+        self.is_empty()
+    }
 }
 
 #[cfg(test)]

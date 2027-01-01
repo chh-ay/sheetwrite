@@ -7,17 +7,23 @@
 //! in the store (whole columns and rows, the `XFD1048576` sheet edge, `#REF!`
 //! for a reference that leaves the sheet).
 
+use std::borrow::Cow;
+
 use crate::calc::{
-    area, lex_token, parse_a1, read_brackets, same_name, sheet_name_key, sheet_name_needs_quotes,
-    translate_relative_refs, write_ast, write_ast_with_names, write_sheet_name, write_table_ref,
-    AreaEnd, AreaRef, Ast, CellRef, Func, NodeVisit, TableSpelling, Tok, WrittenNames, LAMBDA_CALL,
+    area, bind_defined_names, lex_token, parse, parse_a1, refresh_table_refs, rename_tables_in,
+    resolve_structured_refs, sheet_name_key, sheet_name_needs_quotes, translate_relative_refs,
+    write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func,
+    NameAfter, NewColumnName, NewTableName, NodeVisit, StructuredRef, TableBinder, Tok,
+    WrittenNames, WrittenTableRef, LAMBDA_CALL,
 };
 use crate::cell_area::{area_at, area_between};
-use crate::cell_move::{shifted_cells, BlockAt, CellMove, Fate};
+use crate::cell_move::{shifted_cells, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
-use sheetwrite_base::{Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
+use sheetwrite_base::{
+    same_local_name, same_name, Axis, Carried, Cut, LineMove, LineShift, Lines, Shift,
+};
 
 #[must_use]
 pub fn translate_formula(source: &str, row_delta: i32, col_delta: i32) -> String {
@@ -50,15 +56,11 @@ pub fn range_after_cell_move(range: &[u32], block: &[u32], shift: bool) -> Optio
     else {
         return None;
     };
-    let at = |sheet, row, column| BlockAt {
-        sheet: SheetHandle::from_raw(sheet),
-        row,
-        column,
-    };
     let edit = CellMove::new(
-        at(0, row, column),
-        at(to_sheet, to_row, to_col),
-        (rows, columns),
+        SheetHandle::from_raw(0),
+        area_at((row, column), (rows, columns))?,
+        SheetHandle::from_raw(to_sheet),
+        area_at((to_row, to_col), (1, 1))?.first(),
         shift,
     )?;
     let area = area_between((first_row, first_col), (last_row, last_col))?;
@@ -210,87 +212,101 @@ fn follow_shift(node: &mut Ast, shift: Shift) -> bool {
     true
 }
 
+/// Each column of `table` in `before` gets the name at the same place in `after`, all at
+/// once, so two can trade their names. An empty one in `before` is the table itself, and an
+/// empty `table` is the one around the formula, whose name brackets can leave out.
 #[must_use]
-pub fn rename_structured_reference(source: &str, table: &str, column: &str, to: &str) -> String {
-    let Some(lexemes) = lex(source) else {
+pub fn rename_structured_reference(
+    source: &str,
+    table: &str,
+    before: &[String],
+    after: &[String],
+) -> String {
+    let name_after = |name: &str| {
+        let mut names = before.iter().zip(after);
+        let (_, now) = names.find(|(old, _)| same_name(old, name))?;
+        Some(NameAfter::Called(now))
+    };
+    let table_after = name_after("");
+    let new_column = |owner: &str, name: &str| {
+        let is_its_column = !name.is_empty() && same_name(owner, table);
+        is_its_column.then(|| name_after(name)).flatten()
+    };
+
+    rename_tables(
+        source,
+        &|name| table_after.filter(|_| same_name(name, table)),
+        &new_column,
+    )
+}
+
+/// A formula that can't be read stays as it is.
+pub(crate) fn rename_tables(
+    source: &str,
+    new_table: &NewTableName<'_, '_>,
+    new_column: &NewColumnName<'_, '_>,
+) -> String {
+    let Ok(mut ast) = parse(source) else {
+        return source.to_owned();
+    };
+    if !rename_tables_in(&mut ast, new_table, new_column) {
+        return source.to_owned();
+    }
+
+    let as_written = WrittenNames {
+        sheets: &[],
+        tables: None,
+        names: None,
+    };
+    write_references_as(source, &ast, &as_written, Spelling::Typed)
+}
+
+/// References to these tables, which are gone from the workbook, become plain ones. For a
+/// formula of an object, which isn't in the row of a table. `bind` still knows the tables.
+pub(crate) fn tables_to_cells(
+    source: &str,
+    gone: &[u16],
+    bind: &TableBinder<'_>,
+    sheet_names: &[String],
+) -> String {
+    let Ok(parsed) = parse(source) else {
         return source.to_owned();
     };
 
-    let mut out = String::with_capacity(source.len());
-    let mut copied = 0;
-    for (index, lexeme) in lexemes.iter().enumerate() {
-        let renamed = if column.is_empty() {
-            names_table(&lexemes, index, table).then(|| to.to_owned())
-        } else {
-            renamed_column(&lexemes, index, table, (column, to))
-        };
-        if let Some(text) = renamed {
-            out.push_str(&source[copied..lexeme.start]);
-            out.push_str(&text);
-            copied = lexeme.end;
+    let bound_if_gone = |written: &WrittenTableRef<'_>| {
+        written.table.as_ref()?;
+        let reference = bind(written)?;
+        gone.contains(&reference.table).then_some(reference)
+    };
+
+    // A table's name alone reads as any other name, which LET or LAMBDA can declare.
+    let mut is_changed = false;
+    let mut ast = bind_defined_names(parsed, &mut |used| {
+        if used.is_called || used.on_sheet.is_some() {
+            return None;
         }
+        let whole = bound_if_gone(&WrittenTableRef::whole(Cow::Borrowed(used.name)))?;
+        is_changed = true;
+        Some(whole.as_plain())
+    });
+    is_changed |=
+        resolve_structured_refs(&mut ast, SheetHandle::NONE, 0, 0, &|written, _, _, _| {
+            bound_if_gone(written)
+        });
+    if !is_changed {
+        return source.to_owned();
     }
 
-    out.push_str(&source[copied..]);
-    out
-}
-
-/// Whether lexeme `index` is the name of `table`: before brackets, or alone,
-/// where it reads the whole table. A function, a sheet and a name after a
-/// sheet are none.
-fn names_table(lexemes: &[Lexeme<'_>], index: usize, table: &str) -> bool {
-    let follows_sheet = index
-        .checked_sub(1)
-        .is_some_and(|before| lexemes[before].tok == Tok::Bang);
-    let is_call_or_sheet = matches!(
-        lexemes.get(index + 1).map(|next| &next.tok),
-        Some(Tok::LParen | Tok::Bang)
-    );
-    !follows_sheet
-        && !is_call_or_sheet
-        && matches!(&lexemes[index].tok, Tok::Ident(name, false) if same_name(name, table))
-}
-
-/// The brackets at lexeme `index` with the column `from` written as `to`,
-/// when they belong to `table` (empty for brackets without a table name) and
-/// name that column.
-fn renamed_column(
-    lexemes: &[Lexeme<'_>],
-    index: usize,
-    table: &str,
-    (from, to): (&str, &str),
-) -> Option<String> {
-    let Tok::Structured(text) = &lexemes[index].tok else {
-        return None;
-    };
-    let owner = match index.checked_sub(1).map(|before| &lexemes[before].tok) {
-        Some(Tok::Ident(name, _)) => name.as_ref(),
-        _ => "",
-    };
-    if !same_name(owner, table) {
-        return None;
+    for table in gone {
+        refresh_table_refs(&mut ast, *table, &StructuredRef::as_plain);
     }
 
-    let brackets = read_brackets(text, TableSpelling::Typed).ok()?;
-    let mut is_renamed = false;
-    let columns = brackets.columns.as_ref().try_map(|name| {
-        if same_name(name, from) {
-            is_renamed = true;
-            return Some(to);
-        }
-        Some(name.as_ref())
-    })?;
-    is_renamed.then(|| {
-        let mut renamed = String::with_capacity(text.len() + to.len());
-        write_table_ref(
-            None,
-            brackets.rows,
-            columns,
-            TableSpelling::Typed,
-            &mut renamed,
-        );
-        renamed
-    })
+    let as_written = WrittenNames {
+        sheets: sheet_names,
+        tables: None,
+        names: None,
+    };
+    write_references_as(source, &ast, &as_written, Spelling::Typed)
 }
 
 #[must_use]
@@ -646,6 +662,9 @@ pub(crate) fn write_references_as(
         out.push_str(&source[copied..span.start]);
         let written = out.len();
         write_ast_with_names(node, &mut out, names);
+        if is_table(node) && has_variable(ast, &out[written..]) {
+            out.push_str("[]");
+        }
         if span.name == Some(NameText::Qualified) {
             keep_typed_name(&mut out, written, &source[span.coordinates_start..span.end]);
         }
@@ -664,7 +683,13 @@ pub(crate) fn write_references_as(
         }
     });
 
-    debug_assert_eq!(count, spans.len(), "references of {source}");
+    // `[@Units]` beside no row of its table becomes `#VALUE!` when the table turns into cells.
+    // Then the whole text is written from the tree.
+    debug_assert!(
+        count == spans.len() || holds_error(ast),
+        "{count} references for {} in {source}",
+        spans.len()
+    );
     if count != spans.len() {
         out.clear();
         if source.starts_with('=') {
@@ -675,6 +700,30 @@ pub(crate) fn write_references_as(
     }
     out.push_str(&source[copied..]);
     out
+}
+
+const fn is_table(reference: &Ast) -> bool {
+    matches!(reference, Ast::Structured(_) | Ast::UnresolvedStructured(_))
+}
+
+/// Whether a LET or LAMBDA in `ast` has a variable called `name`. A table of that name needs
+/// its brackets, `Rate[]`: `Rate` alone would be read as the variable.
+fn has_variable(ast: &Ast, name: &str) -> bool {
+    if let Ast::Name(variable)
+    | Ast::LetName { name: variable, .. }
+    | Ast::Parameter { name: variable, .. } = ast
+    {
+        return same_local_name(variable, name);
+    }
+
+    // A parameter hides the table also where the LAMBDA never uses it.
+    let is_parameter = matches!(ast, Ast::Lambda(definition)
+        if definition.parameters.iter().any(|parameter| has_variable(parameter, name)));
+    is_parameter || ast.any_child(&mut |child| has_variable(child, name))
+}
+
+fn holds_error(ast: &Ast) -> bool {
+    matches!(ast, Ast::Error(_)) || ast.any_child(&mut holds_error)
 }
 
 /// Whether `ast` holds a defined name bound to the name table.
@@ -1022,8 +1071,6 @@ fn written_range_at(
         Some(Tok::LParen | Tok::Bang | Tok::Structured(_))
     ) {
         return None;
-    } else {
-        // A cell, column or row ends the range.
     }
     let end = AreaEnd::of(tok(end_index)?)?;
     let AreaRef {

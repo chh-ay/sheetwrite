@@ -5,20 +5,9 @@ use sheetwrite_base::Axis;
 use super::*;
 use crate::spill::SpillRange;
 
-const fn rect_of(area: Area) -> DirtyRect {
-    let (first, last) = (area.first(), area.last());
-
-    DirtyRect {
-        row_start: first.row.index(),
-        col_start: first.col.index(),
-        row_end: last.row.index(),
-        col_end: last.col.index(),
-    }
-}
-
 const fn cells_of_merge(object: &DocumentObject) -> Option<DirtyRect> {
     if let DocumentObject::Merge(merge) = object {
-        Some(rect_of(merge.area.area()))
+        Some(DirtyRect::of(merge.area.area()))
     } else {
         None
     }

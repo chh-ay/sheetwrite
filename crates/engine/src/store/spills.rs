@@ -64,6 +64,22 @@ impl CellStore {
     }
 }
 
+impl CellStore {
+    /// The names of the sheets where a spill needs more cells than the sheet can store. Its
+    /// `#SPILL!` is then not Excel's result.
+    #[must_use]
+    pub fn sheets_without_room_for_spills(&self) -> Vec<String> {
+        SheetHandle::all(&self.sheets)
+            .filter(|&sheet| self.lacks_room_for_a_spill(sheet))
+            .map(|sheet| self.tabs.names()[sheet].clone())
+            .collect()
+    }
+
+    pub(crate) fn lacks_room_for_a_spill(&self, sheet: SheetHandle) -> bool {
+        !self.sheets[sheet].spills_without_room().is_empty()
+    }
+}
+
 impl SheetData {
     /// Lists the spills with nothing in their way up to the sheet's end, row by row. With enough
     /// rows and columns more, each of them fits.

@@ -8,7 +8,7 @@ use sheetwrite_document::{
 };
 
 use crate::buffers::at;
-use crate::column::{compare, Batch, Value};
+use crate::column::{compare, Rows, Value};
 use crate::limits::Diagnostic;
 
 const fn literal_value(value: &ScalarValue) -> Value<'_> {
@@ -39,12 +39,12 @@ pub(crate) enum CompiledCondition<'a> {
 
 /// The place of a column that is mixed or for which `fits` holds.
 fn typed_column(
-    batch: &Batch,
+    rows: &Rows<'_>,
     id: &ColumnId,
     fits: impl FnOnce(QueryColumnType) -> bool,
 ) -> Result<usize, Diagnostic> {
-    let index = batch.column_index(id)?;
-    let column_type = at(&batch.columns, index)?.column_type();
+    let index = rows.column_index(id)?;
+    let column_type = at(rows.columns, index)?.column_type();
     if column_type == QueryColumnType::Mixed || fits(column_type) {
         Ok(index)
     } else {
@@ -53,13 +53,13 @@ fn typed_column(
 }
 
 pub(crate) fn compile_condition<'a>(
-    batch: &Batch,
+    rows: &Rows<'_>,
     condition: &'a QueryCondition,
 ) -> Result<CompiledCondition<'a>, Diagnostic> {
     let all = |conditions: &'a QueryConditions| {
         let compiled = conditions.as_slice().iter();
         compiled
-            .map(|inner| compile_condition(batch, inner))
+            .map(|inner| compile_condition(rows, inner))
             .collect::<Result<Vec<_>, _>>()
     };
 
@@ -68,19 +68,19 @@ pub(crate) fn compile_condition<'a>(
             let value = literal_value(&comparison.value);
             let fits = |column_type| value.column_type().is_none_or(|own| own == column_type);
             CompiledCondition::Compare {
-                column: typed_column(batch, &comparison.column_id, fits)?,
+                column: typed_column(rows, &comparison.column_id, fits)?,
                 operator: comparison.operator,
                 value,
             }
         }
-        QueryCondition::IsNull(id) => CompiledCondition::IsNull(batch.column_index(id)?),
+        QueryCondition::IsNull(id) => CompiledCondition::IsNull(rows.column_index(id)?),
         QueryCondition::IsTrue(id) => {
             let is_logical = |column_type| column_type == QueryColumnType::Logical;
-            CompiledCondition::IsTrue(typed_column(batch, id, is_logical)?)
+            CompiledCondition::IsTrue(typed_column(rows, id, is_logical)?)
         }
         QueryCondition::Contains(search) => {
-            let column = batch.column_index(&search.column_id)?;
-            if at(&batch.columns, column)?.column_type() != QueryColumnType::Text {
+            let column = rows.column_index(&search.column_id)?;
+            if at(rows.columns, column)?.column_type() != QueryColumnType::Text {
                 return Err(Diagnostic::new("type"));
             }
 
@@ -92,16 +92,16 @@ pub(crate) fn compile_condition<'a>(
         QueryCondition::And(conditions) => CompiledCondition::And(all(conditions)?),
         QueryCondition::Or(conditions) => CompiledCondition::Or(all(conditions)?),
         QueryCondition::Not(inner) => {
-            CompiledCondition::Not(Box::new(compile_condition(batch, inner)?))
+            CompiledCondition::Not(Box::new(compile_condition(rows, inner)?))
         }
     })
 }
 
-fn checked_value(batch: &Batch, column: usize, row: usize) -> Result<Value<'_>, Diagnostic> {
-    let value = batch.value(column, row)?;
+fn checked_value<'a>(rows: &Rows<'a>, column: usize, row: usize) -> Result<Value<'a>, Diagnostic> {
+    let value = rows.value(column, row)?;
     if matches!(value, Value::Error(_)) {
         return Err(Diagnostic {
-            column: Some(at(&batch.columns, column)?.id().as_str().to_owned()),
+            column: Some(at(rows.columns, column)?.id().as_str().to_owned()),
             row: Some(row),
             ..Diagnostic::new("predicate-error")
         });
@@ -112,7 +112,7 @@ fn checked_value(batch: &Batch, column: usize, row: usize) -> Result<Value<'_>, 
 
 /// Only `Some(true)` selects a row; null survives nested logical expressions.
 pub(crate) fn test_condition(
-    batch: &Batch,
+    rows: &Rows<'_>,
     row: usize,
     condition: &CompiledCondition<'_>,
 ) -> Result<Option<bool>, Diagnostic> {
@@ -122,7 +122,7 @@ pub(crate) fn test_condition(
             operator,
             value: right,
         } => {
-            let left = checked_value(batch, *column, row)?;
+            let left = checked_value(rows, *column, row)?;
 
             // In M, an ordering operator with a null operand gives null.
             // https://learn.microsoft.com/powerquery-m/m-spec-operators#relational-operators
@@ -147,9 +147,9 @@ pub(crate) fn test_condition(
             })
         }
         CompiledCondition::IsNull(column) => {
-            Some(checked_value(batch, *column, row)? == Value::Null)
+            Some(checked_value(rows, *column, row)? == Value::Null)
         }
-        CompiledCondition::IsTrue(column) => match checked_value(batch, *column, row)? {
+        CompiledCondition::IsTrue(column) => match checked_value(rows, *column, row)? {
             Value::Logical(value) => Some(value),
             Value::Null => None,
             Value::Error(_)
@@ -158,7 +158,7 @@ pub(crate) fn test_condition(
             | Value::Date(_)
             | Value::DateTime(_) => return Err(Diagnostic::new("predicate-type")),
         },
-        CompiledCondition::Contains { column, text } => match checked_value(batch, *column, row)? {
+        CompiledCondition::Contains { column, text } => match checked_value(rows, *column, row)? {
             Value::Text(value) => Some(value.contains(text)),
             Value::Null => None,
             Value::Error(_)
@@ -171,7 +171,7 @@ pub(crate) fn test_condition(
             let mut result = Some(true);
 
             for child in conditions {
-                match test_condition(batch, row, child)? {
+                match test_condition(rows, row, child)? {
                     Some(false) => return Ok(Some(false)),
                     None => result = None,
                     Some(true) => {}
@@ -184,7 +184,7 @@ pub(crate) fn test_condition(
             let mut result = Some(false);
 
             for child in conditions {
-                match test_condition(batch, row, child)? {
+                match test_condition(rows, row, child)? {
                     Some(true) => return Ok(Some(true)),
                     None => result = None,
                     Some(false) => {}
@@ -193,6 +193,6 @@ pub(crate) fn test_condition(
 
             result
         }
-        CompiledCondition::Not(inner) => test_condition(batch, row, inner)?.map(|value| !value),
+        CompiledCondition::Not(inner) => test_condition(rows, row, inner)?.map(|value| !value),
     })
 }

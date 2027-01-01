@@ -4,7 +4,7 @@
 //! and passes the region filter; the month axis and the month filter are on
 //! the many side, so they put no condition on customers.
 
-use super::pivots::tests::{ModelSource, PivotPayload};
+use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
 use crate::eval::settled_cell_value;
 use crate::types::Value;
@@ -15,10 +15,6 @@ const KEPT_REGIONS: [&str; 2] = ["North", "South"];
 const KEPT_MONTHS: [f64; 3] = [1.0, 2.0, 3.0];
 
 /// Measures as `(id, name, formula)`, in pivot value order.
-#[expect(
-    clippy::type_complexity,
-    reason = "a literal table of three texts per measure"
-)]
 const MEASURES: [(&str, &str, &str); 12] = [
     ("credit", "Credit", "=SUM(customers[credit])"),
     ("count", "Customers", "=COUNTA(customers[id])"),

@@ -3,9 +3,8 @@
 
 use std::cell::OnceCell;
 
-use super::source::StoreSource;
-use super::Pivot;
-use crate::pivot::{PivotCache, PivotDefinition, PivotLayout};
+use super::{Pivot, PivotDefinition, StoreSource};
+use crate::pivot::{PivotCache, PivotLayout};
 use crate::store::CellStore;
 use crate::types::FormulaError;
 
@@ -60,9 +59,8 @@ impl CellStore {
         source: &StoreSource<'_>,
     ) -> Result<PivotCache, FormulaError> {
         let mut built = PivotCache::build(definition, source)?;
-        let model = self.model_rows();
         built.name_measures(|id| {
-            let measure = model.measure(id);
+            let measure = self.measure_by_id(id);
             measure.map(|found| found.to.column.clone())
         });
         Ok(built)

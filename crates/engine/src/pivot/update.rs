@@ -2,37 +2,8 @@
 //! changed headers and new row filters become one list of rows to replace, and each row on it
 //! leaves its groups with the values it had and enters again with the ones it has now.
 
-use std::borrow::Cow;
-use std::rc::Rc;
-
-use super::axis::{NO_GROUP, ROOT};
-use super::cache::{pair_key, PivotCache, MAX_PIVOT_GROUPS};
-use super::grouping::GroupedSource;
-use super::layout::report_filters;
-use super::plan::{Aggregation, PivotDefinition};
-use super::source::{item_label, PivotSource};
-use super::totals::{contribution, Contribution, Partial, CONTRIBUTION_BLANK, CONTRIBUTION_TEXT};
-use super::value_filters::Ranking;
-use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::eval::analysis::grouping::key_part;
-use crate::types::FormulaError;
-
-/// An in-place row update keeps the new contributions of this many value fields on the stack. A
-/// pivot with more updates its rows by leaving and entering their groups.
-const IN_PLACE_VALUES: usize = 8;
-/// What moving one row in or out of its groups costs, in rows a build groups: a move updates its
-/// pair at every level, a build its leaf pair and rolls the levels up once. With three row fields
-/// and one column field a move cost about 1.5 times a build's row.
-const MOVE_COST: usize = 2;
-/// A cache whose filters keep fewer than one source row in this many is built again rather than
-/// given new filters: that pass tests every source row, and a build of the tenth a slicer click
-/// keeps cost less than that pass.
-const FEW_GROUPED_ROWS_DIVISOR: usize = 4;
-/// New filters are first tried on this many blocks of neighbouring rows, spread over the source.
-/// Spread, so sorted sources give a fair sample; neighbours, so items that repeat every few rows do
-/// too.
-const SAMPLE_BLOCKS: usize = 32;
-const SAMPLE_BLOCK_ROWS: usize = 32;
+use super::*;
+use crate::convert::u32_from_usize;
 
 /// Only a build from the source brings the pivot back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,7 +241,7 @@ impl PivotCache {
     }
 
     /// Returns `stale` with every row that `next` decides differently about. Fails when a build
-    /// costs less than moving those rows, or when other fields filter the report.
+    /// costs less than moving those rows.
     fn refilter(
         &mut self,
         next: &PivotDefinition,
@@ -279,14 +250,6 @@ impl PivotCache {
     ) -> Result<StaleRows<'static>, MustRebuild> {
         let grouped_rows = usize_from_u32(self.row_axis.groups[usize_from_u32(ROOT)].rows);
         if grouped_rows * FEW_GROUPED_ROWS_DIVISOR < self.row_leaf.len() {
-            return Err(MustRebuild);
-        }
-
-        // A report filter's row shows the name of its field, which only a new layout writes.
-        let pages = report_filters(next);
-        let field_of = |definition: &PivotDefinition, page: usize| definition.filters[page].field;
-        let is_renamed = |&page: &usize| field_of(next, page) != field_of(&self.definition, page);
-        if pages != self.pages || pages.iter().any(is_renamed) {
             return Err(MustRebuild);
         }
 
@@ -301,11 +264,7 @@ impl PivotCache {
             return Err(MustRebuild);
         }
 
-        let has_pages = !self.pages.is_empty();
         Ok(stale.and(self.row_leaf.len(), |row| {
-            if has_pages {
-                self.track_pages(row, source);
-            }
             self.passes_filters(row, source) != self.holds(row)
         }))
     }
@@ -346,7 +305,6 @@ impl PivotCache {
         let mut col_orphans = Vec::new();
         for &row in rows.0.iter() {
             let index = usize_from_u32(row);
-            self.track_pages(index, source);
             let keys_read = match self.update_values(index, source, changes) {
                 RowUpdate::InPlace => continue,
                 RowUpdate::KeysRead => true,
@@ -439,14 +397,14 @@ impl PivotCache {
 
         let values = self.definition.values.len();
         for (index, value) in self.definition.values.iter().enumerate() {
-            let entered = contribution(
+            let (kind, payload) = contribution(
                 value.aggregation,
                 source.value(row, value.field),
                 &mut self.folded,
                 &mut self.texts,
             );
-            self.contribution_kinds[row * values + index] = entered.kind;
-            self.contribution_payloads[row * values + index] = entered.payload;
+            self.contribution_kinds[row * values + index] = kind;
+            self.contribution_payloads[row * values + index] = payload;
         }
         true
     }
@@ -527,7 +485,7 @@ impl PivotCache {
             return RowUpdate::KeysRead;
         }
 
-        let mut contributions = [Contribution::BLANK; IN_PLACE_VALUES];
+        let mut contributions = [(CONTRIBUTION_BLANK, 0); IN_PLACE_VALUES];
         for (slot, value) in contributions.iter_mut().zip(&self.definition.values) {
             *slot = contribution(
                 value.aggregation,
@@ -543,7 +501,7 @@ impl PivotCache {
     fn replace_contributions(
         &mut self,
         row: usize,
-        contributions: &[Contribution],
+        contributions: &[(u8, u64)],
         changes: &mut Changes,
     ) {
         let mut row_path = std::mem::take(&mut self.row_path);
@@ -553,7 +511,7 @@ impl PivotCache {
         let values = self.definition.values.len();
         for &row_group in &row_path {
             for &col_group in &col_path {
-                self.replace_pair_contributions(row, row_group, col_group, contributions);
+                self.replace_pair_contributions(row, (row_group, col_group), contributions);
                 changes.record_pair(row_group, col_group);
             }
         }
@@ -568,8 +526,10 @@ impl PivotCache {
                 self.texts
                     .release(self.contribution_payloads[offset] as u32);
             }
-            self.contribution_kinds[offset] = contributions[index].kind;
-            self.contribution_payloads[offset] = contributions[index].payload;
+            (
+                self.contribution_kinds[offset],
+                self.contribution_payloads[offset],
+            ) = contributions[index];
         }
     }
 
@@ -578,18 +538,17 @@ impl PivotCache {
     fn replace_pair_contributions(
         &mut self,
         row: usize,
-        row_group: u32,
-        col_group: u32,
-        contributions: &[Contribution],
+        (row_group, col_group): (u32, u32),
+        contributions: &[(u8, u64)],
     ) {
         let values = self.definition.values.len();
         let slot = self.pair_slot(row_group, col_group, false) as usize;
         for (index, value) in self.definition.values.iter().enumerate() {
             let offset = row * values + index;
-            let old = Contribution {
-                kind: self.contribution_kinds[offset],
-                payload: self.contribution_payloads[offset],
-            };
+            let old = (
+                self.contribution_kinds[offset],
+                self.contribution_payloads[offset],
+            );
             let partial = &mut self.partials[slot * values + index];
             partial.update(value.aggregation, old, row as u32, false);
             partial.update(value.aggregation, contributions[index], row as u32, true);
@@ -649,7 +608,7 @@ impl PivotCache {
 
         for &row_group in &row_path {
             for &col_group in &col_path {
-                self.apply_pair(row, row_group, col_group, adding);
+                self.apply_pair(row, (row_group, col_group), adding);
                 changes.record_pair(row_group, col_group);
             }
         }
@@ -660,14 +619,14 @@ impl PivotCache {
 
     /// This is inlined into its one caller, so the path loop compiles as one body.
     #[inline(always)]
-    fn apply_pair(&mut self, row: usize, row_group: u32, col_group: u32, adding: bool) {
+    fn apply_pair(&mut self, row: usize, (row_group, col_group): (u32, u32), adding: bool) {
         let values = self.definition.values.len();
         let slot = self.pair_slot(row_group, col_group, adding);
         for (index, value) in self.definition.values.iter().enumerate() {
-            let contribution = Contribution {
-                kind: self.contribution_kinds[row * values + index],
-                payload: self.contribution_payloads[row * values + index],
-            };
+            let contribution = (
+                self.contribution_kinds[row * values + index],
+                self.contribution_payloads[row * values + index],
+            );
             self.partials[slot as usize * values + index].update(
                 value.aggregation,
                 contribution,
@@ -726,15 +685,4 @@ impl PivotCache {
             self.free_pairs.push(slot);
         }
     }
-}
-
-/// What [`PivotCache::update_values`] did with a row.
-enum RowUpdate {
-    /// The row kept its groups, and its new values replaced the old ones.
-    InPlace,
-    /// A key moved the row. Its keys, free of errors, are in `keys`, and the filters passed.
-    KeysRead,
-    /// The caller reads the row again: it was not grouped, a filter now drops it, a key holds an
-    /// error, or the pivot has more than [`IN_PLACE_VALUES`] value fields.
-    Skipped,
 }

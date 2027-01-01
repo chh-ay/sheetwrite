@@ -3,10 +3,10 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::edits::allowed_change::{AskedCells, EditedObject, WritableCells};
 use crate::edits::edit::EditAction;
+use crate::edits::locks::allowed_change::{AskedCells, EditedObject, WritableCells};
 use crate::edits::object_plan::ObjectPlace;
-use crate::edits::plan::{allowed, not_possible, Planner};
+use crate::edits::plan::{allowed, check_no_cell_twice, no_answer, without_unused_lines, Planner};
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::EditedSheet;
 use crate::ids::SheetId;
@@ -19,15 +19,29 @@ use crate::problem::{Problem, ProblemCode};
 impl Planner<'_> {
     pub(super) fn merge_cells(&mut self, address: &A1Reference) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
+        check_no_cell_twice(address)?;
 
+        // Two areas can grow from the same merge. Then they become one.
+        let mut grown: Vec<GrownArea> = Vec::new();
         for &named in address.areas() {
-            if !sheet.cells.covers(named) {
+            if !sheet.whole.covers(named) {
                 let message = format!("{address} reaches past the end of the sheet.");
                 let problem = Problem::new(ProblemCode::OutsideSheet, message);
                 return Err(Box::new(problem.at(address.clone())));
             }
 
-            let merges = self.merges_grown_from(&sheet.sheet_id, named);
+            let mut merges = self.merges_grown_from(&sheet.sheet_id, named);
+            while let Some(met) = grown
+                .iter()
+                .position(|other| other.area.intersects(merges.area))
+            {
+                let joined = merges.area.around(grown.remove(met).area);
+                merges = self.merges_grown_from(&sheet.sheet_id, joined);
+            }
+            grown.push(merges);
+        }
+
+        for merges in grown {
             let is_merged = |merge: &Merge| merge.area.area() == merges.area;
             match MergeArea::new(merges.area) {
                 Some(merged) if !merges.inside.iter().any(is_merged) => {
@@ -46,20 +60,27 @@ impl Planner<'_> {
     /// A merge that sticks out of the area makes it larger, and can then meet others.
     fn merges_grown_from(&self, sheet_id: &SheetId, named: Area) -> GrownArea {
         let mut area = named;
-        loop {
-            let found = self
+        let mut inside: Vec<Merge> = Vec::new();
+        // Only the added cells are asked: many merges in a staircase make it larger one by one.
+        let mut asked: Option<Area> = None;
+        let mut added = vec![named];
+        while !added.is_empty() {
+            let known = inside.len();
+            let on_added = self
                 .workbook
-                .objects_on(sheet_id, ObjectType::Merge, &[area]);
-            let inside: Vec<_> = found.into_iter().filter_map(merge).collect();
-            let grown = inside
-                .iter()
-                .fold(area, |all, own| all.joined_with(own.area.area()));
+                .objects_on(sheet_id, ObjectType::Merge, &added);
+            let is_new = |own: &Merge| asked.is_none_or(|all| !own.area.area().intersects(all));
+            inside.extend(on_added.into_iter().filter_map(merge).filter(is_new));
 
-            if grown == area {
-                return GrownArea { area, inside };
-            }
+            let grown = inside[known..]
+                .iter()
+                .fold(area, |all, own| all.around(own.area.area()));
+            added = grown.without(area);
+            asked = Some(area);
             area = grown;
         }
+
+        GrownArea { area, inside }
     }
 
     fn merge(
@@ -119,14 +140,15 @@ impl Planner<'_> {
             corner
         };
         let reference = target.reference(merged.area());
-        let covered = merged
-            .area()
-            .without_all(&[corner, kept].map(|at| Area::new(at, at)));
-
-        let parts = covered
-            .iter()
-            .map(|&area| allowed(cells.part(area), &reference))
-            .collect::<Result<Vec<_>, _>>()?;
+        let staying = [corner, kept].map(|at| Area::new(at, at));
+        let covered = merged.area().without_all(&staying);
+        let parts_of = |areas: &[Area]| {
+            let parts = areas.iter();
+            parts
+                .map(|&area| allowed(cells.part(area), &reference))
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let parts = parts_of(&covered)?;
 
         // A note never moves along.
         self.remove_notes(target.sheet, place, &merged.area().without(at_corner));
@@ -150,12 +172,14 @@ impl Planner<'_> {
             },
         )?;
 
+        // Objects can be on cells of a whole row that the sheet doesn't store, but no content.
+        let stored = without_unused_lines(merged.area(), target.sheet.stored);
         let mut is_written = false;
-        for part in parts {
+        for part in parts_of(&stored.without_all(&staying))? {
             let styles = self
                 .workbook
                 .styles_after(part.open().cells(), None)
-                .ok_or_else(|| not_possible(EditAction::MergeCells))?;
+                .map_err(|reason| no_answer(EditAction::MergeCells, reason))?;
             if !styles.changes_nothing() {
                 let plain = allowed(part.restyle_along(styles), &reference)?;
                 self.list.changes.push(plain);
@@ -203,7 +227,7 @@ struct GrownArea {
     inside: Vec<Merge>,
 }
 
-fn merge(object: DocumentObject) -> Option<Merge> {
+pub(super) fn merge(object: DocumentObject) -> Option<Merge> {
     if let DocumentObject::Merge(own) = object {
         Some(own)
     } else {

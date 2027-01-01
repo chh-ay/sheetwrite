@@ -7,34 +7,47 @@
 
 mod by_id;
 mod choice;
+mod list_order;
 mod numbers;
 mod patch;
 mod positions;
 mod shapes;
+#[cfg(test)]
+mod typescript;
 
-pub(crate) use by_id::by_id;
-pub(crate) use by_id::merged;
-pub(crate) use by_id::sorted_by_key;
+pub use by_id::{ById, ByIdChange, ByIdPatch, Keyed};
 pub(crate) use choice::choice;
 pub(crate) use choice::Choice;
+pub use list_order::ListOrder;
 pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;
 pub(crate) use numbers::write_whole_number;
 pub(crate) use patch::are_all_fields;
+pub(crate) use patch::change_between;
 pub(crate) use patch::read_onto;
 pub(crate) use patch::ChangedByField;
-pub(crate) use patch::FieldSet;
+pub use patch::ChangedFields;
+pub(crate) use patch::EntryChange;
+pub use patch::EntryKeys;
+pub use patch::FieldChange;
 pub(crate) use patch::ReadFields;
 pub(crate) use shapes::checked_list;
 pub(crate) use shapes::checked_text;
 pub(crate) use shapes::one_of;
+pub(crate) use shapes::options;
+#[cfg(test)]
+pub(crate) use typescript::Field;
+#[cfg(test)]
+pub use typescript::TypeScript;
 
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::fmt;
 
-use sheetwrite_base::{JsonError, JsonKind, JsonReader};
+use sheetwrite_base::JsonError;
+use sheetwrite_base::JsonKind;
+use sheetwrite_base::JsonReader;
 
 use crate::address::AddressError;
 
@@ -112,6 +125,37 @@ pub trait Record: Sized {
     fn is_left_out(&self) -> bool {
         false
     }
+
+    /// Reads what a patch says of this field. A list by key gets the changes of its
+    /// entries; anything else is replaced.
+    fn read_change(&self, input: &mut Input<'_, '_>) -> (Self, FieldChange) {
+        (Self::read(input), FieldChange::Whole)
+    }
+
+    /// What a patch has to name so that it makes this value of the other one, which is not
+    /// the same.
+    fn change_from(&self, _other: &Self) -> FieldChange {
+        FieldChange::Whole
+    }
+
+    /// With the entries of these keys as they are in `source`, or without them if they
+    /// aren't there. Only a key that the patch adds brings in an entry that this list lacks.
+    /// `None` for too many entries.
+    fn with_entries_of(&self, source: &Self, _keys: &EntryKeys) -> Option<Self>
+    where
+        Self: Clone,
+    {
+        Some(source.clone())
+    }
+
+    /// Its type in TypeScript. The types that it is made of are declared in `types`.
+    #[cfg(test)]
+    fn typescript(_types: &mut TypeScript) -> String {
+        panic!(
+            "{} needs its type in TypeScript",
+            std::any::type_name::<Self>()
+        )
+    }
 }
 
 /// Whether the code of `on_demand_object.rs` is there.
@@ -170,7 +214,7 @@ pub(crate) type ReadEntries<T> = Vec<Result<T, RecordError>>;
 pub(crate) fn entries_from_json<T>(
     text: &str,
     count_max: usize,
-    read: impl Fn(&mut Input<'_, '_>) -> T,
+    mut read: impl FnMut(&mut Input<'_, '_>) -> T,
 ) -> Result<ReadEntries<T>, RecordError> {
     let mut list = JsonReader::new(text.as_bytes());
     if list.skip().and_then(|()| list.end()).is_err() {
@@ -556,6 +600,19 @@ impl<'a, 'f> Fields<'a, 'f> {
         T::read(&mut self.input_of(name, T::CAN_BE_LEFT_OUT))
     }
 
+    /// The field after a patch, and what the patch changes in it.
+    pub(crate) fn changed<T: Record + Clone>(
+        &self,
+        name: &'static str,
+        before: &T,
+    ) -> (T, FieldChange) {
+        if !self.has(name) {
+            return (before.clone(), FieldChange::Nothing);
+        }
+
+        before.read_change(&mut self.input_of(name, T::CAN_BE_LEFT_OUT))
+    }
+
     /// For a value that is only read. It can't be left out.
     pub(crate) fn read<T>(
         &self,
@@ -655,6 +712,11 @@ impl<'o> ObjectWriter<'o> {
         write_string(self.out, text);
     }
 
+    pub(crate) fn list<T: Record>(&mut self, name: &str, entries: &[T]) {
+        self.name(name);
+        write_list(self.out, entries);
+    }
+
     fn name(&mut self, name: &str) {
         if !self.is_empty {
             self.out.push(',');
@@ -704,6 +766,11 @@ impl Record for String {
     fn write(&self, out: &mut String) {
         write_string(out, self);
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut TypeScript) -> String {
+        "string".to_owned()
+    }
 }
 
 /// Every flag is named so that `false` is the usual case, which is left out.
@@ -726,6 +793,11 @@ impl Record for bool {
     fn is_left_out(&self) -> bool {
         !self
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut TypeScript) -> String {
+        "boolean".to_owned()
+    }
 }
 
 impl<T: Record> Record for Option<T> {
@@ -745,6 +817,11 @@ impl<T: Record> Record for Option<T> {
     fn is_left_out(&self) -> bool {
         self.is_none()
     }
+
+    #[cfg(test)]
+    fn typescript(types: &mut TypeScript) -> String {
+        T::typescript(types)
+    }
 }
 
 macro_rules! record {
@@ -758,37 +835,34 @@ macro_rules! record {
             }
         }
 
-        const _: () = assert!(
-            <$record as $crate::record::ChangedByField>::FIELDS.len()
-                <= $crate::record::FieldSet::FIELD_COUNT_MAX
-        );
-
         impl $crate::record::ChangedByField for $record {
             const FIELDS: &'static [&'static str] = &[$($name),*];
 
-            fn with_read_fields(&self, fields: &$crate::record::Fields<'_, '_>) -> Self {
-                Self {
-                    $($field: if fields.has($name) {
-                        fields.field($name)
-                    } else {
-                        self.$field.clone()
-                    }),*
+            fn with_read_fields(
+                &self,
+                fields: &$crate::record::Fields<'_, '_>,
+            ) -> $crate::record::ReadFields<Self> {
+                $(let $field = fields.changed($name, &self.$field);)*
+
+                $crate::record::ReadFields {
+                    fields: $crate::record::ChangedFields::new(vec![$($field.1),*]),
+                    record: Self { $($field: $field.0),* },
                 }
             }
 
-            fn with_fields_of(&self, other: &Self, fields: $crate::record::FieldSet) -> Self {
-                let mut is_taken = fields.each();
-                Self {
-                    $($field: if is_taken.next() == Some(true) {
-                        other.$field.clone()
-                    } else {
-                        self.$field.clone()
-                    }),*
-                }
+            fn with_fields_of(
+                &self,
+                other: &Self,
+                fields: &$crate::record::ChangedFields,
+            ) -> Option<Self> {
+                let mut values = fields.values();
+                Some(Self { $($field: values.next(&self.$field, &other.$field)?),* })
             }
 
-            fn fields_unlike(&self, other: &Self) -> $crate::record::FieldSet {
-                $crate::record::FieldSet::new([$(self.$field != other.$field),*])
+            fn fields_unlike(&self, other: &Self) -> $crate::record::ChangedFields {
+                $crate::record::ChangedFields::new(vec![
+                    $($crate::record::change_between(&self.$field, &other.$field)),*
+                ])
             }
         }
     };
@@ -825,6 +899,13 @@ macro_rules! record {
             fn is_left_out(&self) -> bool {
                 Self::CAN_BE_LEFT_OUT
                     $(&& $crate::record::Record::is_left_out(&self.$field))*
+            }
+
+            #[cfg(test)]
+            fn typescript(types: &mut $crate::record::TypeScript) -> String {
+                types.interface(stringify!($record), |own| {
+                    vec![$($crate::record::Field::of::<$type>($name, own)),*]
+                })
             }
         }
     };

@@ -2,12 +2,13 @@
 //! formulas that wait for a sheet name.
 
 use super::*;
-use crate::calc::NameId;
+use crate::calc::{NameId, SheetNameKey};
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
+use crate::store::names::from_document::ChangedName;
 use pivots::Pivot;
-use sheetwrite_base::{CellPos, Col, Row};
+use sheetwrite_base::{Axis, CellPos, Col, Row};
 use sheetwrite_document::SheetId;
 
 /// A sheet that [`CellStore::take_sheet_out`] took, and what read it, whose results are
@@ -50,10 +51,6 @@ impl CellStore {
         Ok(sheet.raw())
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     /// Fails when the chunk size isn't supported.
     pub fn new_paged_sheet(
         &mut self,
@@ -145,6 +142,8 @@ impl CellStore {
 
         let (old_name, affected) = self.rename_in_formulas(handle, sheet_id, name, name_key);
         self.objects.rename_sheet_in_formulas(&old_name, name);
+        let respelled = self.read_names_changed_along();
+        self.bind_names(&respelled);
         if self.bind_names_awaiting_sheet(name) {
             self.recompute_all_sheets();
         } else {
@@ -161,7 +160,7 @@ impl CellStore {
         handle: SheetHandle,
         sheet_id: SheetId,
         name: &str,
-        name_key: String,
+        name_key: SheetNameKey,
     ) -> (String, Vec<SheetHandle>) {
         let mut affected = Vec::new();
 
@@ -188,7 +187,6 @@ impl CellStore {
         if changes_only_case {
             self.respell_changed_formulas(&affected);
         }
-        self.rename_sheet_in_named_formulas(handle, &old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(name) {
             if !affected.contains(&pending_sheet) {
                 affected.push(pending_sheet);
@@ -207,10 +205,11 @@ impl CellStore {
 
         let removed_name = self.tabs.names()[handle].clone();
         let removed_id = self.tabs.id(handle).cloned();
-        let taken = self.take_sheet_out(handle);
         if let Some(sheet_id) = removed_id {
             self.objects.remove_sheet(sheet_id, &removed_name);
         }
+        let names = self.names_changed_along();
+        let taken = self.take_sheet_out(handle, &names);
 
         if taken.names.is_empty() {
             self.recompute_with_volatile_sheets(taken.readers);
@@ -223,9 +222,13 @@ impl CellStore {
         true
     }
 
-    /// Removes the cells of a sheet, and turns what read them into `#REF!`. The document
-    /// and the results are up to the caller.
-    pub(super) fn take_sheet_out(&mut self, handle: SheetHandle) -> TakenSheet {
+    /// Removes the cells of a sheet, and turns what read them into `#REF!`. The document has
+    /// gone first and changed these names. The results are up to the caller.
+    pub(super) fn take_sheet_out(
+        &mut self,
+        handle: SheetHandle,
+        names: &[ChangedName],
+    ) -> TakenSheet {
         let mut affected = Vec::new();
 
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
@@ -234,10 +237,10 @@ impl CellStore {
             }
 
             let mut changed = false;
-            let names = NameScope::new(&self.bindings, formula_sheet);
+            let scope = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |_, entry| {
-                    changed |= entry.invalidate_sheet(handle, names);
+                    changed |= entry.invalidate_sheet(handle, scope);
                 });
 
             if changed {
@@ -246,7 +249,9 @@ impl CellStore {
             }
         }
 
-        let mut changed_names = Vec::new();
+        // While the sheet still has its id, which its own names are found by.
+        let mut changed_names = self.read_changed_names(names);
+        // The names of a linked workbook, which the document doesn't have.
         self.bindings.names.settled().retain(&mut |name, scope, definition| {
             let removed = scope == Some(handle)
                 || matches!(definition, names::DefinedName::Range(range) if range.sheet == handle);
@@ -255,7 +260,6 @@ impl CellStore {
             }
             !removed
         });
-        self.remove_sheet_from_named_formulas(handle, &mut changed_names);
 
         // The references to these tables are on the removed sheet, so the
         // walk above already made them `#REF!`.
@@ -338,8 +342,20 @@ impl CellStore {
             .collect()
     }
 
+    /// The last one that the sheet can have: Excel's, or that of its data source.
+    pub(crate) fn last_cell(&self, sheet: SheetHandle) -> Option<CellPos> {
+        if self.sheets[sheet].cells.is_datasource_paged() {
+            return self.last_stored_cell(sheet.raw());
+        }
+
+        Some(CellPos {
+            row: Row::new(Axis::Row.length() - 1)?,
+            col: Col::new(Axis::Column.length() - 1)?,
+        })
+    }
+
     /// `None` for a sheet without cells.
-    pub(crate) fn last_cell(&self, sheet: u32) -> Option<CellPos> {
+    pub(crate) fn last_stored_cell(&self, sheet: u32) -> Option<CellPos> {
         let last = |count: usize| u32::try_from(count.checked_sub(1)?).ok();
 
         Some(CellPos {
@@ -348,6 +364,7 @@ impl CellStore {
         })
     }
 
+    /// 0 for a sheet that doesn't exist.
     pub fn row_count(&self, sheet: u32) -> usize {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -355,6 +372,7 @@ impl CellStore {
             .map_or(0, |data| data.cells.row_count())
     }
 
+    /// 0 for a sheet that doesn't exist.
     pub fn col_count(&self, sheet: u32) -> usize {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -442,7 +460,7 @@ impl CellStore {
             let cell_count = cells.row_count().saturating_mul(cells.n_cols());
             if self.dense_cells_fit(Some(sheet), cell_count) {
                 // Without memory for it, the sheet stays in its pages.
-                let _moved = self.sheets[sheet].cells.convert_to_dense();
+                _ = self.sheets[sheet].cells.convert_to_dense();
             }
         }
     }
@@ -450,13 +468,16 @@ impl CellStore {
     /// Whether dense sheets fit the dense-cell limit with one sheet, `sheet`
     /// when it exists already, holding `cells` cells densely.
     pub(super) fn dense_cells_fit(&self, sheet: Option<SheetHandle>, cells: usize) -> bool {
+        cells <= self.dense_cells_left(sheet)
+    }
+
+    /// How many dense cells `sheet` can have beside those of the others.
+    pub(super) fn dense_cells_left(&self, sheet: Option<SheetHandle>) -> usize {
         let others = SheetHandle::enumerate(self.sheets.iter())
-            .filter(|&(other, data)| {
-                Some(other) != sheet && self.tabs.is_live(other) && !data.cells.is_paged()
-            })
-            .map(|(_, data)| data.cells.row_count().saturating_mul(data.cells.n_cols()))
+            .filter(|&(other, _)| Some(other) != sheet && self.tabs.is_live(other))
+            .map(|(_, data)| data.cells.dense_cells())
             .fold(0usize, usize::saturating_add);
-        self.limits.admit_dense(others.saturating_add(cells))
+        self.limits.dense_cells_left(others)
     }
 
     /// Writes the formulas of `sheets` that an edit has marked again, after a

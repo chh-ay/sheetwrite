@@ -75,7 +75,11 @@ export {
   validatePlainWorkbookSnapshot,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
-export { DEFAULT_SNAPSHOT_RESOURCE_LIMITS } from "./snapshot-limits.js";
+export {
+  columnsThatFit,
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
+  rowsThatFit,
+} from "./snapshot-limits.js";
 export { borrowEngine } from "./engine.js";
 export { errorMessage } from "./error-text.js";
 export { isSheetwriteError, SheetwriteError } from "./errors.js";
@@ -143,6 +147,5 @@ export {
 } from "./xlsx-file.js";
 export { cellsOfSnapshot } from "./xlsx-snapshot-cells.js";
 export { XlsxStoreCells } from "./xlsx-store-cells.js";
-export { type ExcelModelColumn, OpenExcelModel, isDamagedModel } from "./open-excel-model.js";
 export { isDevelopmentBuild } from "./development-build.js";
 export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

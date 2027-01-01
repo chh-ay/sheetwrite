@@ -125,7 +125,7 @@ test("filtering the pivot's first month leaves the chart every kept month and no
         months.push(result.cells[row * result.cols + label_col] ?? null);
       }
       const field = pivot.rows[0] ?? -1;
-      grid.setPivot({ ...pivot, filters: [{ field, values: months.slice(1) }] }, sheet);
+      grid.setPivot({ ...pivot, filters: [{ field, only: months.slice(1) }] }, sheet);
       return months.length - 1;
     },
     [SUMMARY, PIVOT] as const,

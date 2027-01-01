@@ -5,15 +5,13 @@ mod areas;
 mod formulas;
 mod placed_cells;
 
-pub(crate) use formulas::LoadedFormula;
-pub(crate) use formulas::SavedResult;
+pub(crate) use formulas::{LoadedFormula, SavedResult};
 pub(crate) use placed_cells::PlacedCells;
 
-use crate::cells::{encode_str_id, MAX_DENSE_CELLS};
-use crate::cells::{CellStorage, DirtyRowWrite, StyledCell};
+use crate::cells::{encode_str_id, CellStorage, DirtyRowWrite, StyledCell, MAX_DENSE_CELLS};
 use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
-use crate::types::{StringStorage, NO_STRING};
+use crate::types::StringStorage;
 
 use super::CellStore;
 
@@ -51,7 +49,7 @@ impl RowBlock {
         let starts = std::iter::once(0).chain(self.row_ends.iter().copied());
         starts
             .zip(&self.row_ends)
-            .map(|(start, &end)| self.cells.get(start..end).unwrap_or_default())
+            .map(|(start, &end)| &self.cells[start..end])
     }
 }
 
@@ -111,8 +109,11 @@ impl<B: Block> SheetLoad<B> {
         encode_str_id(self.strings.intern(text))
     }
 
+    /// `id` is of a text cell of this load.
     pub(crate) fn text_of(&self, id: u32) -> &str {
-        self.strings.get(id).unwrap_or_default()
+        self.strings
+            .get(id)
+            .expect("`text` gave the id, and a load drops no text")
     }
 
     pub(crate) const fn rows(&self) -> usize {
@@ -163,7 +164,7 @@ impl<B: Block> SheetLoad<B> {
 
         let blocks = std::mem::take(staged);
         let mut cells = CellStorage::try_new_local(self.columns, self.rows)
-            .map_err(|_message| LoadRefusal::OutOfMemory)?;
+            .map_err(|_| LoadRefusal::OutOfMemory)?;
         write_blocks(&mut cells, blocks);
         self.cells = Cells::Paged(cells);
         Ok(())
@@ -294,7 +295,7 @@ impl StringStorage {
         }
 
         let ids = (0..u32_from_usize(loaded.len()))
-            .map(|id| loaded.get(id).map_or(NO_STRING, |text| self.intern(text)))
+            .map(|id| self.intern(loaded.get(id).expect("ids count up from 0")))
             .collect();
         Some(ids)
     }

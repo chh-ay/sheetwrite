@@ -18,7 +18,7 @@ import type { DrawingObject } from "./drawing-write.js";
 import { DRAWINGML_NS, MAIN_NS } from "./format.js";
 import type { ContentTypeOverride, OpcPackage } from "./opc.js";
 import { relationshipTypeMatches } from "./opc.js";
-import { samePivotItem } from "./pivot-groups.js";
+import { chosenItemTest } from "./pivot-item-filter.js";
 import type { PivotWrite, ReadPivotTable } from "./pivot.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
 import type { SlicerLists } from "./slicers.js";
@@ -450,8 +450,7 @@ function slicer_cache_xml(
   items: readonly CellScalar[],
 ): string {
   const first = pivots[0]?.pivot;
-  const kept = first?.filters?.find((filter) => filter.field === slicer.field)?.values;
-  const selected = (item: CellScalar) => !kept || kept.some((value) => samePivotItem(value, item));
+  const selected = chosenItemTest(first?.filters?.find((filter) => filter.field === slicer.field));
   const no_data =
     slicer.itemsWithNoData === "hide"
       ? ' showMissing="0"'

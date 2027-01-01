@@ -11,7 +11,7 @@ pub enum ObjectRefusal {
     CellHasNote(ObjectKey),
     CellHasSparkline(ObjectKey),
     OverlapsMerge(ObjectKey),
-    /// The edit would move only a part of the merge.
+    /// The edit would move or clear only a part of the merge.
     TearsMerge(ObjectKey),
     OverlapsTable(ObjectKey),
     /// The edit would move only a part of a table's rows or columns.
@@ -26,6 +26,8 @@ pub enum ObjectRefusal {
     /// With the references after the edit, a formula would be longer than Excel's
     /// longest.
     FormulaTooLong(ObjectKey),
+    /// Only the engine knows the language of formulas, so it asks for this refusal.
+    FormulaUnreadable(ObjectKey),
     /// Cells of the protected range would part from the ones that say whether they
     /// are locked. Whole rows can move.
     PartsCellsFromLock(ObjectKey),
@@ -33,6 +35,8 @@ pub enum ObjectRefusal {
     TooManyAreas(ObjectKey),
     /// The workbook can't hold one more of this type.
     TooMany(ObjectType),
+    /// A list of the object is full, because somebody else has added to it meanwhile.
+    TooManyEntries(ObjectKey),
     NameTaken(ObjectKey),
     RelatesTableToItself(ObjectKey),
     ColumnsAlreadyRelated(ObjectKey),
@@ -74,9 +78,11 @@ impl ObjectRefusal {
             Self::RemovesTableRows(_) => ProblemCode::RemovesTableRows,
             Self::TableDoesntFitItsArea(_) => ProblemCode::TableDoesntFitItsArea,
             Self::FormulaTooLong(_) => ProblemCode::FormulaTooLong,
+            Self::FormulaUnreadable(_) => ProblemCode::FormulaSyntax,
             Self::PartsCellsFromLock(_) => ProblemCode::PartsCellsFromLock,
             Self::TooManyAreas(_) => ProblemCode::TooManyAreas,
             Self::TooMany(_) => ProblemCode::TooManyObjects,
+            Self::TooManyEntries(_) => ProblemCode::TooManyEntries,
             Self::NameTaken(_) => ProblemCode::NameTaken,
             Self::RelatesTableToItself(_) => ProblemCode::RelatesTableToItself,
             Self::ColumnsAlreadyRelated(_) => ProblemCode::ColumnsAlreadyRelated,
@@ -101,7 +107,7 @@ impl ObjectRefusal {
             Self::CellHasNote(_) => "The cell has a note already.",
             Self::CellHasSparkline(_) => "The cell has a sparkline already.",
             Self::OverlapsMerge(_) => "Some of the cells are merged already.",
-            Self::TearsMerge(_) => "Only a part of the merged cells would move.",
+            Self::TearsMerge(_) => "The edit has only a part of the merged cells.",
             Self::OverlapsTable(_) => "Some of the cells are in a table.",
             Self::TearsTable(_) => "Only a part of the table would move.",
             Self::RemovesTableHeader(_) => "The table would lose its header.",
@@ -110,11 +116,15 @@ impl ObjectRefusal {
                 "The table has more or fewer columns than its area, or no row for data."
             }
             Self::FormulaTooLong(_) => "A formula would be longer than Excel's longest.",
+            Self::FormulaUnreadable(_) => {
+                "The formula can't be read, or it names a sheet that doesn't exist."
+            }
             Self::PartsCellsFromLock(_) => {
                 "Cells would part from the ones that say whether they are locked."
             }
             Self::TooManyAreas(_) => "The object would be in more pieces than it can have.",
             Self::TooMany(_) => "The workbook can't hold one more of this type.",
+            Self::TooManyEntries(_) => "A list of the object can't hold one more entry.",
             Self::NameTaken(_) => "The name is taken.",
             Self::RelatesTableToItself(_) => "A table would be related to itself.",
             Self::ColumnsAlreadyRelated(_) => "These columns are related already.",
@@ -147,8 +157,10 @@ impl ObjectRefusal {
             | Self::RemovesTableRows(key)
             | Self::TableDoesntFitItsArea(key)
             | Self::FormulaTooLong(key)
+            | Self::FormulaUnreadable(key)
             | Self::PartsCellsFromLock(key)
             | Self::TooManyAreas(key)
+            | Self::TooManyEntries(key)
             | Self::NameTaken(key)
             | Self::RelatesTableToItself(key)
             | Self::ColumnsAlreadyRelated(key)

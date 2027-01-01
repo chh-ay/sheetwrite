@@ -54,7 +54,7 @@ fn rows_get_a_height_and_are_hidden_also_beside_a_locked_cell() {
 
     for step in [shown, made] {
         let undo = step.unwrap().changes.undo;
-        store.make_confirmed(undo.changes()).unwrap();
+        store.make_undo(&undo).unwrap();
     }
     assert_eq!(settings(&store), SheetSettings::default());
 }
@@ -86,7 +86,7 @@ fn rows_are_grouped_and_a_group_closes_when_edits_together_hide_all_of_it() {
     assert!(!row(&store, 6).has_collapsed_group, "the inner one is open");
 
     let undo = closed.unwrap().changes.undo;
-    store.make_confirmed(undo.changes()).unwrap();
+    store.make_undo(&undo).unwrap();
     assert_eq!(row(&store, 7), RowSettings::default());
 
     let (_, ungrouped) = apply(
@@ -96,7 +96,7 @@ fn rows_are_grouped_and_a_group_closes_when_edits_together_hide_all_of_it() {
     assert_eq!(settings(&store), SheetSettings::default());
     for step in [ungrouped, grouped] {
         let undo = step.unwrap().changes.undo;
-        store.make_confirmed(undo.changes()).unwrap();
+        store.make_undo(&undo).unwrap();
     }
     assert_eq!(settings(&store), SheetSettings::default());
 }
@@ -146,7 +146,7 @@ fn columns_get_a_width_in_digits_of_the_default_font() {
 
     for step in [usual, narrower, made] {
         let undo = step.unwrap().changes.undo;
-        store.make_confirmed(undo.changes()).unwrap();
+        store.make_undo(&undo).unwrap();
     }
     assert_eq!(settings(&store), SheetSettings::default());
 }
@@ -174,18 +174,18 @@ fn a_column_keeps_its_name_when_it_moves() {
     assert_eq!(names(&store), "[]");
 
     let undo = deleted.unwrap().changes.undo;
-    store.make_confirmed(undo.changes()).unwrap();
+    store.make_undo(&undo).unwrap();
     assert_eq!(names(&store), r#"[{"name":"cost","column":"C"}]"#);
     let (_, unnamed) = apply(&mut store, &name("Data!C:C", "null"));
     assert_eq!(names(&store), "[]");
 
     for step in [unnamed, inserted, other] {
         let undo = step.unwrap().changes.undo;
-        store.make_confirmed(undo.changes()).unwrap();
+        store.make_undo(&undo).unwrap();
     }
     assert_eq!(names(&store), r#"[{"name":"price","column":"B"}]"#);
     let undo = first.unwrap().changes.undo;
-    store.make_confirmed(undo.changes()).unwrap();
+    store.make_undo(&undo).unwrap();
     assert_eq!(settings(&store), SheetSettings::default());
 }
 

@@ -9,6 +9,7 @@ use sheetwrite_document::{
 
 use super::*;
 use crate::calc::{inserted_or_removed, lines_of, rewrite_axis, Ast, AxisEdit};
+use crate::store::tables::WithoutTable;
 
 const TEST_SEED: u64 = 0x5EED_5EED_5EED_5EED;
 
@@ -55,10 +56,11 @@ impl CellStore {
             scope,
             target,
         };
+        self.give_ids();
         self.set_names(&[input]).is_empty()
     }
 
-    /// A table is on a sheet with an id, which a host gives each one at once.
+    /// A table or a name is on a sheet with an id, which a host gives each one at once.
     pub(crate) fn give_ids(&mut self) {
         for index in 0..self.tabs.names().len() {
             let sheet = SheetHandle::from_index(index);
@@ -73,10 +75,6 @@ impl CellStore {
         self.new_sheet(columns, rows).unwrap()
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes the same arguments as `new_paged_sheet`"
-    )]
     pub(crate) fn add_paged_sheet(
         &mut self,
         columns: usize,
@@ -203,8 +201,6 @@ pub(crate) fn write_cells(store: &mut CellStore, sheet: u32, data: &[&[&str]]) {
                 store.set_number(sheet, row, column, number, 0);
             } else if !input.is_empty() {
                 store.set_string(sheet, row, column, input, 0);
-            } else {
-                // An empty input leaves the cell blank.
             }
         }
     }
@@ -512,7 +508,8 @@ pub(crate) fn hide_rows(store: &mut CellStore, sheet: u32, first: u32, last: u32
         settings: vec![(sheet_id, patches)],
         ..DocumentChanges::default()
     };
-    store.change_document(changes, MadeBy::Peer).unwrap();
+    let changed = store.change_document(changes, MadeBy::Peer, WithoutTable::Nothing);
+    assert!(changed.is_ok());
 }
 
 /// Freezes the first rows and columns of the sheet with this id.
@@ -528,7 +525,8 @@ pub(crate) fn freeze(store: &mut CellStore, sheet_id: &str, rows: u32, columns: 
         )],
         ..DocumentChanges::default()
     };
-    store.change_document(changes, MadeBy::ThisPerson).unwrap();
+    let changed = store.change_document(changes, MadeBy::ThisPerson, WithoutTable::Nothing);
+    assert!(changed.is_ok());
 }
 
 /// Conditional formats, the one that wins first. Each is its areas, and the rest of its JSON.

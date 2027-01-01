@@ -3,13 +3,9 @@ use std::fmt;
 use sheetwrite_base::a1_notation::{
     sheet_name_needs_quotes, write_area, write_sheet_name, AreaEnd,
 };
-use sheetwrite_base::Area;
+use sheetwrite_base::{sheet_name_key, Area};
 
-use crate::text_rules::is_within;
-
-/// The longest formula Excel takes, which bounds the number of areas too.
-/// `Formula::UNITS_MAX` can't stand here, because `Formula` rests on addresses.
-const TEXT_UNITS_MAX: usize = 8_192;
+use crate::text_rules::{is_within, FORMULA_UNITS_MAX};
 
 /// Characters that Excel allows in no sheet name, besides those that a
 /// reference to several sheets or to another workbook has there.
@@ -44,7 +40,7 @@ impl A1Reference {
         if text.trim().is_empty() {
             return Err(AddressError::Empty);
         }
-        if !is_within(text, TEXT_UNITS_MAX) {
+        if !is_within(text, FORMULA_UNITS_MAX) {
             return Err(AddressError::TooLong);
         }
         if text.trim_start().starts_with('=') {
@@ -75,7 +71,7 @@ impl A1Reference {
     fn is_on(&self, sheet_name: Option<&str>) -> bool {
         sheet_name.is_none_or(|name| {
             self.sheet_name()
-                .is_some_and(|own| own.to_lowercase() == name.to_lowercase())
+                .is_some_and(|own| sheet_name_key(own) == sheet_name_key(name))
         })
     }
 
@@ -170,8 +166,9 @@ impl<'a> SheetPrefix<'a> {
         }
         .with_valid_name()?;
 
-        let is_plain =
-            |character: char| character.is_alphanumeric() || matches!(character, '_' | '.');
+        let is_plain = |character: char| {
+            sheetwrite_base::is_letter_or_digit(character) || matches!(character, '_' | '.')
+        };
         if name.chars().all(is_plain) {
             Ok(on_sheet)
         } else {
@@ -272,25 +269,6 @@ pub enum AddressError {
 }
 
 impl AddressError {
-    #[must_use]
-    pub const fn code(&self) -> &'static str {
-        match self {
-            Self::Empty => "addressEmpty",
-            Self::TooLong => "addressTooLong",
-            Self::Formula => "addressIsFormula",
-            Self::DeletedCells => "addressDeletedCells",
-            Self::OtherWorkbook => "addressOtherWorkbook",
-            Self::OpenQuote => "sheetNameOpenQuote",
-            Self::SheetName(_) => "sheetNameInvalid",
-            Self::UnquotedSheetName(_) => "sheetNameNeedsQuotes",
-            Self::SeveralSheets => "addressSeveralSheets",
-            Self::OutsideSheet(_) => "addressOutsideSheet",
-            Self::LoneLine(_) => "addressIncomplete",
-            Self::MixedEnds(_) => "addressMixed",
-            Self::NoCells(_) => "addressInvalid",
-        }
-    }
-
     /// What to write instead.
     #[must_use]
     pub fn hint(&self) -> String {
@@ -333,7 +311,7 @@ impl fmt::Display for AddressError {
             Self::Empty => formatter.write_str("The address is empty."),
             Self::TooLong => write!(
                 formatter,
-                "The address is longer than {TEXT_UNITS_MAX} characters."
+                "The address is longer than {FORMULA_UNITS_MAX} characters."
             ),
             Self::Formula => formatter.write_str("This is a formula, not an address."),
             Self::DeletedCells => formatter.write_str("#REF! stands for cells that were deleted."),

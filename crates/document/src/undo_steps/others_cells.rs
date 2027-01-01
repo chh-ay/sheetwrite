@@ -2,7 +2,6 @@
 
 use sheetwrite_base::{Area, CellPos, LineShift};
 
-use crate::change::on_sheet;
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
 
@@ -38,11 +37,23 @@ impl OthersCells {
         own.flat_map(|(_, areas)| areas.iter())
     }
 
+    pub(crate) fn area_count(&self) -> usize {
+        let on_sheets = self.0.iter();
+        on_sheets.map(|(_, areas)| areas.area_count()).sum()
+    }
+
+    pub(crate) fn byte_length(&self) -> usize {
+        self.area_count() * size_of::<Area>()
+    }
+
     /// Sheet by sheet.
     pub(crate) fn areas(&self) -> Vec<SheetArea> {
         let on_sheets = self.sheets().flat_map(|sheet| {
             let areas = self.on_sheet(sheet);
-            areas.map(|area| on_sheet(sheet, area))
+            areas.map(|area| SheetArea {
+                sheet_id: sheet.clone(),
+                area,
+            })
         });
         on_sheets.collect()
     }
@@ -72,7 +83,21 @@ impl OthersCells {
     }
 }
 
+impl FromIterator<SheetArea> for OthersCells {
+    fn from_iter<I: IntoIterator<Item = SheetArea>>(areas: I) -> Self {
+        let mut all = Self::default();
+        for SheetArea { sheet_id, area } in areas {
+            all.add(sheet_id, area);
+        }
+        all
+    }
+}
+
 impl SortedAreas {
+    fn area_count(&self) -> usize {
+        self.0.iter().map(Vec::len).sum()
+    }
+
     fn iter(&self) -> impl Iterator<Item = Area> + '_ {
         self.0.iter().flatten().copied()
     }

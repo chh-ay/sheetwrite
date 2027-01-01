@@ -1,23 +1,24 @@
-//! The model while a list of edits is made: it can go back to what it was.
+//! The model while a list of edits is made.
 
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellPos, Col, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
 
 use super::Model;
+use crate::cell_block::builder::BlockError;
 use crate::cell_block::CellBlock;
 use crate::change::{ChangeRefusal, NoRoom};
 use crate::column_id::ColumnName;
 use crate::document::RowsToRemove;
-use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
-use crate::edits::cell_input::CellInput;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
+use crate::edits::locks::allowed_change::AllowedChange;
+use crate::edits::locks::opened_cells::Compared;
 use crate::edits::workbook::{
     CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    LockState, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells,
-    UndoList,
+    LockState, NoCells, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, SeriesCells,
+    TriedCell, TypedCells, UndoList,
 };
 use crate::formula::{Formula, FormulaReferences};
 use crate::frozen_panes::FrozenPanes;
@@ -38,18 +39,25 @@ use crate::tabs::Tabs;
 use crate::workbook_settings::CalculationSettings;
 
 /// The model while a list of edits is made.
-pub(in crate::edits::plan::tests) struct ModelInSteps<'m> {
+pub(in crate::edits::plan) struct ModelInSteps<'m> {
     pub(super) before: Model,
     pub(super) model: &'m mut Model,
 }
 
 impl ProtectedWorkbook for ModelInSteps<'_> {
-    fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
-        self.model.protected_ranges(sheet_id, areas)
+    fn closes_cells(&self) -> bool {
+        self.model.closes_cells()
     }
 
     fn locks_sheets(&self) -> bool {
         self.model.locks_sheets()
+    }
+
+    fn sheets_with_locks(&self) -> Vec<EditedSheet> {
+        self.model.sheets_with_locks()
+    }
+    fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
+        self.model.protected_ranges(sheet_id, areas)
     }
 
     fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
@@ -58,6 +66,10 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
 
     fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
         self.model.locked_by_format(area)
+    }
+
+    fn has_calculated_cells(&self, areas: &[SheetArea]) -> bool {
+        self.model.has_calculated_cells(areas)
     }
 
     fn permissions(&self) -> &Permissions {
@@ -76,6 +88,10 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
         self.model.is_same_across_row(formula)
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        self.model.first_blank_line(axis)
+    }
+
     fn lock_states(
         &self,
         sheet_id: &SheetId,
@@ -92,8 +108,12 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.local_revision()
     }
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
         self.model.sheet(typed_name)
+    }
+
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
+        self.model.sheet_with_id(sheet_id)
     }
 
     fn tabs(&self) -> Tabs {
@@ -128,6 +148,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.object(key)
     }
 
+    fn table_with_id(&self, table_id: &ObjectId) -> Option<(EditedSheet, Table)> {
+        self.model.table_with_id(table_id)
+    }
+
     fn new_object_id(&self) -> ObjectId {
         self.model.new_object_id()
     }
@@ -143,6 +167,22 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
         self.model.tables(sheet_id, areas)
+    }
+
+    fn table_named(&self, name: &str) -> Option<(EditedSheet, Table)> {
+        self.model.table_named(name)
+    }
+
+    fn is_table_name_taken(&self, name: &str) -> bool {
+        self.model.is_table_name_taken(name)
+    }
+
+    fn shows_only_numbers(&self, cells: &SheetArea) -> Result<bool, BlockError> {
+        self.model.shows_only_numbers(cells)
+    }
+
+    fn header_texts(&self, cells: &SheetArea) -> Result<Vec<String>, BlockError> {
+        self.model.header_texts(cells)
     }
 
     fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
@@ -194,7 +234,11 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.typed_cells(cells, text)
     }
 
-    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
+    fn styles_after(
+        &self,
+        cells: &SheetArea,
+        change: Option<&Style>,
+    ) -> Result<StyleRuns, ChangeRefusal> {
         self.model.styles_after(cells, change)
     }
 
@@ -214,7 +258,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.has_object(cells, object_type)
     }
 
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, styles: &[Style]) -> Result<Vec<u32>, ChangeRefusal> {
         self.model.add_styles(styles)
     }
 
@@ -222,7 +266,11 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.sorted_rows(rows, keys)
     }
 
-    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
+    fn copied_cells(
+        &self,
+        cells: &SheetArea,
+        is_values: bool,
+    ) -> Result<CopiedCells, ChangeRefusal> {
         self.model.copied_cells(cells, is_values)
     }
 
@@ -232,7 +280,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
+    ) -> Result<SeriesCells, ChangeRefusal> {
         self.model.series_after(source, copied, target, rule)
     }
 
@@ -242,9 +290,13 @@ impl EditedWorkbook for ModelInSteps<'_> {
         pasted: &StyleRuns,
         parts: CopiedStyles,
         keeps_locks: bool,
-    ) -> Option<StyleRuns> {
+    ) -> Result<StyleRuns, ChangeRefusal> {
         self.model
             .styles_after_paste(sheet_id, pasted, parts, keeps_locks)
+    }
+
+    fn formula_fault(&self, text: &str) -> Option<String> {
+        self.model.formula_fault(text)
     }
 
     fn formula_at<'t>(
@@ -253,7 +305,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, String> {
+    ) -> Cow<'t, str> {
         self.model.formula_at(sheet_id, text, written_at, at)
     }
 
@@ -263,7 +315,11 @@ impl EditedWorkbook for ModelInSteps<'_> {
 }
 
 impl EditableWorkbook for ModelInSteps<'_> {
-    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+    /// The model has no undo of moves.
+    fn note_closed_by_own_move(&mut self, _cells: &[SheetArea]) {}
+
+    fn make(&mut self, compared: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal> {
+        let changes = compared.into_inner();
         if !self.model.has_memory {
             return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
         }

@@ -6,10 +6,12 @@ use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::record::{checked_text, one_of, record};
 use crate::sheet_area::SheetArea;
+use crate::short_text::ShortText;
 use crate::tabs::Tabs;
 use crate::text_rules::is_within;
 
 const NAME_UNITS_MAX: usize = 255;
+const BROKEN: &str = "=#REF!";
 
 checked_text! {
     /// Any name that Excel takes.
@@ -30,13 +32,31 @@ record! {
         id: ObjectId = "id",
         name: NameText = "name",
         target: NameTarget = "target",
+        comment: Option<ShortText> = "comment",
+        /// Left out of the list of names. Formulas can use it.
+        is_hidden: bool = "hidden",
     }
+}
+
+/// What a file says about a name besides its target.
+#[derive(Clone, Debug, Default)]
+pub struct NameNotes {
+    pub comment: Option<ShortText>,
+    pub is_hidden: bool,
 }
 
 impl NameTarget {
     /// Not a formula that can be checked, but the one that Excel leaves too.
     fn broken() -> Option<Self> {
-        Formula::new("=#REF!").map(Self::Formula)
+        Formula::new(BROKEN).map(Self::Formula)
+    }
+
+    /// `None` for a broken name too: it must stay usable without the code that reads formulas.
+    pub(crate) fn formula_that_moves(&self) -> Option<&Formula> {
+        match self {
+            Self::Formula(formula) if formula.as_str() != BROKEN => Some(formula),
+            Self::Formula(_) | Self::Cells(_) => None,
+        }
     }
 }
 
@@ -92,11 +112,7 @@ impl OwnFormulas for DefinedName {
     }
 
     fn with_formulas(&self, _areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
-        let NameTarget::Formula(formula) = &self.target else {
-            return None;
-        };
-
-        Some(Self {
+        self.target.formula_that_moves().map(|formula| Self {
             target: NameTarget::Formula(change(formula)),
             ..self.clone()
         })
@@ -105,11 +121,11 @@ impl OwnFormulas for DefinedName {
 
 /// Recorded in Excel 16.0 (build 20625).
 fn is_name(name: &str) -> bool {
-    let is_word = |character: char| character.is_alphanumeric() || character == '_';
+    let is_word = |character: char| sheetwrite_base::is_in_name(character) || character == '_';
     let mut characters = name.chars();
     let starts_well = characters
         .next()
-        .is_some_and(|first| first.is_alphabetic() || matches!(first, '_' | '\\'));
+        .is_some_and(|first| sheetwrite_base::starts_name(first) || matches!(first, '_' | '\\'));
     let is_escape = name.starts_with('\\') && name.chars().count() == 2;
 
     starts_well

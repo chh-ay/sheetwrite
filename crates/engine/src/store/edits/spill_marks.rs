@@ -23,15 +23,21 @@ impl CellStore {
         &self,
         new_ids: &NewIds,
     ) -> Result<Option<ObjectChanges>, ChangeRefusal> {
+        let missing = self.missing_spill_holder_changes();
+        if missing.is_empty() {
+            return Ok(None);
+        }
+
         let mut list = Vec::new();
-        for change in self.missing_spill_holder_changes() {
+        for change in missing {
             let (SpillHolderChange::Mark(key) | SpillHolderChange::RemoveMark(key)) = change;
             // Nobody else has a sheet without an id.
             let Some(sheet_id) = self.tabs.id(key.sheet) else {
                 continue;
             };
             let scope = ObjectScope::Sheet(sheet_id.clone());
-            let cell = cell_at(key.row, key.column).ok_or(ChangeRefusal::NotMadeHere)?;
+            let cell = cell_at(key.row, key.column)
+                .ok_or(ChangeRefusal::Fault("the cell of a spill's mark"))?;
             match change {
                 SpillHolderChange::Mark(_) => {
                     let id = new_ids.next();
@@ -46,7 +52,8 @@ impl CellStore {
             }
         }
 
-        let changes = ObjectChanges::new(list).ok_or(ChangeRefusal::NotMadeHere)?;
+        let changes =
+            ObjectChanges::new(list).ok_or(ChangeRefusal::Fault("the marks of spills"))?;
         Ok((!changes.is_empty()).then_some(changes))
     }
 }

@@ -9,6 +9,7 @@ import {
   validateWorkbookSnapshot,
 } from "../src/index.js";
 import type { DocumentOp, PivotDefinition } from "../src/index.js";
+import { placeField } from "../src/panels/pivot-model.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { installCoreStyles } from "./fixtures.js";
 
@@ -37,7 +38,7 @@ it("keeps a pivot that loses the source column of its only row field, as Excel d
   for (const [filters, cells] of [
     [undefined, ["Sum of Sales", 100]],
     [
-      [{ field: 1, values: [1] }],
+      [{ field: 1, only: [1] }],
       [...["Quarter", 1], ...[null, null], ...["Sum of Sales", null], ...[30, null]],
     ],
   ] as const) {
@@ -55,7 +56,7 @@ it("keeps a pivot that loses the source column of its only row field, as Excel d
       columns: [],
       values: [{ field: 3, aggregation: "SUM" }],
       ...(filters && {
-        filters: filters.map(({ field, values }) => ({ field, values: [...values] })),
+        filters: filters.map(({ field, only }) => ({ field, only: [...only] })),
       }),
     };
     assert.equal(store.setPivot(pivot, "s").status, "applied");
@@ -68,6 +69,69 @@ it("keeps a pivot that loses the source column of its only row field, as Excel d
     assert.deepEqual([shown?.anchor.row, shown?.anchor.col], [2, 4]);
     store.dispose();
   }
+});
+
+// The steps of #2417, compared with Excel 16.0.20625.
+it("counts new items in a report filter that nobody has changed", async () => {
+  await initSheetwrite();
+  const names = ["Region", "Product", "Amount"];
+  const rows = [
+    names,
+    ["East", "A", 10],
+    ["West", "B", 20],
+    ["East", "C", 30],
+    ["West", "A", 40],
+    ["East", "D", 50],
+  ];
+  const set = (row: number, col: number, value: string | number): DocumentOp => ({
+    op: "set",
+    addr: { sheet: "s", row, col },
+    value: { kind: "literal", value },
+  });
+  const columns = Array.from({ length: 8 }, (_, index) => ({
+    key: `c${index}`,
+    header: `C${index}`,
+    width: 80,
+  }));
+  const store = new SheetwriteStore({
+    activeSheet: "s",
+    sheets: [{ id: "s", name: "S", rowCount: 30, columns }],
+  });
+  store.applyTransaction({
+    patches: rows.flatMap((row, at) => row.map((value, col) => set(at, col, value))),
+  });
+  const pivot: PivotDefinition = {
+    id: "p",
+    name: "P",
+    source: { range: { sheet: "s", start: { row: 0, col: 0 }, end: { row: 5, col: 2 } } },
+    anchor: { row: 0, col: 5 },
+    rows: [0],
+    columns: [],
+    values: [{ field: 2, aggregation: "SUM" }],
+  };
+  assert.equal(
+    store.setPivot(placeField(pivot, 1, "filters", { type: "text" }), "s").status,
+    "applied",
+  );
+  const seen = () => {
+    const cells = store.getPivotResult("s", "p")?.cells;
+    return [cells?.[1], cells?.at(-1)];
+  };
+  assert.deepEqual(seen(), ["(All)", 150]);
+
+  store.applyTransaction({ patches: [set(4, 1, "New")] });
+  assert.deepEqual(seen(), ["(All)", 150]);
+
+  store.applyTransaction({
+    patches: [
+      { op: "addRows", sheet: "s", at: 3, count: 1 },
+      set(3, 0, "East"),
+      set(3, 1, "Newer"),
+      set(3, 2, 100),
+    ],
+  });
+  assert.deepEqual(seen(), ["(All)", 250]);
+  store.dispose();
 });
 
 it("computes pivot output through structural undo, transfer and write refusal", async () => {

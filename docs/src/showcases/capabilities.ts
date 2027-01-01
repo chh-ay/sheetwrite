@@ -473,7 +473,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     testPath: ANALYSIS_SPEC,
     sharedModules: [ANALYSIS_SCENARIO, ORDERS_STORY],
     boundary:
-      "Pivots compute once the engine's pivot family loads; filters keep the values they list.",
+      "Pivots compute once the engine's pivot family loads; filters keep the items they list, all but those, or all of them.",
   },
   {
     id: "modeling.charts",
