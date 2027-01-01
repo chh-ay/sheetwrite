@@ -1338,7 +1338,8 @@ impl CellStore {
         let mut fold = MixedFold::new(func)?;
         let names = self.name_scope(at.sheet);
         let is_read_whole = |argument: &Ast| {
-            range_from_ast(argument, names).is_some()
+            matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
+                || range_from_ast(argument, names).is_some()
                 || (!has_areas(argument, names)
                     && produces_array_with(argument, || pass.shapes(names)))
         };
