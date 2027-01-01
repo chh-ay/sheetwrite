@@ -17,7 +17,7 @@ import {
 } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import type { StoreDataEngine } from "./store/data-engine.js";
+import { requireAllCells, type StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { ChartView } from "./types/chart.js";
@@ -90,6 +90,13 @@ function xlsx_call_failure(
   );
 }
 
+/** The table export writes the active sheet, or the first one. */
+function require_table_cells(workbook: Workbook, store: Store): void {
+  const { activeSheet: active, sheets } = workbook;
+  const sheet = sheets.find(({ id }) => id === active) ?? sheets[0];
+  if (sheet !== undefined) requireAllCells(store, sheet.id);
+}
+
 /**
  * Exports a table model through the registered optional XLSX backend.
  *
@@ -116,6 +123,7 @@ export async function toXlsxTable(
   if (!backend) throw missing_xlsx_backend("toXlsxTable", "xlsx-export");
   try {
     options?.signal?.throwIfAborted();
+    require_table_cells(workbook, store);
     return await backend.toXlsxTable(workbook, store, options);
   } catch (error) {
     throw xlsx_call_failure(error, options?.signal, {
@@ -138,8 +146,13 @@ export function toXlsxTableStream(
   options?: XlsxWorkbookOptions,
 ): ReadableStream<Uint8Array> {
   const backend = xlsxTableExportBackend();
-  if (!backend?.toXlsxTableStream) throw missing_xlsx_backend("toXlsxTableStream", "xlsx-export");
-  return readableBytes(backend.toXlsxTableStream(workbook, store, options), (error) =>
+  const write = backend?.toXlsxTableStream?.bind(backend);
+  if (!backend || !write) throw missing_xlsx_backend("toXlsxTableStream", "xlsx-export");
+  const bytes = async function* (): AsyncGenerator<Uint8Array> {
+    require_table_cells(workbook, store);
+    yield* write(workbook, store, options);
+  };
+  return readableBytes(bytes(), (error) =>
     xlsx_call_failure(error, options?.signal, {
       operation: "xlsx-export",
       backend: backend.name,

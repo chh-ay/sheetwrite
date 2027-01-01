@@ -3,7 +3,7 @@ use std::mem::ManuallyDrop;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 
-use sheetwrite_engine::{FindSession, ViewMemory, Workbook};
+use sheetwrite_engine::{FindSession, Workbook};
 use wasm_bindgen::prelude::*;
 
 /// Someone who reads the store over several calls.
@@ -21,8 +21,6 @@ pub struct CellStore(
     pub(crate) WatchedStore,
     /// Its find bar's session.
     pub(crate) FindSession,
-    /// What its grids have drawn.
-    pub(crate) ViewMemory,
 );
 
 /// The engine's workbook. Its fields are private, so no method of this crate can change the
@@ -50,10 +48,6 @@ impl WatchedStore {
 
     pub(crate) fn workbook(&self) -> &Workbook {
         &self.workbook
-    }
-
-    pub(crate) fn set_number_locales(&mut self, packed: &[String]) -> bool {
-        self.for_change().set_number_locales(packed)
     }
 
     /// As [`Workbook::store_for_old_calls`].
@@ -92,7 +86,7 @@ impl CellStore {
             workbook: ManuallyDrop::new(Workbook::new(store)),
             readers: Vec::new(),
         };
-        Self(watched, FindSession::default(), ViewMemory::default())
+        Self(watched, FindSession::default())
     }
 }
 

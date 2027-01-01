@@ -226,6 +226,11 @@ fn the_cells_that_arrays_fill_are_compared_and_reported() {
     );
 }
 
+fn changed_results(report: &Value) -> (&Value, &Value) {
+    let results = &report["results"];
+    (&results["changedCount"], &results["changes"])
+}
+
 /// Whoever names a new file opens it next.
 #[test]
 fn an_edit_that_changes_nothing_still_writes_the_named_file() {
@@ -242,6 +247,11 @@ fn an_edit_that_changes_nothing_still_writes_the_named_file() {
     assert_eq!(
         (exit_code, &report["status"], &report["savedTo"]),
         (0, &json!("unchanged"), &json!(output))
+    );
+    assert_eq!(
+        changed_results(&report),
+        (&json!(0), &json!([])),
+        "{report}"
     );
     assert_eq!(fs::read(&output).unwrap(), fs::read(&book).unwrap());
 }
@@ -390,6 +400,7 @@ fn a_protected_sheet_is_changed_only_when_asked() {
             &format!("<sheetData>{ROWS}</sheetData><sheetProtection sheet=\"1\"/>"),
         )],
         table: None,
+        pivot: None,
     });
     let edits = write_edits(
         "protected.json",
@@ -420,9 +431,15 @@ fn the_column_names_of_a_table_stay() {
             "ref=\"B1:B2\"><tableColumns count=\"1\"><tableColumn id=\"1\" name=\"Price\"/>\
              </tableColumns>",
         ),
+        pivot: None,
     });
 
-    for (target, exit_code) in [("Data!B1", 4), ("Data!B2", 0), ("Data!C1", 0)] {
+    for (target, exit_code) in [
+        ("Data!B1", 4),
+        ("Data!A1:B1", 4),
+        ("Data!B2", 0),
+        ("Data!C1", 0),
+    ] {
         let edits = write_edits(
             "table-header.json",
             &json!([{"action": "writeCells", "target": target, "values": "New"}]),
@@ -757,6 +774,199 @@ fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
     );
 }
 
+/// Excel calculates them with every edit. If they kept the file's results, a new sum over them
+/// would not fit the cells that it adds.
+#[test]
+fn results_that_follow_the_clock_are_renewed_with_an_edit() {
+    let unrelated = "<c r=\"B1\"><f>1+1</f><v>99</v></c>";
+    let yesterday = [
+        json!({"cell": "Data!C1", "formula": "=TODAY()+A1", "saved": 46_024, "calculated": 46_025}),
+        json!({"cell": "Data!D1", "formula": "=C1*2", "saved": 92_048, "calculated": 92_050}),
+    ];
+    let sum =
+        json!({"cell": "Data!H1", "formula": "=SUM(C1:D1)", "saved": null, "calculated": 138_075});
+
+    for (saved_days, renewed) in [([46_024, 92_048], &yesterday[..]), ([46_025, 92_050], &[])] {
+        for (value, new_result) in [
+            (json!({"formula": "=SUM(C1:D1)"}), Some(&sum)),
+            (json!(5), None),
+        ] {
+            let rows = format!(
+                "<row r=\"1\"><c r=\"A1\"><v>2</v></c>{unrelated}\
+                 <c r=\"C1\"><f>TODAY()+A1</f><v>{}</v></c>\
+                 <c r=\"D1\"><f>C1*2</f><v>{}</v></c></row>",
+                saved_days[0], saved_days[1]
+            );
+            let book = one_sheet("clock.xlsx", &rows);
+            let edits = write_edits(
+                "clock.json",
+                &json!([{"action": "writeCells", "target": "Data!H1", "values": value}]),
+            );
+            let output = new_path("clock-saved.xlsx");
+            let command = [
+                "edit",
+                &book,
+                "--edits",
+                &edits,
+                "--now",
+                "2026-01-01T00:00",
+            ];
+
+            let (exit_code, report) =
+                run_for_json(&[&command[..], &["--output", &output]].concat());
+
+            assert_eq!(exit_code, 0, "{report}");
+            let expected: Vec<_> = renewed.iter().chain(new_result).collect();
+            assert_eq!(report["results"]["changes"], json!(expected), "{report}");
+            let xml = sheet_xml(&output);
+            let saved = "<f>TODAY()+A1</f><v>46025</v></c><c r=\"D1\"><f>C1*2</f><v>92050</v></c>";
+            assert!(xml.contains(saved), "{xml}");
+            assert!(xml.contains(unrelated), "{xml}");
+        }
+    }
+}
+
+/// Their results would be the same at most other times, or differ only beside their own cell.
+#[test]
+fn a_formula_that_reads_the_clock_is_renewed_whatever_it_gives() {
+    // Saved on 1 June 2024, day 45444. The edit is made on 2 January 2026, day 46024.
+    let last_30_days = r#"COUNTIFS(A1:A2,"&gt;="&amp;TODAY()-30,A1:A2,"&lt;="&amp;TODAY())"#;
+    for (first, renewed) in [
+        (
+            format!("<c r=\"C1\"><f>{last_30_days}</f><v>2</v></c>"),
+            json!([["Data!C1", 2, 0]]),
+        ),
+        (
+            "<c r=\"C1\"><f>IF(YEAR(TODAY())=2024,1,0)</f><v>1</v></c>\
+             <c r=\"D1\"><f>C1+1</f><v>2</v></c>"
+                .to_owned(),
+            json!([["Data!C1", 1, 0], ["Data!D1", 2, 1]]),
+        ),
+        (
+            "<c r=\"C1\" t=\"str\" cm=\"1\"><f t=\"array\" ref=\"C1:D1\">_xlfn.HSTACK(\"Date\",TODAY())</f>\
+             <v>Date</v></c><c r=\"D1\"><v>45444</v></c>"
+                .to_owned(),
+            json!([["Data!C1", "Date", "Date"]]),
+        ),
+        (
+            "<c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1\">_xlfn.SEQUENCE(DAY(TODAY()))</f><v>1</v></c>"
+                .to_owned(),
+            json!([["Data!C1", 1, 1]]),
+        ),
+    ] {
+        let rows = format!(
+            "<row r=\"1\"><c r=\"A1\"><v>45430</v></c>{first}</row>\
+             <row r=\"2\"><c r=\"A2\"><v>45440</v></c></row>"
+        );
+        let book = one_sheet("reads-clock.xlsx", &rows);
+        let sum = json!([{"action": "writeCells", "target": "Data!H1", "values": {"formula": "=SUM(C1:D2)"}}]);
+        let edits = write_edits("reads-clock.json", &sum);
+        let output = new_path("reads-clock-saved.xlsx");
+
+        let (_, report) = run_for_json(&[
+            "edit", &book, "--edits", &edits, "--now", "2026-01-02", "--output", &output,
+        ]);
+
+        let changes = report["results"]["changes"].as_array().unwrap().iter();
+        let of_file: Vec<_> = changes
+            .filter(|change| change["cell"] != "Data!H1")
+            .map(|change| json!([change["cell"], change["saved"], change["calculated"]]))
+            .collect();
+        assert_eq!(json!(of_file), renewed, "{report}");
+        // The date explains the difference.
+        assert_eq!(report["problems"], json!([]), "{report}");
+        let (_, again) = run_for_json(&["recalc", &output, "--now", "2026-01-02"]);
+        assert_eq!(again["changes"], json!([]), "{first}: {again}");
+    }
+}
+
+/// This program gets 2 in B1, so its results for the cells that read B1 are no better.
+#[test]
+fn a_right_result_is_not_replaced_by_one_that_reads_a_doubtful_cell() {
+    let kept = "<c r=\"B1\"><f>1+1</f><v>99</v></c><c r=\"C1\"><f>B1+TODAY()</f><v>46122</v></c>\
+                <c r=\"D1\"><f>B1+RAND()</f><v>99.5</v></c><c r=\"E1\"><f>C1*2</f><v>92244</v></c>\
+                <c r=\"G1\"><f>D1*2</f><v>199</v></c>";
+    let of_edit = "<c r=\"F2\"><f>B1+A1+TODAY()</f><v>46124</v></c>";
+    let rows =
+        format!("<row r=\"1\"><c r=\"A1\"><v>2</v></c>{kept}</row><row r=\"2\">{of_edit}</row>");
+    let book = one_sheet("held-back.xlsx", &rows);
+    let edits = write_edits(
+        "held-back.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 3}]),
+    );
+    let output = new_path("held-back-saved.xlsx");
+
+    let (_, report) = run_for_json(&[
+        "edit",
+        &book,
+        "--edits",
+        &edits,
+        "--now",
+        "2026-01-01",
+        "--output",
+        &output,
+    ]);
+
+    let changed = json!([{"cell": "Data!F2", "formula": "=B1+A1+TODAY()", "saved": 46_124, "calculated": 46_028}]);
+    assert_eq!(report["results"]["changes"], changed, "{report}");
+    assert!(sheet_xml(&output).contains(kept), "{report}");
+    // One warning for the cells that stay, and one for the new result.
+    let problems = report["problems"].as_array().unwrap().iter();
+    let warned: Vec<_> = problems
+        .map(|problem| json!([problem["code"], problem["location"], problem["count"]]))
+        .collect();
+    let code = "saved-result-differs";
+    let expected = json!([[code, "Data!F2", 1], [code, "Data!B1", 5]]);
+    assert_eq!(json!(warned), expected, "{report}");
+}
+
+#[test]
+fn random_numbers_are_renewed_without_a_warning() {
+    for formula in ["RAND()", "RANDBETWEEN(1,1000000)", "_xlfn.RANDARRAY(1,1)"] {
+        let rows = format!("<row r=\"1\"><c r=\"A1\"><f>{formula}</f><v>0.5</v></c></row>");
+        let book = one_sheet("random.xlsx", &rows);
+        let edit = json!([{"action": "writeCells", "target": "Data!B1", "values": 5}]);
+        let edits = write_edits("random.json", &edit);
+
+        let (_, report) = run_for_json(&["edit", &book, "--edits", &edits]);
+
+        assert_eq!(report["problems"], json!([]), "{report}");
+        assert_eq!(
+            report["results"]["changes"][0]["cell"], "Data!A1",
+            "{report}"
+        );
+    }
+}
+
+/// What a circle shows depends on what was done before, so nobody can calculate it again.
+#[test]
+fn a_result_that_reads_a_circle_stays_also_when_it_follows_the_clock() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>B1+TODAY()</f><v>7</v></c><c r=\"B1\"><f>A1-TODAY()</f><v>7</v></c>\
+                <c r=\"C1\"><f>A1+TODAY()</f><v>46029</v></c><c r=\"D1\"><f>RAND()</f><v>0.5</v></c></row>";
+    let book = one_sheet("circle.xlsx", rows);
+
+    for (value, renewed) in [(5, vec!["Data!D1"]), (0, vec![])] {
+        // Clearing a blank cell changes nothing.
+        let edit = if value == 0 {
+            json!({"action": "clearCells", "target": "Data!H1"})
+        } else {
+            json!({"action": "writeCells", "target": "Data!H1", "values": value})
+        };
+        let edits = write_edits("circle.json", &json!([edit]));
+        let command = ["edit", &book, "--edits", &edits, "--now", "2026-01-01"];
+
+        let (_, report) = run_for_json(&command);
+
+        let results = &report["results"];
+        let changes = results["changes"].as_array().unwrap().iter();
+        let cells: Vec<_> = changes
+            .map(|change| change["cell"].as_str().unwrap())
+            .collect();
+        assert_eq!(cells, renewed, "{report}");
+        assert_eq!(results["circularCount"], 2, "{report}");
+    }
+}
+
 /// `NOW()` differs from the file at any time, which says nothing about the engine.
 #[test]
 fn a_result_that_no_edit_reaches_stays_and_is_named_when_ours_differs() {
@@ -790,4 +1000,221 @@ fn a_result_that_no_edit_reaches_stays_and_is_named_when_ours_differs() {
             .collect();
         assert_eq!(found, [message]);
     }
+}
+
+/// The answer of the engine names at most 1,000 places.
+#[test]
+fn every_one_of_many_scattered_cells_is_saved() {
+    let edits: Vec<_> = (1..=1_001)
+        .map(|index| {
+            let target = format!("Data!D{}", index * 2);
+            json!({"action": "writeCells", "target": target, "values": index})
+        })
+        .collect();
+
+    let (report, xml) = edit_and_save("scattered", ROWS, &json!(edits));
+
+    assert_eq!(report["writtenCount"], 1_001);
+    for index in 1..=1_001 {
+        let cell = format!("<c r=\"D{}\"><v>{index}</v></c>", index * 2);
+        assert!(xml.contains(&cell), "{cell}");
+    }
+}
+
+#[test]
+fn an_edit_of_more_than_content_is_refused_and_saves_nothing() {
+    for edit in [
+        json!({"action": "setCellStyle", "target": "Data!A1", "style": {"font": {"bold": true}}}),
+        json!({"action": "copyCells", "source": "Data!A1", "target": "Data!C1"}),
+        // What the engine calculates must not become fixed content.
+        json!({"action": "copyCells", "source": "Data!B1", "target": "Data!B1", "parts": ["values"]}),
+        json!({"action": "fillCells", "source": "Data!B1", "target": "Data!B2", "parts": ["values"]}),
+        json!({"action": "clearCells", "target": "Data!A1", "parts": ["content", "styles"]}),
+        json!({"action": "insertCells", "target": "Data!1:1"}),
+        json!({"action": "deleteCells", "target": "Data!A:A"}),
+        json!({"action": "moveCells", "source": "Data!A1", "startCell": "Data!C1"}),
+        json!({"action": "sortRows", "target": "Data!A1:B2", "keys": [{"column": "A", "by": {"value": {}}}]}),
+        json!({"action": "enterText", "target": "Data!A1", "text": "5%"}),
+    ] {
+        let book = one_sheet("more-than-content.xlsx", ROWS);
+        // The first edit could be saved alone.
+        let list = json!([{"action": "writeCells", "target": "Data!A1", "values": 7}, edit]);
+        let edits = write_edits("more-than-content.json", &list);
+        let output = new_path("more-than-content-saved.xlsx");
+
+        let (exit_code, report) =
+            run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+        assert_eq!(
+            (exit_code, &report["problems"][0]["code"]),
+            (4, &json!("edit-not-supported")),
+            "{edit}: {report}"
+        );
+        assert!(!PathBuf::from(&output).exists(), "{edit}");
+    }
+}
+
+#[test]
+fn content_can_be_typed_and_copied() {
+    let (_, xml) = edit_and_save(
+        "typed-and-copied",
+        ROWS,
+        &json!([
+            {"action": "enterText", "target": "Data!A1", "text": "12"},
+            {"action": "copyCells", "source": "Data!B1", "target": "Data!C1", "parts": ["content"]},
+        ]),
+    );
+
+    for cell in [
+        "<c r=\"A1\"><v>12</v></c>",
+        "<f>A1+1</f><v>13</v>",
+        "<f>B1+1</f><v>14</v>",
+    ] {
+        assert!(xml.contains(cell), "{cell}: {xml}");
+    }
+}
+
+/// Excel changes all cells of an array entered with Ctrl+Shift+Enter, or none.
+#[test]
+fn a_whole_old_array_can_be_replaced() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">{1;2}</f><v>1</v></c></row>\
+                <row r=\"2\"><c r=\"A2\"><v>2</v></c></row>";
+    let (_, xml) = edit_and_save(
+        "whole-array",
+        rows,
+        &json!([{"action": "writeCells", "target": "Data!A1:A2", "values": [[5], [6]]}]),
+    );
+
+    assert!(!xml.contains("<f"), "{xml}");
+    assert!(xml.contains("<c r=\"A1\"><v>5</v></c>"), "{xml}");
+    assert!(xml.contains("<c r=\"A2\"><v>6</v></c>"), "{xml}");
+}
+
+#[test]
+fn a_cell_beside_a_spill_or_in_it_can_be_written() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>2</v></c>\
+                <c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C2\">_xlfn.SEQUENCE(A1)</f><v>1</v></c></row>\
+                <row r=\"2\"><c r=\"C2\"><v>2</v></c></row>";
+
+    for (target, first_shows) in [
+        ("Data!D1", json!(null)),
+        ("Data!C2", json!({"error": "#SPILL!"})),
+    ] {
+        let edits = json!([{"action": "writeCells", "target": target, "values": 9}]);
+        let (report, xml) = edit_and_save("beside-a-spill", rows, &edits);
+
+        assert_eq!(report["writtenCount"], 1, "{target}: {report}");
+        assert_eq!(
+            report["results"]["changes"][0]["calculated"], first_shows,
+            "{target}: {report}"
+        );
+        assert!(xml.contains("<v>9</v>"), "{target}: {xml}");
+        assert!(xml.contains("_xlfn.SEQUENCE(A1)"), "{target}: {xml}");
+    }
+}
+
+#[test]
+fn a_formula_fits_the_random_number_that_is_saved_beside_it() {
+    let (_, xml) = edit_and_save(
+        "random",
+        "<row r=\"1\"><c r=\"A1\"><f>RAND()</f><v>0.5</v></c></row>",
+        &json!([{"action": "writeCells", "target": "Data!B1", "values": {"formula": "=A1"}}]),
+    );
+
+    let results: Vec<&str> = xml
+        .split("<v>")
+        .skip(1)
+        .filter_map(|rest| rest.split("</v>").next())
+        .collect();
+    assert_eq!(results.len(), 2, "{xml}");
+    assert_eq!(results[0], results[1], "{xml}");
+}
+
+/// Excel doesn't let anybody write into a pivot table.
+#[test]
+fn a_write_into_a_pivot_table_is_refused() {
+    let book = write_workbook(&Written {
+        file_name: "pivot.xlsx",
+        after_sheets: "",
+        sheets: &[("Data", &format!("<sheetData>{ROWS}</sheetData>"))],
+        table: None,
+        pivot: Some("ref=\"D3:E6\" rowPageCount=\"1\" colPageCount=\"1\""),
+    });
+
+    for (target, exit_code) in [
+        ("Data!E5", 4),
+        ("Data!A6:D6", 4),
+        // A report filter above the pivot.
+        ("Data!E1", 4),
+        ("Data!D2", 0),
+        ("Data!F5", 0),
+    ] {
+        let edits = write_edits(
+            "pivot.json",
+            &json!([{"action": "writeCells", "target": target, "values": 5}]),
+        );
+        let (exit, report) = run_for_json(&["edit", book.to_str().unwrap(), "--edits", &edits]);
+
+        assert_eq!(exit, exit_code, "{target}: {report}");
+        if exit_code != 0 {
+            assert_eq!(report["problems"][0]["code"], "pivot-output", "{target}");
+        }
+    }
+}
+
+/// This program would get 4 in C1.
+#[test]
+fn edits_that_cancel_out_leave_the_file_as_it_is() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"C1\"><f>D1+1</f><v>77</v></c>\
+                <c r=\"D1\"><v>3</v></c></row>";
+    let book = one_sheet("cancelled-out.xlsx", rows);
+    let edits = write_edits(
+        "cancelled-out.json",
+        &json!([
+            {"action": "writeCells", "target": "Data!A1", "values": 9},
+            {"action": "writeCells", "target": "Data!A1", "values": 1},
+        ]),
+    );
+    let output = new_path("cancelled-out-saved.xlsx");
+
+    let (exit_code, report) =
+        run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+    assert_eq!(
+        (exit_code, &report["status"]),
+        (0, &json!("unchanged")),
+        "{report}"
+    );
+    assert_eq!(
+        changed_results(&report),
+        (&json!(0), &json!([])),
+        "{report}"
+    );
+    assert_eq!(fs::read(&output).unwrap(), fs::read(&book).unwrap());
+}
+
+#[test]
+fn a_damaged_pivot_table_stops_no_command_but_an_edit_names_it() {
+    let book = write_workbook(&Written {
+        file_name: "damaged-pivot.xlsx",
+        after_sheets: "",
+        sheets: &[("Data", &format!("<sheetData>{ROWS}</sheetData>"))],
+        table: None,
+        pivot: Some("ref=\"D3:E6"),
+    });
+    let path = book.to_str().unwrap();
+    let edits = write_edits(
+        "damaged-pivot.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]),
+    );
+
+    assert_eq!(run(&["inspect", path]).exit_code, 0);
+    let (exit_code, report) = run_for_json(&["edit", path, "--edits", &edits]);
+    assert_eq!(exit_code, 0, "{report}");
+    let problems = report["problems"].as_array().unwrap();
+    let is_named = |problem: &Value| {
+        let message = problem["message"].as_str().unwrap();
+        problem["code"] == "not-checked" && message.contains("on the sheet Data can't be read")
+    };
+    assert!(problems.iter().any(is_named), "{report}");
 }

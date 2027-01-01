@@ -1227,6 +1227,11 @@ export interface CellInputSnapshot {
   readonly address: CellAddress;
   /** Formula source when the cell is a formula, else the literal display text. */
   readonly text: string;
+  /**
+   * The cell hasn't arrived from the data source, so `text` is empty. Let
+   * nobody edit it until `loading-change` says that the rows are there.
+   */
+  readonly isLoading: boolean;
   /** The number format the cell shows, the second argument of `parseCellEntry`. */
   readonly numberFormat?: string;
   /** The locale `text` is written in, the last argument of `parseCellEntry`. */

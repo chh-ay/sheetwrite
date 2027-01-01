@@ -201,7 +201,7 @@ impl Random {
     }
 }
 
-/// Edits ask `looks`, readers ask `view`, and the grid brings its columns itself.
+/// Edits ask `looks`, and readers ask `view`.
 #[test]
 fn a_view_shows_the_looks_that_edits_start_from() {
     let mut random = Random(7);
@@ -223,15 +223,6 @@ fn a_view_shows_the_looks_that_edits_start_from() {
         );
         assert!(!store.change_objects(&link).contains("\"code\""));
 
-        let sheet_id = SheetId::new("s1").unwrap();
-        let columns: Vec<_> = (0..8)
-            .map(|column| {
-                let style = store.style_of_column(&sheet_id, Col::new(column).unwrap());
-                let locale = if column == GERMAN { "de-DE" } else { "" };
-                (style, locale.to_owned())
-            })
-            .collect();
-
         let asked = part(&random.some_of(12), &random.some_of(8));
         let views = store
             .view(
@@ -240,15 +231,6 @@ fn a_view_shows_the_looks_that_edits_start_from() {
                 &mut memory,
             )
             .unwrap();
-        let of_grid = store
-            .slop_view_beneath(
-                std::slice::from_ref(&asked),
-                &columns,
-                &NumberLocales::default(),
-                &mut memory,
-            )
-            .unwrap();
-        assert_eq!(format!("{of_grid:?}"), format!("{views:?}"));
         let shown: Vec<Style> = (0..views[0].cells.len())
             .map(|cell| look_of(&views[0], cell).clone())
             .collect();

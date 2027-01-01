@@ -102,37 +102,6 @@ impl CellStore {
         locales: &NumberLocales,
         memory: &mut ViewMemory,
     ) -> Result<Vec<View<'_>>, Problem> {
-        let beneath = |sheet_id: &SheetId, column| self.column_beneath(sheet_id, column);
-        self.view_over(parts, &beneath, locales, memory)
-    }
-
-    // The document doesn't have the grid's columns yet, so the grid brings them, until it switches.
-    // Really wanted: `view`.
-    pub(crate) fn slop_view_beneath<'w>(
-        &'w self,
-        parts: &[ViewedPart],
-        columns: &'w [(StyleId, String)],
-        locales: &NumberLocales,
-        memory: &mut ViewMemory,
-    ) -> Result<Vec<View<'w>>, Problem> {
-        let beneath = |_: &SheetId, column: Col| {
-            let own = columns.get(usize_from_u32(column.index()));
-            let look = own.and_then(|&(style, _)| self.styles.get(style));
-            ColumnBeneath {
-                look: Cow::Borrowed(look.unwrap_or_else(|| self.styles.plain())),
-                locale: own.map_or("", |(_, tag)| tag),
-            }
-        };
-        self.view_over(parts, &beneath, locales, memory)
-    }
-
-    fn view_over<'w>(
-        &'w self,
-        parts: &[ViewedPart],
-        beneath: &dyn Fn(&SheetId, Col) -> ColumnBeneath<'w>,
-        locales: &NumberLocales,
-        memory: &mut ViewMemory,
-    ) -> Result<Vec<View<'w>>, Problem> {
         let cell_count = parts.iter().fold(0_usize, |count, part| {
             count.saturating_add(part.rows.len().saturating_mul(part.columns.len()))
         });
@@ -148,7 +117,7 @@ impl CellStore {
 
         parts
             .iter()
-            .map(|part| self.view_part(part, beneath, locales, memory))
+            .map(|part| self.view_part(part, locales, memory))
             .collect()
     }
 
@@ -166,13 +135,12 @@ impl CellStore {
         }
     }
 
-    fn view_part<'w>(
-        &'w self,
+    fn view_part(
+        &self,
         part: &ViewedPart,
-        beneath: &dyn Fn(&SheetId, Col) -> ColumnBeneath<'w>,
         locales: &NumberLocales,
         memory: &mut ViewMemory,
-    ) -> Result<View<'w>, Problem> {
+    ) -> Result<View<'_>, Problem> {
         let sheet = self.tabs.with_id(&part.sheet_id).ok_or_else(|| {
             Problem::new(
                 ProblemCode::SheetNotFound,
@@ -183,7 +151,6 @@ impl CellStore {
             store: self,
             sheet,
             sheet_id: &part.sheet_id,
-            beneath,
             locales,
             memory,
             view: View {
@@ -209,7 +176,6 @@ struct Reader<'w, 'r> {
     store: &'w CellStore,
     sheet: SheetHandle,
     sheet_id: &'r SheetId,
-    beneath: &'r dyn Fn(&SheetId, Col) -> ColumnBeneath<'w>,
     locales: &'r NumberLocales,
     memory: &'r mut ViewMemory,
     view: View<'w>,
@@ -264,7 +230,7 @@ impl<'w, 'r> Reader<'w, 'r> {
     }
 
     fn shown_column(&mut self, column: Col) -> ViewedColumn<'r> {
-        let beneath = (self.beneath)(self.sheet_id, column);
+        let beneath = self.store.column_beneath(self.sheet_id, column);
         let look = self.column_look(beneath.look);
         if let Some(locale) = self.locales.get(beneath.locale) {
             return ViewedColumn {

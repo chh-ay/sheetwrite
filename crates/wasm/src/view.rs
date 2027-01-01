@@ -2,8 +2,8 @@
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Col, Row};
-use sheetwrite_document::{SheetId, StyleId, ThemePalette};
-use sheetwrite_engine::{View, ViewedCell, ViewedPart, ViewedValue};
+use sheetwrite_document::{SheetId, ThemePalette};
+use sheetwrite_engine::{View, ViewMemory, ViewedCell, ViewedPart, ViewedValue};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -11,50 +11,49 @@ use crate::javascript::javascript_error;
 
 const WAITING: u8 = 5;
 
+/// What one grid keeps from a frame to the next: the texts of its numbers.
+/// @internal
+#[wasm_bindgen]
+#[derive(Debug, Default)]
+pub struct GridReader(ViewMemory);
+
+#[wasm_bindgen]
+impl GridReader {
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
 #[wasm_bindgen]
 impl CellStore {
-    /// Number locales beside Excel's own, packed as `NumberFormatter.setLocales` takes them.
-    /// @internal
-    #[wasm_bindgen(js_name = setNumberLocales)]
-    pub fn set_number_locales(&mut self, packed: Vec<String>) -> Result<(), JsError> {
-        self.0
-            .set_number_locales(&packed)
-            .then_some(())
-            .ok_or_else(|| javascript_error("malformed table of number locales"))
-    }
-
-    /// What the panes of a grid show. `parts` holds for each pane its number of rows, its
-    /// number of columns, the rows and the columns. `columnStyles` and `columnLocales` belong
-    /// to all columns of the sheet.
+    /// What the panes of a grid show. It answers at once, with what is there. `parts` holds for
+    /// each pane its number of rows, its number of columns, the rows and the columns.
     ///
     /// Each pane begins at a multiple of eight bytes with eight numbers: its bytes, cells,
-    /// merges, looks, locales, the UTF-16 length of the cells' texts, the bytes of all texts,
-    /// and 0. Then come, each for every cell, the values (8 bytes), the ends of the texts in
-    /// UTF-16 and the places of the looks (4 bytes each); five numbers for each merge (first
-    /// row and column, last row and column, first cell); the UTF-16 length of each look and
-    /// locale; for every cell the place of its General locale plus one (2 bytes), its kind and
-    /// the color of its section (1 byte each); and the texts in UTF-8: those of the cells, the
-    /// looks as `paintedStylesAsJson` says them, and the locales.
+    /// merges, looks, locales, unknown locales, the UTF-16 length of the cells' texts, and the
+    /// bytes of all texts. Then come, each for every cell, the values (8 bytes), the ends of the
+    /// texts in UTF-16 and the places of the looks (4 bytes each); five numbers for each merge
+    /// (first row and column, last row and column, first cell); the UTF-16 length of each look,
+    /// locale and unknown locale; for every cell the place of its General locale plus one
+    /// (2 bytes), its kind and the color of its section (1 byte each); and the texts in UTF-8:
+    /// those of the cells, the looks as `paintedStylesAsJson` says them, the locales and the
+    /// unknown locales.
     /// @internal
-    #[wasm_bindgen(js_name = slopView)]
-    pub fn slop_view(
-        &mut self,
+    pub fn view(
+        &self,
+        reader: &mut GridReader,
         sheet_id: &str,
         parts: &[u32],
-        column_styles: &[u32],
-        column_locales: Vec<String>,
         theme: &[u32],
     ) -> Result<Vec<u8>, JsError> {
         let asked = parts_of(sheet_id, parts)
             .ok_or_else(|| javascript_error("malformed parts of a view"))?;
-        let styles = column_styles
-            .iter()
-            .map(|&number| StyleId::from_number(number));
-        let columns: Vec<_> = styles.zip(column_locales).collect();
         let views = self
             .0
             .workbook()
-            .slop_view_beneath(&asked, &columns, &mut self.2)
+            .view(&asked, &mut reader.0)
             .map_err(|problem| javascript_error(problem.message))?;
 
         let colors = ThemePalette::new(theme).unwrap_or_default();
@@ -101,6 +100,7 @@ fn pack(view: &View<'_>, colors: &ThemePalette, out: &mut Vec<u8>) {
         .iter()
         .map(String::as_str)
         .chain(view.locales.iter().copied())
+        .chain(view.unknown_locales.iter().copied())
         .collect();
     let ends = utf16_ends(&view.texts, &view.cells);
     let named_bytes: usize = named.iter().map(|text| text.len()).sum();
@@ -113,9 +113,9 @@ fn pack(view: &View<'_>, colors: &ThemePalette, out: &mut Vec<u8>) {
             view.merges.len(),
             looks.len(),
             view.locales.len(),
+            view.unknown_locales.len(),
             ends.last().map_or(0, |&end| usize_from_u32(end)),
             view.texts.len() + named_bytes,
-            0,
         ]
         .map(u32_from_usize),
     );

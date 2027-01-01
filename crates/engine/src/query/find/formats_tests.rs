@@ -237,3 +237,27 @@ fn a_malformed_table_changes_nothing() {
 
     assert_eq!(read_formats(&session, sheet, FindFormats::generation), kept);
 }
+
+#[test]
+fn a_number_that_no_section_can_show_is_found_by_its_fill() {
+    let mut session = FindSession::default();
+    let sheet = 0;
+    assert!(session.set_formats(
+        sheet,
+        Vec::new(),
+        Vec::new(),
+        strings(&["# ?/16?", "[=1]\"Yes\";[=0]\"No\""]),
+        vec![1, 2],
+        Vec::new(),
+        Vec::new(),
+        false,
+    ));
+
+    read_formats(&session, sheet, |values| {
+        for style in [0, 1] {
+            assert_eq!(shown(values.text(2.0, style, 0)).as_deref(), Some(FILLED));
+            assert!(!values.rules_out(style, 0, ascii_set("#")));
+            assert!(values.rules_out(style, 0, ascii_set("x")));
+        }
+    });
+}

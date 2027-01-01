@@ -584,7 +584,11 @@ impl Aggregator {
         if let Ast::Lambda(_) = &self.function {
             super::lambda::call_with_slots(call, &self.function, slots)
         } else if let Ast::Func(..) = &self.function {
-            super::lambda::evaluate_with_slots(call, &self.function, slots)
+            Ok(super::lambda::evaluate_with_slots(
+                call,
+                &self.function,
+                slots,
+            ))
         } else {
             Err(FormulaError::Value)
         }
