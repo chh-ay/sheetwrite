@@ -83,6 +83,17 @@ impl KeyColumn<'_> {
         self.write_into(&mut attribute.child("KeyColumns").content(), "KeyColumn");
     }
 
+    /// The same column as the text that names a row.
+    fn write_as_name(&self, attribute: &mut Element<'_>, blanks: &str) {
+        let data_type = "WChar";
+        let name = KeyColumn {
+            data_type,
+            blanks,
+            ..*self
+        };
+        name.write_into(attribute, "NameColumn");
+    }
+
     fn write_into(&self, parent: &mut Element<'_>, element: &'static str) {
         let mut key = parent.child(element).content();
         key.field("DataType", self.data_type);
@@ -267,10 +278,8 @@ fn write_attribute(attributes: &mut Element<'_>, table: &PlacedTable<'_>, index:
     attribute.field("ID", column.name);
     attribute.fixed("<Description/>");
 
-    let mut format_string = None;
+    let (format, format_text) = shown_format(column.column_type);
     if table.query.is_some() {
-        let (format, shown) = shown_format(column.column_type);
-        format_string = shown;
         write_format(&mut attribute.child("Annotations").content(), format);
     } else {
         let id = short_id(index);
@@ -280,26 +289,21 @@ fn write_attribute(attributes: &mut Element<'_>, table: &PlacedTable<'_>, index:
     attribute.field("Type", if is_date { "Date" } else { "Regular" });
     write_attribute_settings(&mut attribute, "Regular", true);
     if column.formula.is_some() {
-        let inferred = data_type(column.column_type);
-        attribute.field("ddl200:InferredDatatype", inferred);
+        attribute.field("ddl200:InferredDatatype", data_type(column.column_type));
     }
 
     with_key(table, column, column.role == Role::PrimaryKey, |key| {
         key.write_as_key(&mut attribute);
-        let blanks = if column.formula.is_some() {
+        let is_calculated = column.formula.is_some();
+        let blanks = if is_calculated {
             "Automatic"
         } else {
             "ZeroOrBlank"
         };
-        let name = KeyColumn {
-            data_type: "WChar",
-            blanks,
-            ..*key
-        };
-        name.write_into(&mut attribute, "NameColumn");
+        key.write_as_name(&mut attribute, blanks);
     });
     attribute.fixed("<Translations/><NamingTemplateTranslations/><AttributeRelationships/>");
-    if let Some(shown) = format_string {
+    if let (Some(_), Some(shown)) = (table.query, format_text) {
         attribute.field("ddl300_300:FormatString", shown);
     }
 }
@@ -311,12 +315,7 @@ fn write_row_number_attribute(attributes: &mut Element<'_>, table: &PlacedTable<
     attribute.fixed(r#"<Description/><Type valuens="ddl200_200">RowNumber</Type>"#);
     write_attribute_settings(&mut attribute, "Key", false);
     KeyColumn::OF_ROW_NUMBER.write_as_key(&mut attribute);
-    let name = KeyColumn {
-        data_type: "WChar",
-        blanks: "ZeroOrBlank",
-        ..KeyColumn::OF_ROW_NUMBER
-    };
-    name.write_into(&mut attribute, "NameColumn");
+    KeyColumn::OF_ROW_NUMBER.write_as_name(&mut attribute, "ZeroOrBlank");
     attribute.fixed("<Translations/><NamingTemplateTranslations/>");
 
     let mut relationships = attribute.child("AttributeRelationships").content();
@@ -479,21 +478,32 @@ fn write_row_count(measures: &mut Element<'_>, table: &PlacedTable<'_>) {
     measure.fixed("<Translations/>");
 }
 
+/// The columns that a pivot can reach in a table. A relationship leads to the one at `joined`.
+fn write_reached_columns(
+    attributes: &mut Element<'_>,
+    table: &PlacedTable<'_>,
+    joined: Option<usize>,
+) {
+    for (index, column) in table.columns.iter().enumerate() {
+        let is_joined = joined == Some(index);
+        let mut attribute = attributes.child("Attribute").content();
+        attribute.field("AttributeID", column.name);
+        attribute.field("Type", if is_joined { "Granularity" } else { "Regular" });
+        attribute.fixed("<Enabled>true</Enabled>");
+        let is_key = is_joined || column.role == Role::PrimaryKey;
+        with_key(table, column, is_key, |key| {
+            key.write_as_key(&mut attribute)
+        });
+    }
+}
+
 fn write_own_dimension(dimensions: &mut Element<'_>, table: &PlacedTable<'_>) {
     let mut dimension = dimensions
         .child("Dimension")
         .attribute("xsi:type", "DegenerateMeasureGroupDimension")
         .content();
     let mut attributes = dimension.child("Attributes").content();
-    for column in &table.columns {
-        let mut attribute = attributes.child("Attribute").content();
-        attribute.field("AttributeID", column.name);
-        attribute.fixed("<Type>Regular</Type><Enabled>true</Enabled>");
-        with_key(table, column, column.role == Role::PrimaryKey, |key| {
-            key.write_as_key(&mut attribute);
-        });
-    }
-
+    write_reached_columns(&mut attributes, table, None);
     let mut attribute = attributes.child("Attribute").content();
     attribute.field("AttributeID", table.row_number());
     attribute.fixed("<Type>Granularity</Type><Enabled>true</Enabled>");
@@ -529,18 +539,7 @@ fn write_related_dimension(
         .attribute("xsi:type", "ReferenceMeasureGroupDimension")
         .content();
     let mut attributes = dimension.child("Attributes").content();
-    for (index, found) in related.columns.iter().enumerate() {
-        let mut attribute = attributes.child("Attribute").content();
-        attribute.field("AttributeID", found.name);
-        let is_joined = index == column;
-        attribute.field("Type", if is_joined { "Granularity" } else { "Regular" });
-        attribute.fixed("<Enabled>true</Enabled>");
-        let is_key = is_joined || found.role == Role::PrimaryKey;
-        with_key(related, found, is_key, |key| {
-            key.write_as_key(&mut attribute);
-        });
-    }
-
+    write_reached_columns(&mut attributes, related, Some(column));
     let mut attribute = attributes.child("Attribute").content();
     attribute.field("AttributeID", related.row_number());
     attribute.fixed("<Type>Regular</Type><Enabled>true</Enabled>");

@@ -203,10 +203,7 @@ fn plan_table(
     losses: &mut FileProblems,
 ) -> Result<Option<PlannedTable>, Refused> {
     let source = known.map(|(_, table)| &table.source);
-    let old_query = match source {
-        Some(TableSource::Query(query)) => Some(query),
-        Some(TableSource::Sheet | TableSource::Other) | None => None,
-    };
+    let old_query = source.and_then(TableSource::query);
     let query = old_query.filter(|query| written_queries.contains(&query.name));
     let mut columns = model.columns.iter();
     let has_rows = columns.any(|column| {

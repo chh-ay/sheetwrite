@@ -53,13 +53,8 @@ impl OldModel {
 
     /// The names of the queries that load its tables.
     pub fn queries(&self) -> impl Iterator<Item = &str> {
-        self.tables.iter().filter_map(|table| {
-            if let TableSource::Query(query) = &table.source {
-                Some(query.name.as_str())
-            } else {
-                None
-            }
-        })
+        let queries = self.tables.iter().filter_map(|table| table.source.query());
+        queries.map(|query| query.name.as_str())
     }
 
     /// With its place.

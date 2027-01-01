@@ -17,6 +17,16 @@ pub enum TableSource {
     Other,
 }
 
+impl TableSource {
+    #[must_use]
+    pub const fn query(&self) -> Option<&TableQuery> {
+        match self {
+            Self::Query(query) => Some(query),
+            Self::Sheet | Self::Other => None,
+        }
+    }
+}
+
 impl<B: AsRef<[u8]>> ModelReader<B> {
     /// Takes [`ReadDefinitions::table_ids`](super::definitions::ReadDefinitions::table_ids).
     pub fn table_sources(&self, table_ids: &[String]) -> Result<Vec<TableSource>> {
