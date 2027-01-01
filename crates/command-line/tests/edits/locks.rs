@@ -566,6 +566,85 @@ fn typed_text_stays_as_it_is_in_a_cell_for_text() {
     );
 }
 
+/// Each way in which a cell, its row and its column can have the format for text, a plain one or
+/// none, inside of the used area, below it and beside it.
+#[test]
+fn typed_text_follows_the_format_of_each_cell_however_it_is_reached() {
+    const TEXT: Option<u32> = Some(2);
+    const KINDS: [Option<u32>; 3] = [TEXT, Some(0), None];
+    let of_column = |column: char| match column {
+        'B' | 'H' => TEXT,
+        'D' | 'J' => Some(0),
+        _ => None,
+    };
+    // Each tenth row has no formats.
+    let of_row = |row: usize| KINDS.get((row - 1) % 10 / 3).copied().flatten();
+    let own = |row: usize, column: char| {
+        let has_own = row % 10 != 0 && "BCDHIJ".contains(column);
+        has_own.then(|| KINDS[(row - 1) % 10 % 3]).flatten()
+    };
+    let expected = |row: usize, column: char| {
+        let format = own(row, column).or(of_row(row)).or(of_column(column));
+        if format == TEXT {
+            json!("0012")
+        } else {
+            json!(12)
+        }
+    };
+
+    let rows: String = (1..=20)
+        .map(|row| {
+            let cells: String = ('B'..='J')
+                .map(|column| match own(row, column) {
+                    Some(format) => format!("<c r=\"{column}{row}\" s=\"{format}\"/>"),
+                    None if (row, column) == (10, 'F') => "<c r=\"F10\"><v>1</v></c>".to_owned(),
+                    None => String::new(),
+                })
+                .collect();
+            let format = of_row(row).map(|number| format!(" s=\"{number}\" customFormat=\"1\""));
+            format!(
+                "<row r=\"{row}\"{}>{cells}</row>",
+                format.unwrap_or_default()
+            )
+        })
+        .collect();
+    let columns: String = [2, 4, 8, 10]
+        .map(|number| {
+            let style = if number % 6 == 2 { 2 } else { 0 };
+            format!("<col min=\"{number}\" max=\"{number}\" style=\"{style}\"/>")
+        })
+        .concat();
+    let inside = format!("<cols>{columns}</cols><sheetData>{rows}</sheetData>");
+    let book = book("table-of-formats.xlsx", FORMATS, &inside);
+
+    let single =
+        (1..=20).flat_map(|row| "BCDHIJ".chars().map(move |column| format!("{column}{row}")));
+    let whole_rows = (1..=20).map(|row| format!("{row}:{row}"));
+    let whole_columns = ('A'..='K').map(|column| format!("{column}:{column}"));
+    let areas = ["A1:K20", "C2:I15", "1:20", "A:K"].map(str::to_owned);
+    for target in single.chain(whole_rows).chain(whole_columns).chain(areas) {
+        let edit =
+            json!([{"action": "enterText", "target": format!("Data!{target}"), "text": "0012"}]);
+        let edits = write_edits("table-of-formats.json", &edit);
+        let (exit_code, report) =
+            run_for_json(&["edit", &book, "--edits", &edits, "--limit", "1000"]);
+        assert_eq!(exit_code, 0, "{target} {report}");
+
+        let written = report["written"].as_array().unwrap();
+        assert!(!written.is_empty(), "{target}");
+        for cell in written {
+            let place = cell["cell"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("Data!")
+                .unwrap();
+            let (column, row) = place.split_at(1);
+            let (column, row) = (column.parse().unwrap(), row.parse().unwrap());
+            assert_eq!(cell["after"], expected(row, column), "{target}: {place}");
+        }
+    }
+}
+
 /// Whole rows and columns end with the sheet, also where rows have a format.
 #[test]
 fn text_typed_into_whole_lines_fills_no_more_cells_because_of_formats() {
@@ -618,14 +697,42 @@ fn text_typed_into_whole_lines_fills_no_more_cells_because_of_formats() {
         ]
     );
 
+    // The same for the formats of single cells below and beside the others.
+    let far = "<row r=\"9\"><c r=\"A9\" s=\"2\"/><c r=\"M9\" s=\"2\"/></row>";
+    let with_cells = book("whole-lines-cells.xlsx", FORMATS, &inside(far));
+    for (edits, texts) in [
+        (json!([typed("9:9")]), vec!["Data!A9"]),
+        (json!([typed("9:9"), typed("Z1")]), vec!["Data!A9"]),
+        (json!([typed("A9"), typed("A:A")]), vec!["Data!A9"]),
+        (json!([typed("A:A")]), vec![]),
+    ] {
+        let (exit_code, report) = edit(&with_cells, edits.clone());
+        assert_eq!(exit_code, 0, "{report}");
+        let written = report["written"].as_array().unwrap().iter();
+        let as_text = written.filter(|cell| cell["after"] == "0012");
+        let found: Vec<_> = as_text.map(|cell| cell["cell"].as_str().unwrap()).collect();
+        assert_eq!(found, texts, "{edits}");
+    }
+
     // Nobody knows before the first edit that the column will go to row 9.
     let value = json!({"action": "writeCells", "target": "Data!B9", "values": 5});
     let edits = json!([value, typed("A:A")]);
     assert_eq!(edit_book(&plain, "whole-lines-longer", &edits, &[]).0, 0);
     let refused = (4, vec!["edit-not-supported".to_owned()]);
+    for book in [&with_formats, &with_cells] {
+        assert_eq!(edit_book(book, "whole-lines-longer", &edits, &[]), refused);
+    }
+    // Nor that the row will go to column Z.
+    let wider = json!([typed("Z1"), typed("9:9")]);
     assert_eq!(
-        edit_book(&with_formats, "whole-lines-longer", &edits, &[]),
+        edit_book(&with_cells, "whole-lines-longer", &wider, &[]),
         refused
+    );
+    let elsewhere =
+        json!([typed("B:B"), {"action": "writeCells", "target": "Data!A9", "values": 5}]);
+    assert_eq!(
+        edit_book(&with_cells, "whole-lines-longer", &elsewhere, &[]).0,
+        0
     );
 }
 

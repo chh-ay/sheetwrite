@@ -7,7 +7,7 @@ use sheetwrite_document::{without_unused_lines, AreaIndex};
 
 use crate::workbook_file::WorkbookFile;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SheetSize {
     pub(crate) row_count: u32,
     pub(crate) column_count: u32,
@@ -89,34 +89,24 @@ pub(crate) fn rooms_for_formats(
     sizes
         .zip(sheets)
         .map(|(mut size, (sheet, cells))| {
-            let (whole_lines, mut typed): (Vec<Area>, Vec<Area>) =
-                cells.typed.iter().partition(|area| has_whole_lines(**area));
             let can_lock = sheet.protection.is_some() && cells.is_written;
-            let areas: AreaIndex = typed.iter().copied().collect();
-            let is_typed = |at| areas.meeting(Area::new(at, at)).next().is_some();
-            for (at, _, _) in sheet.formatted_cells() {
-                if !size.holds(at) && (can_lock || is_typed(at)) {
-                    size.grow_to(at);
+            loop {
+                let before = size;
+                let typed: Vec<Area> = cells.typed.iter().map(|area| before.cut(*area)).collect();
+                let areas: AreaIndex = typed.iter().copied().collect();
+                let is_typed = |at| areas.meeting(Area::new(at, at)).next().is_some();
+                let cells = sheet.formatted_cells().map(|(at, _, _)| at);
+                let needed = cells.filter(|at| !before.holds(*at) && (can_lock || is_typed(*at)));
+                needed.for_each(|at| size.grow_to(at));
+                for (area, _) in sheet.row_formats_in(&typed) {
+                    size.grow_to(area.last());
                 }
-            }
-            for (area, _) in sheet.row_formats_in(&typed) {
-                size.grow_to(area.last());
-            }
-            // Whole rows have their own last row, and only their columns end with the sheet.
-            for area in &whole_lines {
-                let used = [size.cut(*area)];
-                for (formatted, _) in sheet.row_formats_in(&used) {
-                    size.grow_to(formatted.last());
-                }
-            }
 
-            typed.extend(whole_lines.into_iter().map(|area| size.cut(area)));
-            SheetRoom { size, typed }
+                // In a longer sheet, whole rows and columns reach more formats.
+                if size == before {
+                    return SheetRoom { size, typed };
+                }
+            }
         })
         .collect()
-}
-
-pub(crate) fn has_whole_lines(area: Area) -> bool {
-    let mut axes = [Axis::Row, Axis::Column].into_iter();
-    axes.any(|axis| area.lines(axis).is_whole_sheet())
 }

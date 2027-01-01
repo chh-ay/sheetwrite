@@ -6,6 +6,7 @@ use sheetwrite_engine::{local_names, CellStore};
 
 use crate::arguments::CalculationArguments;
 use crate::cell_content::CellContent;
+use crate::cell_formats::CellFormats;
 use crate::formula_tokens::FormulaTokens;
 use crate::moment::{stop_clock_at, MissingZone, Moment};
 use crate::sheet_size::{sizes_of_sheets, SheetRoom, SheetSize};
@@ -519,15 +520,15 @@ pub(crate) fn store_with_formats(
         let cells = sheet.formatted_cells();
         let held = cells.filter(move |(at, _, _)| size.holds(*at));
         // First those of the rows, because the file's own cells go over them.
-        let in_rows = sheet.row_formats_in(typed);
-        let blanks = in_rows.flat_map(|(area, format)| {
+        let in_rows = sheet.row_formats_in(typed).flat_map(|(area, _)| {
             let rows = area.rows();
-            let cells = rows.flat_map(move |row| {
+            rows.flat_map(move |row| {
                 let columns = area.columns();
                 columns.map(move |column| CellPos { row, col: column })
-            });
-            cells.map(move |at| (at, BlockCell::Blank, format))
+            })
         });
+        let formats = CellFormats::in_areas(workbook, sheet, typed);
+        let blanks = in_rows.map(move |at| (at, BlockCell::Blank, formats.format_of(at)));
         blanks.chain(held).map(|(at, cell, format)| {
             let style = style_of(format);
             (at, cell, style.copied().unwrap_or(NO_STYLE))
