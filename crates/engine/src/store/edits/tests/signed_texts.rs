@@ -84,8 +84,10 @@ fn numbers_and_operators_behind_a_sign_calculate() {
         "+2^3*50%",
         "+2E3*2",
         "+49-170-1234567",
+        // Three lines in one cell are one sum, in Excel too.
+        r"-1\n-2\n-3",
     ] {
-        let expected = formula(&format!("={given}"));
+        let expected = formula(&format!("={}", given.replace(r"\n", "\n")));
         for edit in [
             type_text(given),
             paste(&format!(r#"[["{given}"]]"#), ""),
@@ -253,6 +255,7 @@ fn a_text_cell_and_a_kept_text_take_no_formula_behind_a_sign() {
 }
 
 /// The header of a table column keeps what the person wrote.
+/// Excel stores `0` for `+12+15`, and what was typed is gone.
 #[test]
 fn a_header_of_a_table_keeps_its_sign() {
     for given in ["+12+15", "+49-170-1234567"] {
