@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use sheetwrite_base::{Area, Axis, CellPos};
 
 use crate::record::{write_list, Input, Record};
@@ -70,10 +72,36 @@ impl Areas {
 }
 
 fn has_overlap(areas: &[Area]) -> bool {
-    areas.iter().enumerate().any(|(position, area)| {
-        let later = areas.iter().skip(position + 1);
-        later.copied().any(|other| area.intersects(other))
-    })
+    if areas.len() < 2 {
+        return false;
+    }
+
+    let mut by_first_cell = areas.to_vec();
+    by_first_cell.sort_unstable_by_key(|area| area.first());
+    first_overlap(by_first_cell).is_some()
+}
+
+/// Two areas with a cell in common. They have to come in the order of their first cells, and then
+/// each is compared only with those that it can still meet.
+pub(crate) fn first_overlap(areas: impl IntoIterator<Item = Area>) -> Option<[Area; 2]> {
+    // By first column. No two of these have a column in common: one that ends above the next
+    // area goes when that one needs its columns.
+    let mut lowest: BTreeMap<u32, Area> = BTreeMap::new();
+    for area in areas {
+        let columns = area.lines(Axis::Column);
+        while let Some((&column, &above)) = lowest.range(..=columns.last()).next_back() {
+            if !above.lines(Axis::Column).meets(columns) {
+                break;
+            }
+            if above.last().row >= area.first().row {
+                return Some([above, area]);
+            }
+            lowest.remove(&column);
+        }
+        lowest.insert(columns.first(), area);
+    }
+
+    None
 }
 
 fn joined(pieces: impl IntoIterator<Item = Area>) -> Vec<Area> {
@@ -130,5 +158,51 @@ impl Record for Areas {
 
     fn write(&self, out: &mut String) {
         write_list(out, &self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sheetwrite_base::{Col, Row};
+
+    fn area([row, column, rows, columns]: [u32; 4]) -> Area {
+        let cell = |row, column| CellPos {
+            row: Row::new(row).unwrap(),
+            col: Col::new(column).unwrap(),
+        };
+        Area::new(
+            cell(row, column),
+            cell(row + rows - 1, column + columns - 1),
+        )
+    }
+
+    /// Few areas on a small sheet, so that about half of the lists overlap.
+    #[test]
+    fn an_overlap_is_found_just_as_by_comparing_every_pair() {
+        let mut state = 0x2545_F491_u32;
+        let mut below = |limit: u32| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state % limit
+        };
+
+        let mut found = [0; 2];
+        for _ in 0..4_000 {
+            let count = 2 + below(5);
+            let areas: Vec<_> = (0..count)
+                .map(|_| area([below(12), below(12), 1 + below(6), 1 + below(6)]))
+                .collect();
+            let mut pairs = areas
+                .iter()
+                .enumerate()
+                .flat_map(|(place, one)| areas[place + 1..].iter().map(move |other| (one, other)));
+            let expected = pairs.any(|(one, other)| one.intersects(*other));
+
+            assert_eq!(has_overlap(&areas), expected, "{areas:?}");
+            found[usize::from(expected)] += 1;
+        }
+        assert!(found.iter().all(|&count| count > 400), "{found:?}");
     }
 }

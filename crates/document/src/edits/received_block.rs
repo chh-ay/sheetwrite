@@ -71,7 +71,8 @@ fn blocks_within(
     }
 }
 
-fn unreadable(error: ReadError) -> (ProblemCode, String) {
+/// An error is the rest of a sentence that starts with the block.
+pub(crate) fn unreadable(error: ReadError) -> (ProblemCode, String) {
     let reason = match error {
         ReadError::OtherFormat => "isn't a packed block of cells".to_owned(),
         ReadError::OtherVersion(version) => {
