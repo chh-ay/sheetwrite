@@ -150,7 +150,10 @@ impl CellStore {
         let covered = results.unfinished.take_covered();
         self.uncover(covered);
         let read = results.unfinished.end_watching();
-        results.spill_pass().waits.note_reads(id, &read);
+        // With a placeholder for what it lacks, it can read what it won't read then.
+        if results.unfinished.is_run_complete() {
+            results.spill_pass().waits.note_reads(id, &read);
+        }
     }
 
     /// Adds what reads the formulas in `affected` from place `first` on, directly or
@@ -459,11 +462,20 @@ impl CellStore {
     ) -> Vec<(FormulaId, FormulaId)> {
         let mut users = Vec::new();
         for &id in formulas {
-            let cells = cells_in(self.result_cells(id).as_slice());
-            let readers = self.readers_of(&cells, spill_pass).into_iter();
-            let others = readers.filter(|&reader| reader != id);
-            let all = others.chain(spill_pass.waits.waiting_for(id));
+            let own = self.formula_slots.location(id);
+            let readers = self.readers_of(own.as_slice(), spill_pass).into_iter();
+            let all = readers.chain(spill_pass.waits.waiting_for(id));
             users.extend(all.map(|user| (user, id)));
+
+            // One that names another cell of the spill is asked once whether it reads it.
+            let Some(area) = self.held_cells(id) else {
+                continue;
+            };
+            let mut others = self.readers_of(&cells_in(&[area]), spill_pass);
+            others.retain(|&reader| {
+                reader != id && spill_pass.waits.is_outdated_by(reader, id, area)
+            });
+            users.extend(others.into_iter().map(|user| (user, id)));
         }
         users
     }
@@ -596,7 +608,7 @@ impl CellStore {
     }
 
     /// Sorts formulas by their cells.
-    fn key_of(&self, id: FormulaId) -> u128 {
+    pub(super) fn key_of(&self, id: FormulaId) -> u128 {
         let cell = self.formula_slots.location(id);
         cell.map_or(0, |at| key96(at.sheet.raw(), at.row, at.column))
     }

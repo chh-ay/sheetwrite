@@ -14,6 +14,7 @@ use super::spill_order::{cells_in, spill_cells};
 use crate::eval::loop_members::circles;
 use crate::eval::*;
 use crate::formula_slots::FormulaMap;
+use crate::sorting::sort_by_key96;
 
 impl CellStore {
     /// Runs the spills of the pass. `leads_back` tells that the cells of one may lead
@@ -76,7 +77,12 @@ impl CellStore {
             }
         }
 
-        for id in affected.ids() {
+        // An edit selects the edited formulas first, a new sheet those typed first.
+        let mut by_cell: Vec<FormulaId> = affected.ids().collect();
+        sort_by_key96(&mut by_cell, |&id| self.key_of(id));
+        affected.clear();
+        for id in by_cell {
+            affected.insert(id);
             self.empty_spill(id, results.spill_pass());
             results.unsettle(id);
         }
