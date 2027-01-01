@@ -387,13 +387,12 @@ impl Planner<'_> {
                 self.insert_or_delete(&blank, to_left)?;
             }
             let mut earlier = 0;
-            for (place, &new) in plan.new_before.iter().take(width).enumerate() {
-                if new > 0 {
-                    let start = place + earlier;
-                    let room = columns_at(sheet, table, &(start..start + new))?;
-                    self.insert_or_delete(&room, to_right)?;
-                    earlier += new;
-                }
+            let places = plan.new_before.iter().take(width).enumerate();
+            for (place, &new) in places.filter(|(_, new)| **new > 0) {
+                let start = place + earlier;
+                let room = columns_at(sheet, table, &(start..start + new))?;
+                self.insert_or_delete(&room, to_right)?;
+                earlier += new;
             }
             if self.list.is_refused {
                 return Ok(());
