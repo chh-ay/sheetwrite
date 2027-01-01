@@ -257,6 +257,16 @@ impl Objects {
             .flat_map(|list| list.objects.iter().map(|object| (&list.scope, &**object)))
     }
 
+    pub(crate) fn shared_of_type(
+        &self,
+        object_type: ObjectType,
+    ) -> impl Iterator<Item = (&ObjectScope, &SharedObject)> {
+        let lists = self.lists.iter();
+        lists
+            .filter(move |list| list.object_type == object_type)
+            .flat_map(|list| list.objects.iter().map(|object| (&list.scope, object)))
+    }
+
     /// Makes the changes without a check, and returns the changed objects as
     /// they were before.
     pub(crate) fn apply(&mut self, mut changes: ObjectChanges) -> ObjectChanges {

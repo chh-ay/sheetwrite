@@ -1,7 +1,12 @@
 //! An edit in parts, as it is made and as it is taken back.
 
+use sheetwrite_base::CellPos;
+
 use super::{CellChange, Change, MoveChange};
+use crate::cell_block::builder::BlockError;
 use crate::document::DocumentChanges;
+use crate::formula::Formula;
+use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
@@ -141,7 +146,64 @@ impl MovePart {
     }
 }
 
+/// Gets a formula and its cell, `None` for the formula of an object.
+type RespellAny<'r> = dyn Fn(&str, Option<(&SheetId, CellPos)>) -> String + 'r;
+
+impl InPlaceChange {
+    fn respell_formulas(&mut self, respell: &RespellAny<'_>) -> Result<(), BlockError> {
+        let changes = match self {
+            Self::Cells(cells) => {
+                return cells.respell_formulas(&|sheet_id, cell, formula| {
+                    let after = respell(formula, Some((sheet_id, cell)));
+                    (after != formula).then_some(after)
+                });
+            }
+            Self::Objects(changes) | Self::FollowedObjects(changes) => changes,
+        };
+
+        for (key, object) in changes.objects.as_mut_slice() {
+            let before = object.as_ref();
+            if let Some(after) = before.and_then(|own| respelled(&key.scope, own, respell)) {
+                *object = Some(after.into());
+            }
+        }
+        for patch in &mut changes.patches {
+            if let Some(after) = respelled(patch.scope(), patch.whole(), respell) {
+                *patch = patch.moved_to(after);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `None` when it stays as it is. The formulas of a table are in its own cells.
+fn respelled(
+    scope: &ObjectScope,
+    object: &DocumentObject,
+    respell: &RespellAny<'_>,
+) -> Option<DocumentObject> {
+    let cell = match (scope, object) {
+        (ObjectScope::Sheet(sheet_id), DocumentObject::Table(table)) => {
+            Some((sheet_id, table.area.first()))
+        }
+        _ => None,
+    };
+    let after = object.with_formulas(None, &mut |formula| {
+        Formula::new(&respell(formula.as_str(), cell)).unwrap_or_else(|| formula.clone())
+    })?;
+    (after != *object).then_some(after)
+}
+
 impl EditPart {
+    pub(crate) fn respell_formulas(&mut self, respell: &RespellAny<'_>) -> Result<(), BlockError> {
+        let (first, then): (&mut [InPlaceChange], &mut [InPlaceChange]) = match self {
+            Self::InPlace(changes) => (changes, &mut []),
+            Self::Move(own) => (&mut own.before, &mut own.after),
+        };
+        let mut changes = first.iter_mut().chain(then);
+        changes.try_for_each(|change| change.respell_formulas(respell))
+    }
+
     /// The changes of one edit. What stands beside a move belongs to it.
     #[must_use]
     pub fn of_edit(changes: impl IntoIterator<Item = Change>) -> Vec<Self> {

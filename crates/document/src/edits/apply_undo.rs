@@ -151,8 +151,11 @@ fn make_left_of(
     options: &UndoOptions,
     list: &mut PlannedList,
 ) -> Result<Option<LeftOut>, NotMade> {
-    let left = match step.left().map_err(ChangeRefusal::from)? {
-        LeftOfStep::Parts(left) => left,
+    let left_of_step = step.left(&workbook.saved_tables(), &|formula, cell, renamed| {
+        workbook.with_new_names(formula, cell, renamed)
+    });
+    let left = match left_of_step.map_err(ChangeRefusal::from)? {
+        LeftOfStep::Parts(parts) => parts,
         LeftOfStep::Torn(cells) => {
             list.refuse_all(problems_of(&cells, workbook, torn_by_other));
             return Err(NotMade::Closed(StepAfter::Dropped));

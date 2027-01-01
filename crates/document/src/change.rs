@@ -7,12 +7,12 @@ pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, CellPos, Cut, LineShift, Lines, Row, Shift};
+use sheetwrite_base::{Area, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
 
 use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
 use crate::cell_block::builder::{BlockError, BlockParts};
-use crate::cell_block::{CellBlock, RespellAt};
+use crate::cell_block::CellBlock;
 use crate::document::{DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
@@ -55,6 +55,9 @@ impl ScatteredCells {
     }
 }
 
+/// Gets a formula and its cell, and returns `None` for one that stays.
+pub type RespellFormula<'r> = dyn Fn(&SheetId, CellPos, &str) -> Option<String> + 'r;
+
 /// A block and the cells that it fills.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BlockCells {
@@ -93,11 +96,6 @@ impl BlockCells {
     #[must_use]
     pub fn into_block(self) -> Box<CellBlock> {
         self.block
-    }
-
-    /// Writes each formula as `respell` gives it, which returns `None` for one that stays.
-    pub(crate) fn respell_formulas(&mut self, respell: &RespellAt<'_>) -> Result<(), BlockError> {
-        self.block.respell_formulas(respell)
     }
 }
 
@@ -164,6 +162,34 @@ impl From<MoveChange> for Change {
 }
 
 impl CellChange {
+    /// # Errors
+    ///
+    /// When there is no room for the texts.
+    pub(crate) fn respell_formulas(
+        &mut self,
+        respell: &RespellFormula<'_>,
+    ) -> Result<(), BlockError> {
+        match self {
+            Self::Block { sheet, cells } => {
+                let first = cells.area.first();
+                cells.block.respell_formulas(&|at, text| {
+                    let cell = CellPos {
+                        row: Row::new(first.row.index() + at.row)?,
+                        col: Col::new(first.col.index() + at.column)?,
+                    };
+                    respell(sheet, cell, text)
+                })
+            }
+            Self::ScatteredCells { sheet, cells } | Self::FollowedFormulas { sheet, cells } => {
+                let ScatteredCells { places, block } = cells;
+                block.respell_formulas(&|at, text| {
+                    respell(sheet, places[usize_from_u32(at.row)], text)
+                })
+            }
+            Self::ClearCells(_) | Self::Styles { .. } => Ok(()),
+        }
+    }
+
     pub(crate) const fn sheet_id(&self) -> &SheetId {
         match self {
             Self::Block { sheet, .. }

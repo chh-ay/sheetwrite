@@ -12,6 +12,7 @@ use crate::tests::support::formula_text;
 use crate::workbook::Workbook;
 
 mod pairs_around_a_table;
+mod renamed_tables;
 mod their_fields;
 
 const NOTE: &str = r#"{"id":"o","cell":"B2","text":"Old"}"#;

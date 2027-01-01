@@ -309,10 +309,6 @@ pub(crate) fn tables_to_cells(
     write_references_as(source, &ast, &as_written, Spelling::Typed)
 }
 
-pub(crate) fn rename_columns(source: &str, new_name: &NewColumnName<'_, '_>) -> String {
-    rename_tables(source, &|_| None, new_name)
-}
-
 #[must_use]
 pub fn rename_formula_sheet(source: &str, from: &str, to: &str) -> String {
     let Some(lexemes) = lex(source) else {
