@@ -13,7 +13,7 @@ use crate::data_model::definitions::{
 };
 use crate::data_model::new_model::{ColumnPlace, PivotMeasure, PlacedTable, Summary};
 use crate::data_model::table_sources::TableSource;
-use crate::{Limits, ModelReader};
+use crate::{ErrorKind, Limits, ModelReader};
 
 /// `ids` are the places of the values, and 2 is a blank.
 fn texts(ids: &[i32], values: &[&str]) -> PackedColumn {
@@ -85,6 +85,10 @@ fn definitions() -> Definitions {
 }
 
 fn written(model: NewModel<'_>, rows: &[&[PackedColumn]]) -> ModelReader<Vec<u8>> {
+    ModelReader::open(written_part(model, rows), &Limits::default()).unwrap()
+}
+
+fn written_part(model: NewModel<'_>, rows: &[&[PackedColumn]]) -> Vec<u8> {
     let rows_of = |place: ColumnPlace| Ok(Cow::Borrowed(&rows[place.table][place.column]));
     let mut part = Vec::new();
     let built = model.build(&rows_of).unwrap();
@@ -94,7 +98,77 @@ fn written(model: NewModel<'_>, rows: &[&[PackedColumn]]) -> ModelReader<Vec<u8>
             Ok(())
         })
         .unwrap();
-    ModelReader::open(part, &Limits::default()).unwrap()
+    part
+}
+
+fn accounts() -> Definitions {
+    Definitions {
+        tables: vec![TableDefinition {
+            name: "Accounts".to_owned(),
+            ..TableDefinition::default()
+        }],
+        ..Definitions::default()
+    }
+}
+
+fn accounts_model(definitions: &Definitions) -> NewModel<'_> {
+    let columns = [("Number", StoredColumnType::WholeNumber)];
+    let table = PlacedTable::new(&definitions.tables[0], None, columns.into_iter());
+    NewModel {
+        id: 1 << 100,
+        definitions,
+        tables: vec![table.unwrap()],
+        pivot_measures: &[],
+    }
+}
+
+/// The first two are the same number as an `f64`.
+#[test]
+fn whole_numbers_keep_the_digits_that_no_double_has() {
+    let longs = [
+        9_007_199_254_740_992,
+        9_007_199_254_740_993,
+        1_234_567_890_123_456_789,
+    ];
+    let values = PackedValues::Longs {
+        numbers: longs.into(),
+        units: 1,
+    };
+    let column = PackedColumn::new(StoredColumnType::WholeNumber, vec![4, 5, 3], values).unwrap();
+
+    let mut reader = written(accounts_model(&accounts()), &[&[column]]);
+    let layout = reader.table("Accounts").unwrap();
+    let read = reader.column(&layout, 0).unwrap();
+    let PackedValues::Longs { numbers, units: 1 } = read.values() else {
+        panic!("{:?}", read.values());
+    };
+    let places = read.ids().iter().map(|id| usize::try_from(id - 3).unwrap());
+    let in_rows: Vec<i64> = places.map(|place| numbers[place]).collect();
+    assert_eq!(in_rows, [longs[1], longs[2], longs[0]]);
+}
+
+/// A small file could list one of its parts very often, and each of them fits the limit alone.
+#[test]
+fn the_definitions_fit_the_limit_together() {
+    let part = written_part(
+        accounts_model(&accounts()),
+        &[&[numbers(StoredColumnType::WholeNumber, &[1.0])]],
+    );
+    let whole = ModelReader::open(part.clone(), &Limits::default()).unwrap();
+    let files = 0..whole.paths().count();
+    let largest = files.clone().map(|index| whole.file(index).unwrap().len());
+    let limits = Limits {
+        inflated_bytes_max: u64::try_from(largest.max().unwrap()).unwrap(),
+        ..Limits::default()
+    };
+
+    let limited = ModelReader::open(part, &limits).unwrap();
+    assert!(files.into_iter().all(|index| limited.file(index).is_ok()));
+    let refused = limited.definitions().unwrap_err();
+    assert!(
+        matches!(refused.kind(), ErrorKind::TooLarge(_)),
+        "{refused}"
+    );
 }
 
 #[test]
