@@ -342,7 +342,7 @@ const PIVOT_FIELD_TYPES: readonly PivotFieldType[] = [
   "mixed",
 ];
 
-/** `pivotQuery`'s questions, twins of `QUERY_*` in the engine's `store/pivots/questions.rs`. */
+/** `pivotQuery`'s questions, twins of `QUERY_*` in the engine's `store/pivots.rs`. */
 const QUERY_CELL_PATH = 0;
 const QUERY_DETAIL_ROWS = 1;
 const QUERY_EXPAND_BUTTONS = 2;
@@ -660,6 +660,8 @@ export class StoreDataEngine {
    * when it changes them.
    */
   private sent_date_keys = "";
+  /** Rows of stored tables that wait for the pivot family. */
+  private send_stored_rows: ((wasm: CellStore) => void) | undefined;
   /** Called when a memory release replaced the engine, which then has no stored rows. */
   storedRowsLost?: () => void;
   /**
@@ -981,7 +983,7 @@ export class StoreDataEngine {
 
   /**
    * Sends the pivots of `sheet` to the engine. Until the pivot family loads
-   * they wait in the workbook; its arrival sends them (`sendWaitingPivots`).
+   * they wait in the workbook; its arrival sends them (`send_waiting_pivots`).
    */
   private sync_pivots(sheet: Sheet, wasm: CellStore = this.wasm): void {
     const pivots = sheet.pivots ?? [];
@@ -1096,7 +1098,7 @@ export class StoreDataEngine {
    * keys of dates are found by `date_key_columns`.
    * Returns false when the engine refuses them. Until the pivot family
    * loads, the model waits in the workbook and its arrival sends it
-   * (`sendWaitingPivots`). Measures and calculated columns also need the
+   * (`send_waiting_pivots`). Measures and calculated columns also need the
    * DAX family, which their model pivots wait for.
    */
   private sync_relationships(model: DataModel | undefined, wasm: CellStore = this.wasm): boolean {
@@ -2253,7 +2255,7 @@ export class StoreDataEngine {
    * so its arrival sends them first.
    */
   recalculateFamilies(mask: number): void {
-    if ((mask & (1 << FAMILY_BITS.pivot)) !== 0) this.sendWaitingPivots();
+    if ((mask & (1 << FAMILY_BITS.pivot)) !== 0) this.send_waiting_pivots();
     this.validation_reads_cache?.invalidate();
     this.wasm.recalculateFamilies(mask);
     if (this.chart_recalculation_tracked)
@@ -2261,17 +2263,28 @@ export class StoreDataEngine {
   }
 
   /**
-   * Sends the pivots and the model that wait in the workbook, after the rows of the model's
-   * stored tables, which `sendRows` puts in the engine. The engine keeps them through model edits.
+   * Puts the rows of the model's stored tables in the engine with `send`,
+   * or keeps it until the pivot family arrives (`send_waiting_pivots`).
    */
-  sendWaitingPivots(sendRows?: (wasm: CellStore) => void): void {
+  setStoredRows(send: (wasm: CellStore) => void): void {
+    this.send_stored_rows = send;
+    if (!isEngineFamilyLoaded("pivot")) {
+      requestEngineFamily("pivot");
+      return;
+    }
+    this.send_waiting_pivots();
+  }
+
+  private send_waiting_pivots(): void {
     const model = this.workbook.dataModel;
     const has_model = dataModelHasMembers(model);
     if (!has_model && !this.workbook.sheets.some((sheet) => sheet.pivots?.length)) return;
 
     this.wasm.beginMutation();
     try {
-      sendRows?.(this.wasm);
+      // Stored rows go once; the engine keeps them through model edits.
+      this.send_stored_rows?.(this.wasm);
+      this.send_stored_rows = undefined;
       // The store accepted this model when it arrived; a model the engine
       // refuses leaves its pivots showing their errors.
       if (has_model) this.sync_relationships(model);
