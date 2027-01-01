@@ -320,7 +320,7 @@ fn p36_their_field_outlives_all_undos() {
 
         let id = ids[random.below(ids.len())];
         let Some(now) = format_json(&workbook, id) else { continue };
-        let (old, new) = if random.below(2) == 0 {
+        let (old, theirs) = if random.below(2) == 0 {
             let old = field(&now, r#""priority":"#, ",");
             (format!(r#"{{"priority":{old}}}"#), now.replace(&format!(r#""priority":{old},"#), r#""priority":77,"#))
         } else {
@@ -328,7 +328,7 @@ fn p36_their_field_outlives_all_undos() {
             (format!(r#"{{"condition":{old}}}"#), now.replace(old, r#"{"is":"blank"}"#))
         };
         let mut peer = new(6, 30);
-        put(&mut peer, &new);
+        put(&mut peer, &theirs);
         let mut patch = Vec::new();
         let list = edits_from_json(&format!("[{}]", set(id, &old))).unwrap();
         peer.edit_and_see(list, &EditOptions::default(), |undo| patch = changes_of(undo));
