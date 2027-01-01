@@ -6,7 +6,7 @@ use sheetwrite_base::same_name;
 use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_document::{
-    Document, DocumentChanges, DocumentObject, DocumentRefusal, HeaderText, ObjectChanges,
+    Document, DocumentChanges, DocumentObject, DocumentRefusal, HeaderText, MadeBy, ObjectChanges,
     ObjectPatch, ObjectType, Table,
 };
 
@@ -29,8 +29,9 @@ struct ChangedTable {
 pub(super) fn write_new_names(
     document: &mut Document,
     undo: &mut DocumentChanges,
+    made_by: MadeBy,
 ) -> Result<(), DocumentRefusal> {
-    let changed = tables_changed_since(document, &undo.objects_before());
+    let changed = tables_changed_since(document, &undo.objects_before(), made_by);
     let patches = write_names_of(document, undo, &changed)?;
     undo.add_later_patches(patches);
     Ok(())
@@ -43,8 +44,9 @@ pub(super) fn write_lost_names(
     document: &mut Document,
     before: &ObjectChanges,
     tables: &TableSlots,
+    made_by: MadeBy,
 ) -> Result<Vec<ObjectPatch>, DocumentRefusal> {
-    let mut changed = tables_changed_since(document, before);
+    let mut changed = tables_changed_since(document, before, made_by);
     changed.extend(before.iter().filter_map(|(key, object)| match object {
         Some(DocumentObject::Table(old)) if tables.with_id(key.id.as_str()).is_none() => {
             Some(ChangedTable {
@@ -126,13 +128,17 @@ pub(super) fn write_cells_of_tables(
 }
 
 /// Those that are still there, with other names or fewer columns.
-fn tables_changed_since(document: &Document, before: &ObjectChanges) -> Vec<ChangedTable> {
+fn tables_changed_since(
+    document: &Document,
+    before: &ObjectChanges,
+    made_by: MadeBy,
+) -> Vec<ChangedTable> {
     let mut changed = Vec::new();
     for (key, object) in before.iter() {
         let now = document.objects().object(key);
         if let (Some(DocumentObject::Table(old)), Some(DocumentObject::Table(new))) = (object, now)
         {
-            let columns = changed_columns(old, new);
+            let columns = changed_columns(old, new, made_by);
             if old.name != new.name || !columns.is_empty() {
                 changed.push(ChangedTable {
                     before: old.name.as_str().to_owned(),
@@ -147,7 +153,11 @@ fn tables_changed_since(document: &Document, before: &ObjectChanges) -> Vec<Chan
     changed
 }
 
-fn changed_columns(old: &Table, new: &Table) -> Vec<(HeaderText, Option<HeaderText>)> {
+fn changed_columns(
+    old: &Table,
+    new: &Table,
+    made_by: MadeBy,
+) -> Vec<(HeaderText, Option<HeaderText>)> {
     if old.columns == new.columns {
         return Vec::new();
     }
@@ -160,10 +170,15 @@ fn changed_columns(old: &Table, new: &Table) -> Vec<(HeaderText, Option<HeaderTe
     let old_columns = old.columns.as_slice();
     let old_ids: BTreeSet<_> = old_columns.iter().map(|column| &column.id).collect();
     // An undo puts a column in the place of the one that its move has just made there. Both
-    // can have the same name, and then a text reads the right one.
+    // can have the same name, and then a text reads the right one. In an edit, it would read a
+    // column that only has the name of the lost one.
+    let can_replace = match made_by {
+        MadeBy::Undo | MadeBy::TakingBack => true,
+        MadeBy::ThisPerson | MadeBy::Peer => false,
+    };
     let is_replaced = |name: &HeaderText| {
         let mut arrived = new_names.iter().filter(|(id, _)| !old_ids.contains(*id));
-        arrived.any(|(_, other)| same_name(other.as_str(), name.as_str()))
+        can_replace && arrived.any(|(_, other)| same_name(other.as_str(), name.as_str()))
     };
 
     let columns = old_columns.iter();

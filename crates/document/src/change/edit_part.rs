@@ -4,6 +4,7 @@ use super::{CellChange, Change, MoveChange};
 use crate::document::DocumentChanges;
 use crate::object::change::ObjectKey;
 use crate::object::patch::ObjectPatch;
+use crate::object_type::ObjectType;
 use crate::record::ChangedFields;
 
 /// What takes a part back is a part again.
@@ -76,10 +77,36 @@ impl InPlaceChange {
 }
 
 impl MovePart {
+    /// New cells extend the rules above them. Where two are equal by then, one takes the cells
+    /// of the other, which goes with it.
+    fn take_joined_rules(&mut self, taken: &[ObjectKey]) {
+        let mut lists = self.after.iter_mut().filter_map(|change| match change {
+            InPlaceChange::FollowedObjects(changes) => Some(&mut changes.objects),
+            InPlaceChange::Cells(_) | InPlaceChange::Objects(_) => None,
+        });
+        let Some(behind) = lists.next() else {
+            return;
+        };
+        for key in taken {
+            let is_rule = matches!(
+                key.object_type,
+                ObjectType::ConditionalFormat | ObjectType::ValidationRule
+            );
+            let has_extended = behind
+                .iter()
+                .any(|(own, object)| object.is_some() && own.is_in(&key.scope, key.object_type));
+            if is_rule && has_extended {
+                behind.insert(key.clone(), None);
+            }
+        }
+    }
+
     #[must_use]
     pub fn brings_content_back(&self) -> bool {
         let mut cells = self.after.iter().filter_map(InPlaceChange::as_cells);
-        cells.any(|own| own.parts().has_content())
+        cells.any(|own| {
+            own.parts().has_content() && !matches!(own, CellChange::FollowedFormulas { .. })
+        })
     }
 }
 
@@ -171,8 +198,8 @@ impl EditPart {
         std::iter::once(first).chain(second)
     }
 
-    /// A move takes formulas and objects along to where they are by now. What it deletes is kept
-    /// for the way back from the sheet, so nobody has to write it first.
+    /// A move takes formulas and objects along by itself. What it deletes is kept for the way
+    /// back from the sheet, so nobody has to write it first.
     /// Returns the objects that the move takes away.
     pub(crate) fn leave_out_what_its_move_does(&mut self) -> Vec<ObjectKey> {
         let mut taken = Vec::new();
@@ -197,6 +224,9 @@ impl EditPart {
                 false
             }
         });
+        if own.moved.inserts_cells() {
+            own.take_joined_rules(&taken);
+        }
         taken
     }
 

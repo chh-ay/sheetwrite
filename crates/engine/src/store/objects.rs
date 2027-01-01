@@ -342,7 +342,8 @@ impl CellStore {
                 .document
                 .change_tabs_and_objects(Vec::new(), changes, made_by)?;
         let mut undo = DocumentChanges::from(objects);
-        if let Err(refusal) = self.write_object_formulas(&mut undo, WithoutTable::ItsCells) {
+        if let Err(refusal) = self.write_object_formulas(&mut undo, made_by, WithoutTable::ItsCells)
+        {
             let taken_back = self.objects.document.change_tabs_and_objects(
                 Vec::new(),
                 undo.objects,
@@ -361,10 +362,11 @@ impl CellStore {
     fn write_object_formulas(
         &mut self,
         undo: &mut DocumentChanges,
+        made_by: MadeBy,
         without: WithoutTable,
     ) -> Result<(), DocumentRefusal> {
         let document = &mut self.objects.document;
-        write_new_names(document, undo)?;
+        write_new_names(document, undo, made_by)?;
         match without {
             WithoutTable::ItsCells => {
                 write_cells_of_tables(document, undo, &self.bindings.tables, self.tabs.names())
@@ -379,9 +381,10 @@ impl CellStore {
     pub(crate) fn write_lost_references(
         &mut self,
         before: &ObjectChanges,
+        made_by: MadeBy,
     ) -> Result<Option<DocumentChanges>, DocumentRefusal> {
         let document = &mut self.objects.document;
-        let patches = write_lost_names(document, before, &self.bindings.tables)?;
+        let patches = write_lost_names(document, before, &self.bindings.tables, made_by)?;
         if patches.is_empty() {
             return Ok(None);
         }
@@ -403,7 +406,7 @@ impl CellStore {
     ) -> Result<DocumentUndo, DocumentRefusal> {
         self.check_names(&changes.objects)?;
         let mut undo = self.objects.document.change_made_by(changes, made_by)?;
-        if let Err(refusal) = self.write_object_formulas(&mut undo, without) {
+        if let Err(refusal) = self.write_object_formulas(&mut undo, made_by, without) {
             let document = &mut self.objects.document;
             let taken_back = document.change_made_by(undo, MadeBy::TakingBack);
             assert!(taken_back.is_ok(), "the document was like this before");
@@ -647,8 +650,8 @@ impl WorkbookObjects {
                 .document
                 .move_objects(moved, changes.clone(), &formulas)?;
             // Where an undo puts a merge, it was before.
-            let goes_back = matches!(made_by, MadeBy::Undo | MadeBy::TakingBack);
-            if goes_back || matches!(cells, ObjectMove::Shift(_)) {
+            let was_there = matches!(made_by, MadeBy::Undo | MadeBy::TakingBack);
+            if was_there || matches!(cells, ObjectMove::Shift(_)) {
                 return Ok(outcome);
             }
 

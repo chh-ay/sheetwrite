@@ -269,7 +269,7 @@ impl ChangesInSteps<'_> {
                 back.moved = Some(made.back);
                 let left_to_do = back.moved.iter().flat_map(|own| &own.after);
                 for objects in left_to_do.filter_map(InPlaceChange::as_objects) {
-                    let lost = self.store.write_lost_references(&objects.objects);
+                    let lost = self.store.write_lost_references(&objects.objects, made_by);
                     let undo = lost.map_err(ChangeRefusal::Document)?;
                     let step = undo.map(InPlaceChange::FollowedObjects);
                     back.after.extend(step.map(BackStep::OfUndo));
@@ -299,7 +299,16 @@ impl ChangesInSteps<'_> {
                 continue;
             }
             if let [InPlaceChange::FollowedObjects(objects)] = alike {
-                let undo = self.store.make_document_change(objects, made_by, without)?;
+                // The move can have taken some of them away already.
+                let now = self.store.objects.document().objects();
+                let left = now
+                    .without_gone(&objects.objects)
+                    .map(|own| DocumentChanges {
+                        objects: own,
+                        ..objects.clone()
+                    });
+                let changes = left.as_ref().unwrap_or(objects);
+                let undo = self.store.make_document_change(changes, made_by, without)?;
                 let followed = undo.into_iter().rev().map(|change| match change {
                     InPlaceChange::Objects(before) => InPlaceChange::FollowedObjects(before),
                     other @ (InPlaceChange::Cells(_) | InPlaceChange::FollowedObjects(_)) => other,

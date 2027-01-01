@@ -11,7 +11,7 @@ pub enum ObjectRefusal {
     CellHasNote(ObjectKey),
     CellHasSparkline(ObjectKey),
     OverlapsMerge(ObjectKey),
-    /// The edit would move only a part of the merge.
+    /// The edit would move or clear only a part of the merge.
     TearsMerge(ObjectKey),
     OverlapsTable(ObjectKey),
     /// The edit would move only a part of a table's rows or columns.
@@ -104,7 +104,7 @@ impl ObjectRefusal {
             Self::CellHasNote(_) => "The cell has a note already.",
             Self::CellHasSparkline(_) => "The cell has a sparkline already.",
             Self::OverlapsMerge(_) => "Some of the cells are merged already.",
-            Self::TearsMerge(_) => "Only a part of the merged cells would move.",
+            Self::TearsMerge(_) => "The edit has only a part of the merged cells.",
             Self::OverlapsTable(_) => "Some of the cells are in a table.",
             Self::TearsTable(_) => "Only a part of the table would move.",
             Self::RemovesTableHeader(_) => "The table would lose its header.",

@@ -147,8 +147,6 @@ impl Planner<'_> {
             .ok_or_else(|| not_possible(EditAction::SetTableRows))?;
 
         self.change_table(sheet, table, hidden);
-        // Below the table now, so its columns don't lose a row of their own.
-        self.make_planned()?;
         let up = LinesEdit::delete(Some(DeleteShift::Up));
         self.insert_or_delete(&row.reference(row.area), up)
     }

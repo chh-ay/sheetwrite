@@ -551,7 +551,7 @@ fn a_formula_that_somebody_pushed_aside_reads_my_row_again() {
 }
 
 #[test]
-fn a_formula_that_somebody_cut_away_is_named_where_it_is() {
+fn a_formula_that_somebody_cut_away_reads_my_row_again() {
     let mut workbook = empty();
     write(&mut workbook, "Data!D3", "[[7]]");
     write(&mut workbook, "Data!C2", r#"[[{"formula":"=D3"}]]"#);
@@ -567,8 +567,9 @@ fn a_formula_that_somebody_cut_away_is_named_where_it_is() {
     // Their new row and my old one push it down to row 7.
     let undone = workbook.undo(&UndoOptions::default());
 
-    assert_eq!(formula(&workbook, 6, 0), "=#REF!");
-    assert_eq!(places_named(&undone), [("Data!A7".to_owned(), 1)]);
+    assert_eq!(formula(&workbook, 6, 0), "=D4");
+    assert_eq!(number(&workbook, 0, 6, 0), 7.0);
+    assert_eq!(undone.problems, []);
 }
 
 /// The row comes back inside their table, where no merge can be.
@@ -688,7 +689,7 @@ fn an_older_merge_goes_when_too_few_of_its_cells_are_left() {
 
 /// The formula stands below both rows, so each of the two moves changes where it is.
 #[test]
-fn a_broken_formula_behind_two_moves_of_one_step_is_named() {
+fn a_formula_behind_two_moves_of_one_step_reads_my_row_again() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A5", "[[7]]");
     write(&mut workbook, "Data!B8", r#"[[{"formula":"=A5"}]]"#);
@@ -701,8 +702,33 @@ fn a_broken_formula_behind_two_moves_of_one_step_is_named() {
 
     let undone = workbook.undo(&UndoOptions::default());
 
-    assert_eq!(formula(&workbook, 7, 3), "=#REF!", "{undone:?}");
-    assert_eq!(places_named(&undone), [("Data!D8".to_owned(), 1)]);
+    assert_eq!(formula(&workbook, 7, 3), "=A5", "{undone:?}");
+    assert_eq!(undone.problems, []);
+}
+
+/// As their sort would have left it with my row still there: `=D3` moves along with its cell,
+/// and `$D$3` stays.
+#[test]
+fn a_formula_that_somebody_sorted_away_reads_my_row_again() {
+    for (text, after) in [("=D3", "=D6"), ("=$D$3", "=$D$3"), ("=D3+$D$3", "=D6+$D$3")] {
+        let mut workbook = empty();
+        write(&mut workbook, "Data!D1:D6", "[[1],[2],[7],[4],[5],[6]]");
+        write(
+            &mut workbook,
+            "Data!A2",
+            &format!(r#"[[{{"formula":"{text}"}}]]"#),
+        );
+        make(
+            &mut workbook,
+            r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+        );
+        sort_as_other(&mut workbook, 0, &[0, 2, 3, 1]);
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        assert_eq!(formula(&workbook, 4, 0), after, "{undone:?}");
+        assert_eq!(undone.problems, []);
+    }
 }
 
 /// My cut goes over a merge, which is there again after the undo. The redo removes it as the

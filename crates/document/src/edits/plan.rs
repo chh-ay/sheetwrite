@@ -263,7 +263,7 @@ impl Planner<'_> {
         let mut is_all_there = true;
         if clears(ClearedPart::Styles) {
             is_all_there &= self.add_style(address, None)?;
-            is_all_there &= !self.clear_conditional_formats(address)?;
+            is_all_there &= !self.clear_objects_of_format(address)?;
         }
         let clears_content = parts.is_none() || clears(ClearedPart::Content);
         if clears_content {
@@ -412,7 +412,9 @@ impl Planner<'_> {
     }
 
     /// Returns whether one was on these cells. What closes them is reported with their styles.
-    fn clear_conditional_formats(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
+    /// Recorded in Excel with real keys: who may format the cells also takes merged ones apart.
+    /// Their content stays in the first cell.
+    fn clear_objects_of_format(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let asked = &Asked::for_edit(&self.options.permissions);
         let mut pieces = Vec::new();
@@ -428,7 +430,11 @@ impl Planner<'_> {
         }
 
         let open: Vec<_> = pieces.iter().map(AskedCells::Format).collect();
-        self.take_cells(&open, ObjectType::ConditionalFormat, |_| false)
+        let mut has_taken = false;
+        for object_type in [ObjectType::ConditionalFormat, ObjectType::Merge] {
+            has_taken |= self.take_cells(&open, object_type, |_| false)?;
+        }
+        Ok(has_taken)
     }
 
     pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
