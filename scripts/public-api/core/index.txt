@@ -5804,6 +5804,11 @@ interface XlsxSourceDataModel
     readonly tables: readonly XlsxSourceModelTable[];
     readonly relationships: readonly XlsxSourceModelRelationship[];
     readonly names: readonly XlsxSourceDefinedName[];
+    readonly columns: readonly {
+      readonly table: string;
+      readonly column: string;
+      readonly name: string;
+    }[];
     readonly needs: readonly {
       readonly table: string;
       readonly column: string;
