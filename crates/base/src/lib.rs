@@ -17,6 +17,7 @@ mod number_key;
 mod sheet_name_key;
 mod shift;
 mod text_order;
+pub mod windows_1252;
 
 #[cfg(test)]
 mod a1_notation_tests;
