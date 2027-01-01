@@ -556,8 +556,8 @@ fn typed_text_stays_as_it_is_in_a_cell_for_text() {
         assert_eq!(of_number["written"][0]["after"], 12, "{cell}");
     }
     let (_, of_rows) = typed("H2:H5", "0012");
-    let after = of_rows["written"].as_array().unwrap().iter();
-    let after: Vec<_> = after.map(|cell| cell["after"].clone()).collect();
+    let written = of_rows["written"].as_array().unwrap().iter();
+    let after: Vec<_> = written.map(|cell| cell["after"].clone()).collect();
     assert_eq!(after, [json!(12), json!("0012"), json!("0012"), json!(12)]);
     let (exit_code, refusal) = typed("C1", "5%");
     assert_eq!(
