@@ -135,6 +135,15 @@ fn check_old_rows(file: &mut OldModel, workbook_tables: &[ModelTable], rows: &Mo
     });
 }
 
+/// Later, names are compared as they are.
+fn spell_as_before(tables: &mut [ModelTable], old: Option<&OldModel>) {
+    for table in tables {
+        if let Some((_, known)) = old.and_then(|file| file.table(&table.excel_name)) {
+            table.excel_name.clone_from(&known.name);
+        }
+    }
+}
+
 fn plan(
     mut workbook_tables: Vec<ModelTable>,
     document: &Document,
@@ -145,12 +154,7 @@ fn plan(
     if let Some(file) = &mut old {
         check_old_rows(file, &workbook_tables, &rows);
     }
-    for table in &mut workbook_tables {
-        // Later, names are compared as they are.
-        if let Some((_, known)) = old.as_ref().and_then(|file| file.table(&table.excel_name)) {
-            table.excel_name.clone_from(&known.name);
-        }
-    }
+    spell_as_before(&mut workbook_tables, old.as_ref());
     let names: Vec<String> = workbook_tables
         .iter()
         .map(|table| table.excel_name.clone())
