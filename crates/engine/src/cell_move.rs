@@ -572,18 +572,16 @@ impl CellStore {
     fn read_cell_to_move(&self, edit: &CellMove, cell: CellKey, moved_column: &mut MovedColumn) {
         let data = &self.sheets[edit.from];
         let (row, column) = (usize_from_u32(cell.0), usize_from_u32(cell.1));
-        if !data.cells.is_loaded(row, column) {
+        let Some((kind, payload)) = data.cells.loaded_source_at(row, column) else {
             moved_column.push_unread();
             return;
-        }
+        };
         let MovedColumn { slots, sources, .. } = moved_column;
-        let index = data.cells.index(row, column);
-        let kind = data.cells.source_kind_at(index);
-        let style = data.cells.style_at(index);
+        let style = data.cells.style_at(data.cells.index(row, column));
         if kind != KIND_FORMULA {
             slots.push(StyledCell {
                 kind,
-                payload: data.cells.source_payload_at(index),
+                payload,
                 style,
             });
             return;
