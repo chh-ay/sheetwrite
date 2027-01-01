@@ -1,7 +1,7 @@
 {
   "lines": {
     "crates/engine/src/cells/paged.rs": 1880,
-    "crates/engine/src/pivot.rs": 2558,
+    "crates/engine/src/pivot.rs": 2559,
     "crates/engine/src/store/pivots.rs": 1585
   },
   "inline_tests": {
