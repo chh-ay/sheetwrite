@@ -206,8 +206,9 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
         let table = &self.model.tables[self.table];
         for hierarchy in &table.hierarchies {
             let places = hierarchy.levels.iter();
-            let rows = places.map(|level| self.rows(*level));
-            let rows = rows.collect::<Result<Vec<_>>>()?;
+            let rows = places
+                .map(|level| self.rows(*level))
+                .collect::<Result<Vec<_>>>()?;
             let levels: Vec<_> = rows.iter().map(|level| NewColumn::new(level)).collect();
             let members = Members::of(&levels);
 

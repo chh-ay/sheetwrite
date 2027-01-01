@@ -19,6 +19,8 @@ TRO = "TRO"
 # Wildcard and text-comparison test inputs.
 Abd = "Abd"
 CAF = "CAF"
+# Encrypt, decrypt, encrypt: the order in triple DES, and in the name of its type `TdesEde3`.
+Ede = "Ede"
 # `i·z` in complex-number formulas.
 iz = "iz"
 # The ending of `2nd`.

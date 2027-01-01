@@ -8,8 +8,7 @@ import type {
 import { shownNumberFormat } from "./cell-look.js";
 import { availableEngine, type EngineFamily } from "./engine.js";
 import { numberFormatDateKind } from "./number-texts.js";
-import type { SlopModelTable } from "./open-excel-model.js";
-import { slopModelChanges } from "./store/data-model.slop.js";
+import { slopModelChanges, type SlopModelTable } from "./store/data-model.slop.js";
 import type { Column } from "./types/cell.js";
 import type { DataModel, StoredColumnType } from "./types/data-model.js";
 import type { SheetSnapshot, WorkbookSnapshot } from "./types/document.js";

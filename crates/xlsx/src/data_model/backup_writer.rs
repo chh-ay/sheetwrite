@@ -285,7 +285,7 @@ fn write_with_checksum(out: &mut impl FnMut(&[u8]) -> Result<()>, content: &[u8]
 
 fn fill_page(out: &mut impl FnMut(&[u8]) -> Result<()>, written: usize) -> Result<()> {
     let missing = written.next_multiple_of(PAGE_BYTES) - written;
-    Ok(out(&[0; PAGE_BYTES][..missing])?)
+    out(&[0; PAGE_BYTES][..missing])
 }
 
 /// CRC-32 with the highest bit first, as in bzip2. The ZIP format's has the lowest bit first.

@@ -10,7 +10,7 @@ import {
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
 import { PageTurns } from "./page-turns.js";
-import { slopModelChanges, slopModelOf } from "./store/data-model.slop.js";
+import { slopModelChanges, type SlopModelTable, slopModelOf } from "./store/data-model.slop.js";
 import type { DataModel, StoredColumnType, StoredTable } from "./types/data-model.js";
 import { DEFAULT_XLSX_RESOURCE_LIMITS } from "./xlsx-resource-limits.js";
 
@@ -29,15 +29,6 @@ export interface ExcelModelColumn {
 export interface ArrivedTable {
   readonly table: StoredTable;
   readonly rows: StoredTableImport;
-}
-
-/** A table of the workbook that Excel's model has, by its name there. */
-export interface SlopModelTable {
-  readonly id: string;
-  readonly name: string;
-  readonly excelName: string;
-  /** Without the calculated ones. */
-  readonly columns: readonly { readonly id: string; readonly name: string }[];
 }
 
 /** Whether the engine refused the part or something in it, and not that the engine stopped. */

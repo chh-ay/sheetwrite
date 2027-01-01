@@ -149,11 +149,7 @@ export {
 export { cellsOfSnapshot } from "./xlsx-snapshot-cells.js";
 export type { ExcelModelPlan, ExcelModelQuery, NewExcelModel } from "./new-excel-model.js";
 export { XlsxStoreCells } from "./xlsx-store-cells.js";
-export {
-  type ExcelModelColumn,
-  isDamagedModel,
-  OpenExcelModel,
-  type SlopModelTable,
-} from "./open-excel-model.js";
+export { type ExcelModelColumn, isDamagedModel, OpenExcelModel } from "./open-excel-model.js";
+export type { SlopModelTable } from "./store/data-model.slop.js";
 export { isDevelopmentBuild } from "./development-build.js";
 export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

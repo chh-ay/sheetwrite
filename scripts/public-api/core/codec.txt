@@ -112,6 +112,39 @@ interface ExcelModelColumn
     };
   }
 
+interface ExcelModelPlan
+  export interface ExcelModelPlan {
+    readonly tables: readonly {
+      readonly id?: string;
+      readonly name: string;
+      readonly query?: ExcelModelQuery;
+      readonly columns: readonly {
+        readonly id?: string;
+        readonly name: string;
+        readonly type: StoredColumnType;
+      }[];
+    }[];
+    readonly relationships: readonly {
+      readonly fromTable: string;
+      readonly fromColumn: string;
+      readonly toTable: string;
+      readonly toColumn: string;
+      readonly active: boolean;
+    }[];
+    readonly measures: readonly {
+      readonly table: string;
+      readonly name: string
+    }[];
+    readonly losses: readonly string[];
+  }
+
+interface ExcelModelQuery
+  export interface ExcelModelQuery {
+    readonly name: string;
+    readonly connection: string;
+    readonly dataSource: string;
+  }
+
 interface GroupItem
   export interface GroupItem {
     readonly key: CellScalar;
@@ -163,6 +196,19 @@ variable MAX_WORKBOOK_MEDIA
 variable MAX_WORKBOOK_MEDIA_BYTES
   number
 
+class NewExcelModel
+  class NewExcelModel implements XlsxWrittenPart {
+    constructor(rows: ExcelModelRows, store: CellStore, old: Uint8Array | undefined, unpackedBytesMax: number);
+    #model: EngineModel;
+    build: (summaries: readonly ExcelModelSummary[], queries: ReadonlyMap<string, ExcelModelQuery>) => void;
+    dispose: () => void;
+    plan: (tables: readonly SlopModelTable[], model: DataModel | undefined, writtenQueries: readonly string[]) => ExcelModelPlan | {
+      readonly refused: readonly string[];
+    };
+    queries: () => string[];
+    writeInto: (file: XlsxExport, name: string, contentType: string) => void
+  }
+
 class OpenExcelModel
   class OpenExcelModel {
     constructor(engine: EngineInstance, part: Uint8Array, unpacked_bytes_max: number);
@@ -181,6 +227,10 @@ class OpenExcelModel
     }: ArrivedTable) => void;
     isFromSheetwrite: () => boolean;
     read: (table: StoredTable) => Promise<ArrivedTable>;
+    slopObjects: (tables: readonly SlopModelTable[], saved: DataModel | undefined) => Promise<{
+      readonly model: DataModel;
+      readonly problems: readonly string[];
+    }>;
     table: (excelId: string) => {
       readonly rows: number;
       readonly columns: readonly {
@@ -308,6 +358,17 @@ class SheetwriteError
     toJSON: () => SheetwriteErrorEnvelope
   }
 
+interface SlopModelTable
+  export interface SlopModelTable {
+    readonly id: string;
+    readonly name: string;
+    readonly excelName: string;
+    readonly columns: readonly {
+      readonly id: string;
+      readonly name: string
+    }[];
+  }
+
 interface SnapshotCells
   export interface SnapshotCells {
     readonly cells: XlsxCells;
@@ -406,7 +467,7 @@ interface XlsxPart
   export interface XlsxPart {
     readonly name: string;
     readonly contentType: string;
-    readonly data: Uint8Array | XlsxDeflatedBytes;
+    readonly data: Uint8Array | XlsxDeflatedBytes | XlsxWrittenPart;
     readonly keptRelationships?: readonly XlsxRelationship[];
   }
 
@@ -465,7 +526,7 @@ interface XlsxSheetParts
 
 class XlsxStoreCells
   class XlsxStoreCells implements XlsxCellSource {
-    constructor(engine: CellSource, owned?: {
+    constructor(engine: CellSource, snapshot: WorkbookSnapshot, owned?: {
       dispose(): void;
     } | undefined);
     #assert_open: () => void;
@@ -473,12 +534,16 @@ class XlsxStoreCells
     #generation: number;
     #handles: ReadonlyMap<string, number>;
     #is_disposed: boolean;
+    #model_rows: ExcelModelRows | undefined;
+    #models: NewExcelModel[];
     #pivot_areas: ReadonlyMap<string, readonly MergeRange[]>;
     #release: () => void;
     #store: CellStore;
     columnStyles: (sheet: SheetId) => Uint32Array;
     dispose: () => void;
     handleOf: (sheet: SheetId) => number;
+    modelTableIds: ReadonlySet<string>;
+    newModel: (old: Uint8Array | undefined, unpackedBytesMax: number) => NewExcelModel | undefined;
     openFile: (hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>;
     pivotAreas: (sheet: SheetId) => readonly MergeRange[];
     styles: readonly Style[];
@@ -504,6 +569,11 @@ interface XlsxWorkbookParts
     readonly afterCalculation: string;
     readonly relationships: readonly XlsxRelationship[];
     readonly packageRelationships: readonly XlsxRelationship[];
+  }
+
+interface XlsxWrittenPart
+  export interface XlsxWrittenPart {
+    writeInto(file: XlsxExport, name: string, contentType: string): void;
   }
 
 function addSnapshotCells

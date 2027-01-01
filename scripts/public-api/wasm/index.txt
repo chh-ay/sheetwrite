@@ -292,6 +292,7 @@ class ExcelModel
     file: (index: number) => Uint8Array;
     free: () => void;
     isFromSheetwrite: () => boolean;
+    objects: (tables: ExcelModelTables, saved: string) => string[] | undefined;
     paths: () => string[];
     readTable: (excel_id: string, id: string, name: string, column_ids: string[]) => StoredTableImport;
     table: (excel_id: string) => ExcelModelTable
@@ -307,6 +308,13 @@ class ExcelModelColumn
     texts: () => string[] | undefined
   }
 
+class ExcelModelRows
+  class ExcelModelRows {
+    constructor(store: CellStore, table_ids: string[], date_columns: string[]);
+    [Symbol.dispose]: () => void;
+    free: () => void
+  }
+
 class ExcelModelTable
   class ExcelModelTable {
     [Symbol.dispose]: () => void;
@@ -314,6 +322,13 @@ class ExcelModelTable
     columnTypes: () => string[];
     free: () => void;
     rowCount: () => number
+  }
+
+class ExcelModelTables
+  class ExcelModelTables {
+    [Symbol.dispose]: () => void;
+    add: (id: string, name: string, excel_name: string, column_ids: string[], column_names: string[]) => boolean;
+    free: () => void
   }
 
 variable FAMILY_BITS
@@ -357,10 +372,13 @@ interface InitOutput
     readonly __wbg_distinctcolumn_free: (a: number, b: number) => void;
     readonly __wbg_excelmodel_free: (a: number, b: number) => void;
     readonly __wbg_excelmodelcolumn_free: (a: number, b: number) => void;
+    readonly __wbg_excelmodelrows_free: (a: number, b: number) => void;
     readonly __wbg_excelmodeltable_free: (a: number, b: number) => void;
+    readonly __wbg_excelmodeltables_free: (a: number, b: number) => void;
     readonly __wbg_formulasyntaxerror_free: (a: number, b: number) => void;
     readonly __wbg_lostformulas_free: (a: number, b: number) => void;
     readonly __wbg_movelosses_free: (a: number, b: number) => void;
+    readonly __wbg_newexcelmodel_free: (a: number, b: number) => void;
     readonly __wbg_numberformatter_free: (a: number, b: number) => void;
     readonly __wbg_pivotfields_free: (a: number, b: number) => void;
     readonly __wbg_pivotoutput_free: (a: number, b: number) => void;
@@ -677,6 +695,10 @@ interface InitOutput
     readonly excelmodel_new: (a: number, b: number, c: number) => [number,
       number,
       number];
+    readonly excelmodel_objects: (a: number, b: number, c: number, d: number) => [number,
+      number,
+      number,
+      number];
     readonly excelmodel_paths: (a: number) => [number,
       number];
     readonly excelmodel_readTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
@@ -691,11 +713,14 @@ interface InitOutput
       number];
     readonly excelmodelcolumn_texts: (a: number) => [number,
       number];
+    readonly excelmodelrows_new: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly excelmodeltable_columnNames: (a: number) => [number,
       number];
     readonly excelmodeltable_columnTypes: (a: number) => [number,
       number];
     readonly excelmodeltable_rowCount: (a: number) => number;
+    readonly excelmodeltables_add: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
+    readonly excelmodeltables_new: () => number;
     readonly exportXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: any, l: number, m: number, n: any) => [number,
       number,
       number,
@@ -723,6 +748,19 @@ interface InitOutput
     readonly movelosses_cells: (a: number) => [number,
       number];
     readonly movelosses_names: (a: number) => [number,
+      number];
+    readonly newexcelmodel_build: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number];
+    readonly newexcelmodel_new: (a: number, b: number, c: number) => [number,
+      number,
+      number];
+    readonly newexcelmodel_plan: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
+      number,
+      number,
+      number];
+    readonly newexcelmodel_queries: (a: number) => [number,
+      number];
+    readonly newexcelmodel_writeInto: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
       number];
     readonly numberformatter_entryFormats: (a: number, b: number, c: number) => [number,
       number,
@@ -967,6 +1005,17 @@ class MoveLosses
     cells: () => Uint32Array;
     free: () => void;
     names: () => string[]
+  }
+
+class NewExcelModel
+  class NewExcelModel {
+    constructor(old: Uint8Array | number[] | null | undefined, unpacked_bytes_max: number);
+    [Symbol.dispose]: () => void;
+    build: (pivot_measures: string[], queries: string[]) => void;
+    free: () => void;
+    plan: (rows: ExcelModelRows, store: CellStore, tables: ExcelModelTables, changes: string, written_queries: string[]) => string | undefined;
+    queries: () => string[];
+    writeInto: (file: XlsxExport, name: string, content_type: string) => void
   }
 
 class NumberFormatter

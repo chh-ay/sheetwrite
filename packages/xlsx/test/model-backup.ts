@@ -19,7 +19,7 @@
  */
 
 /** A file of the backup. */
-export interface ModelBackupFile {
+interface ModelBackupFile {
   /**
    * Path relative to the server root, with `\` separators. An object's own
    * definition sits beside its folder (`Sales.1.dim.xml` next to `Sales.0.dim`).
@@ -33,7 +33,7 @@ export interface ModelBackupFile {
  * Services object (the database, the cube, a dimension, a measure group, a
  * partition or the MDX script).
  */
-export interface ModelBackupGroup {
+interface ModelBackupGroup {
   /** `SdfFileGroupClassEnum` (2.1.2.3.1.3.1.1). */
   readonly objectClass: number;
   readonly id: string;

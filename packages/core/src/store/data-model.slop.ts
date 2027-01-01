@@ -9,6 +9,15 @@ import type {
   TableRelationship,
 } from "../types/data-model.js";
 
+/** A table of the workbook that Excel's model has, by its name there. */
+export interface SlopModelTable {
+  readonly id: string;
+  readonly name: string;
+  readonly excelName: string;
+  /** Without the calculated ones. */
+  readonly columns: readonly { readonly id: string; readonly name: string }[];
+}
+
 const slop_column = ({ table, column }: TableColumnRef) => ({ tableId: table, columnId: column });
 
 const slop_relationship = ({ id, from, to, active }: TableRelationship) => ({
