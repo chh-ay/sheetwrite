@@ -45,7 +45,15 @@ fn a_part_has_the_styles_of_its_cells() {
         }
     }
 
-    let half_outside = area((4, 3), (5, 3));
-    assert_eq!(by_place.part(half_outside), None);
-    assert_eq!(runs.of_parts(&[(half_outside, half_outside)]), None);
+    // Below the first column, the runs go on with the cells of the second one.
+    for (first, last) in [
+        ((4, 1), (5, 1)),
+        ((4, 3), (5, 3)),
+        ((0, 1), (1, 1)),
+        ((1, 0), (1, 1)),
+    ] {
+        let half_outside = area(first, last);
+        assert_eq!(by_place.part(half_outside), None);
+        assert_eq!(runs.of_parts(&[(half_outside, half_outside)]), None);
+    }
 }

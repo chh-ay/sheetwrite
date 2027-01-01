@@ -136,6 +136,31 @@ fn a_whole_column_is_copied_whole_whatever_the_sheets_store() {
 }
 
 #[test]
+fn a_whole_column_takes_its_format_below_the_stored_rows_too() {
+    let mut store = store();
+    let long = store.add_sheet(8, 36);
+    store.set_sheet_name(long, "s2", "Long");
+    let dollars = r#"[{"firstIndex":1,"lastIndex":1,"settings":{"format":{"numberFormat":{"code":"$0.00"}}}}]"#;
+    let settings = SettingsChange::Columns(from_json(dollars).unwrap());
+    let of_sheet = DocumentChanges {
+        settings: vec![(SheetId::new("s1").unwrap(), settings)],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
+
+    let whole = r#"[{"action":"copyCells","source":"Data!B:B","target":"Long!A:A"}]"#;
+    assert_eq!(codes(&apply(&mut store, whole).0), []);
+    for row in [0, 11, 12, 35] {
+        let style = store.get_cell(long, row, 0).style();
+        assert_eq!(
+            store.styles_as_json(&[style]),
+            r#"[{"numberFormat":{"code":"$0.00"}}]"#,
+            "{row}"
+        );
+    }
+}
+
+#[test]
 fn a_spill_comes_with_its_formula_or_as_values() {
     let formulas = [
         write("A1", r#"{"formula":"=SEQUENCE(3)"}"#),
