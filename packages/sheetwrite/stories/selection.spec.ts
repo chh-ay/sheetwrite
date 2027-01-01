@@ -550,6 +550,24 @@ test("a text that waits behind a formula isn't written under a merge that came m
   expect(await cellText(page, "D4")).toBe("403");
 });
 
+test("a press on a cell whose merge isn't drawn yet writes nothing into another cell", async ({
+  page,
+}) => {
+  await openStory(page);
+  await holdFrames(page);
+  await page.evaluate(async () => {
+    firstLook!.workbook.merge("C3:D5");
+    await firstLook!.workbook.edit([{ action: "writeCells", target: "Data!CV2000", values: 1 }]);
+  });
+  await pressCell(page, "D4");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => Reflect.get(globalThis, "release")());
+  const notices = page.locator(first).getByRole("status");
+  await expect(notices).toContainText("“x” was not entered, because the cells have moved or");
+  expect(await mergedTexts(page)).toEqual(["Order 3", "403"]);
+});
+
 test("a merge somewhere else asks nobody to choose anew", async ({ page }) => {
   await openStory(page);
   await pressCell(page, "G9");

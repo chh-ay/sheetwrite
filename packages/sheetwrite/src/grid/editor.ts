@@ -35,6 +35,12 @@ interface Request {
   readonly giveUp: (problems: readonly Problem[]) => void;
 }
 
+/** What one sees, and so what a press or a key chooses from. The workbook may be newer. */
+export interface Picture {
+  readonly revision: number;
+  readonly merges: readonly Area[];
+}
+
 /** One text field for the whole grid, which has the focus also while nobody types. */
 export class Editor {
   readonly #field: HTMLTextAreaElement;
@@ -42,8 +48,7 @@ export class Editor {
   readonly #workbook: Workbook;
   readonly #edits: Edits;
   readonly #notices: Notices;
-  /** The revision of the picture that one sees. */
-  readonly #shownAt: () => number;
+  readonly #picture: () => Picture;
   readonly #endPress: () => void;
   /** A formula that waits for its answer. */
   #waiting: Promise<boolean> | null = null;
@@ -62,7 +67,7 @@ export class Editor {
     workbook: Workbook,
     edits: Edits,
     notices: Notices,
-    shownAt: () => number,
+    picture: () => Picture,
     endPress: () => void,
   ) {
     this.#field = field;
@@ -70,7 +75,7 @@ export class Editor {
     this.#workbook = workbook;
     this.#edits = edits;
     this.#notices = notices;
-    this.#shownAt = shownAt;
+    this.#picture = picture;
     this.#endPress = endPress;
     this.#fill("");
   }
@@ -167,7 +172,8 @@ export class Editor {
     if (this.openDraft) return;
 
     this.#state.update((state) => {
-      const selection = step(typingIn(state).selection, this.#sheet, this.#shownAt());
+      const { revision } = this.#picture();
+      const selection = step(typingIn(state).selection, this.#sheet, revision);
       return state.next ? { next: { selection, draft: null } } : { selection };
     });
   }
@@ -185,7 +191,7 @@ export class Editor {
    */
   enter(step: Step = stay, fills = false): Promise<boolean> {
     const { selection, draft } = typingIn(this.#state.current);
-    const after = step(selection, this.#sheet, this.#shownAt());
+    const after = step(selection, this.#sheet, this.#picture().revision);
     const entry = draft && { draft, selection, fills: fills && !isOneCell(selection) };
     if (this.#waiting) {
       this.#enterLater(entry, after);
@@ -234,7 +240,7 @@ export class Editor {
    */
   chosen(sheetId: string, areas: readonly Area[], revision: number): ChosenCells {
     const areSame = (): boolean =>
-      this.#workbook.keepsPlacesSince(revision) && !cutsMerges(areas, this.#mergesOf(sheetId));
+      this.#workbook.keepsPlacesSince(revision) && !cutsMerges(areas, this.mergesOf(sheetId));
     return { revision, areSame };
   }
 
@@ -251,10 +257,10 @@ export class Editor {
 
     // Noted now, because the selection goes on while the open text is entered.
     const { activeCell } = typingIn(this.#state.current).selection;
-    const { merges } = this.#sheet;
+    const { revision, merges } = this.#picture();
     const place = this.isSameCell(draft)
       ? { sheetId: draft.sheetId, selection: oneCell(draft.cell, merges, draft.revision) }
-      : { sheetId, selection: oneCell(activeCell, merges, this.#shownAt()) };
+      : { sheetId, selection: oneCell(activeCell, merges, revision) };
     while (this.#state.current.draft || this.#word) {
       await this.#word?.promise;
       if (!(await this.#enterOpen()) && this.#state.current.draft) return;
@@ -287,7 +293,7 @@ export class Editor {
     const { sheetId } = this.#state.current;
     return {
       ...this.#workbook.sheetWithId(sheetId),
-      merges: this.#mergesOf(sheetId),
+      merges: this.#picture().merges,
       currentRegion: ({ row, column }) => {
         const region = this.#workbook.currentRegion(sheetId, row, column);
         const [top = row, left = column, bottom = row, right = column] = Array.from(region);
@@ -296,7 +302,8 @@ export class Editor {
     };
   }
 
-  #mergesOf(sheetId: string): readonly Area[] {
+  /** As they are now, also if one doesn't see it yet. */
+  mergesOf(sheetId: string): readonly Area[] {
     const names = this.#workbook.mergesOf(sheetId);
     if (names !== this.#merges.names) this.#merges = { names, areas: names.map(areaWithName) };
     return this.#merges.areas;
