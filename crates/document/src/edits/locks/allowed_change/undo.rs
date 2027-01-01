@@ -48,6 +48,7 @@ impl AllowedUndo {
 
     /// Without the cells that somebody has closed since the edit. The workbook has to be in
     /// the state in which the part is made.
+    #[inline(never)]
     pub(in crate::edits) fn ask(
         part: EditPart,
         workbook: &impl UndoableWorkbook,

@@ -1,6 +1,7 @@
 //! Takes back what a person did, or does it again, where the locks allow it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
 
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 
@@ -290,6 +291,7 @@ fn under_merges(part: &EditPart, workbook: &impl UndoableWorkbook) -> Vec<SheetA
 
 /// An undo only gives an object back what the edit had taken from it. If it would take cells
 /// away, others have moved the object, and it stays where they have it. Returns these places.
+#[inline(never)]
 fn without_objects_moved_by_others(
     own: &mut UndoPart,
     workbook: &impl UndoableWorkbook,
@@ -365,6 +367,7 @@ impl MergesOfStep {
     }
 
     /// Asked before the move is made.
+    #[inline(never)]
     fn add_older(
         &mut self,
         moved: &MoveChange,
@@ -380,6 +383,7 @@ impl MergesOfStep {
     }
 
     /// Nobody made room for a merge that comes back, so the rest of the step is made without it.
+    #[inline(never)]
     fn add_lost(self, moves: &[MoveChange], workbook: &impl UndoableWorkbook, all: &mut MadeParts) {
         for (key, (moves_before, cells)) in self.older {
             let (before, after) = moves.split_at(moves_before);
@@ -395,6 +399,7 @@ impl MergesOfStep {
 }
 
 /// When something is refused or held, the rest is only made to ask about all of it.
+#[inline(never)]
 fn make_parts(
     left: PartsLeft,
     is_whole: bool,
@@ -402,72 +407,30 @@ fn make_parts(
     options: &UndoOptions,
     list: &mut PlannedList,
 ) -> Result<MadeParts, NotMade> {
-    let theirs = &left.others_objects;
-    let covering: Vec<_> = theirs
-        .iter()
-        .filter(|key| can_cover_cells(key))
-        .cloned()
-        .collect();
-    let mut merges = MergesOfStep::new(&left);
-    let theirs_before = cells_of_each(theirs, workbook);
-
-    let mut all = MadeParts {
-        held_by: left.held_by,
-        ..MadeParts::default()
+    let merges = MergesOfStep::new(&left);
+    let theirs_before = cells_of_each(&left.others_objects, workbook);
+    let theirs = left.others_objects.iter();
+    let covering = theirs.filter(|key| can_cover_cells(key)).cloned().collect();
+    let mut step = StepBeingMade {
+        theirs: left.others_objects,
+        covering,
+        has_met_others: left.has_met_others,
+        is_whole,
+        merges,
+        moves: Vec::new(),
+        locks: LocksOfUndo::default(),
+        all: MadeParts {
+            held_by: left.held_by,
+            ..MadeParts::default()
+        },
     };
-    let (mut moves, mut locks) = (Vec::<MoveChange>::new(), LocksOfUndo::default());
-    for mut own in left.parts {
-        let has_met_others = left.has_met_others;
-        let stay = has_met_others.then(|| without_objects_moved_by_others(&mut own, workbook));
-        // Only what others have made or changed is looked up through them.
-        let moved = own.part.moved().filter(|_| left.has_met_others).cloned();
-        if let Some(own_move) = &moved {
-            let holding = workbook.objects_that_hold(theirs, own_move);
-            all.held_by.extend(places_before(&moves, holding));
-            merges.add_older(own_move, moves.len(), workbook);
-        }
-        let covered = |made| workbook.covered_cells(&covering, made);
-        let [before, mut after] = [None, moved.as_ref()].map(covered);
-        if left.has_met_others {
-            let hiding = under_merges(&own.part, workbook);
-            after.extend(own.when_made.without_hidden(hiding));
-        }
-        let mut part = without_covered(own.part, before, after, &mut all.covered)
-            .map_err(ChangeRefusal::from)?;
-        all.covered
-            .extend(leave_out_ruled_cells(&mut part, theirs, workbook)?);
-        all.covered.extend(stay.into_iter().flatten());
-        let moves_before = moves.len();
-        moves.extend(moved);
-        if part.is_empty() {
-            continue;
-        }
-
-        locks.reach(&own.when_made);
-        let asked = Asked::for_undo(&options.permissions, own.when_made.closed());
-        let undone = AllowedUndo::ask(part, workbook, &asked)?;
-        all.left_out.extend(undone.left_out);
-        all.stopped.extend(undone.problems);
-        if is_whole && !all.stopped.is_empty() {
+    for own in left.parts {
+        if step.make_part(own, workbook, options, list)?.is_break() {
             break;
-        }
-        if let Some(allowed) = undone.allowed {
-            list_made(&allowed, workbook, list, &mut all.written);
-            if left.has_met_others {
-                add_merges(&mut merges.coming_back, allowed.part(), moves_before);
-            }
-            match locks.make(allowed, workbook, &options.permissions) {
-                Ok(None) => all.has_made_any = true,
-                Ok(Some(opened)) => {
-                    all.stopped.push(opened);
-                    break;
-                }
-                Err(_) if !all.held_by.is_empty() => break,
-                Err(refusal) => return Err(refusal.into()),
-            }
         }
     }
 
+    let (mut locks, mut all) = (step.locks, step.all);
     if all.stopped.is_empty() && all.held_by.is_empty() {
         all.stopped
             .extend(locks.finish(workbook, &options.permissions));
@@ -476,12 +439,95 @@ fn make_parts(
     // Each of two objects can fit by itself where both together don't.
     let both = theirs_before
         .into_iter()
-        .zip(cells_of_each(theirs, workbook));
+        .zip(cells_of_each(&step.theirs, workbook));
     let gone = both.filter(|(_, now)| now.is_empty());
     all.held_by.extend(gone.flat_map(|(before, _)| before));
 
-    merges.add_lost(&moves, workbook, &mut all);
+    step.merges.add_lost(&step.moves, workbook, &mut all);
     Ok(all)
+}
+
+/// The parts of a step are made one after the other, the last one that was made first.
+struct StepBeingMade {
+    /// What others have made or changed since.
+    theirs: Vec<ObjectKey>,
+    /// Those of them that can hide what a cell holds.
+    covering: Vec<ObjectKey>,
+    has_met_others: bool,
+    is_whole: bool,
+    merges: MergesOfStep,
+    /// The moves that are made already.
+    moves: Vec<MoveChange>,
+    locks: LocksOfUndo,
+    all: MadeParts,
+}
+
+impl StepBeingMade {
+    /// Breaks when the parts after this one aren't to be made.
+    #[inline(never)]
+    fn make_part(
+        &mut self,
+        mut own: UndoPart,
+        workbook: &mut impl UndoableWorkbook,
+        options: &UndoOptions,
+        list: &mut PlannedList,
+    ) -> Result<ControlFlow<()>, NotMade> {
+        let Self { merges, all, .. } = self;
+        let has_met_others = self.has_met_others;
+        let stay = has_met_others.then(|| without_objects_moved_by_others(&mut own, workbook));
+        // Only what others have made or changed is looked up through them.
+        let moved = own.part.moved().filter(|_| has_met_others).cloned();
+        if let Some(own_move) = &moved {
+            let holding = workbook.objects_that_hold(&self.theirs, own_move);
+            all.held_by.extend(places_before(&self.moves, holding));
+            merges.add_older(own_move, self.moves.len(), workbook);
+        }
+        let covered = |made| workbook.covered_cells(&self.covering, made);
+        let [before, mut after] = [None, moved.as_ref()].map(covered);
+        if has_met_others {
+            let hiding = under_merges(&own.part, workbook);
+            after.extend(own.when_made.without_hidden(hiding));
+        }
+        let mut part = without_covered(own.part, before, after, &mut all.covered)
+            .map_err(ChangeRefusal::from)?;
+        all.covered
+            .extend(leave_out_ruled_cells(&mut part, &self.theirs, workbook)?);
+        all.covered.extend(stay.into_iter().flatten());
+        let moves_before = self.moves.len();
+        self.moves.extend(moved);
+        if part.is_empty() {
+            return Ok(ControlFlow::Continue(()));
+        }
+
+        self.locks.reach(&own.when_made);
+        let asked = Asked::for_undo(&options.permissions, own.when_made.closed());
+        let undone = AllowedUndo::ask(part, workbook, &asked)?;
+        all.left_out.extend(undone.left_out);
+        all.stopped.extend(undone.problems);
+        if self.is_whole && !all.stopped.is_empty() {
+            return Ok(ControlFlow::Break(()));
+        }
+        let Some(allowed) = undone.allowed else {
+            return Ok(ControlFlow::Continue(()));
+        };
+
+        list_made(&allowed, workbook, list, &mut all.written);
+        if has_met_others {
+            add_merges(&mut merges.coming_back, allowed.part(), moves_before);
+        }
+        match self.locks.make(allowed, workbook, &options.permissions) {
+            Ok(None) => {
+                all.has_made_any = true;
+                Ok(ControlFlow::Continue(()))
+            }
+            Ok(Some(opened)) => {
+                all.stopped.push(opened);
+                Ok(ControlFlow::Break(()))
+            }
+            Err(_) if !all.held_by.is_empty() => Ok(ControlFlow::Break(())),
+            Err(refusal) => Err(refusal.into()),
+        }
+    }
 }
 
 fn cells_of_each(keys: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec<Vec<SheetArea>> {
@@ -503,6 +549,7 @@ fn cells_ruled_by(theirs: &[ObjectKey], workbook: &impl UndoableWorkbook) -> Vec
 
 /// A validation rule of the part comes back without the cells that somebody else's rule has
 /// now. Returns them.
+#[inline(never)]
 fn leave_out_ruled_cells(
     part: &mut EditPart,
     theirs: &[ObjectKey],
@@ -621,6 +668,7 @@ impl NotComingBack {
 
 /// What the part writes and moves, as an edit reports it. What only comes back beside a move
 /// isn't named.
+#[inline(never)]
 fn list_made(
     allowed: &AllowedUndo,
     workbook: &impl UndoableWorkbook,
