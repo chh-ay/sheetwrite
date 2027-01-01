@@ -471,6 +471,58 @@ fn on_a_sheet_of_full_size_only_blank_rows_fall_off_the_end() {
     };
 }
 
+/// As recorded in Excel for rows. That columns do the same is assumed.
+#[test]
+fn a_merge_that_reaches_into_the_last_line_is_not_pushed_off_the_sheet() {
+    let rows = usize_from_u32(Axis::Row.length());
+    let columns = usize_from_u32(Axis::Column.length());
+    let whole_rows = r#"[{"action":"insertCells","target":"Data!2:2"}]"#;
+    let whole_columns = r#"[{"action":"insertCells","target":"Data!B:B"}]"#;
+    let part = r#"[{"action":"insertCells","target":"Data!A2","shift":"down"}]"#;
+    let cases = [
+        (
+            [2, rows],
+            whole_rows,
+            ["A1048574:A1048575", "A1048575:A1048576"],
+            "1048576:1048576",
+        ),
+        (
+            [2, rows],
+            part,
+            ["A1048574:A1048575", "A1048575:A1048576"],
+            "A1048576",
+        ),
+        (
+            [columns, 2],
+            whole_columns,
+            ["XFB1:XFC1", "XFC1:XFD1"],
+            "XFD:XFD",
+        ),
+    ];
+
+    for ([width, height], insert, [further_in, at_the_end], lost) in cases {
+        let with_merge = |area: &str| {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(width, height);
+            store.set_sheet_name(sheet, "s1", "Data");
+            let merge = format!(r#"{{"id":"m1","area":"{area}"}}"#);
+            put(&mut store, &[("merge", merge.as_str())]);
+            store
+        };
+
+        let mut refused = with_merge(at_the_end);
+        let before = whole_store(&refused);
+        let problem = (ProblemCode::OutsideSheet, format!("Data!{lost}"));
+        assert_eq!(codes(&apply(&mut refused, insert).0), [problem], "{insert}");
+        assert_eq!(whole_store(&refused), before, "{insert}");
+
+        let mut moved = with_merge(further_in);
+        assert_eq!(codes(&apply(&mut moved, insert).0), [], "{insert}");
+        let merges = moved.sheet_objects(0, "merge").unwrap();
+        assert!(merges.contains(at_the_end), "{insert}: {merges}");
+    }
+}
+
 #[test]
 fn moves_that_cannot_be_made_say_why_and_change_nothing() {
     for (edit, code) in [

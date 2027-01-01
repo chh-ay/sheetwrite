@@ -332,7 +332,7 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// As [`Self::holds`], for blank cells.
     fn is_blank(&self, area: &SheetArea) -> bool;
 
-    /// As [`Self::is_blank`], and without a sparkline, a note, a link or a merge that has
+    /// As [`Self::is_blank`], and without a sparkline, a merge, or a note or a link that has
     /// all its cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
