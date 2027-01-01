@@ -1,10 +1,10 @@
 //! Excel's own data model: its part of a file, and the tables whose rows only it holds.
 
-use js_sys::{Float64Array, Int32Array};
+use std::collections::HashSet;
+
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_document::{
-    document_as_changes, refusal_answer, ColumnId, ObjectId, PackedColumn, PackedValues,
-    StoredColumnType,
+    document_as_changes, refusal_answer, ColumnId, ObjectId, PackedValue, StoredColumnType,
 };
 use sheetwrite_engine::files::xlsx::{
     model_from_excel, Error, Limits, ModelFault, ModelReader, ModelTable, TableColumn, TableLayout,
@@ -25,11 +25,6 @@ pub struct ExcelModel(ModelReader<Vec<u8>>);
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct ExcelModelTable(TableLayout);
-
-/// The rows of a column, for a writer that isn't in the engine.
-#[wasm_bindgen]
-#[derive(Debug)]
-pub struct ExcelModelColumn(PackedColumn);
 
 /// The tables of the workbook that a model has, by the names that Excel gives them.
 #[wasm_bindgen]
@@ -175,14 +170,25 @@ impl ExcelModel {
         Ok(ExcelModelTable(self.0.table(excel_id)?))
     }
 
-    /// The column at `index` of `table`.
-    #[wasm_bindgen(js_name = column)]
-    pub fn column(
+    /// The distinct values of a column in the order in which the rows have them, a blank as `null`.
+    /// A text in another case is another value.
+    #[wasm_bindgen(js_name = distinctValues)]
+    pub fn distinct_values(
         &mut self,
-        table: &ExcelModelTable,
-        index: usize,
-    ) -> Result<ExcelModelColumn, JsError> {
-        Ok(ExcelModelColumn(self.0.column(&table.0, index)?))
+        excel_id: &str,
+        column: &str,
+    ) -> Result<Vec<JsValue>, JsError> {
+        let layout = self.0.table(excel_id)?;
+        let packed = self.0.column(&layout, place_of(&layout, column)?)?;
+        let mut known = HashSet::new();
+        let new = packed.ids().iter().filter(|id| known.insert(**id));
+        let values = new.map(|id| match packed.value_of(*id) {
+            PackedValue::Blank => JsValue::NULL,
+            PackedValue::Text(text) => JsValue::from_str(text),
+            PackedValue::Number(number) => number.into(),
+            PackedValue::Logical(is_true) => is_true.into(),
+        });
+        Ok(values.collect())
     }
 
     /// Begins to read a table for a store, where it is `id` and `name`: the columns named
@@ -198,9 +204,7 @@ impl ExcelModel {
         let layout = self.0.table(excel_id)?;
         let mut wanted = Vec::with_capacity(column_ids.len());
         for column_id in column_ids {
-            let Some(place) = layout.columns().position(|(name, _)| name == column_id) else {
-                return Err(Error::from(ModelFault::MissingFile).about(column_id).into());
-            };
+            let place = place_of(&layout, &column_id)?;
             wanted.push((column_id, place));
         }
 
@@ -216,6 +220,11 @@ impl ExcelModel {
             table,
         })
     }
+}
+
+fn place_of(layout: &TableLayout, column: &str) -> Result<usize, Error> {
+    let place = layout.columns().position(|(name, _)| name == column);
+    place.ok_or_else(|| Error::from(ModelFault::MissingFile).about(column.to_owned()))
 }
 
 #[wasm_bindgen]
@@ -245,44 +254,6 @@ impl ExcelModelTable {
         columns
             .map(|(_, column_type)| type_name(column_type).to_owned())
             .collect()
-    }
-}
-
-#[wasm_bindgen]
-impl ExcelModelColumn {
-    /// One number for each row: less than 3 is blank, 3 is the first value.
-    #[wasm_bindgen(js_name = ids)]
-    #[must_use]
-    pub fn ids(&self) -> Int32Array {
-        Int32Array::from(self.0.ids())
-    }
-
-    #[wasm_bindgen(js_name = texts)]
-    #[must_use]
-    pub fn texts(&self) -> Option<Vec<String>> {
-        match self.0.values() {
-            PackedValues::Texts(texts) => Some(texts.iter().map(|text| text.to_string()).collect()),
-            PackedValues::Numbers(_) | PackedValues::Scaled { .. } => None,
-        }
-    }
-
-    #[wasm_bindgen(js_name = numbers)]
-    #[must_use]
-    pub fn numbers(&self) -> Option<Float64Array> {
-        match self.0.values() {
-            PackedValues::Numbers(numbers) => Some(Float64Array::from(&**numbers)),
-            PackedValues::Texts(_) | PackedValues::Scaled { .. } => None,
-        }
-    }
-
-    /// Two numbers, if `(id + first) / second` is a row's value.
-    #[wasm_bindgen(js_name = scale)]
-    #[must_use]
-    pub fn scale(&self) -> Option<Vec<f64>> {
-        match self.0.values() {
-            PackedValues::Scaled { base, magnitude } => Some(vec![*base, *magnitude]),
-            PackedValues::Texts(_) | PackedValues::Numbers(_) => None,
-        }
     }
 }
 

@@ -14,7 +14,44 @@ const NAMESPACES: &str = concat!(
 
 pub(super) const LONG: &str = "xsd:long";
 pub(super) const INT: &str = "xsd:int";
-pub(super) const BOOLEAN: &str = "xsd:boolean";
+
+/// The properties of an object. Each says the type of its value.
+pub(super) struct Properties<'e>(Element<'e>);
+
+impl Properties<'_> {
+    pub(super) fn long(&mut self, name: &'static str, value: impl XmlValue) -> &mut Self {
+        self.typed(name, LONG, value)
+    }
+
+    pub(super) fn int(&mut self, name: &'static str, value: impl XmlValue) -> &mut Self {
+        self.typed(name, INT, value)
+    }
+
+    pub(super) fn boolean(&mut self, name: &'static str, is_true: bool) -> &mut Self {
+        self.typed(name, "xsd:boolean", if is_true { "true" } else { "false" })
+    }
+
+    pub(super) fn typed(
+        &mut self,
+        name: &'static str,
+        value_type: &str,
+        value: impl XmlValue,
+    ) -> &mut Self {
+        let tag = self.0.child(name);
+        tag.attribute("xsi:type", value_type).text(value);
+        self
+    }
+
+    pub(super) fn text(&mut self, name: &'static str, value: &str) -> &mut Self {
+        self.0.field(name, value);
+        self
+    }
+
+    pub(super) fn fixed(&mut self, xml: &'static str) -> &mut Self {
+        self.0.fixed(xml);
+        self
+    }
+}
 
 /// What a store says about the ids of a column or a segment.
 pub(super) struct Statistics {
@@ -67,49 +104,47 @@ impl Statistics {
         }
     }
 
-    pub(super) fn write_into(&self, properties: &mut Element<'_>, distinct_type: &str) {
-        property(properties, "DistinctStates", distinct_type, self.distinct);
-        property(properties, "MinDataID", INT, self.lowest_id);
-        property(properties, "MaxDataID", INT, self.highest_id);
-        let original = self.original_lowest_id;
-        property(properties, "OriginalMinSegmentDataID", INT, original);
-        property(properties, "RLESortOrder", LONG, -1_i8);
-        property(properties, "RowCount", LONG, self.row_count);
-        property(properties, "HasNulls", BOOLEAN, truth(self.has_blanks));
-        property(properties, "RLERuns", LONG, 0_u8);
-        property(properties, "OthersRLERuns", LONG, self.run_count);
+    /// `distinct_type` is [`INT`] for a column and [`LONG`] for a segment.
+    pub(super) fn write_into(&self, properties: &mut Properties<'_>, distinct_type: &str) {
+        properties
+            .typed("DistinctStates", distinct_type, self.distinct)
+            .int("MinDataID", self.lowest_id)
+            .int("MaxDataID", self.highest_id)
+            .int("OriginalMinSegmentDataID", self.original_lowest_id)
+            .long("RLESortOrder", -1_i8)
+            .long("RowCount", self.row_count)
+            .boolean("HasNulls", self.has_blanks)
+            .long("RLERuns", 0_u8)
+            .long("OthersRLERuns", self.run_count);
     }
 }
 
 impl Segment<'_> {
     pub(super) fn write_into(&self, segments: &mut Element<'_>) {
         let mut segment = plain_object(segments, class::SEGMENT);
-        properties(&mut segment, |properties| {
-            property(properties, "Records", LONG, self.row_count);
-            property(properties, "Mask", LONG, u8::from(self.is_blank));
-        });
+        properties(&mut segment)
+            .long("Records", self.row_count)
+            .long("Mask", u8::from(self.is_blank));
 
         let mut members = segment.child("Members").content();
-        named(&mut members, "Member", "SubSegment", |member| {
-            write_packed_rows(member, self.row_count, self.packing, self.first);
+        member(&mut members, "SubSegment", |part| {
+            write_packed_rows(part, self.row_count, self.packing, self.first);
         });
-        named(&mut members, "Member", "CompressionInfo", |member| {
-            self.write_runs_and_packing(member);
+        member(&mut members, "CompressionInfo", |part| {
+            self.write_runs_and_packing(part);
         });
         write_segment_statistics(&mut members, &self.statistics);
     }
 
-    fn write_runs_and_packing(&self, member: &mut Element<'_>) {
-        let mut hybrid = plain_object(member, &class::hybrid(self.packing));
+    fn write_runs_and_packing(&self, parent: &mut Element<'_>) {
+        let mut hybrid = plain_object(parent, &class::hybrid(self.packing));
         let mut parts = hybrid.child("Members").content();
-        named(&mut parts, "Member", "RLECompression", |part| {
-            let mut runs = plain_object(part, class::RUNS);
-            properties(&mut runs, |properties| {
-                property(properties, "BookmarkBits", LONG, self.bookmark_bits);
-                property(properties, "StorageAllocSize", LONG, 32_u8);
-                property(properties, "StorageUsedSize", LONG, self.used_words);
-                property(properties, "SegmentNeedsResizing", BOOLEAN, "false");
-            });
+        member(&mut parts, "RLECompression", |part| {
+            properties(&mut plain_object(part, class::RUNS))
+                .long("BookmarkBits", self.bookmark_bits)
+                .long("StorageAllocSize", 32_u8)
+                .long("StorageUsedSize", self.used_words)
+                .boolean("SegmentNeedsResizing", false);
         });
         write_packing(&mut parts, "SubCompression", self.packing, self.first);
     }
@@ -123,64 +158,45 @@ pub(super) fn write_packed_rows(
     first: i32,
 ) {
     let mut segment = plain_object(parent, class::SEGMENT);
-    properties(&mut segment, |properties| {
-        property(properties, "Records", LONG, row_count);
-        property(properties, "Mask", LONG, 0_u8);
-    });
+    properties(&mut segment)
+        .long("Records", row_count)
+        .long("Mask", 0_u8);
 
     let mut members = segment.child("Members").content();
     write_packing(&mut members, "CompressionInfo", packing, first);
     write_segment_statistics(&mut members, &Statistics::NONE);
 }
 
-pub(super) fn write_packing(
-    members: &mut Element<'_>,
-    name: &'static str,
-    packing: &str,
-    first: i32,
-) {
-    named(members, "Member", name, |member| {
-        properties(&mut plain_object(member, packing), |properties| {
-            property(properties, "Min", INT, first);
-        });
+fn write_packing(members: &mut Element<'_>, name: &str, packing: &str, first: i32) {
+    member(members, name, |part| {
+        properties(&mut plain_object(part, packing)).int("Min", first);
     });
 }
 
-pub(super) fn write_segment_statistics(members: &mut Element<'_>, statistics: &Statistics) {
-    named(members, "Member", "ColumnSegmentStats", |member| {
-        let mut object = plain_object(member, "XMColumnSegmentStats");
-        properties(&mut object, |properties| {
-            statistics.write_into(properties, LONG)
-        });
+fn write_segment_statistics(members: &mut Element<'_>, statistics: &Statistics) {
+    member(members, "ColumnSegmentStats", |part| {
+        let mut object = plain_object(part, "XMColumnSegmentStats");
+        statistics.write_into(&mut properties(&mut object), LONG);
     });
 }
 
 pub(super) fn write_table_statistics(members: &mut Element<'_>) {
-    named(members, "Member", "TableStats", |member| {
-        properties(&mut plain_object(member, "XMTableStats"), |properties| {
-            property(properties, "SegmentSize", LONG, 0_u8);
-            property(properties, "Usage", INT, 0_u8);
-        });
+    member(members, "TableStats", |part| {
+        properties(&mut plain_object(part, "XMTableStats"))
+            .long("SegmentSize", 0_u8)
+            .int("Usage", 0_u8);
     });
 }
 
 pub(super) fn write_map_of_one(parent: &mut Element<'_>, record_count: usize) {
-    properties(&mut plain_object(parent, "XMSegment1Map"), |properties| {
-        property(properties, "Records", LONG, record_count);
-    });
+    properties(&mut plain_object(parent, "XMSegment1Map")).long("Records", record_count);
 }
 
 pub(super) fn write_equal_map(parent: &mut Element<'_>, class: &str, sizes: SegmentSizes) {
-    properties(&mut plain_object(parent, class), |properties| {
-        property(properties, "Segments", LONG, sizes.segment_count);
-        property(properties, "Records", LONG, sizes.record_count);
-        property(
-            properties,
-            "RecordsPerSegment",
-            LONG,
-            sizes.records_per_segment,
-        );
-    });
+    properties(&mut plain_object(parent, class))
+        .long("Segments", sizes.segment_count)
+        .long("Records", sizes.record_count)
+        .long("RecordsPerSegment", sizes.records_per_segment);
 }
 
 pub(super) fn store_xml(
@@ -194,11 +210,10 @@ pub(super) fn store_xml(
         .attribute("class", "XMSimpleTable")
         .attribute("name", name);
     let mut store = first_version(tag);
-    properties(&mut store, |properties| {
-        property(properties, "Version", INT, 0_u8);
-        property(properties, "Settings", LONG, settings);
-        property(properties, "RIViolationCount", LONG, 0_u8);
-    });
+    properties(&mut store)
+        .int("Version", 0_u8)
+        .long("Settings", settings)
+        .long("RIViolationCount", 0_u8);
     write_content(&mut store)?;
 
     store.end();
@@ -218,36 +233,22 @@ pub(super) fn plain_object<'e>(parent: &'e mut Element<'_>, class: &str) -> Elem
     first_version(object(parent, class))
 }
 
-pub(super) fn properties(object: &mut Element<'_>, write: impl FnOnce(&mut Element<'_>)) {
-    write(&mut object.child("Properties").content());
+pub(super) fn properties<'e>(object: &'e mut Element<'_>) -> Properties<'e> {
+    Properties(object.child("Properties").content())
 }
 
-/// A `Member` or a `Collection`, whose name is an element of its own.
-pub(super) fn named<T>(
-    parent: &mut Element<'_>,
-    kind: &'static str,
+pub(super) fn member(members: &mut Element<'_>, name: &str, write: impl FnOnce(&mut Element<'_>)) {
+    let mut element = members.child("Member").content();
+    element.field("Name", name);
+    write(&mut element);
+}
+
+pub(super) fn collection<T>(
+    collections: &mut Element<'_>,
     name: &str,
     write: impl FnOnce(&mut Element<'_>) -> T,
 ) -> T {
-    let mut element = parent.child(kind).content();
-    element.child("Name").text(name);
+    let mut element = collections.child("Collection").content();
+    element.field("Name", name);
     write(&mut element)
-}
-
-pub(super) fn property(
-    properties: &mut Element<'_>,
-    name: &'static str,
-    value_type: &str,
-    value: impl XmlValue,
-) {
-    let tag = properties.child(name);
-    tag.attribute("xsi:type", value_type).text(value);
-}
-
-pub(super) const fn truth(is_true: bool) -> &'static str {
-    if is_true {
-        "true"
-    } else {
-        "false"
-    }
 }

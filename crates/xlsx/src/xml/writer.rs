@@ -148,6 +148,11 @@ impl Element<'_> {
         OpenTag::new(self.0.content(), name)
     }
 
+    /// A child that has only a text.
+    pub(crate) fn field(&mut self, name: &'static str, value: impl XmlValue) {
+        self.child(name).text(value);
+    }
+
     pub(crate) fn fixed(&mut self, xml: &'static str) {
         self.0.content().push_str(xml);
     }

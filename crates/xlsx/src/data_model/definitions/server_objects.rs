@@ -4,6 +4,7 @@
 
 use super::script::{create_measure, dax_column, dax_table, MODEL};
 use super::table_objects::write_all_hierarchies;
+use crate::data_model::backup::write::{FileGroup, NewFile};
 use crate::data_model::file_names::{self, new_script};
 use crate::data_model::new_model::{PivotMeasure, PlacedModel, PlacedTable, Summary, TableQuery};
 use crate::xml::writer::{Element, OpenTag};
@@ -45,22 +46,51 @@ pub(in crate::data_model) const IN_VIEW: &str = concat!(
     "<DataSourceViewID>Sandbox</DataSourceViewID></Source>",
 );
 
-/// The definition of one object: what all of them have.
-pub(in crate::data_model) struct ServerObject<'a> {
-    pub(in crate::data_model) element: &'static str,
-    pub(in crate::data_model) object_type: Option<&'static str>,
+/// One object: what all of them have, in its definition and in the list of files.
+pub(super) struct ServerObject<'a> {
+    /// Its number in `SdfFileGroupClassEnum` ([MS-XLDM] 2.1.2.3.1.3.1.1).
+    pub(super) class: u32,
+    pub(super) element: &'static str,
+    pub(super) object_type: Option<&'static str>,
     /// The ids of the objects around it, outermost first.
-    pub(in crate::data_model) parents: &'a [(&'static str, &'a str)],
-    pub(in crate::data_model) id: &'a str,
-    pub(in crate::data_model) name: &'a str,
-    pub(in crate::data_model) version: u32,
-    pub(in crate::data_model) object_id: &'a str,
-    pub(in crate::data_model) ordinal: usize,
-    pub(in crate::data_model) data_files: &'a str,
+    pub(super) parents: &'a [(&'static str, &'a str)],
+    pub(super) id: &'a str,
+    /// If it isn't the id.
+    pub(super) name: Option<&'a str>,
+    pub(super) version: u32,
+    pub(super) ordinal: usize,
+    pub(super) data_files: &'a str,
+}
+
+/// Where an object goes.
+pub(in crate::data_model) struct ObjectPlace {
+    /// Its GUID.
+    pub(in crate::data_model) object_id: String,
+    pub(in crate::data_model) folder: String,
+    /// The path of the file that defines it.
+    pub(in crate::data_model) definition: String,
 }
 
 impl ServerObject<'_> {
-    pub(in crate::data_model) fn xml(&self, write_rest: impl FnOnce(&mut Element<'_>)) -> Vec<u8> {
+    pub(super) const USUAL: ServerObject<'static> = ServerObject {
+        class: 0,
+        element: "",
+        object_type: None,
+        parents: &[],
+        id: "",
+        name: None,
+        version: 0,
+        ordinal: 0,
+        data_files: "",
+    };
+
+    /// The object with the file that defines it. `write_rest` writes what only its kind has.
+    pub(super) fn define(
+        &self,
+        place: ObjectPlace,
+        write_rest: impl FnOnce(&mut Element<'_>),
+    ) -> FileGroup {
+        let name = self.name.unwrap_or(self.id);
         let mut xml = String::new();
         let mut load = OpenTag::new(&mut xml, "Load")
             .attribute_piece(NAMESPACES)
@@ -68,7 +98,7 @@ impl ServerObject<'_> {
         if !self.parents.is_empty() {
             let mut parents = load.child("ParentObject").content();
             for (name, id) in self.parents {
-                parents.child(name).text(*id);
+                parents.field(name, *id);
             }
         }
 
@@ -77,22 +107,30 @@ impl ServerObject<'_> {
             .child(self.element)
             .optional_attribute("xsi:type", self.object_type)
             .content();
-        object.child("Name").text(self.name);
-        object.child("ID").text(self.id);
-        object.child("CreatedTimestamp").text(TIME);
-        object.child("LastSchemaUpdate").text(TIME);
-        object.child("ObjectVersion").text(self.version);
-        object.child("ObjectID").text(self.object_id);
-        object.child("Ordinal").text(self.ordinal);
+        object.field("Name", name);
+        object.field("ID", self.id);
+        object.field("CreatedTimestamp", TIME);
+        object.field("LastSchemaUpdate", TIME);
+        object.field("ObjectVersion", self.version);
+        object.field("ObjectID", place.object_id.as_str());
+        object.field("Ordinal", self.ordinal);
         object.fixed("<PersistLocation>0</PersistLocation><System>false</System>");
-        object.child("DataFileList").text(self.data_files);
+        object.field("DataFileList", self.data_files);
         object.fixed("<Description/>");
         write_rest(&mut object);
 
         object.end();
         definition.end();
         load.end();
-        xml.into_bytes()
+        FileGroup {
+            class: self.class,
+            id: self.id.to_owned(),
+            name: name.to_owned(),
+            version: self.version,
+            folder: place.folder,
+            object_id: place.object_id,
+            files: vec![NewFile::new(place.definition, xml.into_bytes())],
+        }
     }
 }
 
@@ -104,27 +142,23 @@ pub(in crate::data_model) fn write_annotations(
     let mut list = object.child("Annotations").content();
     for (name, value) in annotations {
         let mut annotation = list.child("Annotation").content();
-        annotation.child("Name").text(*name);
-        annotation.child("Value").text(*value);
+        annotation.field("Name", *name);
+        annotation.field("Value", *value);
     }
 }
 
-pub(in crate::data_model) fn database_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
+pub(in crate::data_model) fn database(model: &PlacedModel<'_>, place: ObjectPlace) -> FileGroup {
     let database = ServerObject {
+        class: 100_002,
         element: "Database",
-        object_type: None,
-        parents: &[],
         id: &model.id,
-        name: "Microsoft_SQLServer_AnalysisServices",
-        version: 0,
-        object_id,
-        ordinal: 0,
+        name: Some("Microsoft_SQLServer_AnalysisServices"),
         data_files: "0.CryptKey.bin",
+        ..ServerObject::USUAL
     };
-
-    database.xml(|object| {
+    database.define(place, |object| {
         write_annotations(object, &[("ClientCompatibilityLevel", "300")]);
-        object.child("LastProcessed").text(TIME);
+        object.field("LastProcessed", TIME);
         // The password is empty, encrypted with the model's key.
         object.fixed(concat!(
             "<AggregationPrefix/><Language>1033</Language><Collation/>",
@@ -140,19 +174,15 @@ pub(in crate::data_model) fn database_xml(model: &PlacedModel<'_>, object_id: &s
     })
 }
 
-pub(in crate::data_model) fn cube_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
+pub(in crate::data_model) fn cube(model: &PlacedModel<'_>, place: ObjectPlace) -> FileGroup {
     let cube = ServerObject {
+        class: 100_010,
         element: "Cube",
-        object_type: None,
         parents: &[("DatabaseID", &model.id)],
         id: "Model",
-        name: "Model",
-        version: 0,
-        object_id,
-        ordinal: 0,
-        data_files: "",
+        ..ServerObject::USUAL
     };
-    cube.xml(|object| {
+    cube.define(place, |object| {
         write_annotations(object, &[("DefaultMeasure", "__No measures defined")]);
         object.fixed(concat!(
             "<LastProcessed>1699-12-31T00:00:00</LastProcessed><Language>1033</Language>",
@@ -182,16 +212,14 @@ pub(in crate::data_model) fn cube_xml(model: &PlacedModel<'_>, object_id: &str) 
             "<DataVersion>-1</DataVersion><CalcVersion>0</CalcVersion>",
         ));
         object.fixed(NO_BINDING_CHANGE);
-        object.child("LastUpdate").text(TIME);
+        object.field("LastUpdate", TIME);
         let tables = model.tables.iter();
         let files: Vec<_> = tables
             .map(|table| format!("{}.0{}", table.name, file_names::MEASURE_GROUP))
             .collect();
-        object
-            .child("MeasureGroupFileList")
-            .text(files.join(";").as_str());
+        object.field("MeasureGroupFileList", files.join(";").as_str());
         object.fixed("<PerspectiveFileList/>");
-        object.child("AssemblyFileList").text(new_script().as_str());
+        object.field("AssemblyFileList", new_script().as_str());
         object.fixed("<PermissionFileList/>");
     })
 }
@@ -200,7 +228,7 @@ pub(in crate::data_model) fn cube_xml(model: &PlacedModel<'_>, object_id: &str) 
 fn write_cube_dimension(dimensions: &mut Element<'_>, table: &PlacedTable<'_>) {
     let mut dimension = dimensions.child("Dimension").content();
     for name in ["ID", "Name", "DimensionID"] {
-        dimension.child(name).text(table.name);
+        dimension.field(name, table.name);
     }
     dimension.fixed(concat!(
         "<Visible>true</Visible>",
@@ -213,14 +241,12 @@ fn write_cube_dimension(dimensions: &mut Element<'_>, table: &PlacedTable<'_>) {
     let columns = table.columns.iter().map(|column| (column.name, "true"));
     for (name, is_visible) in columns.chain([(table.row_number(), "false")]) {
         let mut attribute = attributes.child("Attribute").content();
-        attribute.child("AttributeID").text(name);
+        attribute.field("AttributeID", name);
         attribute.fixed(concat!(
             "<AggregationUsage>Default</AggregationUsage>",
             "<AttributeHierarchyEnabled>true</AttributeHierarchyEnabled>",
         ));
-        attribute
-            .child("AttributeHierarchyVisible")
-            .text(is_visible);
+        attribute.field("AttributeHierarchyVisible", is_visible);
         attribute.fixed(concat!(
             "<AttributeHierarchyOptimizedState>FullyOptimized",
             "</AttributeHierarchyOptimizedState>",
@@ -230,7 +256,7 @@ fn write_cube_dimension(dimensions: &mut Element<'_>, table: &PlacedTable<'_>) {
 
     write_all_hierarchies(&mut dimension, table, |list, hierarchy| {
         let mut element = list.child("Hierarchy").content();
-        element.child("HierarchyID").text(hierarchy.name);
+        element.field("HierarchyID", hierarchy.name);
         element.fixed(concat!(
             "<Enabled>true</Enabled><Visible>true</Visible>",
             "<OptimizedState>FullyOptimized</OptimizedState>",
@@ -239,19 +265,15 @@ fn write_cube_dimension(dimensions: &mut Element<'_>, table: &PlacedTable<'_>) {
 }
 
 /// The measures, as the statements that make them.
-pub(in crate::data_model) fn script_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
+pub(in crate::data_model) fn script(model: &PlacedModel<'_>, place: ObjectPlace) -> FileGroup {
     let script = ServerObject {
+        class: 100_060,
         element: "MdxScript",
-        object_type: None,
         parents: &[("DatabaseID", &model.id), ("CubeID", "Model")],
         id: "MdxScript",
-        name: "MdxScript",
-        version: 0,
-        object_id,
-        ordinal: 0,
-        data_files: "",
+        ..ServerObject::USUAL
     };
-    script.xml(|object| {
+    script.define(place, |object| {
         object.fixed("<DefaultScript>true</DefaultScript>");
         let mut commands = object.child("Commands").content();
         commands.fixed(concat!(
@@ -281,7 +303,8 @@ fn write_measure(commands: &mut Element<'_>, table: &str, name: &str, formula: &
     let line = "-".repeat(58);
     let statement = create_measure(&dax_table(table), name, formula);
     let mut command = commands.child("Command").content();
-    command.child("Text").text(
+    command.field(
+        "Text",
         format!(
             "{line}\n-- PowerPivot measures command (do not modify manually) --\n{line}\n\n\n\
              {statement}"
@@ -309,7 +332,8 @@ fn write_pivot_measure(commands: &mut Element<'_>, measure: &PivotMeasure) {
     let statement = create_measure(&format!("{MODEL}{table}"), name, &formula);
 
     let mut command = commands.child("Command").content();
-    command.child("Text").text(
+    command.field(
+        "Text",
         format!("-- Excel measure command (do not modify manually) --\n\n\n{statement}").as_str(),
     );
     let annotations = [
@@ -338,8 +362,8 @@ fn write_measure_properties(script: &mut Element<'_>, model: &PlacedModel<'_>) {
         let mut annotations = property.child("Annotations").content();
         for (name, value) in [("Type", "User"), ("IsPrivate", "False")] {
             let mut annotation = annotations.child("Annotation").content();
-            annotation.child("Name").text(name);
-            annotation.child("Value").text(value);
+            annotation.field("Name", name);
+            annotation.field("Value", value);
         }
         write_format(&mut annotations, "General");
         annotations.end();
@@ -368,7 +392,7 @@ fn write_measure_properties(script: &mut Element<'_>, model: &PlacedModel<'_>) {
 
 fn calculation_property<'e>(list: &'e mut Element<'_>, reference: &str) -> Element<'e> {
     let mut property = list.child("CalculationProperty").content();
-    property.child("CalculationReference").text(reference);
+    property.field("CalculationReference", reference);
     property.fixed("<CalculationType>Member</CalculationType><Description/>");
     property
 }
@@ -376,7 +400,7 @@ fn calculation_property<'e>(list: &'e mut Element<'_>, reference: &str) -> Eleme
 /// The annotation that says how Excel shows values.
 pub(in crate::data_model) fn write_format(annotations: &mut Element<'_>, format: &str) {
     let mut annotation = annotations.child("Annotation").content();
-    annotation.child("Name").text("Format");
+    annotation.field("Name", "Format");
     let mut value = annotation.child("Value").content();
     let tag = value.child("Format").attribute("Format", format);
     _ = tag.attribute("xmlns", "");
@@ -389,35 +413,30 @@ pub(in crate::data_model) struct SealedTexts {
 }
 
 /// Where a query comes from.
-pub(in crate::data_model) fn data_source_xml(
+pub(in crate::data_model) fn data_source(
     model: &PlacedModel<'_>,
     query: &TableQuery,
-    object_id: &str,
+    place: ObjectPlace,
     sealed: &SealedTexts,
-) -> Vec<u8> {
+) -> FileGroup {
     let source = ServerObject {
+        class: 100_003,
         element: "DataSource",
         object_type: Some("RelationalDataSource"),
         parents: &[("DatabaseID", &model.id)],
         id: &query.data_source,
-        name: &query.connection,
-        version: 0,
-        object_id,
-        ordinal: 0,
-        data_files: "",
+        name: Some(&query.connection),
+        ..ServerObject::USUAL
     };
-
-    source.xml(|object| {
+    source.define(place, |object| {
         write_annotations(object, &[("ConnectionEditUISource", "SqlServer")]);
         object.fixed("<PermissionFileList/>");
-        object
-            .child("ConnectionString")
-            .text(sealed.connection.as_str());
+        object.field("ConnectionString", sealed.connection.as_str());
         object.fixed("<Timeout>P0D</Timeout>");
 
         let mut user = object.child("ImpersonationInfo").content();
         user.fixed("<ImpersonationMode>ImpersonateCurrentUser</ImpersonationMode><Account/>");
-        user.child("Password").text(sealed.password.as_str());
+        user.field("Password", sealed.password.as_str());
         user.end();
 
         object.fixed(concat!(
@@ -429,24 +448,23 @@ pub(in crate::data_model) fn data_source_xml(
 
 /// The view of the tables that queries load, or none without such a table. Calculated columns
 /// belong to the model, so the view doesn't list them.
-pub(in crate::data_model) fn view_xml(model: &PlacedModel<'_>, object_id: &str) -> Option<Vec<u8>> {
+pub(in crate::data_model) fn view(
+    model: &PlacedModel<'_>,
+    place: ObjectPlace,
+) -> Option<FileGroup> {
     let of_queries = || {
         let tables = model.tables.iter();
         tables.filter_map(|table| Some((table, table.query?)))
     };
     let (_, first) = of_queries().next()?;
     let view = ServerObject {
+        class: 100_053,
         element: "DataSourceView",
-        object_type: None,
         parents: &[("DatabaseID", &model.id)],
         id: "Sandbox",
-        name: "Sandbox",
-        version: 0,
-        object_id,
-        ordinal: 0,
-        data_files: "",
+        ..ServerObject::USUAL
     };
-    Some(view.xml(|object| {
+    Some(view.define(place, |object| {
         let mut schema = object.child("Schema").content();
         let mut inner = schema
             .child("xs:schema")
@@ -477,6 +495,6 @@ pub(in crate::data_model) fn view_xml(model: &PlacedModel<'_>, object_id: &str) 
 
         schema.fixed(r#"<NewDataSet xmlns=""/>"#);
         schema.end();
-        object.child("DataSourceID").text(&*first.data_source);
+        object.field("DataSourceID", &*first.data_source);
     }))
 }

@@ -5,10 +5,11 @@
 use sheetwrite_document::StoredColumnType;
 
 use super::server_objects::{
-    write_annotations, write_format, ServerObject, IN_MEMORY, IN_VIEW, NO_BINDING_CHANGE,
-    NO_CACHING, TIME,
+    write_annotations, write_format, ObjectPlace, ServerObject, IN_MEMORY, IN_VIEW,
+    NO_BINDING_CHANGE, NO_CACHING, TIME,
 };
 use super::{USUAL_DATE_FORMAT, USUAL_LOGICAL_FORMAT};
+use crate::data_model::backup::write::FileGroup;
 use crate::data_model::file_names::new_partition;
 use crate::data_model::new_model::{
     ColumnPlace, PlaceNames, PlacedColumn, PlacedHierarchy, PlacedModel, PlacedRelationship,
@@ -71,11 +72,22 @@ enum KeySource<'a> {
 }
 
 impl KeyColumn<'_> {
+    const OF_ROW_NUMBER: KeyColumn<'static> = KeyColumn {
+        data_type: "Integer",
+        data_size: 4,
+        blanks: "Error",
+        source: KeySource::RowNumber,
+    };
+
+    fn write_as_key(&self, attribute: &mut Element<'_>) {
+        self.write_into(&mut attribute.child("KeyColumns").content(), "KeyColumn");
+    }
+
     fn write_into(&self, parent: &mut Element<'_>, element: &'static str) {
         let mut key = parent.child(element).content();
-        key.child("DataType").text(self.data_type);
-        key.child("DataSize").text(self.data_size);
-        key.child("NullProcessing").text(self.blanks);
+        key.field("DataType", self.data_type);
+        key.field("DataSize", self.data_size);
+        key.field("NullProcessing", self.blanks);
         if matches!(self.source, KeySource::Query(..)) {
             key.fixed("<InvalidXmlCharacters>Remove</InvalidXmlCharacters>");
         }
@@ -87,7 +99,7 @@ impl KeyColumn<'_> {
             KeySource::Formula(formula) => {
                 let source = key.child("Source");
                 let tag = source.attribute("xsi:type", "ddl200_200:ExpressionBinding");
-                tag.content().child("Expression").text(formula);
+                tag.content().field("Expression", formula);
             }
             KeySource::RowNumber => {
                 key.fixed(r#"<Source xsi:type="ddl200_200:RowNumberBinding"/>"#);
@@ -99,20 +111,8 @@ impl KeyColumn<'_> {
 fn write_column_binding(key: &mut Element<'_>, table: &str, column: &str) {
     let tag = key.child("Source").attribute("xsi:type", "ColumnBinding");
     let mut source = tag.content();
-    source.child("TableID").text(table);
-    source.child("ColumnID").text(column);
-}
-
-/// Writes the key of a column, and its name if `element` has one.
-fn write_key_columns(
-    attribute: &mut Element<'_>,
-    table: &PlacedTable<'_>,
-    column: &PlacedColumn<'_>,
-    is_key: bool,
-) {
-    with_key(table, column, is_key, |key| {
-        key.write_into(&mut attribute.child("KeyColumns").content(), "KeyColumn");
-    });
+    source.field("TableID", table);
+    source.field("ColumnID", column);
 }
 
 fn with_key(
@@ -162,39 +162,36 @@ pub(in crate::data_model) fn write_all_hierarchies<'a>(
 }
 
 /// `data_files` are the names of the table's files, and `size` is the size of all of them.
-pub(in crate::data_model) fn dimension_xml(
+pub(in crate::data_model) fn dimension(
     model: &PlacedModel<'_>,
-    place: usize,
-    object_id: &str,
+    index: usize,
+    place: ObjectPlace,
     data_files: &str,
     size: usize,
-) -> Vec<u8> {
-    let table = &model.tables[place];
+) -> FileGroup {
+    let table = &model.tables[index];
     let dimension = ServerObject {
+        class: 100_006,
         element: "Dimension",
-        object_type: None,
         parents: &[("DatabaseID", &model.id)],
         id: table.name,
-        name: table.name,
         version: 1,
-        object_id,
-        ordinal: place,
+        ordinal: index,
         data_files,
+        ..ServerObject::USUAL
     };
-    dimension.xml(|object| {
+    dimension.define(place, |object| {
         if table.query.is_some() {
             write_annotations(object, &OF_QUERY);
         }
-        object.child("LastProcessed").text(TIME);
-        object.child("EstimatedSize").text(size);
+        object.field("LastProcessed", TIME);
+        object.field("EstimatedSize", size);
         if table.query.is_some() {
             object.fixed(IN_VIEW);
         }
         object.fixed("<MiningModelID/>");
         let is_of_dates = table.date_column.is_some();
-        object
-            .child("Type")
-            .text(if is_of_dates { "Time" } else { "Regular" });
+        object.field("Type", if is_of_dates { "Time" } else { "Regular" });
         object.fixed(concat!(
             r#"<UnknownMember valuens="ddl200_200">AutomaticNull</UnknownMember>"#,
             "<MdxMissingMemberMode>Default</MdxMissingMemberMode>",
@@ -216,15 +213,15 @@ pub(in crate::data_model) fn dimension_xml(
             .fixed("<UnknownMemberTranslations/><AttributeAllMemberTranslations/><Translations/>");
 
         let mut attributes = object.child("Attributes").content();
-        for index in 0..table.columns.len() {
-            write_attribute(&mut attributes, table, index);
+        for column in 0..table.columns.len() {
+            write_attribute(&mut attributes, table, column);
         }
         write_row_number_attribute(&mut attributes, table);
         attributes.end();
         write_all_hierarchies(object, table, |list, hierarchy| {
             write_hierarchy(list, table, hierarchy);
         });
-        write_relationships(object, model, place);
+        write_relationships(object, model, index);
 
         object.fixed(concat!(
             "<StructureVersion>0</StructureVersion><DataIDVersion>1</DataIDVersion>",
@@ -238,7 +235,7 @@ pub(in crate::data_model) fn dimension_xml(
 
 /// What every column says of itself, from its use up to its key.
 fn write_attribute_settings(attribute: &mut Element<'_>, usage: &'static str, is_visible: bool) {
-    attribute.child("Usage").text(usage);
+    attribute.field("Usage", usage);
     attribute.fixed(concat!(
         "<EstimatedCount>0</EstimatedCount><DiscretizationMethod>None</DiscretizationMethod>",
         "<DiscretizationBucketCount>0</DiscretizationBucketCount><OrderBy>Key</OrderBy>",
@@ -249,9 +246,10 @@ fn write_attribute_settings(attribute: &mut Element<'_>, usage: &'static str, is
         "<IsAggregatable>true</IsAggregatable>",
         "<AttributeHierarchyEnabled>true</AttributeHierarchyEnabled>",
     ));
-    attribute
-        .child("AttributeHierarchyVisible")
-        .text(if is_visible { "true" } else { "false" });
+    attribute.field(
+        "AttributeHierarchyVisible",
+        if is_visible { "true" } else { "false" },
+    );
     attribute.fixed(concat!(
         "<AttributeHierarchyOrdered>true</AttributeHierarchyOrdered>",
         "<AttributeHierarchyOptimizedState>FullyOptimized</AttributeHierarchyOptimizedState>",
@@ -265,8 +263,8 @@ fn write_attribute_settings(attribute: &mut Element<'_>, usage: &'static str, is
 fn write_attribute(attributes: &mut Element<'_>, table: &PlacedTable<'_>, index: usize) {
     let column = &table.columns[index];
     let mut attribute = attributes.child("Attribute").content();
-    attribute.child("Name").text(column.name);
-    attribute.child("ID").text(column.name);
+    attribute.field("Name", column.name);
+    attribute.field("ID", column.name);
     attribute.fixed("<Description/>");
 
     let mut format_string = None;
@@ -279,17 +277,15 @@ fn write_attribute(attributes: &mut Element<'_>, table: &PlacedTable<'_>, index:
         write_annotations(&mut attribute, &[("ShortColumnId", &id)]);
     }
     let is_date = table.date_column == Some(index);
-    attribute
-        .child("Type")
-        .text(if is_date { "Date" } else { "Regular" });
+    attribute.field("Type", if is_date { "Date" } else { "Regular" });
     write_attribute_settings(&mut attribute, "Regular", true);
     if column.formula.is_some() {
         let inferred = data_type(column.column_type);
-        attribute.child("ddl200:InferredDatatype").text(inferred);
+        attribute.field("ddl200:InferredDatatype", inferred);
     }
 
     with_key(table, column, column.role == Role::PrimaryKey, |key| {
-        key.write_into(&mut attribute.child("KeyColumns").content(), "KeyColumn");
+        key.write_as_key(&mut attribute);
         let blanks = if column.formula.is_some() {
             "Automatic"
         } else {
@@ -304,27 +300,21 @@ fn write_attribute(attributes: &mut Element<'_>, table: &PlacedTable<'_>, index:
     });
     attribute.fixed("<Translations/><NamingTemplateTranslations/><AttributeRelationships/>");
     if let Some(shown) = format_string {
-        attribute.child("ddl300_300:FormatString").text(shown);
+        attribute.field("ddl300_300:FormatString", shown);
     }
 }
 
 fn write_row_number_attribute(attributes: &mut Element<'_>, table: &PlacedTable<'_>) {
     let mut attribute = attributes.child("Attribute").content();
-    attribute.child("Name").text(table.row_number());
-    attribute.child("ID").text(table.row_number());
+    attribute.field("Name", table.row_number());
+    attribute.field("ID", table.row_number());
     attribute.fixed(r#"<Description/><Type valuens="ddl200_200">RowNumber</Type>"#);
     write_attribute_settings(&mut attribute, "Key", false);
-    let key = KeyColumn {
-        data_type: "Integer",
-        data_size: 4,
-        blanks: "Error",
-        source: KeySource::RowNumber,
-    };
-    key.write_into(&mut attribute.child("KeyColumns").content(), "KeyColumn");
+    KeyColumn::OF_ROW_NUMBER.write_as_key(&mut attribute);
     let name = KeyColumn {
         data_type: "WChar",
         blanks: "ZeroOrBlank",
-        ..key
+        ..KeyColumn::OF_ROW_NUMBER
     };
     name.write_into(&mut attribute, "NameColumn");
     attribute.fixed("<Translations/><NamingTemplateTranslations/>");
@@ -332,15 +322,13 @@ fn write_row_number_attribute(attributes: &mut Element<'_>, table: &PlacedTable<
     let mut relationships = attribute.child("AttributeRelationships").content();
     for column in &table.columns {
         let mut relationship = relationships.child("AttributeRelationship").content();
-        relationship.child("AttributeID").text(column.name);
+        relationship.field("AttributeID", column.name);
         let is_reserved = RESERVED.contains(&column.name.to_lowercase().as_str());
         let name = format!("{}{}", column.name, if is_reserved { "_" } else { "" });
-        relationship.child("Name").text(name.as_str());
+        relationship.field("Name", name.as_str());
         relationship.fixed("<RelationshipType>Flexible</RelationshipType>");
         let is_key = column.role == Role::PrimaryKey;
-        relationship
-            .child("Cardinality")
-            .text(if is_key { "One" } else { "Many" });
+        relationship.field("Cardinality", if is_key { "One" } else { "Many" });
         relationship.fixed(concat!(
             "<Optionality>Mandatory</Optionality><OverrideBehavior>None</OverrideBehavior>",
             "<Translations/>",
@@ -354,8 +342,8 @@ fn write_hierarchy(
     hierarchy: &PlacedHierarchy<'_>,
 ) {
     let mut element = list.child("Hierarchy").content();
-    element.child("Name").text(hierarchy.name);
-    element.child("ID").text(hierarchy.name);
+    element.field("Name", hierarchy.name);
+    element.field("ID", hierarchy.name);
     element.fixed(concat!(
         "<Description/><ddl300:ProcessingState>Processed</ddl300:ProcessingState>",
         "<ddl300:StructureType>Unnatural</ddl300:StructureType>",
@@ -370,10 +358,10 @@ fn write_hierarchy(
     for level in &hierarchy.levels {
         let name = table.columns[*level].name;
         let mut written = levels.child("Level").content();
-        written.child("Name").text(name);
-        written.child("ID").text(name);
+        written.field("Name", name);
+        written.field("ID", name);
         written.fixed("<Description/>");
-        written.child("SourceAttributeID").text(name);
+        written.field("SourceAttributeID", name);
         written.fixed("<HideMemberIf>Never</HideMemberIf><Translations/>");
     }
 }
@@ -388,7 +376,7 @@ fn write_relationships(object: &mut Element<'_>, model: &PlacedModel<'_>, place:
     let mut list = object.child("ddl300_300:Relationships").content();
     for relationship in own {
         let mut element = list.child("ddl300_300:Relationship").content();
-        element.child("ID").text(relationship.id.as_str());
+        element.field("ID", relationship.id.as_str());
         element.fixed(concat!(
             "<Visible>true</Visible>",
             "<ddl300:ProcessingState>Processed</ddl300:ProcessingState>",
@@ -403,35 +391,32 @@ fn write_relationships(object: &mut Element<'_>, model: &PlacedModel<'_>, place:
 fn write_end(tag: OpenTag<'_>, multiplicity: &str, key: PlaceNames<'_>) {
     let mut end = tag.content();
     end.fixed("<Role/>");
-    end.child("ddl300_300:Multiplicity").text(multiplicity);
-    end.child("DimensionID").text(key.table);
+    end.field("ddl300_300:Multiplicity", multiplicity);
+    end.field("DimensionID", key.table);
 
     let mut attributes = end.child("Attributes").content();
     let mut attribute = attributes.child("Attribute").content();
-    attribute.child("AttributeID").text(key.column);
+    attribute.field("AttributeID", key.column);
 }
 
 /// What a pivot can reach from a row of the table: its own columns, and those of each table that
 /// active relationships lead to.
-pub(in crate::data_model) fn measure_group_xml(
+pub(in crate::data_model) fn measure_group(
     model: &PlacedModel<'_>,
-    place: usize,
-    object_id: &str,
-) -> Vec<u8> {
-    let table = &model.tables[place];
+    index: usize,
+    place: ObjectPlace,
+) -> FileGroup {
+    let table = &model.tables[index];
     let group = ServerObject {
+        class: 100_016,
         element: "MeasureGroup",
-        object_type: None,
         parents: &[("DatabaseID", &model.id), ("CubeID", "Model")],
         id: table.name,
-        name: table.name,
-        version: 0,
-        object_id,
-        ordinal: place,
-        data_files: "",
+        ordinal: index,
+        ..ServerObject::USUAL
     };
-    group.xml(|object| {
-        object.child("LastProcessed").text(TIME);
+    group.define(place, |object| {
+        object.field("LastProcessed", TIME);
         object.fixed(concat!(
             "<Type>Regular</Type><DataAggregation>DataAndCacheAggregatable</DataAggregation>",
             "<AggregationPrefix/>",
@@ -449,8 +434,8 @@ pub(in crate::data_model) fn measure_group_xml(
 
         let mut dimensions = object.child("Dimensions").content();
         write_own_dimension(&mut dimensions, table);
-        for relationship in reachable(model, place) {
-            write_related_dimension(&mut dimensions, model, relationship, place);
+        for relationship in reachable(model, index) {
+            write_related_dimension(&mut dimensions, model, relationship, index);
         }
         dimensions.end();
 
@@ -461,7 +446,7 @@ pub(in crate::data_model) fn measure_group_xml(
         object.fixed(NO_BINDING_CHANGE);
         object.fixed("<AggregationDesignFileList/>");
         let partition = new_partition(table.name);
-        object.child("PartitionFileList").text(partition.as_str());
+        object.field("PartitionFileList", partition.as_str());
     })
 }
 
@@ -469,8 +454,8 @@ pub(in crate::data_model) fn measure_group_xml(
 fn write_row_count(measures: &mut Element<'_>, table: &PlacedTable<'_>) {
     let mut measure = measures.child("Measure").content();
     let name = format!("__XL_Count {}", table.name);
-    measure.child("Name").text(name.as_str());
-    measure.child("ID").text(table.name);
+    measure.field("Name", name.as_str());
+    measure.field("ID", table.name);
     measure.fixed(concat!(
         "<Description/><AggregateFunction>Count</AggregateFunction>",
         "<DataType>BigInt</DataType><Visible>false</Visible><MeasureExpression/>",
@@ -488,8 +473,7 @@ fn write_row_count(measures: &mut Element<'_>, table: &PlacedTable<'_>) {
         .attribute("xsi:type", "RowBinding")
         .content();
     let in_view = table.query.map(|_| xml_name(table.name));
-    rows.child("TableID")
-        .text(in_view.as_deref().unwrap_or("TableID"));
+    rows.field("TableID", in_view.as_deref().unwrap_or("TableID"));
     rows.end();
     source.end();
     measure.fixed("<Translations/>");
@@ -503,18 +487,15 @@ fn write_own_dimension(dimensions: &mut Element<'_>, table: &PlacedTable<'_>) {
     let mut attributes = dimension.child("Attributes").content();
     for column in &table.columns {
         let mut attribute = attributes.child("Attribute").content();
-        attribute.child("AttributeID").text(column.name);
+        attribute.field("AttributeID", column.name);
         attribute.fixed("<Type>Regular</Type><Enabled>true</Enabled>");
-        write_key_columns(
-            &mut attribute,
-            table,
-            column,
-            column.role == Role::PrimaryKey,
-        );
+        with_key(table, column, column.role == Role::PrimaryKey, |key| {
+            key.write_as_key(&mut attribute);
+        });
     }
 
     let mut attribute = attributes.child("Attribute").content();
-    attribute.child("AttributeID").text(table.row_number());
+    attribute.field("AttributeID", table.row_number());
     attribute.fixed("<Type>Granularity</Type><Enabled>true</Enabled>");
     let mut keys = attribute.child("KeyColumns").content();
     let mut key = keys.child("KeyColumn").content();
@@ -531,7 +512,7 @@ fn write_own_dimension(dimensions: &mut Element<'_>, table: &PlacedTable<'_>) {
     attributes.end();
 
     dimension.fixed("<ddl200_200:ShareDimensionStorage>Shared</ddl200_200:ShareDimensionStorage>");
-    dimension.child("CubeDimensionID").text(table.name);
+    dimension.field("CubeDimensionID", table.name);
 }
 
 /// A table that is reached through another one has no relationship here.
@@ -550,47 +531,36 @@ fn write_related_dimension(
     let mut attributes = dimension.child("Attributes").content();
     for (index, found) in related.columns.iter().enumerate() {
         let mut attribute = attributes.child("Attribute").content();
-        attribute.child("AttributeID").text(found.name);
+        attribute.field("AttributeID", found.name);
         let is_joined = index == column;
-        attribute
-            .child("Type")
-            .text(if is_joined { "Granularity" } else { "Regular" });
+        attribute.field("Type", if is_joined { "Granularity" } else { "Regular" });
         attribute.fixed("<Enabled>true</Enabled>");
         let is_key = is_joined || found.role == Role::PrimaryKey;
-        write_key_columns(&mut attribute, related, found, is_key);
+        with_key(related, found, is_key, |key| {
+            key.write_as_key(&mut attribute);
+        });
     }
 
     let mut attribute = attributes.child("Attribute").content();
-    attribute.child("AttributeID").text(related.row_number());
+    attribute.field("AttributeID", related.row_number());
     attribute.fixed("<Type>Regular</Type><Enabled>true</Enabled>");
-    let key = KeyColumn {
-        data_type: "Integer",
-        data_size: 4,
-        blanks: "Error",
-        source: KeySource::RowNumber,
-    };
-    key.write_into(&mut attribute.child("KeyColumns").content(), "KeyColumn");
+    KeyColumn::OF_ROW_NUMBER.write_as_key(&mut attribute);
     attribute.end();
     attributes.end();
 
     let between = model.names_of(relationship.foreign_key);
-    dimension
-        .child("IntermediateCubeDimensionID")
-        .text(between.table);
-    dimension
-        .child("IntermediateGranularityAttributeID")
-        .text(between.column);
+    dimension.field("IntermediateCubeDimensionID", between.table);
+    dimension.field("IntermediateGranularityAttributeID", between.column);
     let is_direct = relationship.foreign_key.table == from;
-    dimension
-        .child("Materialization")
-        .text(if is_direct { "Regular" } else { "Indirect" });
+    dimension.field(
+        "Materialization",
+        if is_direct { "Regular" } else { "Indirect" },
+    );
     dimension.fixed("<ddl200:ProcessingState>Processed</ddl200:ProcessingState>");
     if is_direct {
-        dimension
-            .child("ddl300:RelationshipID")
-            .text(relationship.id.as_str());
+        dimension.field("ddl300:RelationshipID", relationship.id.as_str());
     }
-    dimension.child("CubeDimensionID").text(related.name);
+    dimension.field("CubeDimensionID", related.name);
 }
 
 /// The active relationships from many to one that start at a table, then those of the tables that
@@ -613,35 +583,30 @@ fn reachable<'m>(model: &'m PlacedModel<'_>, from: usize) -> Vec<&'m PlacedRelat
     found
 }
 
-pub(in crate::data_model) fn partition_xml(
+pub(in crate::data_model) fn partition(
     model: &PlacedModel<'_>,
-    place: usize,
-    object_id: &str,
-) -> Vec<u8> {
-    let table = &model.tables[place];
+    table: &PlacedTable<'_>,
+    place: ObjectPlace,
+) -> FileGroup {
     let partition = ServerObject {
+        class: 100_021,
         element: "Partition",
-        object_type: None,
         parents: &[
             ("DatabaseID", &model.id),
             ("CubeID", "Model"),
             ("MeasureGroupID", table.name),
         ],
         id: table.name,
-        name: table.name,
         version: 1,
-        object_id,
-        ordinal: 0,
-        data_files: "",
+        ..ServerObject::USUAL
     };
-
-    partition.xml(|object| {
+    partition.define(place, |object| {
         if table.query.is_some() {
             write_annotations(object, &OF_QUERY);
         }
         object.fixed("<DataVersion>1</DataVersion>");
         object.fixed(NO_BINDING_CHANGE);
-        object.child("LastProcessed").text(TIME);
+        object.field("LastProcessed", TIME);
         object.fixed("<Type>Data</Type><AggregationPrefix/>");
         object.fixed(IN_MEMORY);
         object.fixed(CURRENTLY_IN_MEMORY);
@@ -662,9 +627,9 @@ pub(in crate::data_model) fn partition_xml(
         if let Some(query) = table.query {
             let tag = object.child("Source").attribute("xsi:type", "QueryBinding");
             let mut source = tag.content();
-            source.child("DataSourceID").text(&*query.data_source);
+            source.field("DataSourceID", &*query.data_source);
             let statement = query_statement(query);
-            source.child("QueryDefinition").text(statement.as_str());
+            source.field("QueryDefinition", statement.as_str());
         }
         object.fixed(NO_CACHING);
         object.fixed("<EstimatedSize>0</EstimatedSize><CacheVersion>1</CacheVersion>");

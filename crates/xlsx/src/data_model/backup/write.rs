@@ -3,7 +3,7 @@
 
 use super::{CHECKSUM_BYTES, PAGE_BYTES, SERVER_ROOT};
 use crate::error::Result;
-use crate::xml::writer::{Element, OpenTag, XmlValue};
+use crate::xml::writer::{Element, OpenTag};
 use sheetwrite_base::number_conversion::{u16_from_usize, usize_from_u32};
 
 const BLOCK_BYTES: usize = 4096;
@@ -94,12 +94,12 @@ impl Directory {
         let mut directory = OpenTag::new(&mut xml, "VirtualDirectory").content();
         for file in &self.files {
             let mut element = directory.child("BackupFile").content();
-            field(&mut element, "Path", file.name.as_str());
-            field(&mut element, "Size", file.stored_bytes);
-            field(&mut element, "m_cbOffsetHeader", file.offset);
-            field(&mut element, "Delete", "false");
+            element.field("Path", file.name.as_str());
+            element.field("Size", file.stored_bytes);
+            element.field("m_cbOffsetHeader", file.offset);
+            element.field("Delete", "false");
             for time in ["CreatedTimestamp", "Access", "LastWriteTime"] {
-                field(&mut element, time, FILE_TIME);
+                element.field(time, FILE_TIME);
             }
         }
 
@@ -152,8 +152,8 @@ impl NewBackup {
         let mut list = OpenTag::new(&mut xml, "Partitions").content();
         for partition in &self.partitions {
             let mut element = list.child("Partition").content();
-            field(&mut element, "ObjectPath", partition.object_path.as_str());
-            field(&mut element, "Name", partition.name.as_str());
+            element.field("ObjectPath", partition.object_path.as_str());
+            element.field("Name", partition.name.as_str());
             element.fixed(
                 "<DataSize>0</DataSize><Location/><DataSourceID/><DataSourceName/><ConnectionString/>",
             );
@@ -166,8 +166,8 @@ impl NewBackup {
     fn log_xml(&self) -> String {
         let mut xml = String::from(BYTE_ORDER_MARK);
         let mut log = OpenTag::new(&mut xml, "BackupLog").content();
-        field(&mut log, "BackupRestoreSyncVersion", "11.53");
-        field(&mut log, "ServerRoot", SERVER_ROOT);
+        log.field("BackupRestoreSyncVersion", "11.53");
+        log.field("ServerRoot", SERVER_ROOT);
         log.fixed(
             "<SvrEncryptPwdFlag>true</SvrEncryptPwdFlag>\
              <ServerEnableBinaryXML>false</ServerEnableBinaryXML>\
@@ -175,7 +175,7 @@ impl NewBackup {
              <CompressionFlag>true</CompressionFlag><EncryptionFlag>false</EncryptionFlag>\
              <ObjectName>Microsoft_SQLServer_AnalysisServices</ObjectName>",
         );
-        field(&mut log, "ObjectId", self.database.as_str());
+        log.field("ObjectId", self.database.as_str());
         log.fixed(
             "<Write>ReadWrite</Write><OlapInfo>false</OlapInfo><Collations/>\
              <Languages><Language>1033</Language></Languages>",
@@ -196,32 +196,24 @@ impl NewBackup {
 impl FileGroup {
     fn write_into(&self, list: &mut Element<'_>, numbers: &mut impl Iterator<Item = usize>) {
         let mut group = list.child("FileGroup").content();
-        field(&mut group, "Class", self.class);
-        field(&mut group, "ID", self.id.as_str());
-        field(&mut group, "Name", self.name.as_str());
-        field(&mut group, "ObjectVersion", self.version);
+        group.field("Class", self.class);
+        group.field("ID", self.id.as_str());
+        group.field("Name", self.name.as_str());
+        group.field("ObjectVersion", self.version);
         group.fixed("<PersistLocation>0</PersistLocation>");
-        field(
-            &mut group,
-            "PersistLocationPath",
-            on_server(&self.folder).as_str(),
-        );
+        group.field("PersistLocationPath", on_server(&self.folder).as_str());
         group.fixed("<StorageLocationPath/>");
-        field(&mut group, "ObjectID", self.object_id.as_str());
+        group.field("ObjectID", self.object_id.as_str());
 
         let mut files = group.child("FileList").content();
         for (file, number) in self.files.iter().zip(numbers) {
             let mut element = files.child("BackupFile").content();
-            field(&mut element, "Path", on_server(&file.path).as_str());
-            field(&mut element, "StoragePath", storage_name(number).as_str());
-            field(&mut element, "LastWriteTime", FILE_TIME);
-            field(&mut element, "Size", file.content.len());
+            element.field("Path", on_server(&file.path).as_str());
+            element.field("StoragePath", storage_name(number).as_str());
+            element.field("LastWriteTime", FILE_TIME);
+            element.field("Size", file.content.len());
         }
     }
-}
-
-fn field(parent: &mut Element<'_>, name: &'static str, value: impl XmlValue) {
-    parent.child(name).text(value);
 }
 
 fn on_server(path: &str) -> String {
@@ -243,11 +235,11 @@ fn header_xml(directory_offset: usize, directory_bytes: usize, file_count: usize
          <EncryptionFlag>false</EncryptionFlag><EncryptionKey>6</EncryptionKey>\
          <ApplyCompression>true</ApplyCompression>",
     );
-    field(&mut header, "m_cbOffsetHeader", directory_offset);
-    field(&mut header, "DataSize", directory_bytes);
-    field(&mut header, "Files", file_count);
-    field(&mut header, "ObjectID", HEADER_ID);
-    field(&mut header, "m_cbOffsetData", PAGE_BYTES);
+    header.field("m_cbOffsetHeader", directory_offset);
+    header.field("DataSize", directory_bytes);
+    header.field("Files", file_count);
+    header.field("ObjectID", HEADER_ID);
+    header.field("m_cbOffsetData", PAGE_BYTES);
     header.end();
     xml
 }

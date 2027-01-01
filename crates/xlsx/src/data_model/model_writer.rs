@@ -3,26 +3,14 @@
 use sheetwrite_base::number_conversion::u64_from_usize;
 
 use super::backup::write::{FileGroup, NewBackup, NewFile, NewPartition};
-use super::definitions::server_objects::{
-    cube_xml, data_source_xml, database_xml, script_xml, view_xml, SealedTexts,
-};
-use super::definitions::table_objects::{dimension_xml, measure_group_xml, partition_xml};
+use super::definitions::server_objects::{self, ObjectPlace, SealedTexts};
+use super::definitions::table_objects;
 use super::file_names::{self, new_partition, new_script};
 use super::new_model::{NewModel, PlacedModel, RowsOf, TableQuery};
 use super::source_cipher::{sealed_connection, sealed_empty_password, KEY_FILE};
 use super::table_files::TableFiles;
 use crate::error::Result;
 use crate::xml::writer::OpenTag;
-
-/// The numbers of `SdfFileGroupClassEnum` ([MS-XLDM] 2.1.2.3.1.3.1.1).
-const DATABASE: u32 = 100_002;
-const DATA_SOURCE: u32 = 100_003;
-const DIMENSION: u32 = 100_006;
-const CUBE: u32 = 100_010;
-const MEASURE_GROUP: u32 = 100_016;
-const PARTITION: u32 = 100_021;
-const VIEW: u32 = 100_053;
-const SCRIPT: u32 = 100_060;
 
 const INFO_NAMESPACE: &str = r#" xmlns="http://schemas.microsoft.com/analysisservices/2003/ext""#;
 
@@ -69,14 +57,18 @@ impl NewModel<'_> {
         for table in 0..model.tables.len() {
             writer.add_measure_group(table);
         }
-        writer.add_script();
+        let of_script = writer.place(&writer.cube_folder, &new_script());
+        writer
+            .groups
+            .push(server_objects::script(&model, of_script));
         for table in 0..model.tables.len() {
             writer.add_dimension(table, rows_of)?;
         }
         for query in model.tables.iter().filter_map(|table| table.query) {
             writer.add_data_source(query);
         }
-        writer.add_view();
+        let of_view = writer.place(&database_folder, "Sandbox.0.dsv.xml");
+        writer.groups.extend(server_objects::view(&model, of_view));
 
         let partitions = model.tables.iter().map(|table| NewPartition {
             object_path: format!("LocalCube.{}.Model.{1}.{1}", model.id, table.name),
@@ -91,79 +83,53 @@ impl NewModel<'_> {
 }
 
 impl GroupWriter<'_> {
-    /// Each object has an id of its own, which its definition repeats.
-    fn new_id(&self) -> String {
-        self.model.object_id(u64_from_usize(self.groups.len()) + 1)
+    /// Of the next object. Its definition lies in `folder`, which is also where its files go.
+    fn place(&self, folder: &str, definition: &str) -> ObjectPlace {
+        ObjectPlace {
+            object_id: self.model.object_id(u64_from_usize(self.groups.len()) + 1),
+            folder: folder.to_owned(),
+            definition: format!(r"{folder}\{definition}"),
+        }
     }
 
-    /// The group's name is its id, unless the caller gives it another one.
-    fn add(&mut self, class: u32, id: &str, folder: String, files: Vec<NewFile>) -> &mut FileGroup {
-        self.groups.push_mut(FileGroup {
-            class,
-            id: id.to_owned(),
-            name: id.to_owned(),
-            version: u32::from(matches!(class, DIMENSION | PARTITION)),
-            folder,
-            object_id: self.new_id(),
-            files,
-        })
+    /// Of the next object, whose definition lies beside its folder and is named like it.
+    fn place_beside(&self, folder: &str) -> ObjectPlace {
+        ObjectPlace {
+            definition: format!("{folder}.xml"),
+            ..self.place(folder, "")
+        }
     }
 
     fn add_database(&mut self) {
-        let folder = self.database_folder.clone();
-        let files = vec![
-            NewFile::new(
-                format!("{folder}.xml"),
-                database_xml(self.model, &self.new_id()),
-            ),
-            NewFile::new(
-                format!(r"{folder}\0.{}", file_names::KEY),
-                KEY_FILE.to_vec(),
-            ),
-        ];
-        self.add(DATABASE, &self.model.id, folder, files).name =
-            "Microsoft_SQLServer_AnalysisServices".to_owned();
+        let folder = &self.database_folder;
+        let key = format!(r"{folder}\0.{}", file_names::KEY);
+        let mut database = server_objects::database(self.model, self.place_beside(folder));
+        database.files.push(NewFile::new(key, KEY_FILE.to_vec()));
+        self.groups.push(database);
     }
 
     fn add_cube(&mut self) {
-        let folder = self.cube_folder.clone();
-        let file = NewFile::new(
-            format!("{folder}.xml"),
-            cube_xml(self.model, &self.new_id()),
-        );
-        self.add(CUBE, "Model", folder, vec![file]);
+        let place = self.place_beside(&self.cube_folder);
+        self.groups.push(server_objects::cube(self.model, place));
     }
 
-    fn add_measure_group(&mut self, table: usize) {
-        let name = self.model.tables[table].name;
+    fn add_measure_group(&mut self, index: usize) {
+        let table = &self.model.tables[index];
+        let name = table.name;
         let folder = format!(r"{}\{name}.0.det", self.cube_folder);
-        let group = NewFile::new(
-            format!("{folder}.xml"),
-            measure_group_xml(self.model, table, &self.new_id()),
-        );
-        self.add(MEASURE_GROUP, name, folder.clone(), vec![group]);
+        let place = self.place_beside(&folder);
+        let group = table_objects::measure_group(self.model, index, place);
+        self.groups.push(group);
 
-        let partition_folder = format!(r"{folder}\{name}.0.prt");
-        let files = vec![
-            NewFile::new(
-                format!(r"{folder}\{}", new_partition(name)),
-                partition_xml(self.model, table, &self.new_id()),
-            ),
-            NewFile::new(
-                format!(r"{partition_folder}\info.1.xml"),
-                partition_info_xml(),
-            ),
-        ];
-        self.add(PARTITION, name, partition_folder, files);
-    }
-
-    fn add_script(&mut self) {
-        let folder = self.cube_folder.clone();
-        let file = NewFile::new(
-            format!(r"{folder}\{}", new_script()),
-            script_xml(self.model, &self.new_id()),
-        );
-        self.add(SCRIPT, "MdxScript", folder, vec![file]);
+        let place = ObjectPlace {
+            folder: format!(r"{folder}\{name}.0.prt"),
+            ..self.place(&folder, &new_partition(name))
+        };
+        let info = format!(r"{}\info.1.xml", place.folder);
+        let mut partition = table_objects::partition(self.model, table, place);
+        let content = partition_info_xml();
+        partition.files.push(NewFile::new(info, content));
+        self.groups.push(partition);
     }
 
     fn add_dimension(&mut self, table: usize, rows_of: &RowsOf<'_>) -> Result<()> {
@@ -176,20 +142,18 @@ impl GroupWriter<'_> {
             .map(|file| &file.path[folder.len() + 1..])
             .collect();
         let size = data.iter().map(|file| file.content.len()).sum();
-        let definition = dimension_xml(self.model, table, &self.new_id(), &names.join(";"), size);
-
-        let mut files = vec![
-            NewFile::new(
-                format!(r"{}\{name}.1{}", self.database_folder, file_names::TABLE),
-                definition,
-            ),
-            NewFile::new(
-                format!(r"{folder}\info.1.xml"),
-                dimension_info_xml(placed.columns.len() + 1),
-            ),
-        ];
-        files.extend(data);
-        self.add(DIMENSION, name, folder, files);
+        let info = format!(r"{folder}\info.1.xml");
+        let definition = format!("{name}.1{}", file_names::TABLE);
+        let place = ObjectPlace {
+            folder,
+            ..self.place(&self.database_folder, &definition)
+        };
+        let names = names.join(";");
+        let mut dimension = table_objects::dimension(self.model, table, place, &names, size);
+        let content = dimension_info_xml(placed.columns.len() + 1);
+        dimension.files.push(NewFile::new(info, content));
+        dimension.files.extend(data);
+        self.groups.push(dimension);
         Ok(())
     }
 
@@ -201,21 +165,9 @@ impl GroupWriter<'_> {
             connection: sealed_connection(&query.name, 2 * number),
             password: sealed_empty_password(2 * number + 1),
         };
-        let file = NewFile::new(
-            format!("{folder}.xml"),
-            data_source_xml(self.model, query, &self.new_id(), &sealed),
-        );
-        self.add(DATA_SOURCE, &query.data_source, folder, vec![file])
-            .name
-            .clone_from(&query.connection);
-    }
-
-    fn add_view(&mut self) {
-        if let Some(content) = view_xml(self.model, &self.new_id()) {
-            let folder = self.database_folder.clone();
-            let path = format!(r"{folder}\Sandbox.0.dsv.xml");
-            self.add(VIEW, "Sandbox", folder, vec![NewFile::new(path, content)]);
-        }
+        let place = self.place_beside(&folder);
+        let source = server_objects::data_source(self.model, query, place, &sealed);
+        self.groups.push(source);
     }
 }
 

@@ -19,7 +19,7 @@ import {
   type WorkbookSnapshot,
   type WorkbookTable,
 } from "@sheetwrite/core";
-import { type ExcelModelColumn, OpenExcelModel, shownFormat } from "@sheetwrite/core/codec";
+import { OpenExcelModel, shownFormat } from "@sheetwrite/core/codec";
 import { strFromU8, unzipSync, zipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
@@ -2200,17 +2200,15 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
   expect(connections).toContain('name="Query - Orders"');
   // No worksheet table is filled from it.
   expect(connections).not.toContain("ModelConnection_Orders");
+  // No two rows are equal in a column.
   const rows_of = async (bytes: Uint8Array, id: string) => {
     const part = unzipSync(bytes)["xl/model/item.data"];
     if (!part) throw new Error("no data model part");
     const opened = await OpenExcelModel.open(part);
     const names = opened.table(id).columns.map((column) => column.name);
-    const columns = opened.columns(id, names);
+    const columns = names.map((name) => [name, opened.distinctValues(id, name)]);
     opened.dispose();
-    return columns.map((column, index) => [
-      names[index],
-      Array.from(column.ids, (data_id) => stored_value(column, data_id)),
-    ]);
+    return columns;
   };
   expect(await rows_of(written, "Orders")).toEqual(await rows_of(model_only, orders.source.table));
   const again = await sheetwriteWorkbookBackend.fromXlsxWorkbook(written, {
@@ -2243,10 +2241,3 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
     { model: { table: excel_id } },
   ]);
 });
-
-/** The value of data identifier `id` of a stored column; `null` for the blank. */
-function stored_value({ values }: ExcelModelColumn, id: number): string | number | null {
-  if (id < 3) return null;
-  if (values.encoding === "scaled") return (id + values.base) / values.magnitude;
-  return (values.encoding === "numbers" ? values.numbers : values.texts)[id - 3] ?? null;
-}

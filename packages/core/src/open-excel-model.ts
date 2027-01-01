@@ -14,17 +14,6 @@ import { slopModelChanges, type SlopModelTable, slopModelOf } from "./store/data
 import type { DataModel, StoredColumnType, StoredTable } from "./types/data-model.js";
 import { DEFAULT_XLSX_RESOURCE_LIMITS } from "./xlsx-resource-limits.js";
 
-/** A column of a model table as Excel stores it: a number for each row, and each distinct value once. */
-export interface ExcelModelColumn {
-  /** Less than 3 is blank; 3 is the first value. */
-  readonly ids: Int32Array;
-  readonly values:
-    | { readonly encoding: "texts"; readonly texts: readonly string[] }
-    | { readonly encoding: "numbers"; readonly numbers: Float64Array }
-    /** `(id + base) / magnitude` */
-    | { readonly encoding: "scaled"; readonly base: number; readonly magnitude: number };
-}
-
 /** A model table's rows on their way into a store. */
 export interface ArrivedTable {
   readonly table: StoredTable;
@@ -141,34 +130,9 @@ export class OpenExcelModel {
     });
   }
 
-  /** The rows of the columns `names` of a table. */
-  columns(excelId: string, names: readonly string[]): ExcelModelColumn[] {
-    return this.#call((model) => {
-      const table = model.table(excelId);
-      try {
-        const places = new Map(table.columnNames().map((name, index) => [name, index]));
-        return names.map((name) => {
-          const place = places.get(name);
-          if (place === undefined) throw new Error(`The data model has no column ${name}`);
-          const column = model.column(table, place);
-          try {
-            const [base = 0, magnitude = 1] = column.scale() ?? [];
-            const texts = column.texts();
-            const numbers = column.numbers();
-            const values: ExcelModelColumn["values"] = texts
-              ? { encoding: "texts", texts }
-              : numbers
-                ? { encoding: "numbers", numbers }
-                : { encoding: "scaled", base, magnitude };
-            return { ids: column.ids(), values };
-          } finally {
-            column.free();
-          }
-        });
-      } finally {
-        table.free();
-      }
-    });
+  /** The distinct values of a table's column, in the order in which its rows have them. */
+  distinctValues(excelId: string, column: string): (string | number | boolean | null)[] {
+    return this.#call((model) => model.distinctValues(excelId, column));
   }
 
   /** Reads the rows of `table` for a store, with pauses for the page. */

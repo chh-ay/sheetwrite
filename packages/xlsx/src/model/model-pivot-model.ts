@@ -12,22 +12,12 @@ import type {
   WorkbookSnapshot,
   WorkbookTable,
 } from "@sheetwrite/core";
-import {
-  type ExcelModelColumn,
-  OpenExcelModel,
-  isDamagedModel,
-  workbookTableNameKey,
-} from "@sheetwrite/core/codec";
+import { OpenExcelModel, isDamagedModel, workbookTableNameKey } from "@sheetwrite/core/codec";
 
 import type { ExcelModelTables } from "../data-model.js";
 import { type OpcPackage, relationshipTypeMatches } from "../opc.js";
 import type { PivotSheetCells } from "../pivot-cells.js";
 import type { XlsxCodecContext } from "../resources.js";
-
-/** Excel's data identifier of a blank in a stored column. */
-const STORED_BLANK_ID = 2;
-/** The data identifier of a stored column's first value. */
-const STORED_FIRST_VALUE_ID = 3;
 
 /** A column of the model, by stable IDs, with its model name. */
 export interface PivotModelColumn {
@@ -135,11 +125,10 @@ class StoredValues {
   private async decode(table: StoredTable, column: string): Promise<CellScalar[] | undefined> {
     const part = await this.model_part();
     if (part === undefined) return undefined;
-    let stored: ExcelModelColumn | undefined;
     try {
       const model = await OpenExcelModel.open(part, this.context.limits.maxEntryUncompressedBytes);
       try {
-        [stored] = model.columns(table.source.table, [column]);
+        return distinct(model.distinctValues(table.source.table, column));
       } finally {
         model.dispose();
       }
@@ -148,16 +137,6 @@ class StoredValues {
       if (isDamagedModel(error)) return undefined;
       throw error;
     }
-    if (stored === undefined) return undefined;
-    const { ids, values } = stored;
-    const value_of = (id: number): CellScalar => {
-      if (id === STORED_BLANK_ID) return null;
-      const at = id - STORED_FIRST_VALUE_ID;
-      if (values.encoding === "scaled") return (id + values.base) / values.magnitude;
-      if (values.encoding === "numbers") return values.numbers[at] ?? null;
-      return values.texts[at] ?? null;
-    };
-    return distinct([...new Set(ids)].map(value_of));
   }
 }
 
