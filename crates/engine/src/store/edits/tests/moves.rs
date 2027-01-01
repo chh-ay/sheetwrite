@@ -389,6 +389,18 @@ fn on_a_sheet_of_full_size_only_blank_rows_fall_off_the_end() {
     let unchanged = apply(&mut full(None), last_cell).0;
     assert_eq!(unchanged.status, EditStatus::Unchanged);
 
+    // The last rows are loaded as far as the sheet goes.
+    let mut wide = CellStore::new();
+    let sheet = wide.new_paged_sheet(2, rows, 0, 1 << 20, 0).unwrap();
+    wide.set_sheet_name(sheet, "s1", "Data");
+    wide.begin_page_load();
+    for (row, column) in [(2, 0), (2, 1), (1, 0), (1, 1)] {
+        wide.clear_cell(sheet, rows - row, column, 0);
+    }
+    wide.commit_sources();
+    let result = apply(&mut wide, insert).0;
+    assert_eq!(codes(&result), [], "{result:?}");
+
     let mut unloaded = CellStore::new();
     let sheet = unloaded.new_paged_sheet(2, rows, 0, 1 << 20, 0).unwrap();
     unloaded.set_sheet_name(sheet, "s1", "Data");

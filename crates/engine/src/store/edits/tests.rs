@@ -789,6 +789,60 @@ fn a_cell_that_is_not_loaded_holds_nothing_we_know() {
     }
 }
 
+/// What lies past the edge of the sheet is blank, and nobody has to wait for it.
+#[test]
+fn nothing_past_the_edge_of_a_loaded_sheet_is_waited_for() {
+    const SORT: &str = r#"[{"action":"sortRows","target":"Data!1:3","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}]"#;
+    let fill = |store: &mut CellStore| {
+        for (row, number) in [3.0, 1.0, 2.0].into_iter().enumerate() {
+            store.set_number(0, row, 0, number, 0);
+        }
+    };
+    let insert = |target: &str| format!(r#"[{{"action":"insertCells","target":"{target}"}}]"#);
+    let delete = |target: &str| format!(r#"[{{"action":"deleteCells","target":"{target}"}}]"#);
+    let copy = |source: &str, target: &str| {
+        format!(r#"[{{"action":"copyCells","source":"{source}","target":"{target}"}}]"#)
+    };
+    let edits = [
+        insert("Data!3:3"),
+        insert("Data!B:B"),
+        delete("Data!3:3"),
+        delete("Data!B:B"),
+        r#"[{"action":"insertCells","target":"Data!A3","shift":"down"}]"#.to_owned(),
+        r#"[{"action":"insertCells","target":"Data!A3","shift":"right"}]"#.to_owned(),
+        r#"[{"action":"deleteCells","target":"Data!A3","shift":"up"}]"#.to_owned(),
+        clear("Data!2:3"),
+        clear("Data!A:B"),
+        clear("Data!A1:Z40"),
+        write("Data!Z40", "1"),
+        write("Data!2:2", "1"),
+        copy("Data!1:1", "Data!5:5"),
+        copy("Data!1:1", "Data!30:30"),
+        copy("Data!A:A", "Data!C:C"),
+        copy("Data!A1:Z3", "Data!A5"),
+        r#"[{"action":"moveCells","source":"Data!A1:Z3","startCell":"Data!A5"}]"#.to_owned(),
+        r#"[{"action":"setCellStyle","target":"Data!2:3","style":{"font":{"bold":true}}}]"#
+            .to_owned(),
+        SORT.to_owned(),
+        SORT.replace("1:3", "A1:Z40"),
+    ];
+    let lock = r#"{"id":"r1","areas":["A1:Z40"],"lockedWhen":"=$Z1=\"Done\""}"#;
+
+    let mut waiting = Vec::new();
+    for edit in &edits {
+        for objects in [&[][..], &[("protectedRange", lock)]] {
+            let mut loaded = paged_store(500, fill);
+            put(&mut loaded, objects);
+            let problems = codes(&check(&mut loaded, edit));
+            let missing = problems
+                .into_iter()
+                .find(|(code, _)| *code == ProblemCode::NotLoaded);
+            waiting.extend(missing.map(|(_, place)| (edit, objects.len(), place)));
+        }
+    }
+    assert_eq!(waiting, []);
+}
+
 /// It must not count the cells of all earlier edits again for each one.
 #[test]
 fn many_edits_need_room_together() {

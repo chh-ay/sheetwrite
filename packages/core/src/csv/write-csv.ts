@@ -6,7 +6,7 @@ import { SheetwriteError } from "../errors.js";
 import { PageTurns } from "../page-turns.js";
 import { IncompleteDataError, type StoreDataEngine } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
-import { visibleColumns } from "../store/ranges.js";
+import { partInSheet, visibleColumns } from "../store/ranges.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type { CsvExport, CsvExportOptions, CsvExportReport } from "../types/csv.js";
 import type { Sheet } from "../types/document.js";
@@ -40,18 +40,17 @@ interface CellsToWrite {
 }
 
 function cells_of_range(sheet: Sheet, range: Range): CellsToWrite {
-  const first_row = Math.min(range.start.row, range.end.row);
-  const last_row = Math.min(sheet.rowCount - 1, Math.max(range.start.row, range.end.row));
-  const first_column = Math.min(range.start.col, range.end.col);
-  const last_column = Math.min(sheet.columns.length - 1, Math.max(range.start.col, range.end.col));
+  const part = partInSheet(range, sheet);
+  const row = part?.start.row ?? 0;
+  const col = part?.start.col ?? 0;
 
   return {
     columns: Uint32Array.from(
-      { length: Math.max(0, last_column - first_column + 1) },
-      (_, index) => first_column + index,
+      { length: part ? part.end.col - col + 1 : 0 },
+      (_, index) => col + index,
     ),
-    rowCount: Math.max(0, last_row - first_row + 1),
-    rowAt: (index) => first_row + index,
+    rowCount: part ? part.end.row - row + 1 : 0,
+    rowAt: (index) => row + index,
     omittedByView: { rowCount: 0, columnCount: 0 },
   };
 }

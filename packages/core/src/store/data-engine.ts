@@ -287,6 +287,7 @@ import {
   mergesOverlap,
   normalizedRange,
   normalizeMerge,
+  partInSheet,
   positiveCount,
   rangeInSheet,
   rangesIntersect,
@@ -2827,8 +2828,9 @@ export class StoreDataEngine {
    * order among the visible positions. Keys are columns inside the range.
    */
   sortRangePlan(range: Range, keys: readonly SortKey[], hasHeader: boolean): SortRangePlan {
-    const bounds = normalizedRange(range);
-    const sheet = this.sheets.sheetMeta(bounds.sheet);
+    const sheet = this.sheets.sheetMeta(range.sheet);
+    const bounds = partInSheet(range, sheet);
+    if (!bounds) return { kind: "unchanged" };
     const data_start = bounds.start.row + (hasHeader ? 1 : 0);
     const keys_inside = keys.every(
       (key) => integerAt(key.col) && key.col >= bounds.start.col && key.col <= bounds.end.col,

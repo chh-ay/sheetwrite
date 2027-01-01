@@ -27,6 +27,7 @@ import {
   insertRemap,
   moveRemap,
   normalizedRange,
+  partInSheet,
   rangeInSheet,
 } from "./ranges.js";
 import type { SheetRegistry } from "./sheet-registry.js";
@@ -372,9 +373,12 @@ export class CellLoads {
   }
 
   within(input: Range, limit = MAX_UNLOADED_RANGES): UnloadedCells | null {
-    const { sheet, start, end } = normalizedRange(input);
+    const { sheet } = input;
     const { blanks } = this;
     if (blanks === null || this.complete.has(sheet)) return null;
+    const range = partInSheet(input, this.sheets.sheetMeta(sheet));
+    if (!range) return null;
+    const { start, end } = range;
     const handle = this.sheets.handleOf(sheet);
     if (this.paged && this.wasm.rangeFullyLoaded(handle, start.row, start.col, end.row, end.col)) {
       return null;
