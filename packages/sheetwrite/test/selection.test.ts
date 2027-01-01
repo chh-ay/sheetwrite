@@ -30,12 +30,16 @@ const selectionOf = (areas: readonly Area[]): Selection => ({
   chosenAt: 0,
 });
 
-const sheetOf = (rowCount: number, columnCount: number): SheetWithMerges => ({
+const sheetOf = (
+  rowCount: number,
+  columnCount: number,
+  merges: readonly Area[] = [],
+): SheetWithMerges => ({
   id: "s",
   name: "S",
   rowCount,
   columnCount,
-  merges: [],
+  merges,
   currentRegion: cellArea,
 });
 
@@ -79,6 +83,36 @@ it("walks through each selected cell once in a round, line by line in each area"
       }
     }
   }
+});
+
+it("comes to each merged cell once in a round, in every direction", () => {
+  const merges = [area(1, 1, 2, 2), area(0, 4, 4, 4), area(4, 0, 4, 2), area(3, 5, 5, 6)];
+  const uncovered: string[] = [];
+  for (let row = 0; row < 6; row++) {
+    for (let column = 1; column < 6; column++) {
+      const merge = merges.find((one) => contains(one, { row, column }));
+      if (!merge || (merge.first.row === row && merge.first.column === column)) {
+        uncovered.push(`${row},${column}`);
+      }
+    }
+  }
+
+  for (const step of [enter(1), enter(-1), tab(1), tab(-1)]) {
+    const walked: string[] = [];
+    let selection = selectionOf([area(0, 1, 5, 5)]);
+    for (let count = 0; count < uncovered.length; count++) {
+      selection = step(selection, sheetOf(9, 9, merges), 0);
+      walked.push(`${selection.activeCell.row},${selection.activeCell.column}`);
+    }
+    expect(walked.toSorted()).toEqual(uncovered.toSorted());
+  }
+});
+
+it("passes a hundred thousand covered cells at once", () => {
+  const merges = Array.from({ length: 100_000 }, (_, row) => area(row, 0, row, 1));
+  const sheet = sheetOf(1_048_576, 16_384, merges);
+  const both = selectionOf([area(0, 0, 99_999, 1)]);
+  expect(enter(-1)(both, sheet, 0).activeCell).toEqual({ row: 99_999, column: 0 });
 });
 
 it("walks at once over millions of cells that an earlier area has had", () => {

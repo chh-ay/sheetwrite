@@ -324,20 +324,19 @@ function walk(
     ...withWholeLines(area, sheet),
     whole: null,
   }));
-  const nextCellOf = (index: number, after: Cell | null): Cell | null => {
-    let parts = areas
+  let mergeAt = (cell: Cell): Area | undefined => sheet.merges.find((one) => contains(one, cell));
+  const nextCellOf = (index: number, start: Cell | null): Cell | null => {
+    const parts = areas
       .slice(0, index)
       .reduce((left, earlier) => left.flatMap((part) => without(part, earlier)), [areas[index]!]);
-    for (;;) {
+    for (let after = start; ;) {
       const next = nextIn(parts, after, along, direction);
-      const merge = next && sheet.merges.find((one) => contains(one, next));
-      if (!merge || isSameArea(areaBetween(next, next, null), cellArea(merge.first))) return next;
+      const merge = next && mergeAt(next);
+      if (!merge || isSameArea(cellArea(next), cellArea(merge.first))) return next;
 
-      // A merged cell comes once, where its first cell is.
-      const first = parts.some((part) => contains(part, merge.first))
-        ? [cellArea(merge.first)]
-        : [];
-      parts = [...first, ...parts.flatMap((part) => without(part, merge))];
+      // A merged cell comes once, where its first cell is. Thousands may have to be passed.
+      if (after === start) mergeAt = finderOf(sheet.merges);
+      after = endOfMerge(merge, next, along, direction);
     }
   };
 
@@ -355,6 +354,37 @@ function walk(
 }
 
 export const cellArea = (cell: Cell): Area => areaBetween(cell, cell, null);
+
+/** The last covered cell of a merge in the line of `cell`, so that its first cell still comes. */
+function endOfMerge(
+  { first, last }: Area,
+  { row, column }: Cell,
+  along: "rows" | "columns",
+  direction: 1 | -1,
+): Cell {
+  if (along === "rows") {
+    const start = row === first.row ? first.column + 1 : first.column;
+    return { row, column: direction === 1 ? last.column : start };
+  }
+  const start = column === first.column ? first.row + 1 : first.row;
+  return { row: direction === 1 ? last.row : start, column };
+}
+
+const ROWS_IN_BAND = 64;
+
+/** Finds the merged cell around a cell, for whoever asks many times. */
+function finderOf(merges: readonly Area[]): (cell: Cell) => Area | undefined {
+  const bands = new Map<number, Area[]>();
+  const bandOf = (row: number): number => Math.floor(row / ROWS_IN_BAND);
+  for (const merge of merges) {
+    for (let band = bandOf(merge.first.row); band <= bandOf(merge.last.row); band++) {
+      const inBand = bands.get(band);
+      if (inBand) inBand.push(merge);
+      else bands.set(band, [merge]);
+    }
+  }
+  return (cell) => bands.get(bandOf(cell.row))?.find((merge) => contains(merge, cell));
+}
 
 /** The cell after `cell`, or the first one of all; `null` when there is none left. */
 function nextIn(
