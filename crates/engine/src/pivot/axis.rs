@@ -25,6 +25,9 @@ pub(super) struct AxisGroup {
     pub(super) depth: u32,
     /// A group without rows is removed.
     pub(super) rows: u32,
+    /// The group's place in `by_hash`. Its label can't tell: an item combination of a data model
+    /// reads blank until the combinations are listed again.
+    hash: u64,
     next_same_hash: u32,
 }
 
@@ -55,6 +58,7 @@ impl Axis {
                 parent: NO_GROUP,
                 depth: 0,
                 rows: 0,
+                hash: 0,
                 next_same_hash: NO_GROUP,
             }],
             by_hash: FxHashMap::default(),
@@ -85,9 +89,10 @@ impl Axis {
                     parent,
                     depth: level as u32 + 1,
                     rows: 0,
+                    hash,
                     next_same_hash: NO_GROUP,
                 };
-                self.insert(hash, group)
+                self.insert(group)
             };
             self.groups[group as usize].rows += 1;
             parent = group;
@@ -103,8 +108,6 @@ impl Axis {
         let entry = &mut self.groups[group as usize];
         let relabel = row <= entry.donor && entry.label != *value;
         if relabel {
-            // Equal keys keep one hash, so relabeling keeps the group in
-            // its chain.
             entry.label = value.clone();
         }
         entry.donor = entry.donor.min(row);
@@ -124,7 +127,8 @@ impl Axis {
     }
 
     /// The new group goes to the head of the chain of groups whose keys share its hash.
-    fn insert(&mut self, hash: u64, mut group: AxisGroup) -> u32 {
+    fn insert(&mut self, mut group: AxisGroup) -> u32 {
+        let hash = group.hash;
         group.next_same_hash = self.by_hash.get(&hash).copied().unwrap_or(NO_GROUP);
 
         let index = if let Some(index) = self.free.pop() {
@@ -199,8 +203,6 @@ impl Axis {
                 continue;
             };
 
-            // The donor is a member, so its key equals the group's and the group keeps its hash
-            // chain.
             let label = source.value(donor, fields[depth as usize - 1]);
             let entry = &mut self.groups[group as usize];
             entry.donor = donor as u32;
@@ -233,10 +235,7 @@ impl Axis {
 
     fn remove(&mut self, group: u32) {
         let entry = &self.groups[group as usize];
-        // A group's label is one of its rows' keys, never an error.
-        let part = key_part(&entry.label).unwrap_or(KeyPart::Blank);
-        let hash = key_hash(entry.parent, &part);
-        let next = entry.next_same_hash;
+        let (hash, next) = (entry.hash, entry.next_same_hash);
 
         let head = self.by_hash[&hash];
         if head != group {
