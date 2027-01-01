@@ -118,18 +118,23 @@ impl Planner<'_> {
             return Ok(());
         }
         let sheet = sheet_of(self.workbook, address)?;
-        let asked = &Asked::for_edit(&self.options.permissions);
         for (_, place) in shifts {
             let shift = match *place {
                 AreaShift::Lines(lines) => Shift::Lines(lines),
                 AreaShift::Part(part) => Shift::Part(part),
             };
-            if let Err(problems) = AllowedChange::shift(&sheet, shift, self.workbook, asked) {
-                self.refuse(problems);
-                return Ok(());
+            if !self.can_shift(&sheet, shift) {
+                break;
             }
         }
         Ok(())
+    }
+
+    /// Asked ahead, when something else is made first. If not, the edit is refused.
+    fn can_shift(&mut self, sheet: &EditedSheet, shift: Shift) -> bool {
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let judged = AllowedChange::shift(sheet, shift, self.workbook, asked);
+        judged.map_err(|problems| self.refuse(problems)).is_ok()
     }
 
     /// As in Excel, a table that loses all of its data keeps one empty row.
@@ -139,15 +144,12 @@ impl Planner<'_> {
         sheet: &EditedSheet,
         rows: Lines,
     ) -> Result<(), Refusal> {
+        let plan = self.workbook.rows_to_remove(&sheet.sheet_id, rows);
         // All or nothing: a row that has to stay is found before another one is cleared.
-        let asked = &Asked::for_edit(&self.options.permissions);
         let shift = Shift::Lines(LineShift::Remove(rows));
-        if let Err(problems) = AllowedChange::shift(sheet, shift, self.workbook, asked) {
-            self.refuse(problems);
+        if !plan.cleared.is_empty() && !self.can_shift(sheet, shift) {
             return Ok(());
         }
-
-        let plan = self.workbook.rows_to_remove(&sheet.sheet_id, rows);
         let mut was_blank = true;
         for &area in &plan.cleared {
             was_blank &= self.add_clear(&Target { sheet, area }.reference(area))?;

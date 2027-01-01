@@ -124,6 +124,9 @@ pub(in crate::edits) fn refused_content(
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
 ) -> Vec<RefusedCells> {
+    if !workbook.closes_cells() {
+        return Vec::new();
+    }
     let mut refused = refused_by_ranges(sheet, areas, workbook, asked);
     refused.extend(locked_on_sheet(sheet, areas, workbook, asked));
     refused
@@ -164,6 +167,9 @@ pub(in crate::edits) fn refused_formats(
     asked: &Asked<'_>,
     wish: FormatWish<'_>,
 ) -> Vec<RefusedCells> {
+    if !workbook.closes_cells() {
+        return Vec::new();
+    }
     let mut refused = refused_by_ranges(sheet, areas, workbook, asked);
     if matches!(wish, FormatWish::Clear) {
         refused.extend(locked_on_sheet(sheet, areas, workbook, asked));

@@ -183,6 +183,10 @@ pub enum UndoList {
 
 /// What it takes to say which cells protected ranges close. It changes nothing.
 pub trait ProtectedWorkbook {
+    /// Whether any range or sheet is protected. Nearly no workbook has one, so it's asked before
+    /// anything else about locks.
+    fn closes_cells(&self) -> bool;
+
     /// The sheets with a protected range, and those that are protected as a whole.
     fn sheets_with_locks(&self) -> Vec<EditedSheet>;
 

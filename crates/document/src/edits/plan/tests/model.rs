@@ -362,6 +362,9 @@ fn is_on(own: &Areas, areas: &[Area]) -> bool {
 }
 
 impl ProtectedWorkbook for Model {
+    fn closes_cells(&self) -> bool {
+        !self.protected.is_empty() || self.sheet_protection.is_some()
+    }
     fn sheets_with_locks(&self) -> Vec<EditedSheet> {
         let own = self.sheet("Data").ok();
         own.into_iter()
@@ -701,6 +704,10 @@ pub(super) struct ModelInSteps<'m> {
 }
 
 impl ProtectedWorkbook for ModelInSteps<'_> {
+    fn closes_cells(&self) -> bool {
+        self.model.closes_cells()
+    }
+
     fn sheets_with_locks(&self) -> Vec<EditedSheet> {
         self.model.sheets_with_locks()
     }

@@ -39,8 +39,10 @@ impl<T> Compared<T> {
 /// Makes the parts of one edit, and compares the locks once they are all made: a part alone could
 /// open a cell for the next one. When an edit is refused, its parts can be made all the same, so
 /// the workbook has to be taken back.
+///
+/// Nearly always empty, and then as small as it can be: every edit passes it on.
 #[derive(Default)]
-pub(in crate::edits) struct LocksOfEdit(Option<ClosedCellsKept>);
+pub(in crate::edits) struct LocksOfEdit(Option<Box<ClosedCellsKept>>);
 
 impl LocksOfEdit {
     pub(in crate::edits) const fn is_waiting(&self) -> bool {
@@ -55,7 +57,10 @@ impl LocksOfEdit {
         given: &Permissions,
     ) -> Result<(), Box<Problem>> {
         if self.0.is_none() {
-            self.0 = Some(ClosedCellsKept::now(workbook, &Asked::for_edit(given)));
+            self.0 = Some(Box::new(ClosedCellsKept::now(
+                workbook,
+                &Asked::for_edit(given),
+            )));
         }
         self.make(changes, workbook)
     }
@@ -67,8 +72,9 @@ impl LocksOfEdit {
         given: &Permissions,
     ) -> Result<(), Box<Problem>> {
         let asked = Asked::for_edit(given);
-        if !self.is_waiting() && !are_harmless(&moves_of(&changes), workbook, &asked) {
-            self.0 = Some(ClosedCellsKept::now(workbook, &asked));
+        let is_open = self.is_waiting() || !workbook.closes_cells();
+        if !is_open && !are_harmless(&moves_of(&changes), workbook, &asked) {
+            self.0 = Some(Box::new(ClosedCellsKept::now(workbook, &asked)));
         }
         self.make(changes, workbook)?;
         if let Some(kept) = self.0 {
@@ -133,7 +139,8 @@ impl LocksOfUndo {
         if let EditPart::Move(own) = part.part() {
             let asked = Asked::for_edit(given);
             let moves = [&own.moved];
-            if self.kept.is_none() && !are_harmless(&moves, workbook, &asked) {
+            let is_open = self.kept.is_some() || !workbook.closes_cells();
+            if !is_open && !are_harmless(&moves, workbook, &asked) {
                 let mut kept = ClosedCellsKept::now(workbook, &asked);
                 kept.forget(&self.own);
                 self.kept = Some(kept);
@@ -283,9 +290,6 @@ fn are_harmless(
         return true;
     }
     let sheets = workbook.sheets_with_locks();
-    if sheets.is_empty() {
-        return true;
-    }
     let of_ranges = sheets.iter().flat_map(|sheet| {
         let ranges = closed_ranges(workbook, asked, &sheet.sheet_id, &[sheet.whole]).into_iter();
         ranges.map(|range| read_along(&range, &sheet.sheet_id, moves, workbook))
