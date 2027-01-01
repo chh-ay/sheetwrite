@@ -207,10 +207,10 @@ fn find_rate(terms: RateTerms, guess: f64) -> FormulaResult<f64> {
             |rate| terms.future_balance(rate),
             |rate| {
                 // The rate of money that never comes back is -100%, and Excel stops close to it.
-                if terms.payment == 0.0 && terms.future_value == 0.0 {
-                    terms.size()
-                } else {
+                if terms.has_both_signs() {
                     terms.without_signs().future_balance(rate)
+                } else {
+                    terms.size()
                 }
             },
         )
@@ -384,6 +384,12 @@ impl RateTerms {
 
     fn size(self) -> f64 {
         self.present_value.abs() + (self.payment * self.periods).abs() + self.future_value.abs()
+    }
+
+    /// Whether money is paid and comes back. A product of two amounts could become 0 by itself.
+    fn has_both_signs(self) -> bool {
+        let amounts = [self.payment, self.present_value, self.future_value];
+        amounts.iter().any(|&amount| amount > 0.0) && amounts.iter().any(|&amount| amount < 0.0)
     }
 
     fn without_signs(self) -> Self {
