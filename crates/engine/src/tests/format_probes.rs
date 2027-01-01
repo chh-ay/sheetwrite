@@ -262,6 +262,25 @@ fn f9_rules_without_a_test() {
     println!("== 200 changed rules: {wrong} wrong");
 }
 
+/// The range is loaded, but a formula in it waits for a cell that isn't.
+#[test]
+fn f10_a_formula_that_is_still_loading() {
+    let mut store = CellStore::new();
+    let sheet = store.add_paged_sheet(2, 8, 4, 1 << 20, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+    store.begin_page_load();
+    store.set_string(sheet, 0, 0, "a", 0);
+    store.set_string(sheet, 1, 0, "b", 0);
+    store.commit_sources();
+    store.set_formula(sheet, 2, 0, "=B8", 0);
+    store.recompute(sheet);
+    println!("== while A3 waits for B8: unique {:?}, A3 shows {}", colored(&mut store, sheet, 3, "A1:A3", "unique"), shown(&store, sheet, 2, 0));
+    store.begin_page_load();
+    store.set_string(sheet, 7, 1, "a", 0);
+    store.commit_sources();
+    store.recompute(sheet);
+    println!("   B8 is a: unique {:?}, A3 shows {}", colored(&mut store, sheet, 3, "A1:A3", "unique"), shown(&store, sheet, 2, 0));
+}
+
 /// A sheet of which only the first rows are loaded.
 #[test]
 fn f8_cells_that_are_not_loaded() {

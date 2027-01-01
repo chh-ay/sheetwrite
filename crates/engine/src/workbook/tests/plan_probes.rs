@@ -155,6 +155,64 @@ fn p31_numbers_after_a_persons_own_undo() {
     }
 }
 
+fn formats_shown(workbook: &Workbook) -> String {
+    let json = workbook.store().sheet_objects(0, "conditionalFormat").unwrap();
+    json.replace(r#""condition":"#, "").replace(r#""priority":"#, "p").replace('"', "")
+}
+
+/// My edits of a format, an edit of somebody else after it, then my undo and redo.
+#[test]
+fn p33_formats_beside_others() {
+    const OLD: &str = r#"{"id":"f1","areas":["B3:B8"],"priority":5,"condition":{"is":"duplicate"},"style":{"fill":"ff0000"}}"#;
+    let set = |fields: &str| format!(r#"{{"action":"setObject","sheetName":"Data","type":"conditionalFormat","id":"f1","object":{fields}}}"#);
+    let mine = [
+        ("new one", r#"{"action":"setObject","sheetName":"Data","type":"conditionalFormat","object":{"areas":["D3:D8"],"priority":6,"condition":{"is":"unique"},"style":{}}}"#.to_owned()),
+        ("priority", set(r#"{"priority":9}"#)),
+        ("condition", set(r#"{"condition":{"formula":"=B3>1"}}"#)),
+        ("areas", set(r#"{"areas":["B3:C10"]}"#)),
+        ("removed", r#"{"action":"removeObject","sheetName":"Data","type":"conditionalFormat","id":"f1"}"#.to_owned()),
+        ("twice in one edit", format!("{},{}", set(r#"{"priority":9}"#), set(r#"{"priority":10,"areas":["B3:B4"]}"#))),
+    ];
+    let line = |first, count| Lines::new(Axis::Row, first, count).unwrap();
+    let their_put = |workbook: &mut Workbook, json: &str| {
+        let objects: ObjectChanges = from_json(&format!(r#"[{{"type":"conditionalFormat","sheetId":"s1",{json}}}]"#)).unwrap();
+        workbook.make_confirmed(vec![Change::Document(DocumentChanges::from(objects))]).map(|_| ())
+    };
+    for (what, edit) in &mine {
+        for theirs in ["nothing", "a row above", "a row inside", "two rows gone inside", "all its rows gone", "priority", "condition", "removed"] {
+            let mut workbook = new(6, 20);
+            their_put(&mut workbook, &format!(r#""put":{OLD}"#)).unwrap();
+            make(&mut workbook, edit);
+            let after = formats_shown(&workbook);
+            let shift = match theirs {
+                "a row above" => Some(LineShift::Insert(line(0, 1))),
+                "a row inside" => Some(LineShift::Insert(line(4, 1))),
+                "two rows gone inside" => Some(LineShift::Remove(line(3, 2))),
+                "all its rows gone" => Some(LineShift::Remove(line(1, 12))),
+                _ => None,
+            };
+            if let Some(edit) = shift {
+                let moved = Change::Move(MoveChange::Shift { sheet: SheetId::new("s1").unwrap(), shift: Shift::Lines(edit) });
+                workbook.make_confirmed(vec![moved]).unwrap();
+            }
+            let now = OLD.replace("B3:B8", if *what == "areas" { "B3:C10" } else { "B3:B8" });
+            let result = match theirs {
+                "priority" => their_put(&mut workbook, &format!(r#""put":{}"#, now.replace(":5,", ":7,"))),
+                "condition" => their_put(&mut workbook, &format!(r#""put":{}"#, now.replace("duplicate", "blank"))),
+                "removed" => their_put(&mut workbook, r#""remove":"f1""#),
+                _ => Ok(()),
+            };
+            println!("== mine {what}, theirs {theirs} {}", if result.is_ok() { "" } else { "REFUSED" });
+            println!("   mine   {after}");
+            println!("   theirs {}", formats_shown(&workbook));
+            for name in ["undo", "redo", "undo"] {
+                let result = if name == "undo" { workbook.undo(&UndoOptions::default()) } else { workbook.redo(&UndoOptions::default()) };
+                println!("   {name}   {:?} {:?} {}", result.status, codes(&result), formats_shown(&workbook));
+            }
+        }
+    }
+}
+
 /// A person fills a column of the query with a formula; then more rows come.
 #[test]
 fn p32_a_formula_in_a_column_of_the_query() {
