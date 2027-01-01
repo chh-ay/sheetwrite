@@ -147,6 +147,11 @@ fn a_let_name_is_calculated_once_and_its_cells_stay_cells() {
     assert_results_on(
         &[&["1", "5"], &["2"], &["3"]],
         &[
+            // Forty draws: a cell that is chosen anew for each use would show.
+            (
+                "=SUM(MAP(SEQUENCE(40),LAMBDA(n,LET(x,IF(RAND()>0.5,A1,A2),ABS(SUM(x)-x)))))",
+                "0",
+            ),
             ("=LET(x,IF(TRUE,RAND(),A1:A3),SUM(x)-SUM(x))", "0"),
             ("=LET(x,IF(TRUE,RAND(),A1:A3),SUM(x)-x)", "0"),
             ("=LET(x,IF(TRUE,RAND(),A1:A3),x-SUM(x))", "0"),
@@ -155,12 +160,8 @@ fn a_let_name_is_calculated_once_and_its_cells_stay_cells() {
             ("=LET(x,IF(RAND()<2,RAND(),A1:A3),SUM(x)-MAX(x))", "0"),
             ("=LET(x,IF(TRUE,A1:A3,RAND()),ROWS(x)+SUM(x))", "9"),
             ("=LET(x,IF(TRUE,B2,A1:A3),COUNTA(x)+COUNTA(x))", "0"),
+            // It spills into the row below, so it stays the last one.
             ("=LET(x,IF(TRUE,A2:A3,1),ROW(x))", "2"),
-            // Forty draws: a cell that is chosen anew for each use would show.
-            (
-                "=SUM(MAP(SEQUENCE(40),LAMBDA(n,LET(x,IF(RAND()>0.5,A1,A2),ABS(SUM(x)-x)))))",
-                "0",
-            ),
         ],
     );
 }
