@@ -41,7 +41,7 @@ export interface PaintedLine {
   readonly style: "solid" | "dashed" | "dotted";
 }
 
-interface PaintedBorder {
+export interface PaintedBorder {
   readonly top?: PaintedLine;
   readonly right?: PaintedLine;
   readonly bottom?: PaintedLine;

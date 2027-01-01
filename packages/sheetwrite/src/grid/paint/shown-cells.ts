@@ -1,3 +1,5 @@
+import { type Area, areaBetween } from "#grid/selection";
+
 const HEADER_NUMBERS = 8;
 const WORD_BYTES = Uint32Array.BYTES_PER_ELEMENT;
 const NUMBERS_PER_MERGE = 5;
@@ -12,8 +14,16 @@ export const KIND_BOOLEAN = 3;
 export const KIND_ERROR = 4;
 export const KIND_WAITING = 5;
 
+export interface ShownMerge {
+  readonly area: Area;
+  /** The place of its first cell, which can lie outside of the part. */
+  readonly firstCell: number;
+}
+
 /** The cells of one part, row by row, in the layout of crates/wasm/src/view.rs. */
 export class ShownCells {
+  /** Those with a cell in the part. */
+  readonly merges: readonly ShownMerge[];
   readonly #textEnds: Uint32Array;
   readonly #lookPlaces: Uint32Array;
   readonly #kinds: Uint8Array;
@@ -48,6 +58,13 @@ export class ShownCells {
     this.#kinds = new Uint8Array(packed.buffer, kindsAt, cells);
     this.#sectionColors = new Uint8Array(packed.buffer, colorsAt, cells);
     this.#texts = decoder.decode(new Uint8Array(packed.buffer, textsAt, textBytes));
+    this.merges = Array.from({ length: merges }, (_, index) => {
+      const mergeAt = placesAt + (cells + index * NUMBERS_PER_MERGE) * WORD_BYTES;
+      const numbers = new Uint32Array(packed.buffer, mergeAt, NUMBERS_PER_MERGE);
+      const [row = 0, column = 0, lastRow = 0, lastColumn = 0, firstCell = 0] = numbers;
+      const last = { row: lastRow, column: lastColumn };
+      return { area: areaBetween({ row, column }, last, null), firstCell };
+    });
 
     let end = cellTextsLength;
     const lengths = new Uint32Array(packed.buffer, lengthsAt, looks + locales);
