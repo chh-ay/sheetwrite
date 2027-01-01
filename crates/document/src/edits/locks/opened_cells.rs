@@ -283,6 +283,9 @@ fn are_harmless(
         return true;
     }
     let sheets = workbook.sheets_with_locks();
+    if sheets.is_empty() {
+        return true;
+    }
     let of_ranges = sheets.iter().flat_map(|sheet| {
         let ranges = closed_ranges(workbook, asked, &sheet.sheet_id, &[sheet.whole]).into_iter();
         ranges.map(|range| read_along(&range, &sheet.sheet_id, moves, workbook))

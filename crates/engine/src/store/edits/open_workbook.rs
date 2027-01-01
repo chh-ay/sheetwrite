@@ -120,6 +120,9 @@ impl FormulaReferences for OpenWorkbook<'_> {
 impl ProtectedWorkbook for OpenWorkbook<'_> {
     fn sheets_with_locks(&self) -> Vec<EditedSheet> {
         self.read(|store| {
+            if !store.objects.document().closes_cells() {
+                return Vec::new();
+            }
             let handles =
                 (0..store.sheets.len()).map(|at| SheetHandle::from_raw(u32_from_usize(at)));
             let sheets = handles.filter_map(|handle| store.edited_sheet(handle).ok());
