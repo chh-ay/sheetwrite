@@ -444,7 +444,7 @@ fn steps_that_cannot_be_fitted_go() {
 #[test]
 fn a_column_of_a_table_goes_again_after_an_undo() {
     let mut workbook = with_table();
-    write(&mut workbook, "Data!A2:B2", "[[1,2]]");
+    write(&mut workbook, "Data!A1:B2", r#"[["Item","Count"],[1,2]]"#);
     make(
         &mut workbook,
         r#"{"action":"deleteCells","target":"Data!A:A"}"#,

@@ -199,9 +199,34 @@ impl ChangesInSteps<'_> {
         made_by: MadeBy,
     ) -> Result<(), ChangeRefusal> {
         let carried = part.moves_cells().then(|| CarriedAlong::of(self.store));
+        self.make_noted(carried, |steps, back| steps.write_part(part, made_by, back))
+    }
+
+    /// Of the tables that the steps so far changed.
+    ///
+    /// # Errors
+    ///
+    /// Why no column got another name.
+    pub(super) fn name_columns_by_headers(&mut self) -> Result<(), ChangeRefusal> {
+        let named = self.store.headers_of_tables(&self.changed_objects())?;
+        if named.is_empty() {
+            return Ok(());
+        }
+
+        self.make_noted(None, |steps, back| {
+            steps.write_with_names(&[], named, MadeBy::Undo, &mut back.before)
+        })
+    }
+
+    /// `write` adds to what it gets whatever it has made, also when the rest can't be.
+    fn make_noted(
+        &mut self,
+        carried: Option<CarriedAlong>,
+        write: impl FnOnce(&mut Self, &mut BackSoFar) -> Result<(), ChangeRefusal>,
+    ) -> Result<(), ChangeRefusal> {
         self.store.formula_slots.begin_saving(std::iter::empty());
         let mut back = BackSoFar::default();
-        let made = self.write_part(part, made_by, &mut back);
+        let made = write(self, &mut back);
         let formulas = self.store.formula_slots.end_saving();
 
         let with_names = back.has_names().then(|| back.clone().into_part(true));
@@ -217,7 +242,6 @@ impl ChangesInSteps<'_> {
         made
     }
 
-    /// Adds to `back` whatever it has made, also when the rest can't be.
     fn write_part(
         &mut self,
         part: &EditPart,

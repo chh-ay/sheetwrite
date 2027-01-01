@@ -486,4 +486,13 @@ pub trait UndoableWorkbook: EditableWorkbook {
     ///
     /// Why nothing of it was made.
     fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal>;
+
+    /// Names the columns of each table that came back by its header cells, in which somebody
+    /// else can have written since. For the time after the last part: the cells of a table can
+    /// come back in a later part than the table.
+    ///
+    /// # Errors
+    ///
+    /// Why no column got another name.
+    fn name_columns_by_headers(&mut self) -> Result<(), ChangeRefusal>;
 }

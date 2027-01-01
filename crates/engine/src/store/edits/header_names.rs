@@ -5,6 +5,7 @@
 //! gets a number, and which one is taken depends on the edits before.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{same_name, Area, CellPos, Shift};
@@ -49,6 +50,12 @@ struct RenamedTable {
     name: String,
     /// From the old name to the new one.
     columns: Vec<(HeaderText, HeaderText)>,
+}
+
+impl NamedHeaders {
+    pub(super) const fn is_empty(&self) -> bool {
+        self.tables.is_empty() && self.cells.is_empty()
+    }
 }
 
 impl CellStore {
@@ -115,6 +122,23 @@ impl CellStore {
         self.headers_named_by(&contents, &[])
     }
 
+    /// What is left to do where a table among `changed` has other names than its header cells.
+    pub(super) fn headers_of_tables(
+        &self,
+        changed: &BTreeSet<ObjectKey>,
+    ) -> Result<NamedHeaders, BlockError> {
+        let mut contents = Vec::new();
+        for key in changed {
+            let object = self.document().objects().object(key);
+            if let (ObjectScope::Sheet(sheet), Some(DocumentObject::Table(table))) =
+                (&key.scope, object)
+            {
+                contents.extend(self.contents_of_headers(sheet, table.area)?);
+            }
+        }
+        self.headers_named_by(&contents, &[])
+    }
+
     /// What the header cells hold where a cut has taken cells away or put them, as if it
     /// were written there. Empty for any other move.
     fn headers_after_cut(&self, moved: &MoveChange) -> Result<Vec<CellChange>, BlockError> {
@@ -133,20 +157,33 @@ impl CellStore {
 
         let mut contents = Vec::new();
         for (sheet_id, area) in places {
-            let Some(sheet) = self.tabs.with_id(sheet_id) else {
-                continue;
-            };
-            for header in self.document().headers_in(sheet_id, area) {
-                let block = self.block_before(sheet, header, BlockParts::Content)?;
-                let cells = BlockCells::new(header, block).ok_or(BlockError::InvalidContent)?;
-                contents.push(CellChange::Block {
-                    sheet: sheet_id.clone(),
-                    cells,
-                });
-            }
+            contents.extend(self.contents_of_headers(sheet_id, area)?);
         }
 
         Ok(contents)
+    }
+
+    /// As if what the header cells in the area hold were written there.
+    fn contents_of_headers(
+        &self,
+        sheet_id: &SheetId,
+        area: Area,
+    ) -> Result<Vec<CellChange>, BlockError> {
+        let Some(sheet) = self.tabs.with_id(sheet_id) else {
+            return Ok(Vec::new());
+        };
+
+        let headers = self.document().headers_in(sheet_id, area).into_iter();
+        headers
+            .map(|header| {
+                let block = self.block_before(sheet, header, BlockParts::Content)?;
+                let cells = BlockCells::new(header, block).ok_or(BlockError::InvalidContent)?;
+                Ok(CellChange::Block {
+                    sheet: sheet_id.clone(),
+                    cells,
+                })
+            })
+            .collect()
     }
 
     /// The formulas of an author are typed with the names before the edit, and written

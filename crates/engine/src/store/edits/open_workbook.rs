@@ -530,6 +530,10 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         self.note_already_closed();
         Ok(())
     }
+
+    fn name_columns_by_headers(&mut self) -> Result<(), ChangeRefusal> {
+        self.steps.get_mut().name_columns_by_headers()
+    }
 }
 
 const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {

@@ -91,9 +91,15 @@ pub fn apply_undo(
 
     let made = make_left_of(step, &mut workbook, options, &mut list);
     let finished = match made {
-        Ok(Some(left_out)) => workbook
-            .finish(UndoList::Added)
-            .map(|edit| (edit, StepAfter::Made { left_out })),
+        Ok(Some(left_out)) => match workbook.name_columns_by_headers() {
+            Ok(()) => workbook
+                .finish(UndoList::Added)
+                .map(|edit| (edit, StepAfter::Made { left_out })),
+            Err(refusal) => {
+                workbook.take_back();
+                Err(refusal)
+            }
+        },
         // Others wrote or closed all of its cells.
         Ok(None) => {
             workbook.take_back();
