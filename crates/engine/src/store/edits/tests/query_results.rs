@@ -199,6 +199,56 @@ fn an_own_column_stays_and_its_formula_fills_the_new_rows() {
     assert_eq!(shown(&store, 0, 0, 0), "#REF!");
 }
 
+/// Readers go by a column's id. Once, the columns took their new names by place, and a formula
+/// that read the meals showed a name, without an error.
+#[test]
+fn a_result_in_another_order_fills_each_column_where_it_is() {
+    let first_meal = r#"[[{"formula":"=INDEX(Signups[Meal],1)"}]]"#;
+    for (names, row, expected, meal) in [
+        (
+            &["Meal", "Class", "Name"][..],
+            r#"["Soup","2b","Ana"]"#,
+            [" Name Class Meal Len", " Ana 2b Soup 3"],
+            "Soup",
+        ),
+        (
+            &["Class", "New", "Meal", "Name", "Last"],
+            r#"["2b","n","Soup","Ana","l"]"#,
+            [" Name Class New Meal Last Len", " Ana 2b n Soup l 3"],
+            "Soup",
+        ),
+        (
+            &["Meal", "New", "Name"],
+            r#"["Soup","n","Ana"]"#,
+            [" New Name Meal Len", " n Ana Soup 3"],
+            "Soup",
+        ),
+        (
+            &["Class", "Name"],
+            r#"["2b","Ana"]"#,
+            [" Name Class Len", " Ana 2b 3"],
+            "#REF!",
+        ),
+    ] {
+        let mut store = store_with_own_column();
+        made(&mut store, &write("Data!A8", first_meal));
+        let before = whole_store(&store);
+
+        let edits = refresh(names, &format!("[{row},{row}]"));
+        let (result, made_edit) = apply(&mut store, &edits);
+
+        assert_eq!(codes(&result), [], "{names:?}");
+        assert_eq!(grid(&store)[..2], expected, "{names:?}");
+        assert_eq!(shown(&store, 0, 7, 0), meal, "{names:?}");
+        check_way_back(
+            &mut store,
+            &before,
+            &made_edit.unwrap().changes.undo,
+            &edits,
+        );
+    }
+}
+
 /// An opened file doesn't say which columns came from the query, so their headers do.
 #[test]
 fn the_first_refresh_after_opening_a_file_finds_the_columns_by_their_headers() {
