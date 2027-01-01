@@ -173,13 +173,7 @@ impl Planner<'_> {
             let mut merges = planned
                 .iter()
                 .filter(|merge| merge.merged.area() == cells.area);
-            merges.any(|merge| {
-                let mut is_covered = false;
-                for_each_area(link, &mut |own| {
-                    is_covered |= merge.covered.iter().any(|area| area.intersects(own));
-                });
-                is_covered
-            })
+            merges.any(|merge| merge.covers_part_of(link))
         })?;
         Ok(())
     }
@@ -232,10 +226,7 @@ impl Planner<'_> {
         }
 
         let id = self.workbook.new_object_id();
-        let new = Merge {
-            id,
-            area: merged.clone(),
-        };
+        let new = Merge { id, area: *merged };
         self.keep_object(place, EditedObject::New(DocumentObject::Merge(new)));
         Ok(())
     }
@@ -270,6 +261,16 @@ struct PlannedMerge {
     /// All cells but the corner and the kept one.
     covered: Vec<Area>,
     covered_cells: Vec<WritableCells>,
+}
+
+impl PlannedMerge {
+    fn covers_part_of(&self, object: &DocumentObject) -> bool {
+        let mut is_covered = false;
+        for_each_area(object, &mut |own| {
+            is_covered |= self.covered.iter().any(|area| area.intersects(own));
+        });
+        is_covered
+    }
 }
 
 /// An area that no merge sticks out of, with the merges in it.
