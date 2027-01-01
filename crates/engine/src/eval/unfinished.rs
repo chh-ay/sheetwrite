@@ -33,12 +33,27 @@ pub(super) enum LoopStart {
     Shown,
 }
 
+/// What a formula may turn out not to need.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Guess {
+    /// A cell that was read after a placeholder. Its reader asks again after each run,
+    /// so a guess that fails costs time and never a value.
+    Cell,
+    /// A spill that could fill a cell which the formula reads. Only tried when the
+    /// formula starts.
+    Spill,
+}
+
 struct Unfinished {
     id: FormulaId,
     /// Runs again once the formulas above it are finished.
     is_started: bool,
-    /// Read after a placeholder, so perhaps not read at all.
-    is_guess: bool,
+    guess: Option<Guess>,
+    /// What led back to an earlier formula on a guess of this one. Until this one has
+    /// its result, it makes none of these guesses again, and one that needs such a
+    /// formula fails at once. Otherwise a total over a loop would run all the other
+    /// formulas of the loop again for each of them.
+    led_back: FxHashSet<FormulaId>,
     /// The place of the nearest started guess below this entry.
     guess_below: Option<usize>,
     /// The place from which on everything up to this entry is in the open loop.
@@ -226,7 +241,7 @@ impl UnfinishedFormulas {
     fn guess_under(&self, place: usize) -> Option<usize> {
         let below = place.checked_sub(1)?;
         let entry = &self.stack[below];
-        if entry.is_started && entry.is_guess {
+        if entry.is_started && entry.guess.is_some() {
             Some(below)
         } else {
             entry.guess_below
@@ -243,8 +258,8 @@ impl UnfinishedFormulas {
         *self.places.get_or_insert(top.id, place) = place;
     }
 
-    fn push(&mut self, id: FormulaId, is_guess: bool) {
-        if is_guess && self.failed_guesses.contains(id) {
+    fn push(&mut self, id: FormulaId, guess: Option<Guess>) {
+        if guess.is_some() && self.failed_guesses.contains(id) {
             return;
         }
         let place = self.stack.len();
@@ -252,7 +267,8 @@ impl UnfinishedFormulas {
         self.stack.push(Unfinished {
             id,
             is_started: false,
-            is_guess,
+            guess,
+            led_back: FxHashSet::default(),
             guess_below: self.guess_under(self.stack.len()),
             loop_from: None,
             pulled_before: 0,
@@ -281,16 +297,53 @@ impl UnfinishedFormulas {
     }
 
     fn queue_missing(&mut self) {
-        let count = self.missing.len();
-        for position in (0..count).rev() {
-            if let Some(id) = self.missing.id_at(position) {
-                self.push(id, position > 0);
+        let reader = self.stack.len().checked_sub(1);
+        for position in (0..self.missing.len()).rev() {
+            let Some(id) = self.missing.id_at(position) else {
+                continue;
+            };
+            let guess = (position > 0).then_some(Guess::Cell);
+            let has_failed = reader.is_some_and(|place| self.stack[place].led_back.contains(&id));
+            if guess.is_none() || !has_failed {
+                self.push(id, guess);
             }
         }
         self.missing.clear();
         if let Some(spill) = self.missing_filler.take() {
-            self.push(spill, false);
+            self.push(spill, None);
         }
+    }
+
+    /// The place of the formula that made the guess at `place`.
+    fn guesser(&self, place: usize) -> Option<usize> {
+        self.stack[..place]
+            .iter()
+            .rposition(|entry| entry.is_started)
+    }
+
+    /// The guess that surely needs a formula which led back from its guesser before.
+    fn failing_guess(&self) -> Option<usize> {
+        let needed = self.missing.id_at(0)?;
+        let guess = self.guess_under(self.stack.len())?;
+        let guesser = self.guesser(guess)?;
+        let is_known = self.stack[guess].guess == Some(Guess::Cell)
+            && self.stack[guesser].led_back.contains(&needed);
+        is_known.then_some(guess)
+    }
+
+    /// Has the formula that made the guess at `place` remember what led back on it.
+    fn note_led_back(&mut self, place: usize) {
+        if self.stack[place].guess != Some(Guess::Cell) {
+            return;
+        }
+        let Some(guesser) = self.guesser(place) else {
+            return;
+        };
+        let (below, above) = self.stack.split_at_mut(place);
+        let started = above.iter().filter(|entry| entry.is_started);
+        below[guesser]
+            .led_back
+            .extend(started.map(|entry| entry.id));
     }
 
     /// Runs `call`, unless an earlier run of the formula made the same call at
@@ -349,14 +402,14 @@ impl FormulaResults {
     /// loop again that they are beside. One that is on the stack already waits on a
     /// guess, which is dropped.
     pub(super) fn run_first(&mut self, head: FormulaId, formulas: Vec<FormulaId>) {
-        self.unfinished.push(head, false);
+        self.unfinished.push(head, None);
         for id in formulas {
             if self.visiting.contains(id) {
                 let guess = self.unfinished.guess_after(id);
                 let known = self.unfinished.refuted_guess;
                 self.unfinished.refuted_guess = known.into_iter().chain(guess).min();
             } else {
-                self.unfinished.push(id, false);
+                self.unfinished.push(id, None);
             }
         }
     }
@@ -678,7 +731,8 @@ impl CellStore {
         unfinished.stack.push(Unfinished {
             id: reader,
             is_started: false,
-            is_guess: false,
+            guess: None,
+            led_back: FxHashSet::default(),
             guess_below: unfinished.guess_under(unfinished.stack.len()),
             loop_from: None,
             pulled_before,
@@ -711,7 +765,7 @@ impl CellStore {
         let unfinished = &mut results.unfinished;
         let first_waiting = unfinished.stack.len();
         let enclosing_floor = std::mem::replace(&mut unfinished.floor, first_waiting);
-        unfinished.push(id, false);
+        unfinished.push(id, None);
         self.run_waiting(first_waiting, pulled_before, affected, results);
         results.unfinished.floor = enclosing_floor;
         results.unfinished.forget_host_calls();
@@ -811,10 +865,10 @@ impl CellStore {
         }
         let unfinished = &mut results.unfinished;
         for &spill in before.possible.iter().rev() {
-            unfinished.push(spill, true);
+            unfinished.push(spill, Some(Guess::Spill));
         }
         for &spill in before.known.iter().rev() {
-            unfinished.push(spill, false);
+            unfinished.push(spill, None);
         }
         !before.known.is_empty() || !before.possible.is_empty()
     }
@@ -838,6 +892,13 @@ impl CellStore {
         }
 
         let unfinished = &mut results.unfinished;
+        if unfinished.refuted_guess.is_none() {
+            unfinished.refuted_guess = unfinished.failing_guess();
+            if unfinished.refuted_guess.is_some() {
+                unfinished.missing.clear();
+                unfinished.missing_filler = None;
+            }
+        }
         match unfinished.refuted_guess {
             // The formula below runs without the guess, and asks again if it
             // does read it.
@@ -847,6 +908,7 @@ impl CellStore {
                     id, pulled_before, ..
                 } = unfinished.stack[guess];
                 unfinished.failed_guesses.insert(id);
+                unfinished.note_led_back(guess);
                 self.drop_from(guess, pulled_before, affected, results);
             }
             Some(_) => {}

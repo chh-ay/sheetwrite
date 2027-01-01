@@ -82,7 +82,7 @@ impl UnfinishedFormulas {
         let above = &self.stack[place + 1..];
         let guess = above
             .iter()
-            .position(|entry| entry.is_started && entry.is_guess);
+            .position(|entry| entry.is_started && entry.guess.is_some());
         if let Some(at) = guess {
             self.refuted_guess = Some(place + 1 + at);
             return false;
@@ -223,7 +223,8 @@ impl UnfinishedFormulas {
         self.stack.push(Unfinished {
             id,
             is_started: true,
-            is_guess: false,
+            guess: None,
+            led_back: FxHashSet::default(),
             guess_below: self.guess_under(place),
             loop_from: None,
             pulled_before: 0,
@@ -395,7 +396,7 @@ impl CellStore {
 
         loop_.before = Some(shown);
         results.unsettle(id);
-        results.unfinished.push(id, false);
+        results.unfinished.push(id, None);
         None
     }
 
