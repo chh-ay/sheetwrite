@@ -90,7 +90,7 @@ fn new_content_does_to_merged_cells_what_it_does_in_excel() {
         let merge = format!(r#"{{"id":"m","area":"{}"}}"#, case.merged);
         put(&mut store, &[("merge", &merge)]);
 
-        let (result, _) = apply(&mut store, &format!("[{}]", case.edit));
+        let (result, made) = apply(&mut store, &format!("[{}]", case.edit));
 
         let found = codes(&result).into_iter().map(|(code, _)| code);
         assert!(found.eq(case.code), "{}: {result:?}", case.edit);
@@ -98,5 +98,60 @@ fn new_content_does_to_merged_cells_what_it_does_in_excel() {
         assert_eq!(left.status, EditStatus::Unchanged, "{}", case.edit);
         let merges = store.sheet_objects(0, "merge").unwrap();
         assert_eq!(merges.contains("\"m\""), case.stays_merged, "{}", case.edit);
+
+        if let Some(made) = made {
+            store.make_undo(&made.changes.undo).unwrap();
+            let back = check(&mut store, &write("Data!A1:A6", below));
+            assert_eq!(back.status, EditStatus::Unchanged, "undo of {}", case.edit);
+            let merges = store.sheet_objects(0, "merge").unwrap();
+            assert!(merges.contains("\"m\""), "undo of {}", case.edit);
+        }
+    }
+}
+
+/// Nothing is written to a covered cell, so its lock has nothing to say. But a merge only goes
+/// as a whole.
+#[test]
+fn a_lock_on_a_covered_cell_counts_only_when_the_merge_would_go() {
+    for (edit, expected, shown) in [
+        (
+            r#"{"action":"writeCells","target":"Data!A1:A3","values":[[10],[null],[null]]}"#,
+            None,
+            10.0,
+        ),
+        (
+            r#"{"action":"copyCells","source":"Data!E1:E3","target":"Data!A1"}"#,
+            Some(ProblemCode::Protected),
+            1.0,
+        ),
+    ] {
+        let mut store = store();
+        let cells = [
+            ("Data!A1:A4", "[[1],[null],[null],[3]]"),
+            ("Data!E1:E3", "[[10],[20],[30]]"),
+        ];
+        for (target, values) in cells {
+            apply(&mut store, &write(target, values));
+        }
+        let closed = r#"{"id":"r","areas":["A2"],"permission":"finance"}"#;
+        put(
+            &mut store,
+            &[
+                ("merge", r#"{"id":"m","area":"A1:A3"}"#),
+                ("protectedRange", closed),
+            ],
+        );
+
+        let (result, _) = apply(&mut store, &format!("[{edit}]"));
+
+        let found: Vec<_> = codes(&result).into_iter().map(|(code, _)| code).collect();
+        assert!(
+            found.iter().all(|code| Some(*code) == expected),
+            "{edit}: {result:?}"
+        );
+        assert_eq!(found.is_empty(), expected.is_none(), "{edit}");
+        let numbers = [0, 1, 2, 3].map(|row| store.get_cell(0, row, 0).num());
+        assert_eq!(numbers, [shown, 0.0, 0.0, 3.0], "{edit}");
+        assert!(store.sheet_objects(0, "merge").unwrap().contains("\"m\""));
     }
 }
