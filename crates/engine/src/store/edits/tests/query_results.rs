@@ -1,7 +1,8 @@
 //! A query's result in its table, as recorded in Excel 16.0 (build 20625).
 
 use sheetwrite_document::{
-    apply_edits, edits_from_json, EditOptions, EditStatus, NewIds, OnRefusedCell, ProblemCode, Undo,
+    apply_edits, check_edits, edits_from_json, EditOptions, EditStatus, NewIds, OnRefusedCell,
+    ProblemCode, Undo,
 };
 
 use super::{apply, codes, open, paged_store, put, size, store, without_numbers, write};
@@ -197,6 +198,56 @@ fn an_own_column_stays_and_its_formula_fills_the_new_rows() {
         [" Name Class Meal Len", " Ana 2b Soup 3"]
     );
     assert_eq!(shown(&store, 0, 0, 0), "#REF!");
+}
+
+/// Readers go by a column's id. Once, the columns took their new names by place, and a formula
+/// that read the meals showed a name, without an error.
+#[test]
+fn a_result_in_another_order_fills_each_column_where_it_is() {
+    let first_meal = r#"[[{"formula":"=INDEX(Signups[Meal],1)"}]]"#;
+    for (names, row, expected, meal) in [
+        (
+            &["Meal", "Class", "Name"][..],
+            r#"["Soup","2b","Ana"]"#,
+            [" Name Class Meal Len", " Ana 2b Soup 3"],
+            "Soup",
+        ),
+        (
+            &["Class", "New", "Meal", "Name", "Last"],
+            r#"["2b","n","Soup","Ana","l"]"#,
+            [" Name Class New Meal Last Len", " Ana 2b n Soup l 3"],
+            "Soup",
+        ),
+        (
+            &["Meal", "New", "Name"],
+            r#"["Soup","n","Ana"]"#,
+            [" New Name Meal Len", " n Ana Soup 3"],
+            "Soup",
+        ),
+        (
+            &["Class", "Name"],
+            r#"["2b","Ana"]"#,
+            [" Name Class Len", " Ana 2b 3"],
+            "#REF!",
+        ),
+    ] {
+        let mut store = store_with_own_column();
+        made(&mut store, &write("Data!A8", first_meal));
+        let before = whole_store(&store);
+
+        let edits = refresh(names, &format!("[{row},{row}]"));
+        let (result, made_edit) = apply(&mut store, &edits);
+
+        assert_eq!(codes(&result), [], "{names:?}");
+        assert_eq!(grid(&store)[..2], expected, "{names:?}");
+        assert_eq!(shown(&store, 0, 7, 0), meal, "{names:?}");
+        check_way_back(
+            &mut store,
+            &before,
+            &made_edit.unwrap().changes.undo,
+            &edits,
+        );
+    }
 }
 
 /// An opened file doesn't say which columns came from the query, so their headers do.
@@ -886,6 +937,38 @@ fn a_table_beside_the_result_moves_whole_or_nothing_does() {
         let back = store.sheet_objects(0, "table").unwrap();
         let expected = if area == "F8:G9" { "G8:H9" } else { area };
         assert!(back.contains(expected), "{back}");
+    }
+}
+
+/// Nobody else hears of such an edit, and everybody numbers the next column alone.
+#[test]
+fn a_checked_or_a_refused_edit_uses_no_number() {
+    let columns = r#"{"action":"insertCells","target":"Data!C:C"}"#;
+    let cells = r#"{"action":"insertCells","target":"Data!C2:C4","shift":"right"}"#;
+    let nowhere = r#"{"action":"clearCells","target":"Missing!A1"}"#;
+    // Other code moves a table that has formulas.
+    for (mut store, wider) in [
+        (store_with_result(), "B2:E4"),
+        (store_with_own_column(), "B2:F4"),
+    ] {
+        let list_of_one = resize(wider);
+        let resized = list_of_one.trim_start_matches('[').trim_end_matches(']');
+        let before = whole_store(&store);
+        for edit in [columns, cells, resized] {
+            let list = edits_from_json(&format!("[{edit}]")).unwrap();
+            let checked = open(&mut store, &NewIds::new(1), |workbook| {
+                check_edits(list, workbook, &EditOptions::default())
+            });
+            assert_eq!(checked.0.status, EditStatus::Changed, "{edit}");
+            assert_eq!(whole_store(&store), before, "{edit} checked");
+
+            let refused = apply(&mut store, &format!("[{edit},{nowhere}]")).0;
+            assert_eq!(refused.status, EditStatus::Refused, "{edit}");
+            assert_eq!(whole_store(&store), before, "{edit} refused");
+        }
+
+        made(&mut store, &resize(wider));
+        assert_eq!(column_numbers(&store), [2, 3, 4, 5]);
     }
 }
 

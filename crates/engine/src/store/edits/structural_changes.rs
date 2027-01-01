@@ -111,7 +111,7 @@ impl CellStore {
             }
             EditPart::Move(part) => {
                 self.write_in_place_back(&part.before, WithoutTable::Nothing);
-                let made = self.make_move_of(part, MadeBy::Undo);
+                let made = self.make_move_of(part, MadeBy::TakingBack);
                 let left = match made {
                     Ok(own) => own.left,
                     Err(refusal) => unreachable!("a move that was made goes back: {refusal:?}"),
@@ -126,7 +126,7 @@ impl CellStore {
             match change {
                 InPlaceChange::Cells(cells) => self.write_cells_back(cells),
                 InPlaceChange::Objects(objects) => {
-                    let made = self.make_document_change(objects, MadeBy::Undo, without);
+                    let made = self.make_document_change(objects, MadeBy::TakingBack, without);
                     assert!(made.is_ok(), "objects that were there come back: {made:?}");
                 }
             }

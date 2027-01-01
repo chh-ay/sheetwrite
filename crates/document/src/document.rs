@@ -456,7 +456,7 @@ impl Document {
     ) -> ObjectChanges {
         let leaving = match made_by {
             MadeBy::ThisPerson => BTreeSet::new(),
-            MadeBy::Undo => rules::merges_on_tables(&self.objects, &previous),
+            MadeBy::Undo | MadeBy::TakingBack => rules::merges_on_tables(&self.objects, &previous),
             MadeBy::Peer => rules::giving_way(&self.objects, &previous),
         };
         if leaving.is_empty() {
@@ -472,17 +472,21 @@ impl Document {
         changed
     }
 
-    /// Puts changed objects in, for everybody who makes a change, an undo or a move. Only what
-    /// takes a refused change back goes around it. Returns them as they were before.
-    fn take_in(&mut self, mut changes: ObjectChanges) -> ObjectChanges {
+    /// Puts changed objects in, for everybody who makes a change, an undo or a move. Returns
+    /// them as they were before.
+    fn take_in(&mut self, mut changes: ObjectChanges, made_by: MadeBy) -> ObjectChanges {
         for (key, change) in changes.as_mut_slice() {
-            self.keep_numbers(key, change);
+            self.keep_numbers(key, change, made_by);
         }
         self.objects.apply(changes)
     }
 
-    /// A table goes on counting its columns where it was.
-    fn keep_numbers(&self, key: &ObjectKey, change: &mut Option<SharedObject>) {
+    /// A table goes on counting its columns where it was. After an edit that is taken back it
+    /// must not: the others would give its next column another number.
+    fn keep_numbers(&self, key: &ObjectKey, change: &mut Option<SharedObject>, made_by: MadeBy) {
+        if made_by == MadeBy::TakingBack {
+            return;
+        }
         let Some(DocumentObject::Table(after)) = change.as_deref() else {
             return;
         };
@@ -503,7 +507,7 @@ impl Document {
         moved: ObjectChanges,
         made_by: MadeBy,
     ) -> Result<ObjectChanges, ObjectRefusal> {
-        let applied = self.take_in(changes);
+        let applied = self.take_in(changes, made_by);
         let replaced = self.without_those_giving_way(applied, made_by);
         let outcome = rules::check(&self.objects, &self.images, &replaced);
         let previous = moved.joined_with(replaced);
@@ -633,7 +637,7 @@ impl Document {
             // it was before.
             (
                 Err(ObjectRefusal::OverlapsMerge(_) | ObjectRefusal::OverlapsTable(_)),
-                MadeBy::Undo | MadeBy::Peer,
+                MadeBy::Undo | MadeBy::TakingBack | MadeBy::Peer,
             ) => self.move_and_record(moved, changes, formulas),
             (moved_or_refused, _) => Ok(moved_or_refused?),
         }
@@ -665,7 +669,7 @@ impl Document {
 
             let key = ObjectKey::of(object, scope);
             let mut after = object_after(object, scope, moved)?;
-            self.keep_numbers(&key, &mut after);
+            self.keep_numbers(&key, &mut after, moved.maker());
             let returned = match &after {
                 Some(there) => object_after(there, scope, &back)?,
                 None => None,
@@ -691,12 +695,12 @@ impl Document {
 
         let lists = self.objects.shift(&edit);
         outcome.shifted = Some(ShiftedObjects { edit, lists });
-        outcome.previous = self.take_in(changes);
+        outcome.previous = self.take_in(changes, moved.maker());
         if !some_follow_on_demand {
             return Ok(outcome);
         }
 
-        let previous = self.take_in(on_demand);
+        let previous = self.take_in(on_demand, moved.maker());
         self.objects.read_formulas(formulas);
         let left = rules::check_tables(&self.objects, &previous)
             .and_then(|()| follow_family(self, &back, formulas, ObjectChanges::default()))
@@ -724,8 +728,9 @@ impl Document {
         changes: ObjectChanges,
         formulas: &dyn FormulaReferences,
     ) -> Result<MovedObjects, DocumentRefusal> {
+        let made_by = moved.maker();
         self.objects.read_formulas(formulas);
-        let moved_objects = self.take_in(self.changes_of_move(moved, formulas)?);
+        let moved_objects = self.take_in(self.changes_of_move(moved, formulas)?, made_by);
         let existing = match self.on_existing_sheets(changes) {
             Ok(existing) => existing,
             Err(refusal) => {
@@ -734,7 +739,6 @@ impl Document {
             }
         };
 
-        let made_by = moved.maker();
         let changed = self.change_after_move(existing, moved_objects, made_by)?;
         let previous = self.without_those_giving_way(changed, made_by);
         self.objects.read_formulas(formulas);
