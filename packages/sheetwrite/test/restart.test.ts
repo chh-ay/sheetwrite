@@ -41,10 +41,14 @@ const OTHERS = [
 const WRITTEN_AT = new Date(2027, 0, 1, 22, 41);
 
 /** A workbook whose engine can be stopped, and what it has told about that. */
-async function openStoppable() {
+async function openStoppable({ failures = 0 } = {}) {
   const sheets = SHEETS.map((sheet) => ({ ...sheet, id: "data" }));
   const engines: Engine[] = [];
   const open = async (): Promise<Engine> => {
+    if (engines.length > 0 && failures > 0) {
+      failures -= 1;
+      throw new RangeError("There is no memory for an engine.");
+    }
     const engine = await Engine.start();
     for (const sheet of sheets) engine.addSheet(sheet);
     engines.push(engine);
@@ -93,6 +97,82 @@ it("isn't opened for ever when each engine still gives a picture before it stops
   expect(engines.length).toBeLessThan(6);
   expect(told.at(-1)!.writtenAt).toBeNull();
   expect((await workbook.edit(write("A1"))).status).toBe("refused");
+  await workbook.close();
+});
+
+it("isn't opened for ever when each engine works for long before it stops", async () => {
+  using _reported = spyOn(globalThis, "reportError").mockImplementation(() => undefined);
+  let now = 0;
+  using _clock = spyOn(performance, "now").mockImplementation(() => now);
+  const { workbook, engines, told, stop } = await openStoppable();
+  const askSlowly = (): void => {
+    using _question = spyOn(engines.at(-1)!, "currentRegion").mockImplementation(() => {
+      now += 5_000;
+      stop();
+      return engines.at(-1)!.store.currentRegion(0, 0, 0);
+    });
+    workbook.currentRegion("data", 0, 0);
+  };
+  workbook.subscribe((reopened) => reopened?.writtenAt && askSlowly());
+  askSlowly();
+  for (let turn = 0; turn < 20; turn += 1) await workbook.edit([]);
+  expect(engines.length).toBeLessThan(6);
+  expect(told.at(-1)!.writtenAt).toBeNull();
+  await workbook.close();
+});
+
+it("counts one stop once when the engine stops while an edit is being planned", async () => {
+  using reported = spyOn(globalThis, "reportError").mockImplementation(() => undefined);
+  const { workbook, told, stop } = await openStoppable();
+  const areSame = () => {
+    stop();
+    return workbook.currentRegion("data", 0, 0).length === 0;
+  };
+  const planned = workbook.editChosen({ chosenAt: workbook.moment, areSame }, () => write("A1"));
+  expect((await planned).status).toBe("refused");
+  expect((await workbook.edit(write("A1"))).status).toBe("changed");
+  expect(reported).toHaveBeenCalledTimes(1);
+  expect(told).toHaveLength(1);
+  await workbook.close();
+});
+
+it("tries again when a new engine can't be opened", async () => {
+  using reported = spyOn(globalThis, "reportError").mockImplementation(() => undefined);
+  const { workbook, told, stop } = await openStoppable({ failures: 2 });
+  await workbook.edit(write("A1"));
+  stop();
+  expect(workbook.currentRegion("data", 0, 0)).toHaveLength(0);
+  expect((await workbook.edit(write("A2"))).status).toBe("changed");
+  expect(told).toEqual([{ writtenAt: WRITTEN_AT, missingCount: 1 }]);
+  expect(reported).toHaveBeenCalledTimes(3);
+  await workbook.close();
+});
+
+it("says that it can't go on when no new engine can be opened, and can still be closed", async () => {
+  using _reported = spyOn(globalThis, "reportError").mockImplementation(() => undefined);
+  const { workbook, told, stop } = await openStoppable({ failures: Infinity });
+  stop();
+  const answers = [await workbook.edit(write("A1")), await workbook.edit(write("A1"))];
+  expect(answers.map(({ status }) => status)).toEqual(["refused", "refused"]);
+  expect(told).toEqual([{ writtenAt: null, missingCount: 0 }]);
+  await workbook.close();
+});
+
+it("doesn't trust the kept places after an undo whose step Rust has dropped", async () => {
+  const { workbook, engines } = await openStoppable();
+  await workbook.edit([{ action: "insertCells", target: "Data!2:2" }]);
+  await workbook.edit(write("A5"));
+  const chosenAt = workbook.moment;
+  // As Rust answers when somebody else has written all cells of the step since.
+  const [engine] = engines;
+  using undo = spyOn(engine!, "undo");
+  undo.mockImplementationOnce(() => {
+    const dropped = JSON.parse(engine!.store.undo("{}"));
+    return { ...dropped, status: "unchanged", version: chosenAt.version };
+  });
+  await workbook.undo();
+  expect((await workbook.undo()).status).toBe("changed");
+  expect(workbook.keepsPlacesSince(chosenAt)).toBe(false);
   await workbook.close();
 });
 

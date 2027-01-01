@@ -67,7 +67,7 @@ export interface WorkbookReader {
   made: { readonly by: Engine; readonly reader: GridReader } | null;
 }
 
-/** An engine that stops sooner than this has failed to start, whatever it still answered. */
+/** An engine that stops in a call from before this has failed to start, whatever it still answered. */
 const START_MS = 1_000;
 const FAILED_STARTS_MAX = 3;
 
@@ -208,8 +208,8 @@ export class Workbook {
       const isWhole = countBy === 1 || result.problems.length === 0;
       this.#announce(result, movesCells, isWhole ? countBy : 0);
     }
-    // Rust may have dropped the refused step, and then the next one stands in its place.
-    if (result.status === "refused") from.fill(true);
+    // Rust may have dropped the step, and then the next one stands in its place.
+    else from.fill(true);
     return result;
   }
 
@@ -260,28 +260,38 @@ export class Workbook {
     return this.#ask((engine) => engine.shortenNumbers(asked));
   }
 
-  async close(): Promise<void> {
-    await this.#inTurn(() => {
+  /** In its turn, too, but it needs no new engine in place of a stopped one. */
+  close(): Promise<void> {
+    const turn = this.#lastTurn.then(() => {
       this.#isClosed = true;
       this.#engine.close();
     });
+    this.#lastTurn = turn;
+    return turn;
   }
 
   #inTurn<Answer>(call: () => Answer): Promise<Answer> {
     const turn = this.#lastTurn.then(() => {
-      if (!this.#engine.hasStopped || this.#isClosed) return call();
-      if (this.#failedStarts <= FAILED_STARTS_MAX) {
-        return this.#swapEngine(this.#beginning).then(call);
-      }
-      this.#giveUp();
-      return call();
+      const isReady = !this.#engine.hasStopped || this.#isClosed || this.#hasGivenUp;
+      return isReady ? call() : this.#reopen().then(call);
     });
     this.#lastTurn = turn.catch(() => undefined);
     return turn;
   }
 
-  #giveUp(): void {
-    if (this.#hasGivenUp) return;
+  /** An opening that fails is a failed start, too. */
+  async #reopen(): Promise<void> {
+    // First of all, because the new one may need its memory.
+    this.#engine.close();
+    while (this.#engine.hasStopped && this.#failedStarts <= FAILED_STARTS_MAX) {
+      try {
+        await this.#swapEngine(this.#beginning);
+      } catch (error) {
+        this.#failedStarts += 1;
+        reportError(error);
+      }
+    }
+    if (!this.#engine.hasStopped) return;
 
     this.#hasGivenUp = true;
     this.#tell({ writtenAt: null, missingCount: this.#changeCount });
@@ -294,22 +304,25 @@ export class Workbook {
   #ask<Answer>(question: (engine: Engine) => Answer): Answer | null {
     if (this.#isClosed || this.#engine.hasStopped) return null;
 
+    const calledAt = performance.now();
     try {
       return question(this.#engine);
     } catch (error) {
-      this.#noteStop(error);
+      this.#noteStop(error, calledAt);
       return null;
     }
   }
 
   /** The one place for changes. The one in which the engine stops isn't made, and never again. */
   #make(change: (engine: Engine) => EditResult): EditResult {
-    if (this.#hasGivenUp) return this.#notMade("refused", [NOT_MADE]);
+    // It can also have stopped a moment ago, while this change was being planned.
+    if (this.#engine.hasStopped) return this.#notMade("refused", [NOT_MADE]);
 
+    const calledAt = performance.now();
     try {
       return change(this.#engine);
     } catch (error) {
-      this.#noteStop(error);
+      this.#noteStop(error, calledAt);
       return this.#notMade("refused", [NOT_MADE]);
     }
   }
@@ -320,10 +333,10 @@ export class Workbook {
   }
 
   /** Any other error is a wrong call, and goes on to its caller. */
-  #noteStop(error: unknown): void {
+  #noteStop(error: unknown, calledAt: number): void {
     if (!this.#engine.hasStopped) throw error;
 
-    const hadStarted = performance.now() - this.#openedAt > START_MS;
+    const hadStarted = calledAt - this.#openedAt > START_MS;
     this.#failedStarts = hadStarted ? 0 : this.#failedStarts + 1;
     reportError(error);
     void this.#inTurn(() => undefined);
@@ -334,10 +347,7 @@ export class Workbook {
    * count as moved, because what stood in them may be gone.
    */
   async #swapEngine({ open, sheets, writtenAt }: Beginning): Promise<void> {
-    const stopped = this.#engine;
     this.#engine = await open();
-    stopped.close();
-
     this.#openedAt = performance.now();
     this.#sheets = sheets;
     this.#merges.clear();
