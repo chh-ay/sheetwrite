@@ -19,7 +19,7 @@ const RETAINED_DIRTY_CAPACITY: usize = 4096;
 
 /// Bulk writes stay range-scoped without letting many disjoint edits grow
 /// per-sheet dirty metadata; overflow merges into conservative rectangles.
-const MAX_DIRTY_RECTS: usize = 64;
+pub(crate) const MAX_DIRTY_RECTS: usize = 64;
 
 /// Formulas a remote edit's seeded cell may stand for before recalculating
 /// the whole sheet is cheaper. Measured on 10,000 rows of `=SUM(A:H)`: 150
