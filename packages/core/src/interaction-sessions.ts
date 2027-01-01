@@ -314,6 +314,8 @@ export class InteractionSessions {
   private point_anchor: CellRef | null = null;
   private point_end: CellRef | null = null;
   private editing_address: Readonly<CellAddress> | null = null;
+  /** F2 on the active cell was refused, as it was loading; `told`: he knows that it's here now. */
+  private refusal: "loading" | "told" | null = null;
   private active_editor:
     | EditController
     | ValidationEditor
@@ -1012,10 +1014,13 @@ export class InteractionSessions {
     this.start_edit(row, col, { list: filter });
   }
 
+  /** Another cell is active, or Escape was pressed: the next key is a new entry again. */
+  forgetRefusal(): void {
+    this.refusal = null;
+  }
+
   private start_edit(row: number, col: number, request: EditRequest): void {
     const { initial, selectAll: select_all = false, focus = true, list } = request;
-    if (this.deps.readOnly()) return;
-
     const edit_cell = this.deps.anchorCell(row, col);
     const sheet = this.deps.sheet();
     const column = sheet.columns[edit_cell.col];
@@ -1028,14 +1033,19 @@ export class InteractionSessions {
     };
 
     const held = openedCell(this.deps.store, data_addr, column.numberLocale);
-    // A new entry or a pick from a list replaces a cell that nobody has read yet; any other
-    // edit would begin without its content. After F2 was refused, the next key is no new entry:
-    // he means to add to the content.
-    const replaces = initial !== undefined || list !== undefined;
-    if (held === null && (!replaces || this.deps.refusedEdit.message() !== null)) {
-      this.deps.refusedEdit.refuseLoading(data_addr);
+    // A new entry may replace a cell that is still loading; F2 would begin without its content.
+    // The keys after a refused F2 were meant for that content, so they are refused as well,
+    // also when it has arrived.
+    const is_entry = initial !== undefined || list !== undefined;
+    const is_read_only = this.deps.readOnly();
+    if (is_entry ? focus && this.refusal !== null : held === null) {
+      const is_told = is_read_only || this.refusal === "told";
+      if (!is_told) this.deps.refusedEdit.refuseLoading(data_addr, held !== null);
+      this.refusal = held === null ? "loading" : "told";
       return;
     }
+    if (is_read_only) return;
+    this.refusal = null;
 
     const formula = this.deps.store.getFormula(data_addr);
     const current = held === null ? null : this.deps.store.getCell(data_addr).resolved;
@@ -2422,6 +2432,7 @@ export class InteractionSessions {
         break;
 
       case "Escape":
+        this.forgetRefusal();
         // Esc ends a fill-handle drag without filling, and a cut's moving
         // border, as in Excel.
         if (this.fill_target !== null) {

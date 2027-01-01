@@ -107,9 +107,11 @@ export class RefusedEdit {
     if (result.status === "rejected") this.show({ issues: result.issues });
   }
 
-  /** Nobody can edit the cell at `address` before its content is here. */
-  refuseLoading(address: CellAddress): void {
-    this.show_loading(unloadedCellsIssue(new UnloadedCells([cellRange(address)]), 0));
+  /** Nobody can edit the cell at `address` before its content is here, and he asks again. */
+  refuseLoading(address: CellAddress, is_here: boolean): void {
+    if (is_here)
+      this.deps.notify(`${rangeA1(address, address)} has loaded. Open it again to edit it.`);
+    else this.show_loading(unloadedCellsIssue(new UnloadedCells([cellRange(address)]), 0));
   }
 
   private show(refusal: Omit<EditRefusal, "reason">): void {

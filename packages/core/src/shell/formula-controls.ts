@@ -870,8 +870,16 @@ export function createFormulaBar(
   /** The bar's text field had the keys last, so its caret counts and not the cell editor's. */
   let has_caret = false;
 
+  /** He typed while the bar was locked: the rest of his text waits for a new click, too. */
+  let typed_in_vain = false;
+
   /** Nobody can edit here: the grid is read-only, or the cell is still loading. */
-  const is_locked = (): boolean => read_only || snapshot?.isLoading === true;
+  const is_locked = (): boolean => read_only || snapshot?.isLoading === true || typed_in_vain;
+
+  const ask_again = (): void => {
+    typed_in_vain = false;
+    input.readOnly = is_locked();
+  };
 
   const refresh_function_button = (): void => {
     const text = input.value;
@@ -933,7 +941,11 @@ export function createFormulaBar(
 
   const refresh = (): void => {
     if (edit === "cell" || (dirty && bar.contains(document.activeElement))) return;
+    const before = snapshot?.address;
     snapshot = grid.getActiveCellInput();
+    const { sheet, row, col } = snapshot?.address ?? {};
+    if (sheet !== before?.sheet || row !== before?.row || col !== before?.col)
+      typed_in_vain = false;
     committed = snapshot?.text ?? "";
     input.value = committed;
     input.readOnly = is_locked();
@@ -979,6 +991,7 @@ export function createFormulaBar(
   };
 
   const on_keydown = (event: KeyboardEvent): void => {
+    if (input.readOnly) typed_in_vain = true;
     if (composing || event.isComposing) {
       event.stopPropagation();
       return;
@@ -1049,6 +1062,7 @@ export function createFormulaBar(
     if (target instanceof Node && bar.contains(target)) return;
 
     has_caret = false;
+    ask_again();
     if (edit === "bar") set_edit("none");
   };
 
@@ -1058,6 +1072,10 @@ export function createFormulaBar(
   // WebKit drops a tap's click when its pointerdown is cancelled.
   const on_press = (event: MouseEvent): void => {
     if (event.target !== input) event.preventDefault();
+    else if (typed_in_vain) {
+      ask_again();
+      if (!is_locked() && edit === "none") set_edit("bar");
+    }
   };
 
   /** The cell editor's draft: shown here unless the user is typing in the bar. */

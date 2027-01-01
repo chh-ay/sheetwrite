@@ -607,9 +607,18 @@ it.each(["dense", "paged"] as const)(
     expect(opened).toEqual([]);
     expect(grid.getActiveCellInput()).toMatchObject({ text: "", isLoading: true });
     expect([field.value, field.readOnly]).toEqual(["", true]);
+    const type_in_bar = () =>
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    type_in_bar();
 
+    // The rest of what he types, in the cell and in the bar, isn't taken for a new entry.
     await answer();
-    expect([field.value, field.readOnly]).toEqual(["102", false]);
+    grid.beginEdit(2, 1, "y");
+    expect(opened).toEqual([]);
+    expect([field.value, field.readOnly]).toEqual(["102", true]);
+    field.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(field.readOnly).toBe(false);
+
     grid.beginEdit(2, 1);
     expect(opened).toEqual(["edit"]);
     expect(document.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor")?.value).toBe(

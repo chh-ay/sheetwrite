@@ -2079,7 +2079,6 @@ export class GridImpl implements Grid {
     const editor = this.interactions.openEditor;
     const draft = editor?.draft;
     const edited = this.interactions.editedCell;
-    const selection_start = editor?.selectionStart ?? 0;
     const root = this.host.getRootNode() as Document | ShadowRoot;
     const focused = root.activeElement ?? document.activeElement;
     // He may be typing in the formula bar or in another part of the page.
@@ -2104,7 +2103,7 @@ export class GridImpl implements Grid {
     if (!draft || !edited) return;
     // A click may have moved the selection while nothing could be stored.
     this.setSelection({ kind: "cell", addr: edited });
-    this.interactions.setEditText(draft.text, selection_start, draft.caret);
+    this.interactions.setEditText(draft.text, draft.start, draft.caret);
     if (is_elsewhere && focused instanceof HTMLElement) focused.focus();
     else this.interactions.openEditor?.focus();
   }
@@ -3598,6 +3597,7 @@ export class GridImpl implements Grid {
     const selection_key = JSON.stringify(selection);
     if (selection_key !== this.last_selection_key) {
       this.last_selection_key = selection_key;
+      this.interactions.forgetRefusal();
       this.object_layer?.select(null);
       this.pending_chart = null;
       this.pending_picture = null;
