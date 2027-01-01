@@ -48,8 +48,13 @@ setFamilyHooks(families.attach, families.noteAsked);
 // with the engine, not at import, so a server bundle that never starts the
 // engine reads none of them.
 const preload = process.env.SHEETWRITE_ENGINE_FAMILIES;
+// `first` holds back even the engine's second file, so only opening and showing work.
 const preloaded_families =
-  preload === undefined ? FAMILY_NAMES : preload.split(",").filter((name) => name in FAMILY_BITS);
+  preload === undefined
+    ? FAMILY_NAMES
+    : preload === "first"
+      ? []
+      : ["rest", ...preload.split(",").filter((name) => name in FAMILY_BITS)];
 
 const loader = createLoader(async (source) => {
   const modules = engineModulesOf(source);

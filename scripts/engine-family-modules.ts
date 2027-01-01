@@ -323,8 +323,12 @@ export function withoutRestoreChecks(text: string): string {
     } else if (frame_size <= LARGEST_BOTTOM_CHECKED_FRAME) {
       for (const [, local] of value.matchAll(/\(local\.tee (\$\S+)/gu)) frames.add(local ?? "");
       frames.add(target);
+      // Only for the trial's count; such a build is never kept.
+      const is_unchecked = process.env.TRIAL_WITHOUT_STACK_CHECK === "1";
       written.push(
-        `${indent}(if (i32.lt_u (local.tee ${target} ${value}) (global.get ${bottom})) (then (unreachable)))`,
+        is_unchecked
+          ? `${indent}(local.set ${target} ${value})`
+          : `${indent}(if (i32.lt_u (local.tee ${target} ${value}) (global.get ${bottom})) (then (unreachable)))`,
       );
       kept++;
     } else {

@@ -151,10 +151,12 @@ function familyAsked() {
 function withFamilyPlaceholders(imports) {
     for (const [namespace, names] of Object.entries(FAMILY_PLACEHOLDERS)) {
         const family = namespace.slice(namespace.indexOf(".") + 1);
-        const missing = () => {
-            throw new Error(\`Sheetwrite: the \${family} engine family is not loaded\`);
+        const missing = (name) => (...given) => {
+            // Only the trial's probe sets it, to list every call into the second file.
+            if (globalThis.passedOn !== undefined) return globalThis.passedOn(name, given);
+            throw new Error(\`Sheetwrite: the \${family} engine family is not loaded (table place \${name})\`);
         };
-        imports[namespace] = Object.fromEntries(names.map((name) => [name, missing]));
+        imports[namespace] = Object.fromEntries(names.map((name) => [name, missing(name)]));
     }
     return imports;
 }

@@ -26,12 +26,26 @@ interface FamilyRule {
 
 export type FamilyRules = Record<string, FamilyRule>;
 
+/** The module of everything that neither the first file nor a family holds. */
+export const REST = "rest";
+
+/**
+ * What the first file holds: all that these exports reach, and all that these table entries
+ * reach, because the call graph doesn't show calls through the table.
+ */
+export interface FirstFile {
+  exports: string[];
+  tableEntries: string[];
+  /** The functions of the first file that the second has copies of, with those they call. */
+  copies: string[];
+}
+
 /**
  * Each family's bit in the engine's resident and pending masks: its place in
  * families.json, so two families can't share one.
  */
 export function familyBits(rules: FamilyRules): ReadonlyMap<string, number> {
-  const names = Object.keys(rules);
+  const names = [...Object.keys(rules), REST];
   if (names.length > MASK_BITS) {
     throw new Error(`families.json has ${names.length} families; the masks have ${MASK_BITS} bits`);
   }
@@ -249,11 +263,23 @@ function check_calls_into_unasked(
   }
 }
 
+/** The functions of `names` that one of `patterns` finds. Fails for a pattern that finds none. */
+function found_by(patterns: readonly string[], names: Iterable<string>): string[] {
+  const all = [...names];
+  return patterns.flatMap((pattern) => {
+    const matcher = new RegExp(pattern, "u");
+    const found = all.filter((name) => matcher.test(readable_name(name)));
+    if (found.length === 0) throw new Error(`first-file.json: ${pattern} matches no function`);
+    return found;
+  });
+}
+
 /** `asked` are the families that the engine asks for before it calls them. */
 export function familyManifest(
   dot: string,
   rules: FamilyRules,
   asked: ReadonlySet<string>,
+  first?: FirstFile,
 ): FamilyManifest {
   const graph = parse_call_graph(dot);
   const primary_of = (stops: Map<string, string>): Set<string> => {
@@ -309,6 +335,25 @@ export function familyManifest(
   );
   check_calls_into_unasked(graph, rules, asked, (name) => owners.get(name));
   copy_primary_callees(graph, rules, primary, manifest);
+  if (first !== undefined) {
+    const roots = [
+      ...found_by(first.exports, graph.exported),
+      ...found_by(first.tableEntries, graph.table),
+    ];
+    const kept = reachable(graph, roots, new Set());
+    const rest = [...primary].filter((name) => !kept.has(name));
+    manifest.families.set(REST, rest);
+
+    const copies = new Set(found_by(first.copies, kept));
+    const callers = [...rest];
+    for (const name of callers) {
+      for (const callee of graph.callees.get(name) ?? []) {
+        if (!copies.delete(callee)) continue;
+        manifest.copied.set(callee, [...(manifest.copied.get(callee) ?? []), REST]);
+        callers.push(callee);
+      }
+    }
+  }
   return manifest;
 }
 

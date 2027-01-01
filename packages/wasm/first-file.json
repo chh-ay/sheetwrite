@@ -1,0 +1,24 @@
+{
+  "exports": [
+    "^\\d+$",
+    "^__wbindgen_(malloc|realloc|free|exn_store)$",
+    "^__externref_(table_alloc|table_dealloc|drop_slice)$",
+    "^(remember_panics|firstPanic)\\b",
+    "^(setFamilyStack|setResidentFamilies|takePendingFamilies)$",
+    "^cellstore_new\\b",
+    "^cellstore_view\\b",
+    "^cellstore_trialOpen\\b",
+    "^gridreader_new$",
+    "^__wbg_(gridreader|cellstore)_free$"
+  ],
+  "copies": [
+    "SteppedAllocator as core::alloc::global::GlobalAlloc>::",
+    "^<dlmalloc::dlmalloc::Dlmalloc<",
+    "^<?alloc::raw_vec::",
+    "^<alloc::raw_vec::RawVec",
+    "^memcmp$"
+  ],
+  "tableEntries": [
+    "^(<[&*]*|core::ptr::drop_glue::<)?(std|core|alloc|dlmalloc)::(?!.*(sheetwrite|eval::|store::|calc::|cells::|files::|closure))"
+  ]
+}

@@ -36,11 +36,19 @@ function with_requirements(names) {
  * Each family's shadow stack. Family frames are at most a few KiB (the largest measured is 4,192
  * bytes). LAMBDA recurses through its own family up to the formula recursion limit, a DAX measure
  * through every measure it names, and a calculated pivot field through its nested functions, so
- * they get more.
+ * they get more. The rest holds the evaluator, which nests as deep as a formula does; the engine
+ * counts on 1 MiB for it.
  */
 const STACK_BYTES = 64 * 1024;
 const DEEP_STACK_BYTES = 256 * 1024;
-const DEEP_FAMILIES = new Set(["array", "dax", "lambda", "pivot"]);
+/** @type {Readonly<Record<string, number>>} */
+const DEEPER_STACKS = {
+  rest: 1024 * 1024,
+  array: DEEP_STACK_BYTES,
+  dax: DEEP_STACK_BYTES,
+  lambda: DEEP_STACK_BYTES,
+  pivot: DEEP_STACK_BYTES,
+};
 const STACK_ALIGN = 16;
 
 /**
@@ -102,7 +110,7 @@ export function createFamilyLoader(source) {
    * @param {WebAssembly.Instance} instance @param {string} name @param {WebAssembly.Module} module
    */
   function install(instance, name, module) {
-    const size = DEEP_FAMILIES.has(name) ? DEEP_STACK_BYTES : STACK_BYTES;
+    const size = DEEPER_STACKS[name] ?? STACK_BYTES;
     const bottom = instance.exports.__wbindgen_malloc(size, STACK_ALIGN) >>> 0;
     const top = bottom + size;
     let family;
@@ -179,7 +187,9 @@ export function createFamilyLoader(source) {
 
     if (failed.size === 0) end_outage();
     for (const instance of live) instance.exports.setResidentFamilies(resident_mask());
-    announce(mask_of(arrived));
+    // No formula waits for the rest, so nobody calculates again for it.
+    const awaited_by_formulas = arrived.filter((name) => name !== "rest");
+    if (awaited_by_formulas.length > 0) announce(mask_of(awaited_by_formulas));
     // The formulas that recalculated may already wait for another family. That is told a microtask
     // later, too, but whether anybody still waits is told here.
     tell_asked();

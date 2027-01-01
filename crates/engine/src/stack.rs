@@ -11,14 +11,16 @@ use std::cell::Cell;
 
 use crate::convert::usize_from_u32;
 
-/// Stack bytes the primary module's code needs left to go deeper: what the
-/// levels between two checks take, four of the evaluator's at most.
-const PRIMARY_RESERVE: usize = 128 << 10;
-/// The same for a family's code, whose stack is 64 KiB or more and whose
+/// Stack bytes the evaluator needs left to go deeper: what the levels between
+/// two checks take, four of the evaluator's at most. It runs on a stack of
+/// 1 MiB, its module's or the engine's.
+const EVALUATOR_RESERVE: usize = 128 << 10;
+const EVALUATOR_STACK: usize = 1 << 20;
+/// The same for another family's code, whose stack is 64 KiB or more and whose
 /// largest frame is about 4 KiB.
 const FAMILY_RESERVE: usize = 16 << 10;
 /// One slot per family bit.
-const FAMILY_SLOTS: usize = 16;
+const FAMILY_SLOTS: usize = 32;
 
 /// The bottom and top of one stack.
 type Bounds = Cell<(usize, usize)>;
@@ -32,6 +34,9 @@ thread_local! {
     /// on the primary module's stack skips the scan of every family. The
     /// scan on every evaluator check cost the LAMBDA gate rows 15–20%.
     static FAMILY_SPAN: Bounds = const { Cell::new((usize::MAX, 0)) };
+    /// The family stack that the last check found, so the checks of one
+    /// evaluation, which runs on one stack, don't scan every family.
+    static LAST_FOUND: Bounds = const { Cell::new((0, 0)) };
 }
 
 pub fn set_family_stack(bit: u32, bottom: u32, top: u32) {
@@ -65,14 +70,11 @@ pub(crate) fn low(base: usize) -> bool {
     let here = address();
     let (lowest, highest) = FAMILY_SPAN.with(Cell::get);
     let family = if (lowest..highest).contains(&here) {
-        family_left(here)
+        family_stack_low(here)
     } else {
         None
     };
-    match family {
-        Some(left) => left < FAMILY_RESERVE,
-        None => primary_left(here, base) < PRIMARY_RESERVE,
-    }
+    family.unwrap_or_else(|| primary_left(here, base) < EVALUATOR_RESERVE)
 }
 
 /// Whether the caller runs in a family whose stack has too little left for one
@@ -81,18 +83,40 @@ pub(crate) fn low(base: usize) -> bool {
 pub(crate) fn family_low() -> bool {
     let here = address();
     let (lowest, highest) = FAMILY_SPAN.with(Cell::get);
-    (lowest..highest).contains(&here) && family_left(here).is_some_and(|left| left < FAMILY_RESERVE)
+    (lowest..highest).contains(&here) && family_stack_low(here).unwrap_or(false)
 }
 
-/// The bytes left below `here` on the family stack that holds it.
+/// Whether the family stack that holds `here` has too little left below it;
+/// `None` when no family stack holds it.
 #[inline(always)]
-fn family_left(here: usize) -> Option<usize> {
-    FAMILY_STACKS.with(|stacks| {
-        stacks.iter().find_map(|slot| {
-            let (bottom, top) = slot.get();
-            (bottom..top).contains(&here).then(|| here - bottom)
-        })
-    })
+fn family_stack_low(here: usize) -> Option<bool> {
+    let last = LAST_FOUND.with(Cell::get);
+    let (bottom, top) = if (last.0..last.1).contains(&here) {
+        last
+    } else {
+        find_family_stack(here)?
+    };
+    let reserve = if top - bottom >= EVALUATOR_STACK {
+        EVALUATOR_RESERVE
+    } else {
+        FAMILY_RESERVE
+    };
+
+    Some(here - bottom < reserve)
+}
+
+#[cold]
+#[inline(never)]
+fn find_family_stack(here: usize) -> Option<(usize, usize)> {
+    let found = FAMILY_STACKS.with(|stacks| {
+        stacks
+            .iter()
+            .map(Cell::get)
+            .find(|&(bottom, top)| (bottom..top).contains(&here))
+    })?;
+    LAST_FOUND.with(|last| last.set(found));
+
+    Some(found)
 }
 
 #[cfg(target_arch = "wasm32")]
