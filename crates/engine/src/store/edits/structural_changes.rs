@@ -9,6 +9,7 @@ mod sorts_and_cuts;
 
 use std::collections::BTreeMap;
 
+use rustc_hash::FxHashSet;
 use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
     BlockError, BlockParts, BlockSize, CellBlockBuilder, CellChange, CellOffset, CellSource,
@@ -20,7 +21,7 @@ use crate::cell_area::{area_between, cell_at};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::{CellBefore, MoveLosses};
-use crate::store::objects::{status_of_move, REFUSED_BY_OBJECT};
+use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::tables::WithoutTable;
 use crate::store::{CellStore, BLOCK_RESOURCE_LIMIT};
 
@@ -272,16 +273,23 @@ impl CellStore {
         let losses = self.shift_losses(sheet, shift);
         back.after.extend(self.formulas_before(&losses)?);
 
-        let status = match shift {
-            LineShift::Insert(lines) => {
-                status_of_move(self.shift_lines(sheet, lines, true, made_by).map(drop))
+        let (lines, is_insert) = match shift {
+            LineShift::Insert(lines) => (lines, true),
+            LineShift::Remove(lines) => (lines, false),
+            LineShift::Move(moved) => {
+                let status = self.move_lines(sheet, moved, made_by);
+                return self.finish_move(status, back);
             }
-            LineShift::Remove(lines) => {
-                status_of_move(self.shift_lines(sheet, lines, false, made_by).map(drop))
-            }
-            LineShift::Move(moved) => self.move_lines(sheet, moved, made_by),
         };
-        self.finish_move(status, back)
+        let kept: FxHashSet<[u32; 3]> = losses.cells().as_chunks().0.iter().copied().collect();
+        let is_new = |cell: &CellBefore| {
+            let (row, column) = cell.at.local();
+            !kept.contains(&[cell.at.sheet.raw(), row, column])
+        };
+        let moved = self
+            .shift_lines(sheet, lines, is_insert, made_by)
+            .map(|lost| lost.into_iter().filter(is_new).collect());
+        self.finish_with_lost(moved, back)
     }
 
     /// The objects that the last move changed and that the move back doesn't restore.

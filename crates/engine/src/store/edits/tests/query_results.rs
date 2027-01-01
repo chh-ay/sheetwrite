@@ -224,6 +224,46 @@ fn definition_result_and_formulas_change_together_and_come_back_together() {
     assert_eq!(shown(&store, 0, 0, 0), "1");
 }
 
+/// Without the columns, the next refresh would go by the header names and could overwrite a
+/// person's own column.
+#[test]
+fn only_a_refresh_says_which_columns_of_the_table_are_the_querys() {
+    let mut store = store_with_result();
+    let before = whole_store(&store);
+    for (object_type, id, sheet, object) in [
+        (
+            "savedQuery",
+            "q1",
+            "",
+            r#"{"output":{"tableId":"t1","tableName":"Signups","startCell":{"sheetId":"s1","cell":"B2"}}}"#,
+        ),
+        (
+            "savedQuery",
+            "q1",
+            "",
+            r#"{"output":{"tableId":"t1","tableName":"Signups","startCell":{"sheetId":"s1","cell":"B2"},"columns":[{"name":"Name","columnId":"c9"}]}}"#,
+        ),
+        (
+            "table",
+            "t1",
+            r#""sheetName":"Data","#,
+            r#"{"lastRemovedNumber":9}"#,
+        ),
+    ] {
+        let edit = format!(
+            r#"[{{"action":"setObject",{sheet}"type":"{object_type}","id":"{id}","object":{object}}}]"#
+        );
+        let (result, _) = apply(&mut store, &edit);
+        let found: Vec<_> = codes(&result).into_iter().map(|(code, _)| code).collect();
+        assert_eq!(found, [ProblemCode::InvalidEdit], "{edit}");
+        assert_eq!(whole_store(&store), before, "{edit}");
+    }
+
+    let renamed =
+        r#"[{"action":"setObject","type":"savedQuery","id":"q1","object":{"name":"Meals"}}]"#;
+    made(&mut store, renamed);
+}
+
 /// A whole column of the sheet comes in, and only the table's own rows move back.
 #[test]
 fn cells_around_the_table_move_as_in_excel() {

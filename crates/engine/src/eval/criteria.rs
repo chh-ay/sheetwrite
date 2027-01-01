@@ -23,8 +23,7 @@ mod counted_values;
 mod marks;
 mod scan;
 
-pub(crate) use counted_values::CountedValues;
-pub(crate) use counted_values::TextCounts;
+pub(crate) use counted_values::{CountedValues, FoundValues};
 
 #[derive(Debug)]
 pub(super) enum CriterionOperand {

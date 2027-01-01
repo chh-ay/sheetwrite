@@ -12,7 +12,8 @@ use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::edits::room::corners;
-use crate::store::objects::ObjectMove;
+use crate::store::lost_formulas::CellBefore;
+use crate::store::objects::{status_of_move, NotMoved, ObjectMove};
 use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 
@@ -124,8 +125,19 @@ impl CellStore {
         let losses = self.losses_of(&edit);
         back.after.extend(self.formulas_before(&losses)?);
 
-        let status = self.make_cell_move(&edit, ObjectMove::Cut(cut, objects), made_by);
-        self.finish_move(status, back)
+        let moved = self.make_cell_move(&edit, ObjectMove::Cut(cut, objects), made_by);
+        self.finish_with_lost(moved, back)
+    }
+
+    /// `moved` has the formulas that the move back doesn't restore.
+    pub(super) fn finish_with_lost(
+        &mut self,
+        moved: Result<Vec<CellBefore>, NotMoved>,
+        mut back: MovePart,
+    ) -> Result<MovePart, ChangeRefusal> {
+        let lost = moved.map_err(|reason| self.why_not_moved(status_of_move(Err(reason))))?;
+        back.after.extend(self.formulas_back(lost)?);
+        self.finish_move(BLOCK_OK, back)
     }
 
     pub(super) fn area_before(

@@ -294,16 +294,28 @@ impl CellStore {
         without: WithoutTable,
     ) -> Vec<CellBefore> {
         let keys = tables_among(before);
-        let mut lost = self.users_of_reduced_tables(&keys);
+        let users = self.users_of_reduced_tables(&keys);
         let edits = self.read_changed_tables(&keys);
         self.after_table_edits(&edits, without);
 
+        self.changed_since(users)
+    }
+
+    /// Those whose cells hold something else by now.
+    pub(crate) fn changed_since(&self, mut before: Vec<CellBefore>) -> Vec<CellBefore> {
         let text_now = |at: AbsCellKey| {
             let (row, column) = at.local();
             self.formula_source(at.sheet.raw(), usize_from_u32(row), usize_from_u32(column))
         };
-        lost.retain(|cell| text_now(cell.at).as_ref() != Some(&cell.source));
-        lost
+        before.retain(|cell| text_now(cell.at).as_ref() != Some(&cell.source));
+        before
+    }
+
+    /// For a move whose objects are in their new places, but not yet its cells.
+    pub(crate) fn users_of_tables_reduced_along(&self) -> Vec<CellBefore> {
+        self.objects_changed_along().map_or_else(Vec::new, |moved| {
+            self.users_of_reduced_tables(&tables_among(&moved.previous))
+        })
     }
 
     /// Before the tables are read again: the formulas are written with their names.

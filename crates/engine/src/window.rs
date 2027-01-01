@@ -608,13 +608,16 @@ fn local_error_index(
     *slot
 }
 
-/// Whether the formula at (`row`, `column`) of `data` holds an error.
-fn formula_has_error(store: &CellStore, data: &SheetData, row: usize, column: usize) -> bool {
-    let Some(cell) = cell_key(row, column) else {
-        return false;
-    };
+/// The error that the formula at (`row`, `column`) of `data` holds.
+fn formula_error(
+    store: &CellStore,
+    data: &SheetData,
+    row: usize,
+    column: usize,
+) -> Option<FormulaError> {
+    let cell = cell_key(row, column)?;
     let entry = data.formulas.get(cell, &store.formula_slots);
-    formula_error_with_entry(data, cell, entry).is_some()
+    formula_error_with_entry(data, cell, entry)
 }
 
 /// [`visit_rule_values`] over the rows and columns of one area.
@@ -627,16 +630,19 @@ fn visit_area_values<'a>(
     for column in columns {
         visit_column_cells(data, rows.clone(), column, |row, resolved| {
             let Some(StyledCell { kind, payload, .. }) = resolved else {
+                visit(Shown::NotLoaded);
                 return;
             };
             let shown = match kind {
-                KIND_FORMULA if formula_has_error(store, data, row, column) => return,
-                KIND_NUMBER | KIND_FORMULA => Shown::Number(payload_num(payload)),
+                KIND_FORMULA => formula_error(store, data, row, column)
+                    .map_or_else(|| Shown::Number(payload_num(payload)), Shown::Error),
+                KIND_NUMBER => Shown::Number(payload_num(payload)),
                 KIND_BOOL => Shown::Logical(payload_num(payload) != 0.0),
-                KIND_STRING => match store.strings.get(payload_str_id(payload)) {
-                    Some(text) => Shown::Text(text),
-                    None => return,
-                },
+                KIND_STRING => {
+                    let text = store.strings.get(payload_str_id(payload));
+                    Shown::Text(text.unwrap_or_default())
+                }
+                KIND_ERROR => Shown::Error(FormulaError::from_calculated_or_value_error(payload)),
                 _ => return,
             };
             visit(shown);

@@ -1,16 +1,44 @@
-//! How often a value occurs among others, as COUNTIF counts it.
+//! How often a value occurs among others, as Excel's rules for duplicate and unique values
+//! count it: like COUNTIF, but a text with an operator such as `>5` is only a text, errors
+//! count, and an empty text is equal to a blank cell.
 
 use std::cell::RefCell;
-use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::push_text_key;
 
-use super::{criteria_number, Criterion, CriterionOperand, EqualNumbers};
-use crate::calc::CmpOp;
-use crate::types::Value;
+use super::{criteria_number, Criterion, CriterionOperand, EqualNumbers, Wildcard};
+use crate::eval::text::is_long_text;
+use crate::types::{FormulaError, Value};
 
-pub(crate) type TextCounts = FxHashMap<Box<str>, u32>;
+type TextCounts = FxHashMap<Box<str>, u32>;
+
+/// One for each [`FormulaError::slot`].
+type ErrorCounts = [u32; FormulaError::SHOWN_COUNT + 1];
+
+/// What a range holds.
+#[derive(Default)]
+pub(crate) struct FoundValues {
+    pub(crate) numbers: Vec<f64>,
+    pub(crate) logicals: Vec<bool>,
+    pub(crate) has_blank: bool,
+    texts: TextCounts,
+    errors: ErrorCounts,
+}
+
+impl FoundValues {
+    pub(crate) fn add_text(&mut self, text: &str) {
+        if let Some(count) = self.texts.get_mut(text) {
+            *count += 1;
+        } else {
+            self.texts.insert(text.into(), 1);
+        }
+    }
+
+    pub(crate) fn add_error(&mut self, error: FormulaError) {
+        self.errors[error.slot()] += 1;
+    }
+}
 
 /// The values of a range, for many questions.
 pub(crate) struct CountedValues {
@@ -23,12 +51,21 @@ pub(crate) struct CountedValues {
     texts_by_key: FxHashMap<Vec<u8>, u32>,
     falses: u32,
     trues: u32,
-    /// The answers that needed all values. Many cells can ask the same.
+    errors: ErrorCounts,
+    has_blank: bool,
+    /// The answers that needed all texts. Many cells can ask the same.
     asked: RefCell<TextCounts>,
 }
 
 impl CountedValues {
-    pub(crate) fn new(mut numbers: Vec<f64>, texts: TextCounts, logicals: &[bool]) -> Self {
+    pub(crate) fn new(found: FoundValues) -> Self {
+        let FoundValues {
+            mut numbers,
+            logicals,
+            has_blank,
+            texts,
+            errors,
+        } = found;
         let mut numeric_texts = Vec::new();
         let mut texts_by_key: FxHashMap<Vec<u8>, u32> = FxHashMap::default();
         for (text, &count) in &texts {
@@ -46,61 +83,80 @@ impl CountedValues {
             numeric_texts,
             texts,
             texts_by_key,
-            falses: count(logicals) - trues,
+            falses: count(&logicals) - trues,
             trues,
+            errors,
+            has_blank,
             asked: RefCell::default(),
         }
     }
 
-    /// `COUNTIF(values, value)`. A value that COUNTIF gives an error for counts nothing.
-    pub(crate) fn count_if(&self, value: Value) -> u32 {
-        let text = if let Value::Text(text) = &value {
-            Some(Rc::clone(text))
-        } else {
-            None
-        };
-        let Ok(criterion) = Criterion::parse_argument(value) else {
-            return 0;
-        };
-
-        match (&criterion.operand, criterion.op) {
-            (CriterionOperand::Number(equal), CmpOp::Eq) => {
-                count_equal(&self.numbers, equal) + count_equal(&self.numeric_texts, equal)
+    /// How many cells of the range are equal to `value`, which is one of them. Nothing is
+    /// equal to a blank cell, and to an error that only says that the value isn't known yet.
+    pub(crate) fn count_equal_to(&self, value: &Value) -> u32 {
+        match value {
+            Value::Number(number) => self.count_number(&EqualNumbers::of(*number)),
+            Value::Bool(flag) => self.count_logical(*flag),
+            Value::Text(text) => self.count_text(text),
+            Value::Blank
+            | Value::Error(FormulaError::Loading | FormulaError::Busy | FormulaError::Circular) => {
+                0
             }
-            (CriterionOperand::Text(written), CmpOp::Eq) => {
-                let count = self.texts_by_key.get(&key_of(written));
-                count.copied().unwrap_or_default()
-            }
-            (CriterionOperand::Bool(false), CmpOp::Eq) => self.falses,
-            (CriterionOperand::Bool(true), CmpOp::Eq) => self.trues,
-            // Only a text can ask for more: a pattern, or an operator such as `>5`.
-            _ => text.map_or(0, |written| self.count_all(&written, &criterion)),
+            Value::Error(error) => self.errors[error.slot()],
         }
     }
 
-    fn count_all(&self, written: &str, criterion: &Criterion) -> u32 {
+    fn count_number(&self, equal: &EqualNumbers) -> u32 {
+        count_equal(&self.numbers, equal) + count_equal(&self.numeric_texts, equal)
+    }
+
+    const fn count_logical(&self, flag: bool) -> u32 {
+        if flag {
+            self.trues
+        } else {
+            self.falses
+        }
+    }
+
+    /// COUNTIF gives an error for a long text, so that counts nothing.
+    fn count_text(&self, text: &str) -> u32 {
+        if text.is_empty() {
+            // Several blank cells make no more of a duplicate than one.
+            return self.count_same_text(text) + u32::from(self.has_blank);
+        }
+        if is_long_text(text) {
+            return 0;
+        }
+        let Ok(criterion) = Criterion::of_operand(None, text) else {
+            return 0;
+        };
+
+        match &criterion.operand {
+            CriterionOperand::Number(equal) => self.count_number(equal),
+            CriterionOperand::Bool(flag) => self.count_logical(*flag),
+            CriterionOperand::Text(written) => self.count_same_text(written),
+            CriterionOperand::Pattern(pattern) => self.count_matches(text, pattern),
+            CriterionOperand::Error(_)
+            | CriterionOperand::Nothing
+            | CriterionOperand::Shown { .. } => 0,
+        }
+    }
+
+    fn count_same_text(&self, text: &str) -> u32 {
+        let count = self.texts_by_key.get(&key_of(text));
+        count.copied().unwrap_or_default()
+    }
+
+    fn count_matches(&self, written: &str, pattern: &Wildcard) -> u32 {
         if let Some(&known) = self.asked.borrow().get(written) {
             return known;
         }
 
-        let of_numbers = count(
-            self.numbers
-                .iter()
-                .filter(|number| criterion.matches_number(**number)),
-        );
-        let of_texts: u32 = self
-            .texts
-            .iter()
-            .filter(|(text, _)| criterion.matches_text(text))
+        let texts = self.texts.iter();
+        let all = texts
+            .filter(|(text, _)| pattern.matches(text))
             .map(|(_, count)| count)
             .sum();
-        let of_logicals: u32 = [(false, self.falses), (true, self.trues)]
-            .into_iter()
-            .filter(|(flag, _)| criterion.matches(&Value::Bool(*flag)))
-            .map(|(_, count)| count)
-            .sum();
-
-        let all = of_numbers + of_texts + of_logicals;
         self.asked.borrow_mut().insert(written.into(), all);
         all
     }

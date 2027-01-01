@@ -485,6 +485,11 @@ fn ast_contains_let(ast: &Ast) -> bool {
     }
 }
 
+fn ast_has_table_refs(ast: &Ast) -> bool {
+    matches!(ast, Ast::Structured(_) | Ast::UnresolvedStructured(_))
+        || ast.any_child(&mut ast_has_table_refs)
+}
+
 /// Whether `ast` has a spill or runtime reference, in a formula that uses
 /// no defined name; a plain function, as [`ast_is_volatile`] is.
 fn ast_contains_spill_ref(ast: &Ast) -> bool {
@@ -917,6 +922,9 @@ impl FormulaEntry {
         }
         let mut replacement = self.rebound(names)?;
         replacement.set_flag(Self::STALE_REFERENCES, true);
+        // The last reference can be gone. A name can still lead to a table.
+        let has_table_refs = replacement.ast.as_ref().is_some_and(ast_has_table_refs);
+        replacement.set_flag(Self::TABLE_REFS, has_table_refs || replacement.uses_names());
         Some(replacement)
     }
 

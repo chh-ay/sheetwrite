@@ -4,15 +4,15 @@
 use std::cmp::Ordering;
 
 use sheetwrite_base::{compare_texts, Axis, CellPos, Col, Row};
-use sheetwrite_document::{AverageCondition, RangeEnd, TopCondition};
+use sheetwrite_document::{AverageCondition, BlockCell, RangeEnd, TopCondition};
 
 use super::rules::{FormatRule, PointValue, ScalePoint, SharedStats, Test};
 use super::*;
 use crate::calc::CmpOp;
 use crate::convert::usize_from_u32;
 use crate::eval::{
-    boolean_text, compare_operands, ordering_passes, text_from_value, CountedValues, SearchedText,
-    TextCounts,
+    boolean_text, compare_operands, ordering_passes, text_from_value, CountedValues, FoundValues,
+    SearchedText,
 };
 
 /// A window's conditional-format result: the rules that reach it, each
@@ -274,7 +274,7 @@ impl ShownCell<'_> {
     ) -> bool {
         let is_number = self.kind == KIND_NUMBER;
         let range = || stats.expect("`RangeStats::read` reads the range of this rule");
-        let occurrences = || Some(range().count_if(self.counted_value()?));
+        let occurrences = || Some(range().count_equal_to(&self.counted_value()?));
 
         match &rule.test {
             Test::CellValue(constants) => constants.pass(|op, value| self.compares(op, value)),
@@ -307,14 +307,32 @@ impl ShownCell<'_> {
         }
     }
 
-    /// `None` for an empty cell and an error, which are never duplicates.
+    /// `None` for a blank cell, which is neither a duplicate nor unique.
     fn counted_value(&self) -> Option<Value> {
         let number = self.cells.number(self.slot);
         match self.kind {
-            KIND_STRING => self.text().map(|text| Value::Text(text.into())),
+            KIND_STRING | KIND_ERROR => {
+                let text = self.text().map(|text| Value::Text(text.into()));
+                text.or_else(|| self.error().map(Value::Error))
+            }
             KIND_NUMBER => Some(Value::Number(number)),
             KIND_BOOL => Some(Value::Bool(number != 0.0)),
             _ => None,
+        }
+    }
+
+    /// The window has only the text of an error, so it's read from the sheet.
+    fn error(&self) -> Option<FormulaError> {
+        let (row, column) = indexes(self.target);
+        let own = self.store.shown_value(
+            self.sheet.raw(),
+            usize_from_u32(row),
+            usize_from_u32(column),
+        );
+        if let BlockCell::Error(error) = own {
+            Some(error)
+        } else {
+            None
         }
     }
 
@@ -425,31 +443,42 @@ impl RangeStats {
     }
 
     /// How often a Duplicate or Unique rule finds `value` in its range.
-    fn count_if(&self, value: Value) -> u32 {
+    fn count_equal_to(&self, value: &Value) -> u32 {
         match self {
-            Self::Counts(counted) => counted.count_if(value),
+            Self::Counts(counted) => counted.count_equal_to(value),
             Self::Bound { .. } | Self::Thresholds(_) => 0,
         }
     }
 }
 
 fn counted_values(store: &CellStore, sheet: SheetHandle, rule: &FormatRule) -> CountedValues {
-    let mut numbers = Vec::new();
-    let mut texts = TextCounts::default();
-    let mut logicals = Vec::new();
-    visit_rule_values(store, sheet, rule, &mut |value| match value {
-        Shown::Number(number) => numbers.push(number),
-        Shown::Logical(logical) => logicals.push(logical),
-        Shown::Text(text) => {
-            if let Some(count) = texts.get_mut(text) {
-                *count += 1;
-            } else {
-                texts.insert(text.into(), 1);
-            }
+    let mut found = FoundValues::default();
+    let mut visited_count = 0_u64;
+    visit_rule_values(store, sheet, rule, &mut |value| {
+        visited_count += 1;
+        match value {
+            Shown::Number(number) => found.numbers.push(number),
+            Shown::Logical(logical) => found.logicals.push(logical),
+            Shown::Text(text) => found.add_text(text),
+            Shown::Error(error) => found.add_error(error),
+            Shown::NotLoaded => {}
         }
     });
 
-    CountedValues::new(numbers, texts, &logicals)
+    // The cells that the sheet doesn't store are blank, too.
+    let cell_count: u64 = rule
+        .areas
+        .iter()
+        .map(|area| {
+            let length = |axis| {
+                let own = area.lines(axis);
+                u64::from(own.last() - own.first() + 1)
+            };
+            length(Axis::Row) * length(Axis::Column)
+        })
+        .sum();
+    found.has_blank = visited_count < cell_count;
+    CountedValues::new(found)
 }
 
 /// The value a range cell shows, as range statistics read it.
@@ -457,12 +486,13 @@ pub(super) enum Shown<'a> {
     Number(f64),
     Text(&'a str),
     Logical(bool),
+    Error(FormulaError),
+    NotLoaded,
 }
 
-/// Calls `visit` with the value of each loaded cell of `rule`'s range,
-/// clipped to the sheet, that holds a number, text or a logical value;
-/// blanks and errors are left out, as Excel's rules leave them out. The
-/// visitor is dynamic, so the range walk is compiled once for every rule.
+/// Calls `visit` for each cell of `rule`'s range that the sheet stores and
+/// that isn't blank. The visitor is dynamic, so the range walk is compiled
+/// once for every rule.
 pub(super) fn visit_rule_values<'a>(
     store: &'a CellStore,
     sheet: SheetHandle,

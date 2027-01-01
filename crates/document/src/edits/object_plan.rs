@@ -16,6 +16,7 @@ use crate::object_type::ObjectType;
 use crate::objects::for_each_area;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::record::RecordError;
+use crate::table::Table;
 
 /// Where an object belongs. It has no sheet if it belongs to the workbook.
 pub(super) struct ObjectPlace {
@@ -189,45 +190,77 @@ fn check_action(
     before: Option<&DocumentObject>,
     after: Option<&DocumentObject>,
 ) -> Result<(), Refusal> {
-    let table = |object: Option<&DocumentObject>| match object {
-        Some(DocumentObject::Table(table)) => Some(table.clone()),
-        _ => None,
-    };
+    let old_query = before.and_then(DocumentObject::saved_query);
+    let new_query = after.and_then(DocumentObject::saved_query);
+    if new_query.is_some_and(|query| query.names_other_columns(old_query)) {
+        let problem = Problem::new(
+            ProblemCode::InvalidEdit,
+            "The columns of a query's table can't be set here.",
+        );
+        let hint = "Leave output.columns as it is: a refresh sets it.";
+        return Err(Box::new(problem.with_hint(hint)));
+    }
 
-    let (message, hint) = match (table(before), table(after)) {
-        (None, None) => return Ok(()),
-        (None, Some(_)) => (
+    let (message, hint) = match (before, after) {
+        (Some(DocumentObject::Table(old)), Some(DocumentObject::Table(new))) => {
+            let Some(reason) = why_not_set(old, new) else {
+                return Ok(());
+            };
+            reason
+        }
+        (None, Some(DocumentObject::Table(_))) => (
             "A new table writes its header cells too.",
             "Use createTable.",
         ),
-        (Some(_), None) => (
+        (Some(DocumentObject::Table(_)), None) => (
             "Removing a table changes the formulas that read it.",
             "Use tableToCells, or delete the cells of the table.",
         ),
-        (Some(old), Some(new)) => {
-            if old.area != new.area {
-                ("The area of a table can't be set here.", "Use resizeTable.")
-            } else if (old.hides_header, old.has_totals) != (new.hides_header, new.has_totals) {
-                (
-                    "The header and totals rows of a table can't be set here.",
-                    "Use setTableRows.",
-                )
-            } else if old.columns != new.columns {
-                (
-                    "The columns of a table can't be set here.",
-                    "Write the header cells, or use resizeTable.",
-                )
-            } else if old.sort_keys != new.sort_keys {
-                ("The order of a table can't be set here.", "Use sortRows.")
-            } else {
-                return Ok(());
-            }
-        }
+        _ => return Ok(()),
     };
 
     Err(Box::new(
         Problem::new(ProblemCode::InvalidEdit, message).with_hint(hint),
     ))
+}
+
+/// The message and the hint if another edit has to make the change, because it changes cells
+/// or formulas too.
+fn why_not_set(old: &Table, new: &Table) -> Option<(&'static str, &'static str)> {
+    // Every field is named, so that a new one doesn't compile until somebody decides.
+    let Table {
+        id: _,
+        name: _,
+        area,
+        hides_header,
+        has_totals,
+        had_totals,
+        columns,
+        last_removed_number,
+        style: _,
+        filter: _,
+        sort_keys,
+    } = old;
+
+    if *area != new.area {
+        return Some(("The area of a table can't be set here.", "Use resizeTable."));
+    }
+    if (*hides_header, *has_totals, *had_totals)
+        != (new.hides_header, new.has_totals, new.had_totals)
+    {
+        return Some((
+            "The header and totals rows of a table can't be set here.",
+            "Use setTableRows.",
+        ));
+    }
+    if *columns != new.columns || *last_removed_number != new.last_removed_number {
+        return Some((
+            "The columns of a table can't be set here.",
+            "Write the header cells, or use resizeTable.",
+        ));
+    }
+    (*sort_keys != new.sort_keys)
+        .then_some(("The order of a table can't be set here.", "Use sortRows."))
 }
 
 /// An object can reach past the last cell of a sheet, as a whole column does, but it has

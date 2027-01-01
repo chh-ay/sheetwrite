@@ -11,7 +11,8 @@ use sheetwrite_base::{same_name, Area, CellPos, Shift};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockCells, BlockError, BlockParts, BlockSize, CellBlockBuilder,
     CellChange, CellOffset, CellSource, Change, DocumentObject, HeaderText, MoveChange,
-    ObjectChange, ObjectScope, ObjectType, ScatteredCells, SheetArea, SheetId, TypedHeaders,
+    ObjectChange, ObjectKey, ObjectScope, ObjectType, ScatteredCells, SheetArea, SheetId,
+    TypedHeaders,
 };
 
 use crate::convert::u32_from_usize;
@@ -51,13 +52,29 @@ struct RenamedTable {
 }
 
 impl CellStore {
-    /// Changes nothing yet, so that an edit can still be refused.
+    /// Changes nothing yet, so that an edit can still be refused. Tables that are `given_later`
+    /// as a whole bring their names with them: an undo writes the old cells before the old table.
     pub(super) fn headers_named_by<'c>(
         &self,
         changes: impl IntoIterator<Item = &'c CellChange>,
+        given_later: &[&ObjectKey],
     ) -> Result<NamedHeaders, BlockError> {
+        let has_own_names = |sheet_id: &SheetId, at: CellPos| {
+            given_later.iter().any(|key| {
+                let object = self.document().objects().object(key);
+                let on_sheet = matches!(&key.scope, ObjectScope::Sheet(own) if own == sheet_id);
+                on_sheet
+                    && matches!(object, Some(DocumentObject::Table(table))
+                        if table.area.contains(at))
+            })
+        };
         let mut named = NamedHeaders::default();
-        for HeadersOfSheet { sheet_id, typed } in self.typed_headers(changes) {
+        for HeadersOfSheet {
+            sheet_id,
+            mut typed,
+        } in self.typed_headers(changes)
+        {
+            typed.retain(|own| !has_own_names(sheet_id, own.at));
             let texts: Vec<_> = typed.iter().map(|own| (own.at, &*own.text)).collect();
             let TypedHeaders { tables, shown } = self.document().type_headers(sheet_id, &texts);
 
@@ -95,7 +112,7 @@ impl CellStore {
         }
 
         let contents = self.headers_after_cut(moved)?;
-        self.headers_named_by(&contents)
+        self.headers_named_by(&contents, &[])
     }
 
     /// What the header cells hold where a cut has taken cells away or put them, as if it
@@ -142,7 +159,7 @@ impl CellStore {
             Change::Cells(cells) => Some(cells),
             Change::Move(_) | Change::Document(_) => None,
         });
-        let named = self.headers_named_by(written)?;
+        let named = self.headers_named_by(written, &[])?;
         let tables = named.tables.iter();
         let renamed: Vec<_> = tables
             .filter_map(|change| self.renamed_table(change))
