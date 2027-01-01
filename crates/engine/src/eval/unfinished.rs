@@ -76,6 +76,9 @@ pub(crate) struct UnfinishedFormulas {
     /// Where each formula started on the stack. Only [`Self::place_of`] reads it, because
     /// a formula that has left keeps its last place here.
     places: FormulaMap<usize>,
+    /// Where each formula was last put on the stack. [`Self::runs_in_open_loop`] checks
+    /// that it still waits there.
+    queued: FormulaMap<usize>,
     /// The lowest entry that the running level may drop. Those below belong to
     /// outer levels, and to the formula that [`CellStore::finish_missing`] runs for.
     floor: usize,
@@ -240,6 +243,8 @@ impl UnfinishedFormulas {
         if is_guess && self.failed_guesses.contains(id) {
             return;
         }
+        let place = self.stack.len();
+        *self.queued.get_or_insert(id, place) = place;
         self.stack.push(Unfinished {
             id,
             is_started: false,
@@ -250,6 +255,20 @@ impl UnfinishedFormulas {
             host_calls: Vec::new(),
             sweep: None,
         });
+    }
+
+    /// Whether `id` already waits on the stack within the loop that the running formula
+    /// is in. Then it runs before the loop is swept, and the running one again with it.
+    /// Queued by every member, the formulas of one range would be there as often as the
+    /// square of their number.
+    fn runs_in_open_loop(&self, id: FormulaId) -> bool {
+        let Some(start) = self.stack.last().and_then(|top| top.loop_from) else {
+            return false;
+        };
+        self.queued.get(id).is_some_and(|&place| {
+            let waiting = self.stack.get(place);
+            place > start && waiting.is_some_and(|entry| entry.id == id && !entry.is_started)
+        })
     }
 
     /// The formulas without a result that the last run read.
@@ -540,6 +559,9 @@ impl CellStore {
         }
 
         if !results.visiting.contains(id) {
+            if results.unfinished.runs_in_open_loop(id) {
+                return self.starting_value(cell);
+            }
             if results.unfinished.refuted_guess.is_none() {
                 results.unfinished.missing.insert(id);
             }
