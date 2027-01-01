@@ -150,6 +150,75 @@ test("scrolling and selecting go on over a stop, and nothing is said when nothin
   await expect(notices(page)).toBeEmpty();
 });
 
+test("a refused formula stays in the open field over a stop, and can be corrected", async ({
+  page,
+}) => {
+  await openStory(page);
+  await pressCell(page, "D5");
+  await page.keyboard.type("=1+");
+  await page.keyboard.press("Enter");
+  await expect(notices(page)).not.toBeEmpty();
+  await page.evaluate(() => firstLook!.workbook.stopEngine());
+  await page.evaluate(() => firstLook!.workbook.edit([]));
+  await expect.poll(() => engineCount(page)).toBe(2);
+  await nextFrame(page);
+
+  expect(await inField(page)).toBe("=1+");
+  await page.keyboard.type("1");
+  await page.keyboard.press("Enter");
+  // Cells chosen before the stop count as moved, so the text is opened again in the selected one.
+  await page.getByRole("button", { name: "Enter in the selected cell" }).click();
+  expect(await inField(page)).toBe("=1+1");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "D5")).toBe("2");
+});
+
+test("a redo in which the engine stops isn't made, and nothing is left to redo", async ({
+  page,
+}) => {
+  await openStory(page);
+  await changeOnce(page);
+  await page.evaluate(() => firstLook!.workbook.undo());
+  const statuses = await page.evaluate(async () => {
+    const { workbook } = firstLook!;
+    workbook.stopEngine();
+    return [(await workbook.redo()).status, (await workbook.redo()).status];
+  });
+  expect(statuses).toEqual(["refused", "unchanged"]);
+  await expect(notices(page)).toContainText("2 changes made after that are missing");
+  expect(await cellText(page, "G2")).toBe("Order 2");
+});
+
+test("Ctrl+A and Ctrl+Space select without an engine, and Delete then changes nothing", async ({
+  page,
+}) => {
+  await openStory(page);
+  await pressCell(page, "D5");
+  await page.evaluate(() => {
+    firstLook!.workbook.holdEngine();
+    firstLook!.workbook.stopEngine();
+  });
+  await page.mouse.wheel(0, ROW_HEIGHT);
+  await nextFrame(page);
+  await page.keyboard.press("Control+Space");
+  const column = await page.evaluate(() => firstLook!.selected);
+  await pressCell(page, "D5");
+  await page.keyboard.press("ControlOrMeta+a");
+  const all = await page.evaluate(() => firstLook!.selected);
+  await page.keyboard.press("Delete");
+  await page.evaluate(() => firstLook!.workbook.releaseEngine());
+  await expect.poll(() => engineCount(page)).toBe(2);
+  await page.evaluate(() => firstLook!.workbook.edit([]));
+  await nextFrame(page);
+
+  expect([column, all]).toEqual([
+    ["D:D", "D5"],
+    ["1:2000", "D5"],
+  ]);
+  expect(await cellText(page, "D5")).toBe("503");
+  await expect(notices(page)).not.toBeEmpty();
+});
+
 test("both grids on a workbook go on, and the app's own listener can't prevent it", async ({
   page,
 }) => {
