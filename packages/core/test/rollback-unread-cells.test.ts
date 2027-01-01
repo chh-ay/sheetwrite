@@ -494,6 +494,35 @@ describe.each(["paged", "dense"] as const)("in a %s sheet with unread rows", (st
     store.dispose();
   });
 
+  it("a page brings the values of rows that were sorted together with a typed one", () => {
+    const store = partly_loaded_store(storage);
+    const typed: DocumentOp = {
+      op: "set",
+      addr: { sheet, row: 20, col: 0 },
+      value: { kind: "literal", value: "typed" },
+    };
+    const sorted: DocumentOp = {
+      op: "permuteRows",
+      range: range(19, 0, 22, 2),
+      encoding: ROW_ORDER_ENCODING,
+      order: encodeRowOrder(Uint32Array.from([2, 0, 3, 1])),
+    };
+    const outcome = store.applyTransaction({ patches: [typed, sorted] }, { source: "remote" });
+    expect(outcome.status).toBe("applied");
+
+    const rows = Array.from({ length: ROWS }, (_, row) =>
+      Object.fromEntries(
+        KEYS.map((key, col) => [key, row === 22 && col === 0 ? "typed" : `${row} ${col}`]),
+      ),
+    );
+    load_rows(store, rows);
+    const first_column = [19, 20, 21, 22].map(
+      (row) => store.getCell({ sheet, row, col: 0 }).resolved,
+    );
+    expect(first_column).toEqual(["19 0", "20 0", "21 0", "typed"]);
+    store.dispose();
+  });
+
   it.each(stories)("%s: what was typed beside them is kept and still unsaved", (_name, patches) => {
     const store = partly_loaded_store(storage);
     const set = (row: number, col: number, value: CellValue): DocumentOp => ({
