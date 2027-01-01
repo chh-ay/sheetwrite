@@ -685,7 +685,7 @@ fn irr_with_several_right_rates() {
             "=IRR({-1000,3600,-4310,1716},0.142)",
             "0.10000000001328813±1E-9",
         ),
-        // Found only from the second start, at 0.
+        // Found only by the second search.
         (
             "=IRR({-1000,3600,-4310,1716},0.256)",
             "0.10000000000000009±1E-9",
@@ -727,6 +727,34 @@ fn irr_of_long_plans() {
             "#DIV/0!",
         ),
         ("=IRR(VSTACK(-100000,SEQUENCE(360,,524.67,0)),1)", "#DIV/0!"),
+    ]);
+}
+
+/// Recorded in Excel 16.0.20625. Equal payments in, and less than that back at the end.
+#[test]
+fn irr_of_savings_with_a_loss() {
+    assert_results(&[
+        (
+            "=IRR(VSTACK(SEQUENCE(12,,-100,0),413.45))",
+            "-0.18000141209899778±1E-9",
+        ),
+        (
+            "=IRR(VSTACK(SEQUENCE(24,,-100,0),699.22))",
+            "-0.1200005327352821±1E-9",
+        ),
+        (
+            "=IRR(VSTACK(SEQUENCE(60,,-100,0),1812.47))",
+            "-0.049999919762002576±1E-9",
+        ),
+        (
+            "=IRR(VSTACK(SEQUENCE(240,,-100,0),9012.68))",
+            "-0.009999995217416346±1E-9",
+        ),
+        (
+            "=IRR(VSTACK(SEQUENCE(60,,-100,0),898.38))",
+            "-0.10000027250153021±1E-9",
+        ),
+        ("=IRR(VSTACK(SEQUENCE(120,,-100,0),900))", "#NUM!"),
     ]);
 }
 
@@ -830,6 +858,11 @@ fn xirr_with_several_right_rates() {
         (
             "=XIRR({-2415,11,-667,-47,1236,590,-292,278,-418,-368,-772,400},{45000,45136,45228,45374,45476,45608,45614,45680,45793,45978,46023,46087})",
             "-0.99399701484605107±2E-8",
+        ),
+        // The amounts cancel exactly, but their sum is a little above 0 by rounding.
+        (
+            "=XIRR({-75.87,13.42,-96.88,-67.44,226.77},{45224,45317,45406,45499,45592},-0.1)",
+            "0±2E-8",
         ),
         // -99.89% would fit, but that close to -100% Excel gives up.
         (

@@ -102,9 +102,9 @@ A mismatch or malformed pair list returns `#VALUE!`. Matching result-range error
 
 `PV`, `FV`, `PMT`, `NPV`, `IRR`, `RATE`, `IPMT`, and `PPMT` calculate with ordinary JavaScript numbers (64-bit floating point), use Excel's defaults for omitted arguments, and return an error for inputs outside their range. `NPV` discounts its first cash flow at period 1 and adds the discounted values with extra care for rounding error. Range cash flows ignore text and blanks; errors propagate.
 
-`IRR` requires at least one positive and one negative cash flow. `IRR` and `RATE` search from the caller's guess (default `0.1`) with the secant method, as Excel does, `IRR` in at most 100 steps and `RATE` in at most 200. When `IRR` finds no rate, it searches two more times, starting near a rate of 0. The same inputs always give the same result, on any machine.
+`IRR` requires at least one positive and one negative cash flow. `IRR` and `RATE` search from the caller's guess (default `0.1`) with the secant method, as Excel does, in at most 200 steps. When `IRR` finds no rate from the guess, it searches a second time, starting from a loss of about 9% per period. The same inputs always give the same result, on any machine.
 
-When several rates fit, the guess decides which one you get. When the search finds none, the result is `#NUM!`, even if a rate exists, which happens after heavy losses. With hundreds of payments and a guess far above the rate, `IRR` can also return `#DIV/0!`; give a guess near the rate that you expect.
+When several rates fit, the guess decides which one you get. When the search finds none, the result is `#NUM!`, even if a rate exists. That can happen after a heavy loss, as in `=IRR({-2753,-351,119})`, where Excel shows `#NUM!`, too. With hundreds of payments and a guess far above the rate, `IRR` can also return `#DIV/0!`; give a guess near the rate that you expect.
 
 ## Lookup semantics
 

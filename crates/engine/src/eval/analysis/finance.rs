@@ -57,6 +57,8 @@ const DAYS_PER_YEAR: f64 = 365.0;
 const MONTHS_PER_YEAR: f64 = 12.0;
 const LAST_DATE_SERIAL: f64 = 2_958_465.0;
 const XIRR_DEFAULT_GUESS: f64 = 0.1;
+/// A sum below this share of its amounts is only rounding.
+const XIRR_ROUNDING: f64 = 1e-13;
 const XIRR_MAX_ITERATIONS: usize = 100;
 const XIRR_TOLERANCE: f64 = 1e-8;
 const DB_RATE_PRECISION: f64 = 1000.0;
@@ -522,7 +524,11 @@ impl CashSummary {
         // The first amount counts as a payment, so a series with all signs turned has the same
         // rate.
         let sign = if self.is_first_paid { 1.0 } else { -1.0 };
-        let gain = sign * self.total;
+        let gain = if self.total.abs() > XIRR_ROUNDING * self.scale {
+            sign * self.total
+        } else {
+            0.0
+        };
         // Excel refuses these guesses, also when only one rate fits.
         if (gain > 0.0 && guess < 0.0) || (gain < 0.0 && guess >= 1.0) {
             return Err(FormulaError::Num);
@@ -679,10 +685,8 @@ struct DatedValue {
 impl DatedValue {
     /// Whether the value is above 0 by more than rounding.
     fn is_above_zero(&self) -> FormulaResult<bool> {
-        const ROUNDING_SHARE: f64 = 1e-13;
-
         if self.present.is_finite() {
-            Ok(self.present > ROUNDING_SHARE * self.scale)
+            Ok(self.present > XIRR_ROUNDING * self.scale)
         } else {
             Err(FormulaError::Num)
         }

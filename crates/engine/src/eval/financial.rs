@@ -14,21 +14,19 @@ const SECANT_LAST_VALUE: f64 = 1e-7;
 /// share of the amounts is enough then.
 const SECANT_ROUNDING: f64 = 1e-9;
 /// From here on, a value counts as an overflow. Excel searches on with a value
-/// of 1E+288 and refuses one of 8E+306.
-const SECANT_OVERFLOW: f64 = 1e300;
-/// How far RATE's second rate lies below the guess.
-const RATE_SECOND_GUESS: f64 = -0.001;
+/// of 2.1E+306 and refuses one of 8E+306.
+const SECANT_OVERFLOW: f64 = 5e306;
 /// Excel finds rates after 200 steps and gives up on one that takes 210. Where
 /// between them the limit lies isn't recorded.
-const RATE_STEPS: usize = 200;
+const SECANT_STEPS: usize = 200;
+/// How far RATE's second rate lies below the guess.
+const RATE_SECOND_GUESS: f64 = -0.001;
 /// IRR searches the discount factor, 1 / (1 + rate), and its second place lies
-/// this far above the first.
-const IRR_SHORT_STEP: f64 = 0.001;
-/// The last of IRR's searches starts with this step, which finds rates of heavy
-/// losses. With 0.09 or 0.11 instead, fewer recorded results agree.
-const IRR_LONG_STEP: f64 = 0.1;
-/// Excel finds the rate of every recorded series within 100 steps.
-const IRR_STEPS: usize = 100;
+/// this far from the first.
+const IRR_FIRST_STEP: f64 = 0.001;
+/// The factor from which IRR searches again when the guess leads to no rate.
+/// The recorded results allow 1.0975 to 1.105.
+const IRR_SECOND_START: f64 = 1.1;
 /// The search can also end at -100%, which is a zero of the balance but no
 /// rate. Excel accepts -0.9999987 and refuses -0.9999995.
 const RATE_ABOVE_MINUS_ONE: f64 = 1e-6;
@@ -137,21 +135,17 @@ fn irr(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     }
     // With several right rates, the search decides which one Excel shows:
     // `IRR({-1000,3600,-4310,1716},0.145)` is 10%, and with 0.147 it is 30%.
-    // After a heavy loss, every search can miss the rate, and Excel shows
+    // After a heavy loss, both searches can miss the rate, and Excel shows
     // `#NUM!`, as for `IRR({-2753,-351,119})`.
-    let starts = [
-        (1.0 / (1.0 + guess), IRR_SHORT_STEP),
-        (1.0, IRR_SHORT_STEP),
-        (1.0, IRR_LONG_STEP),
-    ];
-    let mut rate = Err(FormulaError::Num);
-    for (factor, step) in starts {
-        rate = find_internal_rate(&cashflows, factor, factor + step);
-        if rate != Err(FormulaError::Num) {
-            break;
-        }
+    let factor = 1.0 / (1.0 + guess);
+    match find_internal_rate(&cashflows, factor, factor + IRR_FIRST_STEP) {
+        Err(FormulaError::Num) => find_internal_rate(
+            &cashflows,
+            IRR_SECOND_START,
+            IRR_SECOND_START - IRR_FIRST_STEP,
+        ),
+        rate => rate,
     }
-    rate
 }
 
 /// The rate that the search finds from two discount factors.
@@ -159,7 +153,6 @@ fn find_internal_rate(cashflows: &[f64], first: f64, second: f64) -> FormulaResu
     let search = Secant {
         first,
         second,
-        steps: IRR_STEPS,
         scale: cashflows.iter().map(|cashflow| cashflow.abs()).sum(),
         is_last_step: |before, factor| {
             let growth = 1.0 / factor;
@@ -197,7 +190,6 @@ fn find_rate(terms: RateTerms, guess: f64) -> FormulaResult<f64> {
     let search = Secant {
         first: guess,
         second: guess + RATE_SECOND_GUESS,
-        steps: RATE_STEPS,
         scale: terms.size(),
         is_last_step: |before, rate| (rate - before).abs() < SECANT_LAST_STEP,
     };
@@ -213,7 +205,6 @@ fn find_rate(terms: RateTerms, guess: f64) -> FormulaResult<f64> {
 struct Secant {
     first: f64,
     second: f64,
-    steps: usize,
     /// The size of the amounts, which [`SECANT_ROUNDING`] is a share of.
     scale: f64,
     /// Whether the step between two places is short enough to end with.
@@ -228,7 +219,7 @@ impl Secant {
         let mut value_before = value_at(before);
         let mut value = value_at(place);
         let mut found = None;
-        for _ in 0..self.steps {
+        for _ in 0..SECANT_STEPS {
             if value.abs() >= SECANT_OVERFLOW {
                 return found.ok_or(FormulaError::DivZero);
             }
