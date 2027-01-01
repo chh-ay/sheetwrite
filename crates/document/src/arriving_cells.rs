@@ -3,14 +3,14 @@
 
 use std::collections::BTreeMap;
 
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 
 use crate::address::A1Reference;
 use crate::areas::first_overlap;
-use crate::block_area::{area_of_block, cells_of};
+use crate::block_area::area_of_block;
 use crate::cell_block::bytes::ReadError;
-use crate::cell_block::CellBlock;
+use crate::cell_block::{BlockCell, BlockFormula, CellBlock};
 use crate::document_head::DocumentHead;
 use crate::edits::cell_input::CellInput;
 use crate::edits::received_block::unreadable;
@@ -43,7 +43,8 @@ pub struct SheetCells {
 }
 
 impl ArrivingCells {
-    /// `cells_max` counts blank cells, too: a few bytes can describe a huge blank block.
+    /// `cells_max` counts blank cells and those that formulas fill, too: a few bytes can
+    /// describe a huge block.
     #[must_use]
     pub fn of(head: &DocumentHead, cells_max: u32) -> Self {
         let sheets = head.sheets.0.iter().map(|sheet| ArrivingSheet {
@@ -95,16 +96,11 @@ impl ArrivingCells {
             let message = format!("The cells at {start} go past Excel's last row or column.");
             return Err(invalid(message));
         };
-        let content = block.content();
-        if content.is_some_and(|own| !own.has_one_cell_for_each_formula()) {
-            let fault = "has a formula without a cell, or one that two cells share";
-            return Err(invalid(format!("The block of cells at {start} {fault}.")));
-        }
         if let Some((cell, fault)) = first_fault(&block, area, self.style_count) {
             return Err(invalid(format!("{} {fault}.", written(name, cell))));
         }
 
-        self.cells_left -= block.size().cell_count().expect("its cells were counted");
+        self.cells_left -= u32_from_usize(block.counted_cells());
         *place = Some(block);
         Ok(())
     }
@@ -147,11 +143,12 @@ fn first_fault(block: &CellBlock, area: Area, style_count: usize) -> Option<(Are
     let fault_of_content = || {
         let mut cells = block.content()?.columns().flatten().enumerate();
         cells.find_map(|(position, cell)| {
-            let fault = CellInput::from_block(cell).map_or_else(
-                || Some("is marked as not loaded, and a document can't hold that".to_owned()),
-                |input| input.fault(),
-            );
-            Some((position, fault?))
+            let of_area = if let BlockCell::Formula(formula) = cell {
+                fault_of_formula(cell_at(area, position), formula)
+            } else {
+                None
+            };
+            Some((position, of_area.or_else(|| fault_of(cell))?))
         })
     };
     let fault_of_style = || {
@@ -165,10 +162,42 @@ fn first_fault(block: &CellBlock, area: Area, style_count: usize) -> Option<(Are
     };
 
     let (position, fault) = fault_of_content().or_else(fault_of_style)?;
-    let cell = cells_of(area)
-        .nth(position)
-        .expect("the area has the size of the block");
+    let cell = cell_at(area, position);
     Some((Area::new(cell, cell), fault))
+}
+
+fn fault_of(cell: BlockCell<'_>) -> Option<String> {
+    CellInput::from_block(cell).map_or_else(
+        || Some("is marked as not loaded, and a document can't hold that".to_owned()),
+        |input| input.fault(),
+    )
+}
+
+/// What is wrong with the cells that it fills.
+fn fault_of_formula(cell: CellPos, formula: BlockFormula<'_>) -> Option<String> {
+    let size = formula.array_area().or_else(|| formula.held_spill());
+    if size.is_some_and(|own| area_of_block(cell, own).is_none()) {
+        return Some("fills cells past Excel's last row or column".to_owned());
+    }
+
+    let of_others = formula.filled_results().into_iter().flatten();
+    let fault = formula
+        .saved()
+        .into_iter()
+        .chain(of_others)
+        .find_map(fault_of)?;
+    Some(format!("has a saved result that {fault}"))
+}
+
+/// The cells of a block go down one column after the other.
+fn cell_at(area: Area, position: usize) -> CellPos {
+    let (rows, columns) = (area.lines(Axis::Row), area.lines(Axis::Column));
+    let place = u32_from_usize(position);
+    let in_area = "the area has the size of the block";
+    CellPos {
+        row: Row::new(rows.first() + place % rows.count()).expect(in_area),
+        col: Col::new(columns.first() + place / rows.count()).expect(in_area),
+    }
 }
 
 fn written(sheet: &SheetName, area: Area) -> A1Reference {

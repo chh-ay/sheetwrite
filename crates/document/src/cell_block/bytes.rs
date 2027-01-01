@@ -536,6 +536,7 @@ fn can_hold(content: &Content) -> bool {
     formulas.all(|own| content.is_valid_formula(own))
         && filled.all(|result| content.is_result(result))
         && content.can_decode_every_cell()
+        && content.has_one_cell_for_each_formula()
 }
 
 /// Each text belongs to a cell, a formula or a saved result.

@@ -1,6 +1,6 @@
 use super::*;
 use crate::cell_block::builder::{BlockParts, CellBlockBuilder, CellSource, NewFormula};
-use crate::cell_block::{BlockCell, BlockSize, CellOffset};
+use crate::cell_block::{BlockSize, CellOffset};
 use crate::record::{from_json, OnDemandCode};
 
 /// Two sheets, and two styles in the list.
@@ -54,6 +54,32 @@ fn with_shared_formula() -> Vec<u8> {
         builder.set_content(at, content).unwrap();
     }
     builder.finish().to_bytes()
+}
+
+/// One cell with a formula that fills this area, and these results of it. `is_array` is for
+/// Ctrl+Shift+Enter.
+fn filling([rows, columns]: [u32; 2], is_array: bool, results: &[&str]) -> Vec<u8> {
+    let area = BlockSize::new(rows, columns).unwrap();
+    block([1, 1], 0, |own| {
+        let text = own.add_text("=C1:C9*2").unwrap();
+        let formula = own.add_formula(NewFormula {
+            text,
+            held_spill: (!is_array).then_some(area),
+            saved: None,
+        });
+        let id = formula.unwrap();
+        if is_array {
+            own.set_array_area(id, area).unwrap();
+        }
+        let saved: Vec<_> = results
+            .iter()
+            .map(|result| CellSource::Text(own.add_text(result).unwrap()))
+            .collect();
+        if !saved.is_empty() {
+            own.set_filled_results(id, &saved).unwrap();
+        }
+        CellSource::Formula(id)
+    })
 }
 
 fn add(cells: &mut ArrivingCells, at: &str, bytes: &[u8]) -> Result<(), String> {
@@ -132,7 +158,7 @@ fn a_block_that_does_not_fit_is_refused_by_name() {
         (
             "A1",
             with_shared_formula(),
-            "The block of cells at Orders!A1 has a formula without a cell, or one that two cells share.",
+            "The block of cells at Orders!A1 is damaged, or holds something that no cell can hold.",
         ),
         (
             "A3",
@@ -185,6 +211,35 @@ fn a_saved_result_and_the_last_style_are_taken() {
 }
 
 #[test]
+fn a_formula_fills_only_cells_that_a_sheet_has() {
+    let past_the_end = "fills cells past Excel's last row or column.";
+    for (at, size) in [("XFD1", [1, 2]), ("A1048576", [2, 1])] {
+        for is_array in [false, true] {
+            let mut cells = arriving(r#""XFD1","A1048576""#);
+            let refused = add(&mut cells, at, &filling(size, is_array, &[])).unwrap_err();
+            assert_eq!(refused, format!("Orders!{at} {past_the_end}"));
+        }
+    }
+
+    // Past the end of its block, and up to the last row.
+    let mut cells = arriving(r#""A1048575""#);
+    let fits = filling([2, 1], true, &["one", "two"]);
+    assert_eq!(add(&mut cells, "A1048575", &fits), Ok(()));
+
+    let too_long = "x".repeat(32_768);
+    let mut with_long_text = arriving(r#""A1""#);
+    let refused = add(
+        &mut with_long_text,
+        "A1",
+        &filling([2, 1], false, &["one", &too_long]),
+    );
+    assert_eq!(
+        refused.unwrap_err(),
+        "Orders!A1 has a saved result that has 32768 characters, and a cell can have 32767."
+    );
+}
+
+#[test]
 fn all_blocks_together_stay_within_the_limit() {
     let mut cells = arriving(r#""A1","B1""#);
 
@@ -195,6 +250,16 @@ fn all_blocks_together_stay_within_the_limit() {
         "The document has more than 100 cells."
     );
     add(&mut cells, "B1", &numbers([40, 1], 1.0)).unwrap();
+
+    // One cell that fills 50, twice.
+    let results = ["a"; 50];
+    let filled = filling([50, 1], false, &results);
+    let mut with_spills = arriving(r#""A1","B1""#);
+    add(&mut with_spills, "A1", &filled).unwrap();
+    assert_eq!(
+        add(&mut with_spills, "B1", &filled).unwrap_err(),
+        "The document has more than 100 cells."
+    );
 }
 
 #[test]

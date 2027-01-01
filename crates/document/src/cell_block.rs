@@ -188,6 +188,21 @@ impl Content {
         self.texts.get(formula.text).is_some() && is_valid_result
     }
 
+    /// No formula is shared, and none is left over. Else one would vanish without a word.
+    pub(crate) fn has_one_cell_for_each_formula(&self) -> bool {
+        let mut has_cell = vec![false; self.formulas.len()];
+        let cells = self.kinds.iter().zip(&self.payloads);
+        let mut formula_cells =
+            cells.filter(|(kind, _)| **kind == BlockKind::Loaded(CellKind::Formula));
+        let all_are_new = formula_cells.all(|(_, &payload)| {
+            let index = usize::try_from(payload).ok();
+            let formula = index.and_then(|place| has_cell.get_mut(place));
+            formula.is_some_and(|known| !std::mem::replace(known, true))
+        });
+
+        all_are_new && !has_cell.contains(&false)
+    }
+
     /// Whether [`Self::decode`] accepts every cell, without decoding them.
     ///
     /// What a cell holds is valid when it is below a limit that only its kind
@@ -267,6 +282,15 @@ impl CellBlock {
     #[must_use]
     pub const fn size(&self) -> BlockSize {
         self.size
+    }
+
+    /// Its cells and those that its formulas fill, as [`Self::from_bytes`] counts them.
+    pub(crate) fn counted_cells(&self) -> usize {
+        let (BlockData::Content(content) | BlockData::Both(content, _)) = &self.data else {
+            return usize_from_u32(self.size.rows.get() * self.size.columns.get());
+        };
+        let filled = content.filled.values().map(|own| own.kinds.len());
+        content.kinds.len() + filled.sum::<usize>()
     }
 
     /// The memory that the cells take.
@@ -370,23 +394,6 @@ impl<'a> BlockContent<'a> {
                 .and_then(|place| self.content.texts.get(place))
                 .expect("a block keeps only cells whose text it has")
         })
-    }
-
-    /// No formula is shared, and none is left over.
-    pub(crate) fn has_one_cell_for_each_formula(self) -> bool {
-        let mut has_cell = vec![false; self.formula_count()];
-        let mut formula_cells = self
-            .stored()
-            .filter(|stored| stored.kind == BlockKind::Loaded(CellKind::Formula));
-        let is_shared = formula_cells.any(|stored| {
-            let index = usize::try_from(stored.payload).ok();
-            let formula = index
-                .and_then(|place| has_cell.get_mut(place))
-                .expect("a block keeps only cells whose formula it has");
-            std::mem::replace(formula, true)
-        });
-
-        !is_shared && !has_cell.contains(&false)
     }
 
     /// The formulas, column by column, each with its position in [`Self::kinds`].
