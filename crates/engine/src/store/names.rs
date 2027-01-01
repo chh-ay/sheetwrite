@@ -44,6 +44,7 @@ mod binding_tests;
 mod defining;
 mod definition;
 mod kept;
+mod of_document;
 mod order;
 mod read;
 pub(crate) mod shapes;
@@ -58,6 +59,7 @@ pub use defining::{NameInput, NameRefusal, NameTarget, RefusedName};
 pub(super) use definition::DefinedName;
 pub(crate) use definition::NameFacts;
 pub(super) use kept::KeptNames;
+pub(crate) use of_document::report_name;
 pub(crate) use values::{NameValues, NamesByValues, NamesOnSheet};
 
 #[cfg(test)]

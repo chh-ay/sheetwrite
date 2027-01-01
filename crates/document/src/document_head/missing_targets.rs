@@ -26,10 +26,8 @@ impl DocumentHead {
     /// is, so that it still names the table when that comes back.
     pub fn leave_out_without_target(&mut self) -> Problems {
         let mut tabs = Tabs::default();
-        if tabs.change(self.tabs_to_add()).is_err() {
-            // The document refuses these sheets, and says why.
-            return Problems::new();
-        }
+        tabs.change(self.tabs_to_add())
+            .expect("the head was read, so its sheets fit together");
 
         let mut problems = Problems::new();
         for sheet in &mut self.sheets.0 {

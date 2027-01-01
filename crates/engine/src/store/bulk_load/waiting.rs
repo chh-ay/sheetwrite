@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_document::FileProblems;
+use sheetwrite_document::{FileProblems, ObjectType};
 
 use super::called_functions::called_functions;
 use super::unread_formulas::{Calculation, UnreadFormula, UnreadFormulas};
@@ -22,6 +22,9 @@ pub(crate) struct WaitingFormulas {
     pub(crate) sheets: VecDeque<WaitingSheet>,
     /// As they were when the first formula was read.
     pub(crate) names: Option<NamesByValues>,
+    /// Whether nobody has read the names of the document yet, which formulas can use.
+    pub(crate) has_unread_names: bool,
+    pub(crate) problems_of_names: FileProblems,
     pub(crate) problems: Vec<(SheetHandle, FileProblems)>,
 }
 
@@ -84,9 +87,18 @@ impl CellStore {
         Ok(())
     }
 
+    /// Counts the names of the document, which are formulas too.
     pub(crate) fn has_unread_formulas(&self) -> bool {
         let waiting = self.waiting_formulas.as_ref();
-        waiting.is_some_and(|found| !found.sheets.is_empty())
+        waiting.is_some_and(|found| !found.sheets.is_empty() || found.has_unread_names)
+    }
+
+    /// Comes once the document has its objects.
+    pub(crate) fn document_names_wait(&mut self) {
+        if self.document().objects().has(ObjectType::DefinedName) {
+            let waiting = self.waiting_formulas.get_or_insert_default();
+            waiting.has_unread_names = true;
+        }
     }
 
     /// Those of a sheet that wait. Some of them can be read already, but not calculated.
@@ -96,12 +108,19 @@ impl CellStore {
     }
 
     /// Whether everything shows what a calculation would give now: no formula that waits changes
-    /// by itself, lacks its result or fills other cells. A name can hold such a formula too, see
-    /// [`Self::changes_by_itself`].
+    /// by itself, lacks its result or fills other cells. The names of a document count as well;
+    /// for those of a file, see [`Self::changes_by_itself`].
     #[must_use]
     pub fn saved_results_hold(&self) -> bool {
-        let waiting = self.waiting_formulas.iter();
-        waiting.flat_map(|found| &found.sheets).all(|own| {
+        let Some(waiting) = &self.waiting_formulas else {
+            return true;
+        };
+        let can_use_names = waiting.has_unread_names && !waiting.sheets.is_empty();
+        if can_use_names && self.document_names_change_by_themselves() {
+            return false;
+        }
+
+        waiting.sheets.iter().all(|own| {
             let formulas = &own.formulas;
             let lacks_result = |formula: &UnreadFormula| {
                 !formula.is_removed && !self.has_saved_result(own.sheet, formula.at)

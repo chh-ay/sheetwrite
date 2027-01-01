@@ -40,9 +40,12 @@ impl CellStore {
     pub fn formula_problems(&mut self) -> Vec<Problem> {
         self.bind_formulas();
         let found = self.waiting_formulas.iter();
-        let of_sheets = found.flat_map(|waiting| &waiting.problems);
-        of_sheets
-            .flat_map(|(_, problems)| problems.as_slice().iter().cloned())
+        let lists = found.flat_map(|waiting| {
+            let of_sheets = waiting.problems.iter().map(|(_, problems)| problems);
+            std::iter::once(&waiting.problems_of_names).chain(of_sheets)
+        });
+        lists
+            .flat_map(|problems| problems.as_slice().iter().cloned())
             .collect()
     }
 
@@ -51,6 +54,9 @@ impl CellStore {
         let Some(mut waiting) = self.waiting_formulas.take() else {
             return false;
         };
+        if std::mem::take(&mut waiting.has_unread_names) {
+            waiting.problems_of_names = self.read_document_names();
+        }
         let names = waiting
             .names
             .take()
@@ -80,7 +86,9 @@ impl CellStore {
         if has_more {
             waiting.names = Some(names);
         }
-        if has_more || !waiting.problems.is_empty() {
+        let has_problems =
+            !waiting.problems.is_empty() || !waiting.problems_of_names.as_slice().is_empty();
+        if has_more || has_problems {
             self.waiting_formulas = Some(waiting);
         }
         has_more

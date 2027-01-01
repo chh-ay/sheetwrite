@@ -4,14 +4,15 @@ use rustc_hash::FxHashSet;
 use sheetwrite_document::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
-use super::names::{fixed_range, insert_as, report_name, FixedRange};
-use super::sheet_size::SheetSize;
+use super::names::{fixed_range, insert_as, FixedRange};
 use super::ImportError;
 use crate::calc::{parse, NameId};
 use crate::cells::{encode_str_id, MAX_DENSE_CELLS};
 use crate::formula_xlsx::renamed_workbooks;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::cell_values;
+use crate::store::bulk_load::sheet_size::SheetSize;
+use crate::store::names::report_name;
 use crate::store::names::NameTarget;
 use crate::store::CellStore;
 use crate::types::KIND_STRING;

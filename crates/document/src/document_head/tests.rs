@@ -164,6 +164,45 @@ fn objects_that_come_apart_join_those_of_their_sheet() {
     assert!(unread.starts_with("objects 1[0].object"), "{unread}");
 }
 
+#[test]
+fn a_sheet_says_which_cells_its_settings_and_objects_name() {
+    let text = r#"{"version":1,"sheets":[{"sheetId":"s1","name":"A","settings":{
+        "rows":[{"firstIndex":4999,"lastIndex":4999,"settings":{"isHidden":true}}],
+        "columns":[{"firstIndex":2,"lastIndex":16383,"settings":{"isHidden":true}}]},
+        "objects":[{"type":"note","object":{"id":"n1","cell":"F3","text":"Paid"}}]}]}"#;
+
+    let head = read(text).unwrap();
+
+    let sheet = &head.sheets.0[0];
+    let last = sheet.last_named_cell();
+    assert_eq!((last.row.index(), last.col.index()), (4999, 5));
+    assert_eq!(sheet.hidden_rows(), [[4999, 4999]]);
+    assert_eq!(sheet.filtered_areas(), []);
+}
+
+#[test]
+fn sheets_that_do_not_fit_together_are_refused() {
+    let sheets = |list: &str| read(&format!(r#"{{"version":1,"sheets":[{list}]}}"#));
+    let cases = [
+        (
+            r#"{"sheetId":"s1","name":"A"},{"sheetId":"s1","name":"B"}"#,
+            "document.sheets: two sheets have the id \"s1\".",
+        ),
+        (
+            r#"{"sheetId":"s1","name":"Data"},{"sheetId":"s2","name":"DATA"}"#,
+            "document.sheets: another sheet has the name of the sheet with the id \"s1\".",
+        ),
+        (
+            r#"{"sheetId":"s1","name":"A","visibility":"hidden"}"#,
+            "document.sheets: at least one sheet has to be visible.",
+        ),
+    ];
+    for (list, message) in cases {
+        assert_eq!(sheets(list).unwrap_err().message, message);
+    }
+    assert!(sheets("").is_ok());
+}
+
 /// An older app says so, whatever else it doesn't know in the document.
 #[test]
 fn a_newer_document_is_refused_by_its_version_alone() {

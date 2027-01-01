@@ -2,6 +2,7 @@
 //! document comes in through it, whoever has read the file.
 
 mod missing_targets;
+mod named_cells;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,7 +21,7 @@ use crate::record::{
 use crate::sheet_name::SheetName;
 use crate::sheet_settings::SheetSettings;
 use crate::style::{Style, StyleId, StyleTable};
-use crate::tabs::{SheetVisibility, Tab, TabChange};
+use crate::tabs::{SheetVisibility, Tab, TabChange, TabRefusal, Tabs};
 use crate::unreadable::unreadable;
 use crate::workbook_settings::WorkbookSettings;
 
@@ -260,6 +261,9 @@ impl DocumentHead {
         if self.version == 0 {
             return Some("document.version has to be 1 or more.".to_owned());
         }
+        if let Err(refusal) = Tabs::default().change(self.tabs_to_add()) {
+            return Some(format!("document.sheets: {}.", fault_in_tabs(&refusal)));
+        }
 
         let of_workbook = fault_in_objects(&ObjectScope::Workbook, &self.objects.0);
         let mut of_sheets = self
@@ -325,6 +329,24 @@ fn fault_in_objects(scope: &ObjectScope, objects: &[StatedObject]) -> Option<Str
         let is_new = known.insert(key);
         (!is_new).then(|| format!("objects[{place}]: the {word} \"{id}\" is there twice."))
     })
+}
+
+/// The rest of a sentence about the list of sheets.
+fn fault_in_tabs(refusal: &TabRefusal) -> String {
+    let id = refusal.sheet_id().map_or("", SheetId::as_str);
+    match refusal {
+        TabRefusal::IdInUse(_) => format!("two sheets have the id \"{id}\""),
+        TabRefusal::NameInUse(_) => {
+            format!("another sheet has the name of the sheet with the id \"{id}\"")
+        }
+        TabRefusal::NoVisibleSheet => "at least one sheet has to be visible".to_owned(),
+        TabRefusal::TooManySheets => {
+            format!("a workbook has at most {} sheets", Tabs::COUNT_MAX)
+        }
+        TabRefusal::NotFound(_) | TabRefusal::NoSuchPlace(_) => {
+            unreachable!("each sheet is added behind the last one")
+        }
+    }
 }
 
 /// `None` also for a text that isn't JSON; the reader says what is wrong with it.

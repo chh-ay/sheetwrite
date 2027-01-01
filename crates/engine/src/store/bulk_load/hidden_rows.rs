@@ -7,15 +7,15 @@ use crate::store::CellStore;
 /// SUBTOTAL and AGGREGATE treat rows that a filter hides differently from those that a person hides,
 /// but a file marks both alike.
 #[derive(Default)]
-pub(super) struct HiddenRows {
+pub(crate) struct HiddenRows {
     /// The first and last row of each run.
-    pub(super) rows: Vec<[u32; 2]>,
+    pub(crate) rows: Vec<[u32; 2]>,
     /// Hidden rows in these count as filtered, as in Excel.
-    pub(super) filtered_areas: Vec<Area>,
+    pub(crate) filtered_areas: Vec<Area>,
 }
 
 impl HiddenRows {
-    pub(super) fn attach(&self, store: &mut CellStore, sheet: SheetHandle) {
+    pub(crate) fn attach(&self, store: &mut CellStore, sheet: SheetHandle) {
         if self.rows.is_empty() {
             return;
         }

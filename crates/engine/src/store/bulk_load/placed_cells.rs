@@ -91,10 +91,6 @@ impl SheetLoad<PlacedCells> {
 
     /// Adds a block of a document where no other cells are yet. Its saved results go into the
     /// cells, and its formulas to those that wait.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "opening a document is the first caller")
-    )]
     pub(crate) fn place_block(
         &mut self,
         first: CellKey,

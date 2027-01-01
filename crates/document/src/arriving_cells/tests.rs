@@ -217,6 +217,44 @@ fn a_formula_fills_only_cells_that_a_sheet_has() {
 }
 
 #[test]
+fn a_sheet_reaches_as_far_as_its_used_cells_and_what_their_formulas_fill() {
+    let mut cells = arriving(r#""A1","C2""#);
+    add(&mut cells, "A1", &numbers([6, 2], 1.0)).unwrap();
+    add(&mut cells, "C2", &filling([3, 4], true, &[])).unwrap();
+    let rates: SheetId = from_json(r#""s2""#).unwrap();
+    let spill = filling([9, 1], false, &[]);
+    cells.add(&rates, cell("B2"), &spill).unwrap();
+
+    let sheets = cells.finish().unwrap();
+
+    let last = sheets.iter().map(|sheet| sheet.last_cell);
+    assert_eq!(
+        last.collect::<Vec<_>>(),
+        [Some(cell("F6")), Some(cell("B10"))]
+    );
+}
+
+#[test]
+fn blank_cells_at_the_end_of_a_block_are_not_used() {
+    let size = BlockSize::new(9, 3).unwrap();
+    let mut with_format = CellBlockBuilder::new(size, BlockParts::ContentAndStyles).unwrap();
+    let styled = CellOffset { row: 4, column: 1 };
+    with_format.set_style(styled, 1).unwrap();
+    let blank = CellBlockBuilder::new(size, BlockParts::Content).unwrap();
+    let mut cells = arriving(r#""A1""#);
+    let rates: SheetId = from_json(r#""s2""#).unwrap();
+    let bytes = with_format.finish().to_bytes();
+    add(&mut cells, "A1", &bytes).unwrap();
+    let blanks = blank.finish().to_bytes();
+    cells.add(&rates, cell("B2"), &blanks).unwrap();
+
+    let sheets = cells.finish().unwrap();
+
+    let last = sheets.iter().map(|sheet| sheet.last_cell);
+    assert_eq!(last.collect::<Vec<_>>(), [Some(cell("B5")), None]);
+}
+
+#[test]
 fn all_blocks_together_stay_within_the_limit() {
     let mut cells = arriving(r#""A1","B1""#);
 

@@ -33,6 +33,7 @@ struct ArrivingSheet {
     name: SheetName,
     /// By their first cells, as the head lists them. `None` until one is there.
     blocks: BTreeMap<CellPos, Option<CellBlock>>,
+    last_cell: Option<CellPos>,
 }
 
 /// All cells of a sheet. No two blocks share one, and each style is in the document's list.
@@ -40,6 +41,9 @@ struct ArrivingSheet {
 pub struct SheetCells {
     pub sheet_id: SheetId,
     pub blocks: Vec<(CellPos, CellBlock)>,
+    /// The last row and the last column with content, with a format of a cell's own, or that a
+    /// formula fills. `None` for a sheet without any.
+    pub last_cell: Option<CellPos>,
 }
 
 impl ArrivingCells {
@@ -51,6 +55,7 @@ impl ArrivingCells {
             sheet_id: sheet.sheet_id.clone(),
             name: sheet.name.clone(),
             blocks: sheet.cells.0.iter().map(|&first| (first, None)).collect(),
+            last_cell: None,
         });
         Self {
             sheets: sheets.collect(),
@@ -101,6 +106,8 @@ impl ArrivingCells {
         }
 
         self.cells_left -= u32_from_usize(block.counted_cells());
+        let own = last_used_cell(&block, area);
+        sheet.last_cell = sheet.last_cell.into_iter().chain(own).reduce(farther);
         *place = Some(block);
         Ok(())
     }
@@ -134,6 +141,7 @@ impl ArrivingSheet {
         Ok(SheetCells {
             sheet_id: self.sheet_id,
             blocks,
+            last_cell: self.last_cell,
         })
     }
 }
@@ -187,6 +195,39 @@ fn fault_of_formula(cell: CellPos, formula: BlockFormula<'_>) -> Option<String> 
         .chain(of_others)
         .find_map(fault_of)?;
     Some(format!("has a saved result that {fault}"))
+}
+
+/// What a formula fills can go past the block.
+fn last_used_cell(block: &CellBlock, area: Area) -> Option<CellPos> {
+    let contents = block.content().into_iter().flat_map(|own| own.columns());
+    let with_content = contents
+        .flatten()
+        .enumerate()
+        .filter(|(_, cell)| !matches!(cell, BlockCell::Blank))
+        .map(|(position, _)| cell_at(area, position));
+    let styles = block.styles().into_iter().flat_map(|own| own.columns());
+    let with_format = styles
+        .flatten()
+        .enumerate()
+        .filter(|(_, style)| **style != 0)
+        .map(|(position, _)| cell_at(area, position));
+    let formulas = block.content().into_iter().flat_map(|own| own.formulas());
+    let filled = formulas.filter_map(|(position, formula)| {
+        let size = formula.array_area().or_else(|| formula.held_spill())?;
+        let own = area_of_block(cell_at(area, usize_from_u32(position)), size)?;
+        Some(own.last())
+    });
+    with_content
+        .chain(with_format)
+        .chain(filled)
+        .reduce(farther)
+}
+
+fn farther(one: CellPos, other: CellPos) -> CellPos {
+    CellPos {
+        row: one.row.max(other.row),
+        col: one.col.max(other.col),
+    }
 }
 
 /// The cells of a block go down one column after the other.
