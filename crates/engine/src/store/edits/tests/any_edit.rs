@@ -173,31 +173,33 @@ fn locked_workbook(kind: &str) -> CellStore {
         store.set_string(0, row, 7, "Done", 0);
     }
     store.commit_sources();
+    lock(&mut store, kind);
+    store
+}
 
+/// Protects A1:D6 in this way.
+fn lock(store: &mut CellStore, kind: &str) {
     let range =
         |lock: &str| format!(r#"{{"id":"r1","permission":"boss","areas":["A1:D6"]{lock}}}"#);
     let of_status = r#"{"id":"r2","permission":"boss","areas":["H1:H12"]}"#;
     match kind {
         "sheet" => {
             let open = r#"[{"action":"setCellStyle","target":"Data!A2:D2,A5:H12","style":{"protection":{"locked":false}}}]"#;
-            assert_eq!(apply(&mut store, open).0.status, EditStatus::Changed);
+            assert_eq!(apply(store, open).0.status, EditStatus::Changed);
             protect(
-                &mut store,
+                store,
                 r#"{"allowsFormattingCells":true,"allowsInsertingRows":true,"allowsDeletingRows":true,"allowsSorting":true}"#,
             );
         }
-        "range" => put(&mut store, &[("protectedRange", &range(""))]),
+        "range" => put_ranges(store, &[&range("")]),
         "formula" => {
             let own = range(r#","lockedWhen":"=$H1=\"Done\"""#);
-            put(
-                &mut store,
-                &[("protectedRange", &own), ("protectedRange", of_status)],
-            );
+            put_ranges(store, &[&own, of_status]);
         }
         // Closed while none of the states is blank, so one that comes between them opens it.
         "states in three columns" | "states in three rows" => {
             let states = r#"[[1,2,3],[4,5,""],[6,7,8]]"#;
-            let written = apply(&mut store, &write("Data!F1:H3", states)).0;
+            let written = apply(store, &write("Data!F1:H3", states)).0;
             assert_eq!(written.status, EditStatus::Changed);
             let own = if kind == "states in three rows" {
                 range(r#","lockedWhen":"=COUNTBLANK($F$1:$F$3)=0""#)
@@ -205,60 +207,58 @@ fn locked_workbook(kind: &str) -> CellStore {
                 range(r#","lockedWhen":"=COUNTBLANK($F1:$H1)=0""#)
             };
             let of_states = r#"{"id":"r2","permission":"boss","areas":["F1:H12"]}"#;
-            put(
-                &mut store,
-                &[("protectedRange", &own), ("protectedRange", of_states)],
-            );
+            put_ranges(store, &[&own, of_states]);
         }
         // Each cell says itself whether it is closed. In column B, the other sheet does.
         "formula for each cell" => {
-            lock_states(&mut store);
+            lock_states(store);
             let own = range(r#","lockedWhen":"=OR(A1>1025,A1=\"Done\")""#);
-            let states = (1..=6).map(|row| format!(r#"[{{"formula":"=Status!$A{row}"}}]"#));
-            let column = format!("[{}]", states.collect::<Vec<_>>().join(","));
-            let repeated = apply(&mut store, &write("Data!B1:B6", &column)).0;
-            assert_eq!(repeated.status, EditStatus::Changed);
-            put(&mut store, &[("protectedRange", &own)]);
+            write_formulas(store, "Data!B1:B6", 6, |row| format!("=Status!$A{row}"));
+            put_ranges(store, &[&own]);
         }
         // Rows may come and go above the locked cells of the other sheet.
         "formula with a place on a protected sheet" => {
-            let states =
-                (1..=12).map(|row| format!(r#"[{{"formula":"=INDEX(Status!$A:$A,{row})"}}]"#));
-            let column = format!("[{}]", states.collect::<Vec<_>>().join(","));
-            let repeated = apply(&mut store, &write("Data!H1:H12", &column)).0;
-            assert_eq!(repeated.status, EditStatus::Changed);
+            write_formulas(store, "Data!H1:H12", 12, |row| {
+                format!("=INDEX(Status!$A:$A,{row})")
+            });
             let own = range(r#","lockedWhen":"=$H1=\"Done\"""#);
-            put(
-                &mut store,
-                &[("protectedRange", &own), ("protectedRange", of_status)],
-            );
+            put_ranges(store, &[&own, of_status]);
             protect_as(
-                &mut store,
+                store,
                 "s2",
                 r#"{"allowsInsertingRows":true,"allowsDeletingRows":true,"allowsSorting":true}"#,
             );
         }
         // Whoever may write a state can open its row, so the rows of the states are locked, too.
         _ => {
-            lock_states(&mut store);
+            lock_states(store);
 
             if kind == "formula on another sheet" {
                 let own = range(r#","lockedWhen":"=Status!$A1=\"Done\"""#);
-                put(&mut store, &[("protectedRange", &own)]);
+                put_ranges(store, &[&own]);
             } else {
-                let states = (1..=12).map(|row| format!(r#"[{{"formula":"=Status!$A{row}"}}]"#));
-                let column = format!("[{}]", states.collect::<Vec<_>>().join(","));
-                let repeated = apply(&mut store, &write("Data!H1:H12", &column)).0;
-                assert_eq!(repeated.status, EditStatus::Changed);
+                write_formulas(store, "Data!H1:H12", 12, |row| format!("=Status!$A{row}"));
                 let own = range(r#","lockedWhen":"=$H1=\"Done\"""#);
-                put(
-                    &mut store,
-                    &[("protectedRange", &own), ("protectedRange", of_status)],
-                );
+                put_ranges(store, &[&own, of_status]);
             }
         }
     }
-    store
+}
+
+fn put_ranges(store: &mut CellStore, ranges: &[&str]) {
+    let objects: Vec<_> = ranges
+        .iter()
+        .map(|range| ("protectedRange", *range))
+        .collect();
+    put(store, &objects);
+}
+
+/// Writes a formula for each row into a column of this many rows.
+fn write_formulas(store: &mut CellStore, target: &str, rows: u32, formula: impl Fn(u32) -> String) {
+    let cells = (1..=rows).map(|row| format!(r#"[{{"formula":"{}"}}]"#, formula(row)));
+    let column = format!("[{}]", cells.collect::<Vec<_>>().join(","));
+    let written = apply(store, &write(target, &column)).0;
+    assert_eq!(written.status, EditStatus::Changed);
 }
 
 /// Closes the rows of the other sheet that are done.
