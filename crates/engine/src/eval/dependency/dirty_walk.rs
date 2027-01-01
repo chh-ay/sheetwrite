@@ -29,7 +29,8 @@ pub(in crate::eval) fn collect_affected_formulas(
 /// The formulas that Excel calculates whenever it calculates, which a file
 /// marks `ca="1"`: every volatile formula, every member of a circular
 /// reference, every formula whose spill something blocks, and every formula
-/// that reads one of them, directly or through other formulas.
+/// that reads one of them, directly or through other formulas and the cells
+/// that they fill.
 pub(crate) fn always_calculated_formulas(
     sheets: &[SheetData],
     slots: &FormulaStore,
@@ -51,7 +52,7 @@ pub(crate) fn always_calculated_formulas(
         for &seed in &seeds {
             walk.select_cell(seed);
         }
-        walk.follow_readers(FilledCells::Ignored);
+        walk.follow_readers(FilledCells::Followed);
         walk.affected
     })
 }
@@ -157,7 +158,10 @@ impl<'a> DirtyWalk<'a> {
         }
     }
 
+    /// Looks the cells up one by one, until going through all that is read costs less.
     fn readers_of_filled_cells(&mut self, formula: AbsCellKey) {
+        // Looking up one cell took about 60 ns, and passing one source 1 to 2 ns.
+        const SOURCES_PER_CELL: usize = 32;
         let sheet = self.sheets.get(formula.sheet.index());
         let Some(spill) = sheet.and_then(|data| data.spill.installed(formula.local())) else {
             return;
@@ -170,15 +174,18 @@ impl<'a> DirtyWalk<'a> {
             col_end: spill.col_end,
         };
         let sources = self.index.exact_sources + self.index.range_groups.len();
-        if spill.cells() > sources {
-            self.readers_in(formula.sheet, &|area| filled.intersects(area));
-            return;
-        }
         let columns = spill.anchor.1..=spill.col_end;
         let cells = (spill.anchor.0..=spill.row_end)
             .flat_map(|row| columns.clone().map(move |column| (row, column)));
+        let mut passed = 0;
         for cell in cells {
+            if passed > sources {
+                self.readers_in(formula.sheet, &|area| filled.intersects(area));
+                return;
+            }
             self.readers(AbsCellKey::from_local(formula.sheet, cell));
+            // Every range over the cell is passed again for the next one.
+            passed += SOURCES_PER_CELL + self.range_matches.len();
         }
     }
 
