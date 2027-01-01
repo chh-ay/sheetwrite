@@ -13,6 +13,7 @@ use sheetwrite_base::{Area, LineShift, Shift};
 use self::marks::{cells_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
 use self::undo::{Undo, UndoPart};
 use crate::area_index::AreaIndex;
+use crate::block_area::cells_of_lines;
 use crate::cell_block::builder::{BlockError, BlockParts};
 use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
 use crate::change::passed_edits::{lines_of, moves_cells_out_of_lines, Passing};
@@ -55,8 +56,8 @@ struct UndoOfEdit {
     left_behind: OthersCells,
     /// Somebody else has deleted cells or objects that the edit had changed.
     has_gone: bool,
-    /// Cells that the edit moved out of their lines, once somebody else has changed lines
-    /// among them. They stay where they are, so nothing is left of the edit but the reason.
+    /// Cells that the edit moved, once somebody else has changed lines among them or parted
+    /// them. They stay where they are, so nothing is left of the edit but the reason.
     torn: OthersCells,
 }
 
@@ -510,14 +511,16 @@ impl UndoOfEdit {
             shift: Shift::Lines(edit),
         });
         let must_be_whole = self.moves().any(|own| moves_cells_out_of_lines(&own.moved));
-        let before = must_be_whole.then(|| self.undo.clone());
+        let can_be_torn =
+            must_be_whole || self.moves().any(|own| moved_lines(&own.moved).is_some());
+        let before = can_be_torn.then(|| self.undo.clone());
         let mut passing = Passing::new(vec![theirs.clone()]);
         self.pass_parts(&mut passing, formulas)?;
 
-        let torn = before.filter(|_| passing.is_shortened);
+        let torn = before.filter(|_| passing.is_parted || (must_be_whole && passing.is_shortened));
         let earlier = if let Some(before) = torn {
             self.undo = before;
-            let moved = self.moves().flat_map(|own| own.moved.moved_areas());
+            let moved = self.moved_cells();
             self.torn = places_after_all(self.torn.areas().into_iter().chain(moved), sheet, edit);
             let mut done = self.what_stays();
             done.extend(OthersChange::of(&theirs));
@@ -534,6 +537,18 @@ impl UndoOfEdit {
         };
 
         Ok(earlier)
+    }
+
+    /// Where the cells are now that the moves put in another place.
+    fn moved_cells(&self) -> Vec<SheetArea> {
+        let mut before: Vec<&MoveChange> = Vec::new();
+        let mut cells = Vec::new();
+        for MovePart { moved, .. } in self.moves() {
+            let own = moved.moved_areas().into_iter().chain(moved_lines(moved));
+            cells.extend(places_before(&before, own.collect()));
+            before.push(moved);
+        }
+        cells
     }
 
     /// Where places of the workbook as it is now are once this edit is undone.
@@ -859,6 +874,18 @@ fn places_of(cells: &CellChange) -> Vec<SheetArea> {
     areas.map(|area| on_sheet(cells.sheet_id(), area)).collect()
 }
 
+/// The cells of whole lines that go to another place.
+fn moved_lines(moved: &MoveChange) -> Option<SheetArea> {
+    let MoveChange::Shift {
+        sheet,
+        shift: Shift::Lines(LineShift::Move(lines)),
+    } = moved
+    else {
+        return None;
+    };
+    Some(on_sheet(sheet, cells_of_lines(lines.from())?))
+}
+
 /// Where cells land that somebody cuts or pushes aside.
 fn cells_taken_along(cells: Vec<SheetArea>, moved: &MoveChange) -> Vec<SheetArea> {
     let (source, target, cut) = match moved {
@@ -993,7 +1020,10 @@ fn part_after(
     };
 
     let before = in_place_after(&moving.before, passing, has_gone, formulas)?;
+    let was_shortened = std::mem::take(&mut passing.is_shortened);
     let moves = passing.pass(Change::Move(moving.moved.clone()), formulas)?;
+    *has_gone |= passing.is_shortened && moved_lines(&moving.moved).is_some();
+    passing.is_shortened |= was_shortened;
     let mut parts: Vec<UndoPart> = Vec::with_capacity(moves.len());
     for change in moves {
         let Change::Move(moved) = change else {

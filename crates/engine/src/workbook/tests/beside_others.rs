@@ -8,6 +8,7 @@ use sheetwrite_document::{
 use super::*;
 
 mod each_change;
+mod moved_rows;
 mod redo;
 
 const BOLD: &str = r#"{"font":{"bold":true}}"#;
@@ -683,32 +684,6 @@ fn an_older_merge_goes_when_too_few_of_its_cells_are_left() {
             "{what}: {merges}"
         );
     }
-}
-
-/// They delete a row of the merge and put a new one between the rows that I had moved. My moves
-/// would leave its two cells apart: enough for a merge, but no longer one area.
-#[test]
-fn an_older_merge_that_a_redo_would_tear_into_single_cells_holds_it() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(6, 14);
-    store.set_sheet_name(sheet, "s1", "Data");
-    let mut workbook = Workbook::new(store);
-    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"B2:B4"}"#);
-    let moves = r#"[{"action":"moveCells","source":"Data!8:9","startCell":"Data!A4","destinationMode":"insert"},
-        {"action":"moveCells","source":"Data!6:7","startCell":"Data!A5","destinationMode":"insert"}]"#;
-    let made = workbook.edit(edits_from_json(moves).unwrap(), &EditOptions::default());
-    assert_eq!(codes(&made), []);
-    workbook.undo(&UndoOptions::default());
-    remove_row_as_other(&mut workbook, 1);
-    insert_row_as_other(&mut workbook, 7);
-    put_as_other(&mut workbook, "merge", r#"{"id":"o9","area":"E11:F12"}"#);
-
-    let redone = workbook.redo(&UndoOptions::default());
-
-    assert_eq!(redone.status, EditStatus::Refused, "{redone:?}");
-    assert_eq!(places_named(&redone), [("Data!B2:B3".to_owned(), 1)]);
-    let merges = workbook.store().sheet_objects(0, "merge").unwrap();
-    assert!(merges.contains("B2:B3"), "{merges}");
 }
 
 /// The formula stands below both rows, so each of the two moves changes where it is.

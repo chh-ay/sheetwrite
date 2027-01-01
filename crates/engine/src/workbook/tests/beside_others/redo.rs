@@ -10,7 +10,7 @@ fn objects(workbook: &Workbook, object_type: &str) -> String {
 }
 
 /// Each cell with its formula or its value, and the table.
-fn whole_sheet(workbook: &Workbook) -> Vec<String> {
+pub(super) fn whole_sheet(workbook: &Workbook) -> Vec<String> {
     let places = (0..8).flat_map(|row| (0..4).map(move |column| (row, column)));
     let cells = places.map(|(row, column)| {
         let cell = workbook.store().get_cell(0, row, column);
