@@ -318,14 +318,9 @@ impl CellStore {
             return Ok(end);
         }
 
-        let (row, column) = (0..column_count).fold((0, 0), |(last_row, last_column), column| {
-            if let Some(below) = cells.filled_rows(column, last_row..row_count).last() {
-                return (below, column);
-            }
-            let has_value = cells.filled_rows(column, 0..last_row).next().is_some();
-            (last_row, if has_value { column } else { last_column })
-        });
-        Ok(cell_at(u32_from_usize(row), u32_from_usize(column)).unwrap_or(end))
+        let (filled_rows, filled_columns) = cells.filled_size(0..column_count);
+        let last = |count: usize| u32_from_usize(count.saturating_sub(1));
+        Ok(cell_at(last(filled_rows), last(filled_columns)).unwrap_or(end))
     }
 
     /// 0 for a sheet that doesn't exist.

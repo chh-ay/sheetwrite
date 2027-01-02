@@ -83,6 +83,20 @@ impl CellStorage {
             .map(|(row, _)| row)
     }
 
+    /// How many rows, and how many of `columns`, there are up to the last one with a value, each
+    /// for itself. `(0, 0)` without values. Cells that aren't loaded count as blank.
+    pub(crate) fn filled_size(&self, columns: impl Iterator<Item = usize>) -> (usize, usize) {
+        let numbered = (1..).zip(columns);
+        numbered.fold((0, 0), |(row_count, column_count), (place, column)| {
+            let below = self.filled_rows(column, row_count..self.row_count());
+            if let Some(last) = below.last() {
+                return (last + 1, place);
+            }
+            let has_value = self.filled_rows(column, 0..row_count).next().is_some();
+            (row_count, if has_value { place } else { column_count })
+        })
+    }
+
     /// The cells of `column` in `rows` that show a value or have a style, with
     /// their rows, ascending. Pages without any are skipped whole.
     pub(crate) fn used_cells(
