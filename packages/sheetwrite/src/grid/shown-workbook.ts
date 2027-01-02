@@ -88,10 +88,15 @@ export class ShownWorkbook {
       const message = reopened && messageOf(reopened);
       if (message) this.notices.add({ message, problems: [], isAboutStop: true });
     });
+    if (workbook.hasGivenUp) {
+      this.notices.add({ message: TEXTS.notices.cantReopen, problems: [], isAboutStop: true });
+    }
 
     const { signal } = this.#end;
     field.addEventListener("keydown", (event) => keyboard.press(event), { signal });
-    field.addEventListener("input", () => this.editor.takeTyped(), { signal });
+    const takeTyped = (event: Event): void =>
+      this.editor.takeTyped((event as InputEvent).inputType === "historyUndo");
+    field.addEventListener("input", takeTyped, { signal });
     field.addEventListener("compositionstart", () => this.editor.startWord(), { signal });
     field.addEventListener("compositionend", () => this.editor.endWord(), { signal });
     field.addEventListener("paste", (event) => clipboard.paste(event), { signal });

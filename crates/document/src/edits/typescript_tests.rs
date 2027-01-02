@@ -54,6 +54,7 @@ fn declare_result(types: &mut TypeScript) {
             target: cells,
         }],
         changed_objects: ObjectChanges::default(),
+        moves: Vec::new(),
         problems: vec![Problem::new(ProblemCode::NoChange, "Nothing changed.")],
     };
 
@@ -79,7 +80,7 @@ fn declare_result(types: &mut TypeScript) {
             object.json(field.name, value);
         }
         object.close();
-        assert_eq!(json, answer.to_json());
+        assert_eq!(json, answer.to_json(None));
         fields
     });
 }

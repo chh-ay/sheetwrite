@@ -72,7 +72,7 @@ class CellStore
     dataEdgeOrdered: (sheet: number, order: Uint32Array | number[], row: number, column: number, d_row: number, d_col: number) => number;
     distinctValues: (sheet: number, column: number, limit: number) => DistinctColumn;
     distinctValuesInRows: (sheet: number, column: number, start_row: number, end_row: number, limit: number, rows: Uint32Array | number[] | null | undefined, counted: boolean) => DistinctColumn;
-    edit: (edits: string, options: string, blocks: Uint8Array[]) => string;
+    edit: (edits: string, options: string, blocks: Uint8Array[], places?: string | null) => string;
     exportMemoryPiece: (position: number) => Uint8Array | undefined;
     exportMemoryState: () => Uint8Array;
     filterRows: (sheet: number, column: number, needle: string) => Uint32Array;
@@ -128,7 +128,7 @@ class CellStore
     recalculatedRects: () => Uint32Array;
     recompute: (sheet: number) => void;
     recomputeVolatile: (serial: number) => boolean;
-    redo: (options: string) => string;
+    redo: (options: string, places?: string | null) => string;
     remapRangeStyles: (sheet: number, r0: number, c0: number, r1: number, c1: number, old_ids: Uint32Array | number[], new_ids: Uint32Array | number[]) => boolean;
     removeCols: (sheet: number, at: number, count: number) => LostFormulas | undefined;
     removeExternalSheet: (book: string, sheet: string) => boolean;
@@ -183,7 +183,7 @@ class CellStore
     stylesAsJson: (numbers: Uint32Array | number[]) => string;
     takeSideEffects: () => string | undefined;
     takeSpillHolderChanges: () => Uint32Array | undefined;
-    undo: (options: string) => string;
+    undo: (options: string, places?: string | null) => string;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
     view: (reader: GridReader, sheet_id: string, parts: Uint32Array | number[], theme: Uint32Array | number[]) => Uint8Array;
     static importMemoryState: (bytes: Uint8Array) => CellStore
@@ -459,7 +459,7 @@ interface InitOutput
     readonly cellstore_dataEdgeOrdered: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_distinctValues: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_distinctValuesInRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
-    readonly cellstore_edit: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
+    readonly cellstore_edit: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number];
     readonly cellstore_exportMemoryPiece: (a: number, b: number) => [number,
       number,
@@ -549,7 +549,7 @@ interface InitOutput
       number];
     readonly cellstore_recompute: (a: number, b: number) => void;
     readonly cellstore_recomputeVolatile: (a: number, b: number) => number;
-    readonly cellstore_redo: (a: number, b: number, c: number) => [number,
+    readonly cellstore_redo: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_remapRangeStyles: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly cellstore_removeCols: (a: number, b: number, c: number, d: number) => number;
@@ -622,7 +622,7 @@ interface InitOutput
       number];
     readonly cellstore_takeSpillHolderChanges: (a: number) => [number,
       number];
-    readonly cellstore_undo: (a: number, b: number, c: number) => [number,
+    readonly cellstore_undo: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_unloadRange: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_view: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,

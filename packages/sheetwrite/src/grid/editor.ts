@@ -56,6 +56,11 @@ export class Editor {
   #later: (Entry | Request)[] = [];
   /** An input method has the field until its word is taken. */
   #word: PromiseWithResolvers<void> | null = null;
+  /** What the field began with. */
+  #filledWith = "";
+  #canUndoTyping = false;
+  /** Since the field was filled, also if it's undone by now. */
+  #wasTyped = false;
   /** The reference that the pointer put into the field last; the next one takes its place. */
   #reference: { readonly start: number; readonly end: number } | null = null;
   #lastId = 0;
@@ -102,6 +107,14 @@ export class Editor {
     return this.#reference !== null;
   }
 
+  /**
+   * Whether the browser may undo or redo in the field. Chromium and WebKit go on with the last
+   * change in any other field of the page when this one has none.
+   */
+  mayGoBack(direction: "undo" | "redo"): boolean {
+    return direction === "undo" ? this.#canUndoTyping : this.#wasTyped;
+  }
+
   /** What a screen reader says about the field. */
   get label(): string {
     const { selection } = typingIn(this.#state.current);
@@ -112,9 +125,11 @@ export class Editor {
   }
 
   /** The field's text has changed, by a key, an input method, a dictation or a command. */
-  takeTyped(): void {
+  takeTyped(isUndo: boolean): void {
     this.#reference = null;
     const text = this.#field.value;
+    this.#canUndoTyping = !isUndo || text !== this.#filledWith;
+    this.#wasTyped = true;
     if (text === "" && !this.openDraft) return;
     this.#state.update((state) => {
       const typing = typingIn(state);
@@ -155,9 +170,19 @@ export class Editor {
   insertReference(name: string): void {
     const { selectionStart, selectionEnd } = this.#field;
     const { start, end } = this.#reference ?? { start: selectionStart, end: selectionEnd };
-    this.#field.setRangeText(name, start, end, "end");
-    this.takeTyped();
+    this.#field.setSelectionRange(start, end);
+    this.#type(name);
     this.#reference = { start, end: start + name.length };
+  }
+
+  insertLineBreak(): void {
+    this.#type("\n");
+  }
+
+  /** As if somebody typed it, so that the browser can undo it and tells `takeTyped`. */
+  #type(text: string): void {
+    this.#field.focus({ preventScroll: true });
+    document.execCommand("insertText", false, text);
   }
 
   cancel(): void {
@@ -286,6 +311,9 @@ export class Editor {
 
   #fill(text: string): void {
     this.#field.value = text;
+    this.#filledWith = text;
+    this.#canUndoTyping = false;
+    this.#wasTyped = false;
     this.#reference = null;
   }
 

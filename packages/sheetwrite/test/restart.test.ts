@@ -35,6 +35,7 @@ const OTHERS = [
   "closeReader",
   "view",
   "shortenNumbers",
+  "hasGivenUp",
   "close",
 ];
 
@@ -156,6 +157,16 @@ it("says that it can't go on when no new engine can be opened, and can still be 
   expect(answers.map(({ status }) => status)).toEqual(["refused", "refused"]);
   expect(told).toEqual([{ writtenAt: null, missingCount: 0 }]);
   await workbook.close();
+});
+
+it("can be closed when the engine stops in it, and twice, and refuses edits afterwards", async () => {
+  using reported = spyOn(globalThis, "reportError").mockImplementation(() => undefined);
+  const { workbook, stop } = await openStoppable();
+  stop();
+  await workbook.close();
+  await workbook.close();
+  expect(reported).toHaveBeenCalledTimes(1);
+  expect((await workbook.edit(write("A1"))).status).toBe("refused");
 });
 
 it("doesn't trust the kept places after an undo whose step Rust has dropped", async () => {
