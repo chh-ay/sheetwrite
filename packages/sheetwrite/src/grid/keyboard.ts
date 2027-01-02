@@ -57,6 +57,17 @@ const TARGETS: Readonly<Record<string, Target>> = {
 
 const PAGES: Readonly<Record<string, number>> = { PageDown: 1, PageUp: -1 };
 
+/** They leave on what the End key has begun, as Ctrl with an arrow does (recorded). */
+const KEEPS_END: Readonly<Record<string, true>> = {
+  Shift: true,
+  Control: true,
+  Meta: true,
+  Alt: true,
+  Escape: true,
+  PageDown: true,
+  PageUp: true,
+};
+
 /** Gives keys to the editor or to the grid. What is only typed stays the browser's. */
 export class Keyboard {
   readonly #editor: Editor;
@@ -91,10 +102,9 @@ export class Keyboard {
 
     const mayLeave = this.#mayLeave;
     const isAfterEnd = this.#isAfterEnd;
-    if (event.key !== "Shift") {
-      this.#mayLeave = false;
-      this.#isAfterEnd = false;
-    }
+    if (event.key !== "Shift") this.#mayLeave = false;
+    const isFarArrow = event.key.startsWith("Arrow") && (event.ctrlKey || event.metaKey);
+    this.#isAfterEnd &&= isFarArrow || KEEPS_END[event.key] === true;
     if (event.key === "Tab" && mayLeave) return;
 
     if (this.#isTaken(event, isAfterEnd)) event.preventDefault();
@@ -108,7 +118,7 @@ export class Keyboard {
     const farName = name.replace("Shift+", "");
     // Excel goes to the last used cell, which the engine doesn't name yet.
     if (isAfterEnd && farName === "Home" && !isTyping) return true;
-    const target = TARGETS[isAfterEnd ? `Mod+${farName}` : farName];
+    const target = TARGETS[isAfterEnd && farName in ARROWS ? `Mod+${farName}` : farName];
     if (target && !event.shiftKey && !editor.keepsArrows) {
       void editor.enter(goTo(target));
       this.#viewport.askForPages(PAGES[farName] ?? 0);
@@ -141,7 +151,7 @@ export class Keyboard {
     }
 
     if (name === "End") {
-      this.#isAfterEnd = true;
+      this.#isAfterEnd = !isAfterEnd;
       return true;
     }
     const extension = target ? extendToTarget(target) : EXTENSIONS[name];
