@@ -12,7 +12,7 @@ use crate::escaped_text::decode_escapes;
 use crate::file_words::FileWord;
 use crate::input::Input;
 use crate::number::{parse_index, parse_number};
-use crate::problem::FILTER_SETTING;
+use crate::problem::{FILTER_SETTING, SORT_SETTING};
 use crate::spreadsheet::{flag_or, has_flag};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -22,6 +22,8 @@ pub(crate) struct FileFilter {
     pub(crate) columns: Vec<FilteredColumn>,
     /// Whether it hides rows, also by a condition that can't be read here.
     pub(crate) is_active: bool,
+    /// The sort that was made with the filter's buttons.
+    pub(crate) sorted: Vec<SortedColumn>,
 }
 
 pub(crate) struct FilteredColumn {
@@ -68,6 +70,10 @@ pub(crate) fn read_filter(
                     hides_button,
                 });
             }
+            Token::Start(tag) if tag.local_name() == b"sortState" => {
+                let is_case_sensitive = has_flag(tag, b"caseSensitive");
+                filter.sorted = read_sort(xml, is_case_sensitive, changes, problems)?;
+            }
             Token::Start(_) => xml.skip_element()?,
             Token::End | Token::Finish => return Ok(filter),
             Token::Text(_) => {}
@@ -75,13 +81,14 @@ pub(crate) fn read_filter(
     }
 }
 
-/// Reads the open `<sortState>` up to its end tag. `None` when one of its keys can't be read: the
-/// others alone would claim an order that the rows don't have.
+/// Reads the open `<sortState>` up to its end tag. When one of its keys can't be read, that is
+/// reported and there are none: the others alone would claim an order that the rows don't have.
 pub(crate) fn read_sort(
     xml: &mut XmlReader<impl Input>,
     is_case_sensitive: bool,
     changes: &[Style],
-) -> Result<Option<Vec<SortedColumn>>> {
+    problems: &mut FileProblems,
+) -> Result<Vec<SortedColumn>> {
     let mut keys = Some(Vec::new());
     loop {
         match xml.next_token()? {
@@ -91,10 +98,15 @@ pub(crate) fn read_sort(
                 xml.skip_element()?;
             }
             Token::Start(_) => xml.skip_element()?,
-            Token::End | Token::Finish => return Ok(keys),
+            Token::End | Token::Finish => break,
             Token::Text(_) => {}
         }
     }
+
+    if keys.is_none() {
+        problems.report(SORT_SETTING, None);
+    }
+    Ok(keys.unwrap_or_default())
 }
 
 impl SortedColumn {

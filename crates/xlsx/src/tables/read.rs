@@ -16,7 +16,7 @@ use crate::file_words::FileWord;
 use crate::filters::{read_filter, read_sort, FileFilter, SortedColumn};
 use crate::input::Input;
 use crate::number::parse_index;
-use crate::problem::{SORT_SETTING, TABLE_SETTING, UNKNOWN_TOTAL};
+use crate::problem::{TABLE_SETTING, UNKNOWN_TOTAL};
 use crate::spreadsheet::{flag_or, has_flag, is_root, read_text};
 use crate::subjects::TABLES;
 use crate::xml::reader::{Token, XmlReader};
@@ -103,14 +103,13 @@ impl Parsed {
                 }
                 Token::Start(tag) if tag.local_name() == b"tableColumns" => {}
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {
-                    self.filter = Some(read_filter(xml, changes, problems)?);
+                    let mut filter = read_filter(xml, changes, problems)?;
+                    self.sorted.append(&mut filter.sorted);
+                    self.filter = Some(filter);
                 }
                 Token::Start(tag) if tag.local_name() == b"sortState" => {
                     let is_case_sensitive = has_flag(tag, b"caseSensitive");
-                    match read_sort(xml, is_case_sensitive, changes)? {
-                        Some(keys) => self.sorted = keys,
-                        None => problems.report(SORT_SETTING, None),
-                    }
+                    self.sorted = read_sort(xml, is_case_sensitive, changes, problems)?;
                 }
                 Token::Start(tag) if tag.local_name() == b"tableStyleInfo" => {
                     self.style = Some(style(tag));

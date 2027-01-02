@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { initSheetwrite, SheetwriteStore, type WorkbookSnapshot } from "@sheetwrite/core";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend } from "../src/workbook.js";
-import { cellTexts } from "./workbook-fixtures.js";
+import { cellTexts, collectWarnings } from "./workbook-fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -53,6 +53,26 @@ async function worksheet_xml(snapshot: WorkbookSnapshot, part = "xl/worksheets/s
   const file = unzipSync(bytes)[part];
   if (!file) throw new Error(`${part} is missing`);
   return { bytes, xml: strFromU8(file) };
+}
+
+const FILTER_SORT =
+  '<sortState ref="A2:B4" caseSensitive="1"><sortCondition ref="B2:B4" descending="1"></sortCondition></sortState>';
+
+/** The fruit with a filter on A1:B4 that holds `sort`, where Excel keeps the sort of a filter. */
+async function file_sorted_by_its_filter(sort = FILTER_SORT): Promise<Uint8Array> {
+  const source = fruit_snapshot();
+  const first_sheet = source.sheets[0];
+  if (!first_sheet) throw new Error("the fixture has no sheet");
+  first_sheet.autoFilter = {
+    range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 3, col: 1 } },
+  };
+  const { bytes, xml } = await worksheet_xml(source);
+  const sorted = xml.replace(
+    '<autoFilter ref="A1:B4"/>',
+    `<autoFilter ref="A1:B4">${sort}</autoFilter>`,
+  );
+  expect(sorted).not.toBe(xml);
+  return zipSync({ ...unzipSync(bytes), "xl/worksheets/sheet1.xml": strToU8(sorted) });
 }
 
 /** The text cells of a worksheet in the order the file stores them. */
@@ -146,5 +166,63 @@ describe("sort and XLSX round trips", () => {
     expect(xml).toContain(
       '<sortState ref="A2:B4"><sortCondition ref="B2:B4"></sortCondition></sortState>',
     );
+  });
+
+  it("writes the sort of a filter back inside the filter, also after an edit elsewhere", async () => {
+    const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(
+      await file_sorted_by_its_filter(),
+    );
+    const store = SheetwriteStore.fromSnapshot(imported);
+    const sheet = imported.workbook.activeSheet;
+    const written = async () => (await worksheet_xml(store.exportSnapshot())).xml;
+    const filter_and_sort = (ref: string, sort: string) =>
+      `<autoFilter ref="${ref}">${sort}</autoFilter>`;
+
+    expect((await written()).match(/<sortState/gu)).toHaveLength(1);
+    expect(await written()).toContain(filter_and_sort("A1:B4", FILTER_SORT));
+
+    store.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet, row: 2, col: 1 }, value: { kind: "literal", value: 9 } },
+      ],
+    });
+    expect(await written()).toContain(filter_and_sort("A1:B4", FILTER_SORT));
+
+    store.applyTransaction({ patches: [{ op: "addRows", sheet, at: 0, count: 2 }] });
+    const moved = FILTER_SORT.replace("A2:B4", "A4:B6").replace("B2:B4", "B4:B6");
+    expect(await written()).toContain(filter_and_sort("A3:B6", moved));
+
+    store.applyTransaction({ patches: [{ op: "removeRows", sheet, at: 0, count: 2 }] });
+    expect(await written()).toContain(filter_and_sort("A1:B4", FILTER_SORT));
+    store.dispose();
+  });
+
+  it("keeps a sort beside a filter of the same area beside it", async () => {
+    const bytes = await file_sorted_by_its_filter("");
+    const parts = unzipSync(bytes);
+    const source = strFromU8(parts["xl/worksheets/sheet1.xml"] ?? new Uint8Array());
+    const beside = source.replace("</autoFilter>", `</autoFilter>${FILTER_SORT}`);
+    const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(
+      zipSync({ ...parts, "xl/worksheets/sheet1.xml": strToU8(beside) }),
+    );
+
+    expect((await worksheet_xml(imported)).xml).toContain(
+      `<autoFilter ref="A1:B4"/>${FILTER_SORT}`,
+    );
+  });
+
+  it("warns when a key of a filter's sort can't be read", async () => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const color_without_style = FILTER_SORT.replace("descending", 'sortBy="cellColor" descending');
+    const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(
+      await file_sorted_by_its_filter(color_without_style),
+      { onWarning: on_warning },
+    );
+
+    const about_sorts = warnings.filter(({ message }) => message.includes("sortState"));
+    expect(about_sorts.map(({ code, sheet }) => [code, sheet])).toEqual([
+      ["unsupported-feature", "Fruit"],
+    ]);
+    expect((await worksheet_xml(imported)).xml).toContain('<autoFilter ref="A1:B4"/>');
   });
 });

@@ -123,23 +123,25 @@ fn a_condition_that_cannot_be_read_whole_is_left_out_and_reported() {
     }
 }
 
-fn sorted(conditions: &str) -> Option<Vec<SortedColumn>> {
-    let written = format!("<sortState>{conditions}</sortState>");
-    let mut xml = XmlReader::new(written.as_bytes(), "table1.xml");
-    xml.next_token().unwrap();
-    read_sort(&mut xml, true, &changes()).unwrap()
+/// Excel writes the sort of a sheet's filter inside the filter.
+fn sorted(conditions: &str) -> (Vec<SortedColumn>, Vec<ProblemCode>) {
+    let (filter, problems) = filtered(&format!(
+        r#"<sortState caseSensitive="1">{conditions}</sortState>"#
+    ));
+    assert!(!filter.is_active, "a sort hides no rows");
+    (filter.sorted, problems)
 }
 
 #[test]
 fn reads_the_keys_of_a_sort() {
-    let keys = sorted(
+    let (keys, problems) = sorted(
         r#"<sortCondition ref="C2:C9" descending="1"/>
            <sortCondition ref="B2:B9" customList="low,high"/>
            <sortCondition ref="D2:D9" sortBy="fontColor" dxfId="1"/>"#,
     );
 
+    assert_eq!(problems, []);
     let shown: Vec<_> = keys
-        .unwrap()
         .iter()
         .map(|key| (key.column.index(), to_json(&key.by), key.is_descending))
         .collect();
@@ -160,10 +162,11 @@ fn reads_the_keys_of_a_sort() {
 
 #[test]
 fn a_sort_with_an_unreadable_key_has_no_keys_at_all() {
-    let keys = sorted(
+    let (keys, problems) = sorted(
         r#"<sortCondition ref="B2:B9"/>
            <sortCondition ref="C2:C9" sortBy="icon" iconSet="3Arrows" iconId="1"/>"#,
     );
 
-    assert!(keys.is_none());
+    assert!(keys.is_empty());
+    assert_eq!(problems, [ProblemCode::ContentNotRead]);
 }
