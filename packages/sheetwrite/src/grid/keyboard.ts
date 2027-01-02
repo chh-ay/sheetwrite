@@ -74,8 +74,12 @@ export class Keyboard {
       editor.cancel();
       return false;
     }
-    // Alt+Enter will write a new line.
-    if (isTyping) return event.key === "Enter";
+    if (isTyping) {
+      if (name === "Alt+Enter") editor.insertLineBreak();
+      const command = commandOfKey(event);
+      const isHistory = command === "undo" || command === "redo";
+      return event.key === "Enter" || (isHistory && !editor.mayGoBack(command));
+    }
 
     const extension = EXTENSIONS[name];
     const command = commandOfKey(event);

@@ -152,11 +152,13 @@ export class Engine {
   }
 
   close(): void {
-    if (!this.#hasStopped) {
+    try {
+      if (this.#hasStopped) return;
       this.#formatter?.free();
       this.store.free();
+    } finally {
+      this.#instance.retire();
     }
-    this.#instance.retire();
   }
 }
 
