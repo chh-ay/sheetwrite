@@ -340,7 +340,17 @@ fn a_table_gives_way_to_a_peers_edit_of_rows() {
             remove(3, 3),
             Some(("C3:D6", false, true)),
         ),
-        ("all its data is removed", remove(4, 6), None),
+        (
+            "all its data is removed",
+            remove(4, 6),
+            Some(("C3:D4", true, true)),
+        ),
+        ("its header and its data are removed", remove(3, 6), None),
+        (
+            "its data and its totals are removed",
+            remove(4, 7),
+            Some(("C3:D3", true, false)),
+        ),
         (
             "a data row moves out",
             move_rows(5, 5, 10),
@@ -374,6 +384,41 @@ fn a_table_gives_way_to_a_peers_edit_of_rows() {
         });
         let by_peer = moved.made_by(MadeBy::Peer).follow_table(&scope, table);
         assert_eq!(by_peer, Ok(Some(expected)), "{what}");
+    }
+}
+
+#[test]
+fn only_an_undo_takes_the_last_row_from_a_persons_table() {
+    let sheet = SheetId::new("s1").unwrap();
+    let scope = ObjectScope::Sheet(sheet.clone());
+    for (cells, has_totals, left) in [("C3:D5", true, "C3:D4"), ("C3:D4", false, "C3:D3")] {
+        let table = TableCells {
+            area: area(cells),
+            has_header: true,
+            has_totals,
+        };
+        let moved = MovedCells::on_sheet(&sheet, remove(4, 4));
+        let by_undo = moved.made_by(MadeBy::Undo).follow_table(&scope, table);
+        let expected = TableAfter::OnOwnSheet {
+            cells: TableCells {
+                area: area(left),
+                ..table
+            },
+            columns: ColumnEdit::Same,
+        };
+        assert_eq!(by_undo, Ok(Some(expected)), "{cells}");
+
+        let own = MovedCells::on_sheet(&sheet, remove(4, 4)).follow_table(&scope, table);
+        assert_eq!(own, Err(MoveRefusal::RemovesTableRows), "{cells}");
+
+        let without_header = TableCells {
+            area: area("C4:D4"),
+            has_header: false,
+            has_totals: false,
+        };
+        let headless = MovedCells::on_sheet(&sheet, remove(4, 4)).made_by(MadeBy::Peer);
+        let gone = headless.follow_table(&scope, without_header);
+        assert_eq!(gone, Ok(Some(TableAfter::Gone)));
     }
 }
 

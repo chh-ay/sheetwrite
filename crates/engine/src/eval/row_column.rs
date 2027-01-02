@@ -51,7 +51,7 @@ impl CellStore {
             [] => current_formula_origin().ok_or(FormulaError::Value)?,
             &[Ast::Cell(row, column, flags)] => placed_cell(row, column, flags),
             [argument] => {
-                let range = self.position_range(argument, at, pass)?;
+                let range = self.position_range(is_row, argument, at, pass)?;
                 (range.row_start, range.col_start)
             }
             _ => return Err(FormulaError::Value),
@@ -75,7 +75,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         };
 
-        let range = self.position_range(argument, at, pass)?;
+        let range = self.position_range(is_row, argument, at, pass)?;
         if self.sheets.get(range.sheet.index()).is_none() {
             return Err(FormulaError::Ref);
         }
@@ -106,13 +106,20 @@ impl CellStore {
     #[inline]
     fn position_range(
         &self,
+        is_row: bool,
         argument: &Ast,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<CellRange, FormulaError> {
         // Asked first: most calls name their reference.
-        range_from_ast(argument, self.name_scope(at.sheet))
-            .map_or_else(|| self.returned_range(argument, at, pass), Ok)
+        let range = range_from_ast(argument, self.name_scope(at.sheet))
+            .map_or_else(|| self.returned_range(argument, at, pass), Ok)?;
+        // An emptied table still has its columns.
+        if is_row {
+            range.in_place()
+        } else {
+            Ok(range)
+        }
     }
 
     #[inline(never)]

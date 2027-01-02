@@ -10,7 +10,7 @@ import { toXlsxWorkbookStream } from "@sheetwrite/core";
 
 declare const destination: WritableStream<Uint8Array>;
 const controller = new AbortController();
-await toXlsxWorkbookStream(grid.exportSnapshot(), {
+await toXlsxWorkbookStream(grid, {
   signal: controller.signal,
   onWarning: (warning) => console.warn(warning.code, warning.message),
 }).pipeTo(destination);
@@ -66,7 +66,7 @@ Replace the counting consumer with your real writable destination to save bytes.
 | `openCsv(source, options?)` | A `File`, `Blob` or stream, read in parts | A workbook. |
 | `exportCsv(workbook, options?)` | A sheet's view, all of it, or a range | `stream`, a `ReadableStream<Uint8Array>`. |
 | `toXlsxTableStream(workbook, store, options?)` | Active-sheet table | `ReadableStream<Uint8Array>`. |
-| `toXlsxWorkbookStream(snapshot, options?)` | Workbook snapshot | `ReadableStream<Uint8Array>`. |
+| `toXlsxWorkbookStream(grid, options?)` | A grid, or a workbook snapshot where there is no grid | `ReadableStream<Uint8Array>`. |
 | `fromXlsxWorkbookFile(file, options?)` | A `File` or `Blob`, read in parts | `Promise<WorkbookSnapshot>`. |
 
 CSV and TSV need only the core package; XLSX needs the add-on: `engine: { addons: [xlsxAddon()] }` in `createGrid`, or `initSheetwrite({ addons: [xlsxAddon()] })` without a grid.

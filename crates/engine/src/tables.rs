@@ -3,7 +3,7 @@
 //! once, here, and an edit of a table finds the formulas that use it through
 //! the store's users index instead of walking every formula.
 
-use sheetwrite_base::same_name;
+use sheetwrite_base::{same_name, Axis};
 use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
@@ -57,18 +57,26 @@ impl Table {
     /// `[@Column]` reads.
     fn section_rows(&self, section: TableRows, row: u32) -> RowSpan {
         let body = self.body_rows();
+        let header = self.header_row.then_some((self.row_start, self.row_start));
+        let totals = self.totals_row.then_some((self.row_end, self.row_end));
         let rows = match section {
             TableRows::Unwritten | TableRows::Data => body,
             TableRows::All => Some((self.row_start, self.row_end)),
-            TableRows::Headers => self.header_row.then_some((self.row_start, self.row_start)),
-            TableRows::Totals => self.totals_row.then_some((self.row_end, self.row_end)),
-            TableRows::HeadersAndData => body.map(|(_, last)| (self.row_start, last)),
-            TableRows::DataAndTotals => body.map(|(first, _)| (first, self.row_end)),
+            TableRows::Headers => header,
+            TableRows::Totals => totals,
+            TableRows::HeadersAndData => body.map(|(_, last)| (self.row_start, last)).or(header),
+            TableRows::DataAndTotals => body.map(|(first, _)| (first, self.row_end)).or(totals),
             TableRows::ThisRow => body
                 .filter(|&(first, last)| (first..=last).contains(&row))
                 .map(|_| (row, row)),
         };
-        rows.map_or(RowSpan::NONE, |(first, last)| RowSpan::through(first, last))
+        let blank = self.row_start + 1;
+        let none = if section.has_data() && !self.totals_row && blank < Axis::Row.length() {
+            RowSpan::blank_at(blank)
+        } else {
+            RowSpan::NONE
+        };
+        rows.map_or(none, |(first, last)| RowSpan::through(first, last))
     }
 
     /// Whether cell `at` is in the table, header and totals included.

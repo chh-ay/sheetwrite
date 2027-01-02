@@ -582,6 +582,7 @@ fn loans_at_extreme_rates_and_terms() {
 #[test]
 fn rate_searches_as_excel_does() {
     assert_results(&[
+        ("=RATE(10,1E-300,800,0,0,0.1)", "-0.999998742518659±1E-14"),
         ("=RATE(10,-100,800,0,0,0)", "0.0427749780347±0.000000000001"),
         ("=RATE(10,-100,800,0,0,59)", "0.04277497804213866±1E-14"),
         ("=RATE(10,-100,800,0,0,32768)", "0.04277497803511212±1E-14"),
@@ -656,4 +657,341 @@ fn rate_of_ordinary_loans() {
         .collect();
     assert_eq!(cases.len(), 92);
     assert_results(&cases);
+}
+
+/// Recorded in Excel 16.0.20625. With several right rates, the result is the one that the secant
+/// search reaches from the guess, which needn't be the closest.
+#[test]
+fn irr_with_several_right_rates() {
+    assert_results(&[
+        ("=IRR({-100,230,-132},0)", "0.10000000000000231±1E-9"),
+        ("=IRR({-100,230,-132},0.147)", "0.10000000000154574±1E-9"),
+        ("=IRR({-100,230,-132},0.149)", "0.1999999999881903±1E-9"),
+        ("=IRR({-100,230,-132},5)", "0.20000000000143214±1E-9"),
+        ("=IRR({-100,230,-132},-0.9)", "0.10000000000000098±1E-9"),
+        ("=IRR({-1000,3600,-4310,1716})", "0.10000000000000009±1E-9"),
+        (
+            "=IRR({-1000,3600,-4310,1716},0.15)",
+            "0.19999999999996754±1E-9",
+        ),
+        (
+            "=IRR({-1000,3600,-4310,1716},0.26)",
+            "0.29999999998032845±1E-9",
+        ),
+        (
+            "=IRR({-1000,3600,-4310,1716},0.14)",
+            "0.10000000000000009±1E-9",
+        ),
+        (
+            "=IRR({-1000,3600,-4310,1716},0.142)",
+            "0.10000000001328813±1E-9",
+        ),
+        // Found only by the second search.
+        (
+            "=IRR({-1000,3600,-4310,1716},0.256)",
+            "0.10000000000000009±1E-9",
+        ),
+        (
+            "=IRR({-4791,737,-777,-465,73,636,-555,316,-101,123,-51,1295,42,696,996,-223,-375,636,647,1392,-428,-862,-641,-271})",
+            "-0.054843138780812706±1E-9",
+        ),
+        ("=IRR({-100,210,-120})", "#NUM!"),
+    ]);
+}
+
+/// Recorded in Excel 16.0.20625, apart from the last two.
+#[test]
+fn irr_of_long_plans() {
+    assert_results(&[
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(360,,277.78,0)))",
+            "4.4321212033793245E-8±2E-7",
+        ),
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(480,,469.03,0)))",
+            "0.004±2E-7",
+        ),
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(600,,1002.56,0)))",
+            "0.01±2E-7",
+        ),
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(600,,440.12,0)),0.05)",
+            "0.004±2E-7",
+        ),
+        // Excel shows `#DIV/0!` for these two, as its search from the guess overflows.
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(480,,469.03,0)),0.3)",
+            "0.004±2E-7",
+        ),
+        (
+            "=IRR(VSTACK(-100000,SEQUENCE(360,,524.67,0)),1)",
+            "0.004±2E-7",
+        ),
+    ]);
+}
+
+/// Recorded in Excel 16.0.20625: loans and savings plans of 120, 240 and 360 months, and uneven
+/// series of 110 to 361 payments. In five of the uneven ones, the search from the guess overflows.
+#[test]
+fn irr_of_plans_over_many_months() {
+    let cases: Vec<_> = include_str!("recorded_irr_plans.tsv")
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .collect();
+    assert_eq!(cases.len(), 89);
+    assert_results(&cases);
+}
+
+/// The same payments in another currency have the same rate. Excel 16.0.20625 shows that for the
+/// series of `XIRR` at seven sizes.
+#[test]
+fn rates_do_not_depend_on_the_size_of_the_amounts() {
+    const MORE_PLANS: [(&str, &str); 5] = [
+        // 24 payments at 2%, calculated and not recorded.
+        ("=IRR(VSTACK(SEQUENCE(24,,-100,0),3103.03))", "0.02±2E-7"),
+        (
+            "=XIRR({-10000000,3000000,-8000000,2000000,19000000},{40000,40700,41500,43000,44000})",
+            "0.038221582770347595±2E-8",
+        ),
+        (
+            "=XIRR({-2415,11,-667,-47,1236,590,-292,278,-418,-368,-772,400},{45000,45136,45228,45374,45476,45608,45614,45680,45793,45978,46023,46087})",
+            "-0.99399701484605107±2E-8",
+        ),
+        (
+            "=XIRR({-2667,818,-11},{45000,45030,45061})",
+            "-0.99999968710607168±2E-8",
+        ),
+        (
+            "=XIRR({-2415,11,-667,-47,1236,590,-292,278,-418,-368,-772,300},{45000,45136,45228,45374,45476,45608,45614,45680,45793,45978,46023,46087})",
+            "#NUM!",
+        ),
+    ];
+    for factor in ["1E-10", "0.01", "100", "1E6", "1E10"] {
+        let scaled: Vec<_> = include_str!("recorded_irr_plans.tsv")
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .chain(MORE_PLANS)
+            .map(|(formula, expected)| {
+                // The amounts are the first argument of both functions.
+                let multiplied = formula.replacen("IRR(", &format!("IRR({factor}*"), 1);
+                (multiplied, expected)
+            })
+            .collect();
+        let cases: Vec<_> = scaled
+            .iter()
+            .map(|(formula, expected)| (formula.as_str(), *expected))
+            .collect();
+        assert_results(&cases);
+    }
+}
+
+/// Recorded in Excel 16.0.20625. Equal payments in, and less than that back at the end.
+#[test]
+fn irr_of_savings_with_a_loss() {
+    assert_results(&[
+        (
+            "=IRR(VSTACK(SEQUENCE(12,,-100,0),413.45))",
+            "-0.18000141209899778±1E-9",
+        ),
+        (
+            "=IRR(VSTACK(SEQUENCE(24,,-100,0),699.22))",
+            "-0.1200005327352821±1E-9",
+        ),
+        (
+            "=IRR(VSTACK(SEQUENCE(60,,-100,0),1812.47))",
+            "-0.049999919762002576±1E-9",
+        ),
+        (
+            "=IRR(VSTACK(SEQUENCE(240,,-100,0),9012.68))",
+            "-0.009999995217416346±1E-9",
+        ),
+        (
+            "=IRR(VSTACK(SEQUENCE(60,,-100,0),898.38))",
+            "-0.10000027250153021±1E-9",
+        ),
+        ("=IRR(VSTACK(SEQUENCE(120,,-100,0),900))", "#NUM!"),
+    ]);
+}
+
+/// Recorded in Excel 16.0.20625. After a heavy loss, `IRR` has a rate only where one of its
+/// searches finds it.
+#[test]
+fn irr_of_heavy_losses() {
+    assert_results(&[
+        ("=IRR({-2753,-351,119})", "#NUM!"),
+        ("=IRR({-1870,-400,98})", "#NUM!"),
+        ("=IRR({-2518,-591,141},0)", "#NUM!"),
+        ("=IRR({-987,-533,285,-23},0)", "#NUM!"),
+        ("=IRR({-3470,-49,-473,249})", "#NUM!"),
+        (
+            "=IRR({-1325,-515,-1433,-781,-935,1409},0.3)",
+            "-0.3819810875018155±1E-9",
+        ),
+        (
+            "=IRR({-3894,-448,-256,282},0.3)",
+            "-0.6652321291825769±1E-9",
+        ),
+        // Another rate, -49.05%, would fit, too.
+        (
+            "=IRR({-4454,46,2,-474,1165,-321},0)",
+            "-0.6613704853689257±1E-9",
+        ),
+    ]);
+}
+
+/// Recorded in Excel 16.0.20625. `XIRR` can give another of the right rates than `IRR`, or none:
+/// it looks at the guess, twice the guess and so on after a gain, and from minus the guess halfway
+/// to -100% after a loss.
+#[test]
+fn xirr_with_several_right_rates() {
+    assert_results(&[
+        (
+            "=XIRR({-100,250,-140},{45000,45365,45730})",
+            "0.6531128823757173±2E-8",
+        ),
+        (
+            "=XIRR({-100,230,-130},{45000,45365,45730})",
+            "0.2999999940395356±2E-8",
+        ),
+        (
+            "=XIRR({-100,180,-80.75},{45000,45365,45730})",
+            "-0.04999999701976776±2E-8",
+        ),
+        ("=XIRR({-100,170,-72},{45000,45365,45730})", "#NUM!"),
+        ("=XIRR({100,-170,72},{45000,45365,45730})", "#NUM!"),
+        (
+            "=XIRR({-100,170,-72},{45000,45365,45730},-0.15)",
+            "-0.09999999850988388±2E-8",
+        ),
+        ("=XIRR({-100,230,-132},{45000,45365,45730},0.15)", "#NUM!"),
+        (
+            "=XIRR({-1000,3600,-4310,1716},{45000,45365,45730,46095},0.18)",
+            "0.09999999940395357±2E-8",
+        ),
+        (
+            "=XIRR({-1000,3600,-4310,1716},{45000,45365,45730,46095},0.22)",
+            "0.29999999582767484±2E-8",
+        ),
+        (
+            "=XIRR({-1000,3600,-4310,1716},{45000,45365,45730,46095},0.31)",
+            "0.10000000163912773±2E-8",
+        ),
+        (
+            "=XIRR({-1000,3600,-4310,1716},{45000,45365,45730,46095},0.5)",
+            "0.30000000447034836±2E-8",
+        ),
+        // The first amount counts as the payment, whatever its sign.
+        (
+            "=XIRR({100,-250,140},{45000,45365,45730})",
+            "0.6531128823757173±2E-8",
+        ),
+        ("=XIRR({-100,110},{45000,45365},-0.1)", "#NUM!"),
+        (
+            "=XIRR({-100,50},{45000,45365},0.99)",
+            "-0.4999999976903199±2E-8",
+        ),
+        ("=XIRR({-100,50},{45000,45365},1)", "#NUM!"),
+        (
+            "=XIRR({-4128,530,-619,30},{45000,45365,45730,46095})",
+            "-0.9502362049592193±2E-8",
+        ),
+        (
+            "=XIRR({-2518,127,-868,216},{45000,45365,45730,46095})",
+            "-0.7763030422851445±2E-8",
+        ),
+        (
+            "=XIRR({-2925,48,-469,183},{45000,45157,45298,45350},0.0)",
+            "-0.9988068366720658±2E-8",
+        ),
+        (
+            "=XIRR({-732,103,96,-795,65,671},{45000,45365,45730,46095,46460,46825},1.0)",
+            "#NUM!",
+        ),
+        (
+            "=XIRR({-4394,881,-885,-785,-161,426},{45000,45030,45061,45091,45122,45152},1.0)",
+            "#NUM!",
+        ),
+        (
+            "=XIRR({-3925,-636,-252,289,-327,726},{45000,45365,45730,46095,46460,46825},1.0)",
+            "#NUM!",
+        ),
+    ]);
+}
+
+/// Recorded in Excel 16.0.20625. 45000 is what somebody passes who takes a date for the guess.
+#[test]
+fn xirr_with_a_large_guess() {
+    let series = [
+        (
+            "{-2609,938,-6526,12483},{40672,41324,43065,44557}",
+            "0.0730905145406723±2E-8",
+        ),
+        (
+            "{-6390,3552,-3126,-3380,11950,60250},{40114,41727,41919,42101,42545,43800}",
+            "0.28614646792411813±2E-8",
+        ),
+        (
+            "{-10000000,3000000,-8000000,2000000,19000000},{40000,40700,41500,43000,44000}",
+            "0.038221585896280885±2E-8",
+        ),
+        (
+            "{-100,250,-140},{45000,45365,45730}",
+            "0.6531128823757173±2E-8",
+        ),
+        // These amounts add up to 0.
+        (
+            "{-5212,1170,-2253,6295},{41505,42414,43062,44957}",
+            "0±2E-8",
+        ),
+    ];
+    for guess in ["0.1", "45000", "1E6", "1E9", "1E12", "1E15"] {
+        let formulas = series.map(|(arrays, rate)| (format!("=XIRR({arrays},{guess})"), rate));
+        assert_results(
+            &formulas
+                .each_ref()
+                .map(|(formula, rate)| (formula.as_str(), *rate)),
+        );
+    }
+}
+
+/// Recorded in Excel 16.0.20625. Paying and getting something back on the same day is one change
+/// of sign, in either order.
+#[test]
+fn xirr_with_payments_on_one_day() {
+    assert_results(&[
+        (
+            "=XIRR({-100,-50,20,180},{45000,45365,45365,45730})",
+            "0.19999999403953553±2E-8",
+        ),
+        (
+            "=XIRR({-100,20,-50,180},{45000,45365,45365,45730})",
+            "0.19999999403953553±2E-8",
+        ),
+        (
+            "=XIRR({-100,-50,20,60},{45000,45365,45365,45730})",
+            "-0.36101330295205125±2E-8",
+        ),
+    ]);
+}
+
+/// Recorded in Excel 16.0.20625.
+#[test]
+fn xirr_of_total_losses_and_of_no_gain() {
+    assert_results(&[
+        (
+            "=XIRR({-2415,11,-667,-47,1236,590,-292,278,-418,-368,-772,400},{45000,45136,45228,45374,45476,45608,45614,45680,45793,45978,46023,46087})",
+            "-0.99399701484605107±2E-8",
+        ),
+        // The amounts cancel exactly, but their sum is a little above 0 by rounding.
+        (
+            "=XIRR({-75.87,13.42,-96.88,-67.44,226.77},{45224,45317,45406,45499,45592},-0.1)",
+            "0±2E-8",
+        ),
+        // -99.89% would fit, but that close to -100% Excel gives up.
+        (
+            "=XIRR({-2415,11,-667,-47,1236,590,-292,278,-418,-368,-772,281},{45000,45136,45228,45374,45476,45608,45614,45680,45793,45978,46023,46087})",
+            "#NUM!",
+        ),
+    ]);
 }

@@ -53,8 +53,8 @@ impl CellStore {
         for operand in operands {
             // A union as an operand counts as its bounding range.
             let reference = self.eval_argument(operand, at, pass).into_reference()?;
-            for &area in reference.areas() {
-                covered = Some(cover(covered, area)?);
+            for area in reference.areas() {
+                covered = Some(cover(covered, area.in_place()?)?);
             }
         }
         covered.ok_or(FormulaError::Value)
