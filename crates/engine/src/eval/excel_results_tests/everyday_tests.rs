@@ -110,6 +110,9 @@ fn an_array_expression_may_end_in_one_value_or_fail() {
             ("=ROWS(VSTACK(LET(p,A1:A3,NA()),1))", "#N/A"),
             ("=EXPAND(LET(p,A1:A3,B1),1,2,0)", "#N/A"),
             ("=EXPAND(B1,1,2,0)", "#N/A"),
+            ("=SORT(A1:A3,9)^{1,2,3}", "#VALUE!"),
+            ("=SORT(A1:A3,9)&{1,2,3}&1", "#VALUE!"),
+            ("=COUNT(SORT(A1:A3,9)&{1,2}+1)", "0"),
             ("=INDEX(EXPAND(LAMBDA(x,x),2,2,0),2,2)", "0"),
             ("=LAMBDA(x,IFERROR(x,0))(FILTER(A1:A3,A1:A3>99))", "0"),
             ("=LAMBDA(x,5)(FILTER(A1:A3,A1:A3>99))", "5"),
@@ -135,6 +138,101 @@ fn an_array_expression_may_end_in_one_value_or_fail() {
                 "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,IF(SUM(v)=2,NA(),SUM(v)))),1)",
                 "{1,1;2,#N/A;3,3;\"Total\",6}",
             ),
+        ],
+    );
+}
+
+#[test]
+fn a_let_name_is_calculated_once_and_its_cells_stay_cells() {
+    assert_results_on(
+        &[&["1", "5"], &["2"], &["3"]],
+        &[
+            // Forty draws: a cell that is chosen anew for each use would show.
+            (
+                "=SUM(MAP(SEQUENCE(40),LAMBDA(n,LET(x,IF(RAND()>0.5,A1,A2),ABS(SUM(x)-x)))))",
+                "0",
+            ),
+            ("=LET(x,IF(TRUE,RAND(),A1:A3),SUM(x)-SUM(x))", "0"),
+            ("=LET(x,IF(TRUE,RAND(),A1:A3),SUM(x)-x)", "0"),
+            ("=LET(x,IF(TRUE,RAND(),A1:A3),x-SUM(x))", "0"),
+            ("=LET(x,CHOOSE(1,RAND(),A1:A3),SUM(x)-MAX({1,2}*0+x))", "0"),
+            ("=LET(x,IF(TRUE,RANDARRAY(3),A1),SUM(x)-SUM(x))", "0"),
+            ("=LET(x,IF(RAND()<2,RAND(),A1:A3),SUM(x)-MAX(x))", "0"),
+            ("=LET(x,IF(TRUE,A1:A3,RAND()),ROWS(x)+SUM(x))", "9"),
+            ("=LET(x,IF(TRUE,B2,A1:A3),COUNTA(x)+COUNTA(x))", "0"),
+            // It spills into the row below, so it stays the last one.
+            ("=LET(x,IF(TRUE,A2:A3,1),ROW(x))", "2"),
+        ],
+    );
+}
+
+#[test]
+fn a_let_name_for_a_chosen_cell_is_the_cell() {
+    assert_results_on(
+        &[&["5"], &["2"], &["7"]],
+        &[
+            ("=LET(x,IF(A1>1,A2,A3),ISREF(x))", "TRUE"),
+            ("=LET(x,IF(A1>1,A2,A3),MATCH(2,x,0))", "1"),
+            ("=LET(x,IF(A1>1,A2,A3),COUNTBLANK(x))", "0"),
+            (r#"=LET(x,IF(A1>1,A2,A3),SUMIF(x,">1"))"#, "2"),
+            ("=LET(x,IF(A1>1,A2,A3),ROW(x))", "2"),
+            ("=LET(x,XLOOKUP(5,A1:A3,A1:A3),ISREF(x))", "TRUE"),
+            ("=LET(x,XLOOKUP(5,A1:A3,A1:A3),ROW(x))", "1"),
+            ("=LET(x,IF(A1>1,Z1,Z2),COUNTA(x))", "0"),
+            ("=LET(x,IF(TRUE,Z1,1),y,x,COUNTA(y))", "0"),
+            ("=LET(x,CHOOSE(1,Z1,1),COUNTA(x))", "0"),
+            // A use may write the name in the other case, also outside ASCII.
+            ("=LET(Ärger,IF(A1>1,Z1,Z2),COUNTA(ärger))", "0"),
+            ("=LET(Ärger,IF(A1>1,A2,A3),ROW(ärger))", "2"),
+            ("=LET(x,IF(TRUE,Z1,1),AVERAGEA(x))", "#DIV/0!"),
+            // The chosen cell takes part in an array like the choice written out.
+            ("=LET(x,IF(TRUE,A2,A1:A3),SUM(x+0))", "2"),
+            ("=LET(x,IF(TRUE,A2,A1:A3),SUMPRODUCT(x))", "2"),
+            ("=LET(x,IF(TRUE,A2,A1:A3),INDEX(x,1))", "2"),
+            ("=LET(x,IF(TRUE,Z1,A1:A3),ROWS(VSTACK(x,1)))", "2"),
+            (r#"=LET(x,IF(TRUE,A2,A1:A3),TEXTJOIN(",",FALSE,x))"#, "2"),
+            ("=LET(x,OFFSET(A1,1,0),ROWS(VSTACK(x,1)))", "2"),
+            ("=LET(x,CHOOSE(2,A1,A2:A3),SUM(N(x)))", "2"),
+            // `IFERROR` gives the value, not the cell.
+            ("=LET(x,IFERROR(Z1,1),COUNTA(x))", "1"),
+        ],
+    );
+}
+
+/// One value stays one value where an array could have come instead.
+#[test]
+fn an_empty_cell_or_argument_stays_empty_through_a_let_name() {
+    assert_results_on(
+        &[&["5"], &["2"], &["7"]],
+        &[
+            (
+                r#"=LET(x,IF(A2=2,Z1,A1:A3),IFERROR(IF(FALSE,FILTER(A1:A3,A1:A3>4),x),"E")&"|")"#,
+                "|",
+            ),
+            (
+                r#"=LET(x,CHOOSE(1,,2),IFERROR(IF(FALSE,FILTER(A1:A3,A1:A3>4),x),"E")&"|")"#,
+                "|",
+            ),
+            // An array with one element is no single value.
+            (
+                r#"=LET(x,FILTER(Z1:Z3,A1:A3=5),IFERROR(IF(FALSE,A1:A3,x),"E")&"|")"#,
+                "0|",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_let_name_for_a_cell_with_an_error_reads_like_the_cell() {
+    assert_results_on(
+        &[&["1"], &["=NA()"], &["3"]],
+        &[
+            ("=SORT(A2,2)", "#N/A"),
+            ("=LET(x,IF(TRUE,A2,5),SORT(x,2))", "#N/A"),
+            ("=LET(x,IF(TRUE,A2,5),SORT(2,x))", "#N/A"),
+            ("=LET(x,IF(TRUE,A2,5),CHOOSEROWS(x,2))", "#VALUE!"),
+            ("=LET(x,IF(TRUE,A2,5),INDEX(x,2))", "#REF!"),
+            ("=LET(x,IF(TRUE,A2,5),DROP(x,2))", "#CALC!"),
         ],
     );
 }

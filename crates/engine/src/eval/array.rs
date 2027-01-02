@@ -271,18 +271,15 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<T, FormulaError>> {
-        if let Some(calls) = pass.results.existing_call_frame_mut() {
-            calls.enter_array();
-        }
-        let array = T::calculate(self, ast, EvalAt::new(sheet, depth), pass);
-        debug_assert!(
-            array.is_some() || !ast_produces_array(ast, pass.shapes(self.name_scope(sheet))),
-            "an array expression gives an array, one value or an error"
-        );
-        if let Some(calls) = pass.results.existing_call_frame_mut() {
-            calls.exit_array();
-        }
-        array
+        super::analysis::lambda::in_array(pass, |array_pass| {
+            let array = T::calculate(self, ast, EvalAt::new(sheet, depth), array_pass);
+            debug_assert!(
+                array.is_some()
+                    || !ast_produces_array(ast, array_pass.shapes(self.name_scope(sheet))),
+                "an array expression gives an array, one value or an error"
+            );
+            array
+        })
     }
 
     #[expect(
@@ -742,6 +739,13 @@ impl CellStore {
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let by_col = option?;
         let (array_rows, array_cols) = array.shape();
+        // One cell with an error is the result, whatever the sort index says.
+        if (array_rows, array_cols) == (1, 1) {
+            if let Some(Value::Error(error)) = array.value(0, 0) {
+                return Err(error);
+            }
+        }
+
         let dimension = if by_col { array_rows } else { array_cols };
         // Rows that show the same stay together, so they are sorted as one.
         let groups = (!by_col && array.repeats_rows()).then(|| array.row_groups());

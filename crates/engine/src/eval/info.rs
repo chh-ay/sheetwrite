@@ -233,12 +233,14 @@ impl CellStore {
             )
         };
 
+        let place = || CellRange::of_cell(cell).in_place();
+
         match info_type.to_ascii_lowercase().as_str() {
             "address" => {
                 let other_sheet =
                     (cell.sheet != sheet).then(|| self.tabs.names()[cell.sheet].as_str());
                 address_text(
-                    usize_from_u32(cell.row),
+                    usize_from_u32(place()?.row_start),
                     usize_from_u32(cell.column),
                     ABSOLUTE_ADDRESS,
                     true,
@@ -246,7 +248,7 @@ impl CellStore {
                 )
                 .map(Value::text)
             }
-            "row" => Ok(Value::number(f64::from(cell.row) + 1.0)),
+            "row" => Ok(Value::number(f64::from(place()?.row_start) + 1.0)),
             "col" => Ok(Value::number(f64::from(cell.column) + 1.0)),
             "contents" => Ok(contents(pass)),
             "type" => Ok(Value::text(match contents(pass) {

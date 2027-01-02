@@ -1,20 +1,24 @@
-import { areasName, cellName, onSheet } from "#grid/address";
+import { areasName, areaWithName, cellName, onSheet } from "#grid/address";
 import { type CommandResult, type Edits, problemsOf } from "#grid/edits";
 import type { NoticeContent, Notices } from "#grid/notices";
 import {
+  type Area,
+  areaBetween,
+  cellArea,
+  cutsMerges,
   enter,
   isOneCell,
   oneCell,
   type Selection,
+  type SheetWithMerges,
   stay,
   type Step,
   withoutOverlaps,
 } from "#grid/selection";
 import { type Draft, type GridState, type Place, typingIn, type WatchedState } from "#grid/state";
 import { fillText, TEXTS } from "#grid/texts";
-import type { Sheet } from "#workbook/sheet";
 import type { Problem } from "#workbook/types";
-import type { Workbook } from "#workbook/workbook";
+import type { ChosenCells, Moment, Workbook } from "#workbook/workbook";
 
 interface Entry {
   readonly draft: Draft;
@@ -31,6 +35,12 @@ interface Request {
   readonly giveUp: (problems: readonly Problem[]) => void;
 }
 
+/** What one sees, and so what a press or a key chooses from. The workbook may be newer. */
+export interface Picture {
+  readonly moment: Moment;
+  readonly merges: readonly Area[];
+}
+
 /** One text field for the whole grid, which has the focus also while nobody types. */
 export class Editor {
   readonly #field: HTMLTextAreaElement;
@@ -38,8 +48,7 @@ export class Editor {
   readonly #workbook: Workbook;
   readonly #edits: Edits;
   readonly #notices: Notices;
-  /** The revision of the picture that one sees. */
-  readonly #shownAt: () => number;
+  readonly #picture: () => Picture;
   readonly #endPress: () => void;
   /** A formula that waits for its answer. */
   #waiting: Promise<boolean> | null = null;
@@ -47,9 +56,15 @@ export class Editor {
   #later: (Entry | Request)[] = [];
   /** An input method has the field until its word is taken. */
   #word: PromiseWithResolvers<void> | null = null;
+  /** What the field began with. */
+  #filledWith = "";
+  #canUndoTyping = false;
+  /** Since the field was filled, also if it's undone by now. */
+  #wasTyped = false;
   /** The reference that the pointer put into the field last; the next one takes its place. */
   #reference: { readonly start: number; readonly end: number } | null = null;
   #lastId = 0;
+  #merges: { names: readonly string[]; areas: readonly Area[] } = { names: [], areas: [] };
 
   constructor(
     field: HTMLTextAreaElement,
@@ -57,7 +72,7 @@ export class Editor {
     workbook: Workbook,
     edits: Edits,
     notices: Notices,
-    shownAt: () => number,
+    picture: () => Picture,
     endPress: () => void,
   ) {
     this.#field = field;
@@ -65,7 +80,7 @@ export class Editor {
     this.#workbook = workbook;
     this.#edits = edits;
     this.#notices = notices;
-    this.#shownAt = shownAt;
+    this.#picture = picture;
     this.#endPress = endPress;
     this.#fill("");
   }
@@ -92,6 +107,14 @@ export class Editor {
     return this.#reference !== null;
   }
 
+  /**
+   * Whether the browser may undo or redo in the field. Chromium and WebKit go on with the last
+   * change in any other field of the page when this one has none.
+   */
+  mayGoBack(direction: "undo" | "redo"): boolean {
+    return direction === "undo" ? this.#canUndoTyping : this.#wasTyped;
+  }
+
   /** What a screen reader says about the field. */
   get label(): string {
     const { selection } = typingIn(this.#state.current);
@@ -102,9 +125,11 @@ export class Editor {
   }
 
   /** The field's text has changed, by a key, an input method, a dictation or a command. */
-  takeTyped(): void {
+  takeTyped(isUndo: boolean): void {
     this.#reference = null;
     const text = this.#field.value;
+    this.#canUndoTyping = !isUndo || text !== this.#filledWith;
+    this.#wasTyped = true;
     if (text === "" && !this.openDraft) return;
     this.#state.update((state) => {
       const typing = typingIn(state);
@@ -145,9 +170,19 @@ export class Editor {
   insertReference(name: string): void {
     const { selectionStart, selectionEnd } = this.#field;
     const { start, end } = this.#reference ?? { start: selectionStart, end: selectionEnd };
-    this.#field.setRangeText(name, start, end, "end");
-    this.takeTyped();
+    this.#field.setSelectionRange(start, end);
+    this.#type(name);
     this.#reference = { start, end: start + name.length };
+  }
+
+  insertLineBreak(): void {
+    this.#type("\n");
+  }
+
+  /** As if somebody typed it, so that the browser can undo it and tells `takeTyped`. */
+  #type(text: string): void {
+    this.#field.focus({ preventScroll: true });
+    document.execCommand("insertText", false, text);
   }
 
   cancel(): void {
@@ -162,7 +197,8 @@ export class Editor {
     if (this.openDraft) return;
 
     this.#state.update((state) => {
-      const selection = step(typingIn(state).selection, this.#sheet, this.#shownAt());
+      const { moment } = this.#picture();
+      const selection = step(typingIn(state).selection, this.#sheet, moment);
       return state.next ? { next: { selection, draft: null } } : { selection };
     });
   }
@@ -180,7 +216,7 @@ export class Editor {
    */
   enter(step: Step = stay, fills = false): Promise<boolean> {
     const { selection, draft } = typingIn(this.#state.current);
-    const after = step(selection, this.#sheet, this.#shownAt());
+    const after = step(selection, this.#sheet, this.#picture().moment);
     const entry = draft && { draft, selection, fills: fills && !isOneCell(selection) };
     if (this.#waiting) {
       this.#enterLater(entry, after);
@@ -223,9 +259,19 @@ export class Editor {
     return !this.#state.current.notices.some(({ draft }) => draft);
   }
 
+  /**
+   * Cells that were chosen in a picture stay the same until one may have moved, or until merged
+   * cells lie across them: nobody may write where one sees nothing of it.
+   */
+  chosen(sheetId: string, areas: readonly Area[], chosenAt: Moment): ChosenCells {
+    const areSame = (): boolean =>
+      this.#workbook.keepsPlacesSince(chosenAt) && !cutsMerges(areas, this.mergesOf(sheetId));
+    return { chosenAt, areSame };
+  }
+
   /** Whether a cell that was chosen earlier surely is the same cell now. */
-  isSameCell({ revision }: Place): boolean {
-    return this.#workbook.keepsPlacesSince(revision);
+  isSameCell({ sheetId, cell, chosenAt }: Place): boolean {
+    return this.chosen(sheetId, [cellArea(cell)], chosenAt).areSame();
   }
 
   /** Opens a refused text again: in its own cell, or in the selected one if the cells have moved. */
@@ -236,9 +282,10 @@ export class Editor {
 
     // Noted now, because the selection goes on while the open text is entered.
     const { activeCell } = typingIn(this.#state.current).selection;
+    const { moment, merges } = this.#picture();
     const place = this.isSameCell(draft)
-      ? { sheetId: draft.sheetId, selection: oneCell(draft.cell, draft.revision) }
-      : { sheetId, selection: oneCell(activeCell, this.#shownAt()) };
+      ? { sheetId: draft.sheetId, selection: oneCell(draft.cell, merges, draft.chosenAt) }
+      : { sheetId, selection: oneCell(activeCell, merges, moment) };
     while (this.#state.current.draft || this.#word) {
       await this.#word?.promise;
       if (!(await this.#enterOpen()) && this.#state.current.draft) return;
@@ -264,11 +311,30 @@ export class Editor {
 
   #fill(text: string): void {
     this.#field.value = text;
+    this.#filledWith = text;
+    this.#canUndoTyping = false;
+    this.#wasTyped = false;
     this.#reference = null;
   }
 
-  get #sheet(): Sheet {
-    return this.#workbook.sheetWithId(this.#state.current.sheetId);
+  get #sheet(): SheetWithMerges {
+    const { sheetId } = this.#state.current;
+    return {
+      ...this.#workbook.sheetWithId(sheetId),
+      merges: this.#picture().merges,
+      currentRegion: ({ row, column }) => {
+        const region = this.#workbook.currentRegion(sheetId, row, column);
+        const [top = row, left = column, bottom = row, right = column] = Array.from(region);
+        return areaBetween({ row: top, column: left }, { row: bottom, column: right }, null);
+      },
+    };
+  }
+
+  /** As they are now, also if one doesn't see it yet. */
+  mergesOf(sheetId: string): readonly Area[] {
+    const names = this.#workbook.mergesOf(sheetId);
+    if (names !== this.#merges.names) this.#merges = { names, areas: names.map(areaWithName) };
+    return this.#merges.areas;
   }
 
   #enterLater(entry: Entry | null, after: Selection): void {
@@ -309,19 +375,20 @@ export class Editor {
     if (status !== "refused") return true;
 
     await this.#word?.promise;
-    this.#openRefused(draft, problems);
+    this.#openRefused(entry, problems);
     return false;
   }
 
   /** The refused formula gets the field back, and every text that came after it gets a notice. */
-  #openRefused(draft: Draft, problems: readonly Problem[]): void {
+  #openRefused(entry: Entry, problems: readonly Problem[]): void {
+    const { draft } = entry;
     const later = this.#later;
     this.#later = [];
     this.#waiting = null;
     // A pointer that is still held began from a selection that is gone now.
     this.#endPress();
-    const isSame = this.isSameCell(draft);
-    if (!isSame) this.#notices.add(this.#offerOf(draft, problems));
+    const isSame = this.#cellsOf(entry).areSame();
+    if (!isSame) this.#notices.add(this.#offerOf(entry, problems));
 
     const open = this.#state.current.next?.draft;
     const texts = later.flatMap((step) => ("draft" in step ? [step.draft] : []));
@@ -343,29 +410,36 @@ export class Editor {
   async #enterText(entry: Entry): Promise<boolean> {
     const { draft } = entry;
     const { status } = await this.#send(entry, (result) =>
-      result.status === "refused" ? this.#offerOf(draft, result.problems) : problemsOf(result),
+      result.status === "refused" ? this.#offerOf(entry, result.problems) : problemsOf(result),
     );
     this.#state.update(({ sending }) => ({ sending: sending.filter(({ id }) => id !== draft.id) }));
     return status !== "refused";
   }
 
+  #cellsOf({ draft: { sheetId, cell, chosenAt }, selection, fills }: Entry): ChosenCells {
+    return this.chosen(sheetId, fills ? selection.areas : [cellArea(cell)], chosenAt);
+  }
+
   #send(
-    { draft: { sheetId, cell, text, revision }, selection, fills }: Entry,
+    entry: Entry,
     noticeOf: (result: CommandResult) => NoticeContent | null,
   ): Promise<CommandResult> {
+    const { draft, selection, fills } = entry;
+    const { sheetId, cell, text } = draft;
     // A formula is written for the first cell that is named, so that one is the active one.
     const areas = withoutOverlaps(fills ? selection.areas : [], cell);
     const target = onSheet(this.#workbook.sheetWithId(sheetId), areasName(areas));
-    const asked = this.#workbook.editPlaces(revision, () => [
+    const asked = this.#workbook.editChosen(this.#cellsOf(entry), () => [
       { action: "enterText", target, text },
     ]);
     return this.#edits.make(asked, noticeOf);
   }
 
   /** A refused text, to be edited again. */
-  #offerOf(draft: Draft, problems: readonly Problem[]): NoticeContent {
+  #offerOf(entry: Entry, problems: readonly Problem[]): NoticeContent {
+    const { draft } = entry;
     const { notEntered, cellsMoved } = TEXTS.notices;
-    const isSame = this.isSameCell(draft);
+    const isSame = this.#cellsOf(entry).areSame();
     const sentence = fillText(isSame ? notEntered : cellsMoved, { text: draft.text });
     const reasons = isSame ? problems.map(({ message }) => message) : [];
     return { message: [sentence, ...reasons].join(" "), problems, draft };
@@ -375,7 +449,7 @@ export class Editor {
     const { activeCell, chosenAt } = typingIn(state).selection;
     const { sheetId } = state;
     this.#lastId += 1;
-    return { id: this.#lastId, sheetId, cell: activeCell, text, revision: chosenAt };
+    return { id: this.#lastId, sheetId, cell: activeCell, text, chosenAt };
   }
 }
 

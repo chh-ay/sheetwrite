@@ -27,6 +27,20 @@ export function areaName({ first, last, whole }: Area): string {
   return names[0] === names[1] ? cellName(first) : names.join(":");
 }
 
+/** Of an area of cells such as `C3:D5`, as the engine names merged cells. */
+export function areaWithName(name: string): Area {
+  const [first, last = first] = name.split(":").map((cell) => {
+    const [, letters = "", row = ""] = /^([A-Z]+)(\d+)$/.exec(cell) ?? [];
+    if (letters === "") throw new Error(`${name} names no area of cells.`);
+    const column = [...letters].reduce(
+      (count, letter) => count * LETTER_COUNT + letter.charCodeAt(0) - LETTER_A + 1,
+      0,
+    );
+    return { row: Number(row) - 1, column: column - 1 };
+  });
+  return { first: first!, last: last!, whole: null };
+}
+
 /** Such as `B2:C3,E:E`. */
 export function areasName(areas: readonly Area[]): string {
   return areas.map(areaName).join(",");

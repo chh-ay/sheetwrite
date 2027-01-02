@@ -5,9 +5,9 @@ export const TEXTS = {
   notices: {
     label: "Messages",
     notEntered: "“{text}” was not entered.",
-    cellsMoved: "“{text}” was not entered, because the cells have moved since you began to type.",
+    cellsMoved: "“{text}” was not entered, because its cell may be another one now.",
     selectionMoved:
-      "Nothing was changed, because the cells have moved since you selected them. Select them again.",
+      "Nothing was changed, because the selected cells may be others now. Select them again.",
     afterRefused: "“{text}” was not entered, because the formula before it was refused.",
     didNotFinish: "The change did not finish.",
     editAgain: "Edit again",
@@ -16,6 +16,12 @@ export const TEXTS = {
     dismiss: "Dismiss",
     notPasted: "Nothing was pasted, because the formula before it was refused.",
     pasteTooLarge: "This is too much to paste at once.",
+    reopened:
+      "The workbook had to be opened again. It is as it was on {time}; {count} changes made after that are missing.",
+    reopenedWithoutOne:
+      "The workbook had to be opened again. It is as it was on {time}; one change made after that is missing.",
+    cantReopen:
+      "The workbook has stopped and can't be opened again. What you see is its last picture.",
   },
 } as const;
 

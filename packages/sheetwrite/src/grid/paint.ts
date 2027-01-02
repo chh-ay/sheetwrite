@@ -1,5 +1,6 @@
 import { columnName } from "#grid/address";
-import { type Draft, type GridState, waitingIn } from "#grid/state";
+import { type Area, areaBetween } from "#grid/selection";
+import { type Cell, type Draft, type GridState, waitingIn } from "#grid/state";
 import type { Box, Region, Viewport } from "#grid/viewport";
 
 import { fitNumbers, type PaintedCell, type ShortenNumbers } from "./paint/fit-numbers.js";
@@ -9,10 +10,11 @@ import {
   KIND_BOOLEAN,
   KIND_ERROR,
   KIND_NUMBER,
+  KIND_TEXT,
   KIND_WAITING,
   ShownCells,
 } from "./paint/shown-cells.js";
-import { type HorizontalPlace, Looks, readTheme } from "./paint/theme.js";
+import { type HorizontalPlace, Looks, type PaintedBorder, readTheme } from "./paint/theme.js";
 
 /** A part of a region that has to be drawn, and how far the rest of the region moves first. */
 interface Damage {
@@ -24,7 +26,8 @@ interface Damage {
 
 /** What the painter asks the workbook. */
 export interface PaintedWorkbook {
-  view(parts: Uint32Array): Uint8Array;
+  /** `null` when its engine has stopped. */
+  view(parts: Uint32Array): Uint8Array | null;
   readonly shortenNumbers: ShortenNumbers;
 }
 
@@ -63,33 +66,50 @@ export class Painter {
   }
 
   /**
-   * Asks the engine for what the next picture needs. If that fails, the old picture stays, and the
-   * viewport goes back to it, because a press must select the cell that one sees.
+   * Asks the workbook for what the next picture needs. Without an answer, the old picture stays,
+   * and the viewport goes back to it, because a press must select the cell that one sees. Tells
+   * whether there was an answer.
    */
-  read(workbook: PaintedWorkbook, state: GridState): void {
+  read(workbook: PaintedWorkbook, state: GridState): boolean {
     const entries = waitingIn(state).filter(({ cell }) => this.#viewport.isInSight(cell));
-    this.#waiting = entries.map((entry) => ({ ...entry, look: this.#looks.of("{}") }));
+    this.#waiting = entries.map((entry) => ({
+      ...entry,
+      look: this.#looks.of("{}"),
+      block: areaBetween(entry.cell, entry.cell, null),
+    }));
     this.#damages = [];
     const damages = this.#damagesSinceDrawn();
     const withCells = damages.filter(({ region }) => region.holds === "cells");
-    try {
-      const parts = this.#partsOf(withCells, entries);
-      const shown = parts.length > 0 ? ShownCells.read(workbook.view(parts)) : [];
-      this.#waiting = entries.map((entry, index) => {
-        const json = shown[withCells.length + index]!.lookAt(0);
-        return { ...entry, look: this.#looks.of(json) };
-      });
-      this.#cells = withCells.map((damage, index) => {
-        const cells = this.#cellsOf(damage, shown[index]!);
-        return fitNumbers(cells, this.#pen, workbook.shortenNumbers);
-      });
-      this.#damages = damages;
-    } catch (error) {
-      const { scrollLeft, scrollTop } = this.#viewport;
-      const { left, top } = this.#drawn ?? { left: scrollLeft, top: scrollTop };
-      this.#viewport.scrollBy(left - scrollLeft, top - scrollTop);
-      throw error;
+    const parts = this.#partsOf(withCells, entries);
+    const packed = parts.length > 0 ? workbook.view(parts) : null;
+    if (parts.length > 0 && !packed) return this.#goBack();
+
+    const shown = packed ? ShownCells.read(packed) : [];
+    const cells: PaintedCell[][] = [];
+    for (const [index, damage] of withCells.entries()) {
+      const fitted = fitNumbers(
+        this.#cellsOf(damage, shown[index]!),
+        this.#pen,
+        workbook.shortenNumbers,
+      );
+      if (!fitted) return this.#goBack();
+      cells.push(fitted);
     }
+    this.#waiting = entries.map((entry, index) => {
+      const cell = shown[withCells.length + index]!;
+      const block = cell.merges[0]?.area ?? areaBetween(entry.cell, entry.cell, null);
+      return { ...entry, look: this.#looks.of(cell.lookAt(0)), block };
+    });
+    this.#cells = cells;
+    this.#damages = damages;
+    return true;
+  }
+
+  #goBack(): false {
+    const { scrollLeft, scrollTop } = this.#viewport;
+    const { left, top } = this.#drawn ?? { left: scrollLeft, top: scrollTop };
+    this.#viewport.scrollBy(left - scrollLeft, top - scrollTop);
+    return false;
   }
 
   draw(state: GridState): void {
@@ -116,17 +136,37 @@ export class Painter {
   #cellsOf({ region, box }: Damage, shown: ShownCells): PaintedCell[] {
     const rows = this.#viewport.rowsIn(box, region.scrollsRows);
     const columns = this.#viewport.columnsIn(box, region.scrollsColumns);
-    return Array.from({ length: rows.count * columns.count }, (_, index) => ({
-      box: this.#viewport.boxOf({
-        row: rows.first + Math.floor(index / columns.count),
-        column: columns.first + (index % columns.count),
-      }),
+    const cellWith = (index: number, cellBox: Box): PaintedCell => ({
+      box: cellBox,
       look: this.#looks.of(shown.lookAt(index), shown.sectionColorAt(index)),
       kind: shown.kindAt(index),
       text: shown.textAt(index),
       value: shown.valueAt(index),
       generalLocale: shown.generalLocaleAt(index),
-    }));
+      isCovered: false,
+    });
+    const cells = Array.from({ length: rows.count * columns.count }, (_, index) => {
+      const row = rows.first + Math.floor(index / columns.count);
+      const column = columns.first + (index % columns.count);
+      return cellWith(index, this.#viewport.boxOf({ row, column }));
+    });
+
+    for (const { area, firstCell } of shown.merges) {
+      const { first, last } = area;
+      const lastRow = Math.min(last.row, rows.first + rows.count - 1);
+      const lastColumn = Math.min(last.column, columns.first + columns.count - 1);
+      for (let row = Math.max(first.row, rows.first); row <= lastRow; row++) {
+        for (let column = Math.max(first.column, columns.first); column <= lastColumn; column++) {
+          const index = (row - rows.first) * columns.count + column - columns.first;
+          const cell = cells[index]!;
+          const border = outerBorder(cell.look.border, area, { row, column });
+          cells[index] = { ...cell, look: { ...cell.look, border }, isCovered: true };
+        }
+      }
+      const merged = cellWith(firstCell, this.#viewport.boxIn(region, area));
+      cells.push({ ...merged, look: { ...merged.look, border: null } });
+    }
+    return cells;
   }
 
   #drawDamages(): void {
@@ -189,14 +229,17 @@ export class Painter {
     const { theme } = this.#looks;
     this.#pen.fill(box, theme.background);
     for (const cell of cells) {
+      if (cell.isCovered) continue;
       if (cell.look.fill) this.#pen.fill(cell.box, cell.look.fill);
       else this.#pen.edges(cell.box, theme.line);
     }
     for (const cell of cells) this.#pen.border(cell.box, cell.look);
-    for (const { box: cellBox, look, kind, text } of cells) {
-      if (!hasRoomIn(box, cellBox)) continue;
+    for (const { box: cellBox, look, kind, text, isCovered } of cells) {
+      if (isCovered || !hasRoomIn(box, cellBox)) continue;
       if (kind === KIND_WAITING) this.#drawWaiting(cellBox);
-      else if (text !== "") this.#pen.text(text, cellBox, look, alignOf(kind));
+      else if (look.isWrapped && kind === KIND_TEXT) {
+        this.#pen.wrappedText(text, cellBox, look, alignOf(kind));
+      } else if (text !== "") this.#pen.text(text, cellBox, look, alignOf(kind));
     }
   }
 
@@ -254,6 +297,22 @@ function hasRoomIn(box: Box, cell: Box): boolean {
     cell.x + cell.width > box.x + 1 &&
     cell.x < box.x + box.width - 1
   );
+}
+
+/** Files keep a merged cell's borders in the cells at its edges, and the inner ones don't show. */
+function outerBorder(
+  border: PaintedBorder | null,
+  { first, last }: Area,
+  { row, column }: Cell,
+): PaintedBorder | null {
+  if (!border) return null;
+  const { top, right, bottom, left } = border;
+  return {
+    ...(top && row === first.row && { top }),
+    ...(right && column === last.column && { right }),
+    ...(bottom && row === last.row && { bottom }),
+    ...(left && column === first.column && { left }),
+  };
 }
 
 function alignOf(kind: number): HorizontalPlace {

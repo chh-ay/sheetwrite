@@ -32,10 +32,24 @@ export class Engine {
   readonly #instance: EngineInstance;
   readonly store: CellStore;
   #formatter: NumberFormatter | undefined;
+  /** The engine's numbers for the sheets, by their ids. */
+  readonly #sheets = new Map<string, number>();
+  readonly #merges = new Map<string, { json: string; areas: readonly string[] }>();
+
+  #hasStopped = false;
 
   private constructor(instance: EngineInstance) {
     this.#instance = instance;
+    // Whatever gets here broke off a call in the middle of Rust's work. What Rust refuses on
+    // purpose is thrown after its call. If a function of the app is ever called from inside one
+    // and calls the engine itself, that refusal gets here too and is no stop.
+    instance.onFailedCall(() => (this.#hasStopped = true));
     this.store = new instance.CellStore();
+  }
+
+  /** After a fault in Rust, its memory is half written, and no answer can be trusted any more. */
+  get hasStopped(): boolean {
+    return this.#hasStopped;
   }
 
   static async start(): Promise<Engine> {
@@ -50,9 +64,19 @@ export class Engine {
 
   addSheet({ id, name, rowCount, columnCount }: Sheet): void {
     const sheet = this.store.addSheet(columnCount, rowCount);
+    this.#sheets.set(id, sheet);
     if (!this.store.setSheetName(sheet, id, name)) {
       throw new Error(`The engine refused a sheet with the name ${name}.`);
     }
+  }
+
+  /** Inserted rows and columns make a sheet larger. */
+  withSize(sheet: Sheet): Sheet {
+    const number = this.#sheets.get(sheet.id);
+    if (number === undefined) return sheet;
+    const [rowCount, columnCount] = [this.store.rowCount(number), this.store.colCount(number)];
+    const isSame = rowCount === sheet.rowCount && columnCount === sheet.columnCount;
+    return isSame ? sheet : { ...sheet, rowCount, columnCount };
   }
 
   edit(edits: readonly Edit[], options: EditOptions, blocks: Uint8Array[]): EditResult {
@@ -60,9 +84,9 @@ export class Engine {
   }
 
   /** `open` will answer with it. */
-  get revision(): number {
+  get version(): string {
     const nothing: EditResult = JSON.parse(this.store.check("[]", "{}", []));
-    return nothing.localRevision;
+    return nothing.version;
   }
 
   undo(): EditResult {
@@ -71,6 +95,36 @@ export class Engine {
 
   redo(): EditResult {
     return JSON.parse(this.store.redo("{}"));
+  }
+
+  /**
+   * The addresses of a sheet's merged cells, such as `C3:D5`. While they're the same, so is the
+   * list: with thousands of them, taking it apart costs more than a typed number.
+   */
+  mergesOf(sheetId: string): readonly string[] {
+    const sheet = this.#sheets.get(sheetId);
+    const json = (sheet !== undefined && this.store.sheetObjects(sheet, "merge")) || "[]";
+    const last = this.#merges.get(sheetId);
+    if (last?.json === json) return last.areas;
+
+    const merges: { readonly area: string }[] = JSON.parse(json);
+    const areas = merges.map(({ area }) => area);
+    this.#merges.set(sheetId, { json, areas });
+    return areas;
+  }
+
+  /**
+   * The first row, first column, last row and last column of the filled block around a cell, or
+   * nothing if the cell is empty.
+   */
+  currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
+    const sheet = this.#sheets.get(sheetId);
+    if (sheet === undefined) return [];
+
+    const cell = this.store.getCell(sheet, row, column);
+    const isEmpty = cell.kind === KIND_EMPTY;
+    cell.free();
+    return isEmpty ? [] : this.store.currentRegion(sheet, row, column);
   }
 
   openReader(): GridReader {
@@ -98,11 +152,18 @@ export class Engine {
   }
 
   close(): void {
-    this.#formatter?.free();
-    this.store.free();
-    this.#instance.retire();
+    try {
+      if (this.#hasStopped) return;
+      this.#formatter?.free();
+      this.store.free();
+    } finally {
+      this.#instance.retire();
+    }
   }
 }
+
+/** The engine's number for a cell without a value. */
+const KIND_EMPTY = 0;
 
 /** Colors by a place in the theme aren't drawn yet. */
 const NO_THEME = new Uint32Array(0);

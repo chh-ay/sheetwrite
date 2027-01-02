@@ -3,8 +3,9 @@
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
     apply_edits, check_edits, edits_from_json, from_json, CellInput, Change, DocumentChanges, Edit,
-    EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, NewIds, Permissions, ProblemCode,
-    RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, TriedCell, UndoList,
+    EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, NewIds, Opening, Permissions,
+    ProblemCode, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, TriedCell, UndoList,
+    Version,
 };
 
 use super::changes_in_steps::WholeEdit;
@@ -21,12 +22,14 @@ mod copies;
 mod fills;
 mod header_names;
 mod locks;
+mod many_cells;
 mod moves;
 mod new_tables;
 mod object_edits;
 mod past_the_end;
 mod pasted_texts;
 mod query_results;
+mod signed_texts;
 mod table_pairs;
 mod table_rows;
 mod tables;
@@ -92,6 +95,7 @@ fn open<T>(
     let mut made = None;
     let answer = then(OpenWorkbook::new(
         store.changes_in_steps(WholeEdit::New(new_ids)),
+        Version::first(Opening::new(1)),
         &permissions,
         new_ids,
         &read_typing,
@@ -102,7 +106,7 @@ fn open<T>(
 
 fn check(store: &mut CellStore, edits: &str) -> EditResult {
     let list = edits_from_json(edits).unwrap();
-    let (result, made) = open(store, &NewIds::new(1), |workbook| {
+    let (result, made) = open(store, &NewIds::new(Opening::new(1)), |workbook| {
         check_edits(list, workbook, &EditOptions::default())
     });
     assert!(made.is_none());
@@ -110,7 +114,7 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
 }
 
 pub(crate) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
-    apply_with_ids(store, edits, &NewIds::new(1))
+    apply_with_ids(store, edits, &NewIds::new(Opening::new(1)))
 }
 
 pub(super) fn apply_with_ids(
@@ -122,7 +126,7 @@ pub(super) fn apply_with_ids(
 }
 
 fn apply_list(store: &mut CellStore, list: Vec<Edit>) -> (EditResult, Option<MadeEdit>) {
-    make_list(store, list, &NewIds::new(1))
+    make_list(store, list, &NewIds::new(Opening::new(1)))
 }
 
 fn make_list(
@@ -282,19 +286,16 @@ fn an_edit_is_judged_after_the_ones_before_it() {
 
     let (applied, finished) = apply(&mut store, &list(&row, &status));
     assert_eq!(applied.status, EditStatus::Changed);
-    assert_eq!(applied.local_revision, refused.local_revision + 1);
+    assert_eq!(applied.version, refused.version.next());
     assert_eq!(store.get_cell(0, 0, 0).num(), 7.0);
     let made = finished.unwrap();
     assert_eq!(made.undo_list, UndoList::Added);
 
-    // One undo takes back both edits. It is a change that the next edit hears of.
+    // One undo takes back both edits.
     store
         .make_confirmed(&changes_of(&made.changes.undo))
         .unwrap();
     assert!(is_untouched(&store));
-    let changed = apply(&mut store, &row).0;
-    assert_eq!(changed.status, EditStatus::Changed);
-    assert_eq!(changed.local_revision, applied.local_revision + 2);
 }
 
 /// B has dollars, C is a text column, D2 has a link, E is General in small letters, and G
@@ -642,7 +643,7 @@ fn value_in_view(mut store: CellStore, rule: &Formula, tried: &[TriedCell<'_>]) 
         col: Col::new(1).unwrap(),
     };
 
-    let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
+    let (found, _) = open(&mut store, &NewIds::new(Opening::new(1)), |workbook| {
         workbook.rule_values(&sheet_id, rule, first_cell, tried)
     });
     let held = store.get_cell(0, 3, 1);
@@ -672,7 +673,7 @@ fn a_list_follows_the_cell_and_compares_texts() {
             .collect();
         let sheet_id = SheetId::new("s1").unwrap();
         let list = Formula::new(source).unwrap();
-        let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
+        let (found, _) = open(&mut store, &NewIds::new(Opening::new(1)), |workbook| {
             workbook.list_answers(&sheet_id, &list, CellPos::A1, &tried)
         });
         found
@@ -739,7 +740,7 @@ fn a_list_with_a_relative_column_differs_by_column() {
         },
         value: CellInput::Text(text.into()),
     });
-    let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
+    let (found, _) = open(&mut store, &NewIds::new(Opening::new(1)), |workbook| {
         workbook.list_answers(&sheet_id, &source, CellPos::A1, &tried)
     });
 
@@ -811,7 +812,7 @@ fn a_cell_that_is_not_loaded_is_not_taken_for_an_empty_one() {
         area: Area::new(CellPos::A1, CellPos::A1),
     };
     for (mut store, is_known) in [(unloaded, false), (empty, true)] {
-        open(&mut store, &NewIds::new(1), |workbook| {
+        open(&mut store, &NewIds::new(Opening::new(1)), |workbook| {
             assert_eq!(workbook.cells_not_loaded(&cells).is_none(), is_known);
         });
     }

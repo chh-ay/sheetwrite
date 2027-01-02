@@ -10,6 +10,7 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURS
 use super::areas::intersected_cell;
 use super::array::ast_produces_array;
 use super::functions::{counts_empty_value, treats_cell_as_reference};
+use super::let_slots::LetUse;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
 use super::reference::{is_runtime_reference, range_ast, reference_ast};
@@ -17,6 +18,7 @@ use super::reference_list::{lists_references, ReferenceList};
 use super::shape::Extent;
 use super::{EvalAt, EvalPass};
 
+#[derive(Clone)]
 pub(super) enum Reference {
     Range(CellRange),
     Union(Vec<CellRange>),
@@ -168,7 +170,7 @@ pub(super) struct ArgumentSlot<'a> {
     pub(super) argument: &'a Ast,
 }
 
-const fn may_pass_reference(argument: &Ast) -> bool {
+pub(super) const fn may_pass_reference(argument: &Ast) -> bool {
     if let Ast::Func(called, ..) = argument {
         return can_return_reference(*called);
     }
@@ -272,7 +274,7 @@ impl CellStore {
 
     /// Out of line: each caller is one of the engine's largest functions.
     #[inline(never)]
-    fn push_returned(
+    pub(super) fn push_returned(
         &self,
         slot: ArgumentSlot<'_>,
         at: EvalAt,
@@ -297,6 +299,7 @@ impl CellStore {
                 );
             }
             Some(Ok(Ast::Missing)) => Argument::Value(Value::Blank),
+            Some(Ok(Ast::Num(number))) => Argument::Value(Value::number(*number)),
             Some(Ok(chosen)) => {
                 let evaluated = self.eval_argument(chosen, at, pass);
                 let is_empty = matches!(evaluated, Argument::Value(Value::Blank));
@@ -403,7 +406,18 @@ impl CellStore {
             // Its table has no such rows; `range_from_ast` found the others.
             Ast::Structured(reference) => Argument::range(reference.cells()),
 
-            Ast::LetSlot { expression, .. } => self.eval_argument(expression, at.deeper(), pass),
+            Ast::LetSlot {
+                slot,
+                lambdas,
+                expression,
+            } => {
+                let name = LetUse {
+                    slot: *slot,
+                    lambdas: *lambdas,
+                    expression,
+                };
+                self.eval_let_argument(name, at, pass)
+            }
             Ast::DefinedName(used, _) => {
                 let formula = self.name_scope(at.sheet).read(*used).placed_formula();
                 match formula {

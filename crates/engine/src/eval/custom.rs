@@ -121,6 +121,12 @@ impl CellStore {
         removed
     }
 
+    pub(crate) fn has_custom_function(&self, name: &str) -> bool {
+        self.custom_functions
+            .as_deref()
+            .is_some_and(|functions| functions.contains_key(&name.to_ascii_uppercase()))
+    }
+
     /// The host calls this when it holds results of async calls.
     pub fn recalculate_custom_callers(&mut self, names: &[String]) {
         self.reset_recalculation();

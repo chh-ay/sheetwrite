@@ -217,18 +217,25 @@ impl Table {
         })
     }
 
-    /// Whether it has a column for each one of its area, at least one row between
-    /// header and totals, a header under the buttons of its filter, and no hidden
-    /// totals beside a row that shows them.
+    /// Whether it has a column for each one of its area, its header or a row for data,
+    /// a header under the buttons of its filter, and no hidden totals beside a row that
+    /// shows them.
     #[must_use]
     pub fn fits_its_area(&self) -> bool {
         let column_count = self.area.lines(Axis::Column).count();
         let mut columns = self.columns.as_slice().iter();
 
         usize_from_u32(column_count) == columns.len()
-            && self.cells().data_rows().is_some()
+            && self.cells().are_a_table()
             && (self.filter.is_none() || !self.hides_header)
             && !(self.has_totals && columns.any(|column| column.hidden_total.is_some()))
+    }
+
+    /// As [`Self::fits_its_area`], and with a row for data, as every table in a file and every
+    /// one that a person makes has.
+    #[must_use]
+    pub fn fits_with_data(&self) -> bool {
+        self.fits_its_area() && self.cells().data_rows().is_some()
     }
 
     pub(crate) fn has_formulas(&self) -> bool {
@@ -461,7 +468,7 @@ impl Table {
         }
         .with_columns(TableColumns::new(columns)?, &gone)
         .with_headers(&typed);
-        resized.fits_its_area().then_some(resized)
+        resized.fits_with_data().then_some(resized)
     }
 
     fn with_columns(self, columns: TableColumns, without_rules: &[ColumnId]) -> Self {

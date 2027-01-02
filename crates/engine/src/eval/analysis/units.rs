@@ -1,6 +1,7 @@
 //! Each factor is the unit's value in its group's SI unit, from the unit's definition: the
-//! international foot and pound, the IT calorie and BTU, the Julian year and the exact 2019 SI
-//! electronvolt. The atomic mass unit has no exact definition; its factor is the CODATA 2018 value.
+//! international foot and pound, the IT calorie and BTU and the Julian year. Four are Excel's own,
+//! which are older or shorter than today's: the electronvolt and the atomic mass unit are the
+//! CODATA 2006 values, a mmHg is 133.322 Pa, and the parsec is rounded.
 
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::arguments::number_arg;
@@ -52,8 +53,7 @@ const MILE: f64 = 1_609.344;
 const NAUTICAL_MILE: f64 = 1_852.0;
 const PICA_POINT: f64 = INCH / 72.0;
 const LIGHT_YEAR: f64 = 9_460_730_472_580_800.0;
-/// 648000 / pi astronomical units of 149,597,870,700 m.
-const PARSEC: f64 = 3.085_677_581_491_367e16;
+const PARSEC: f64 = 30_856_775_812_815_532.0;
 const SURVEY_FOOT: f64 = 1_200.0 / 3_937.0;
 const POUND_GRAMS: f64 = 453.592_37;
 const STANDARD_GRAVITY: f64 = 9.806_65;
@@ -152,7 +152,7 @@ const UNIT_KINDS: [u8; 152] = [
     kind(Group::Volume, Prefixes::None, 1),
     kind(Group::Volume, Prefixes::None, 1),
     kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
+    kind(Group::Volume, Prefixes::Decimal, 1),
     kind(Group::Volume, Prefixes::None, 1),
     kind(Group::Volume, Prefixes::None, 1),
     kind(Group::Volume, Prefixes::None, 1),
@@ -218,7 +218,7 @@ const UNIT_KINDS: [u8; 152] = [
     kind(Group::Speed, Prefixes::Decimal, 1),
     kind(Group::Speed, Prefixes::Decimal, 1),
     kind(Group::Speed, Prefixes::Decimal, 1),
-    kind(Group::Speed, Prefixes::None, 1),
+    kind(Group::Speed, Prefixes::Decimal, 1),
 ];
 
 /// Each factor is in the group's SI unit. Temperatures convert with offsets instead; their factor
@@ -227,7 +227,7 @@ const UNIT_FACTORS: [f64; 152] = [
     1.0,
     POUND_FORCE / FOOT * 1_000.0,
     POUND_GRAMS,
-    1.660_539_066_60e-24,
+    1.660_538_782e-24,
     POUND_GRAMS / 16.0,
     POUND_GRAMS / 7_000.0,
     POUND_GRAMS * 100.0,
@@ -267,7 +267,7 @@ const UNIT_FACTORS: [f64; 152] = [
     1.0,
     ATMOSPHERE,
     ATMOSPHERE,
-    133.322_387_415,
+    133.322,
     POUND_FORCE / (INCH * INCH),
     ATMOSPHERE / 760.0,
     1.0,
@@ -278,8 +278,8 @@ const UNIT_FACTORS: [f64; 152] = [
     1e-7,
     4.184,
     4.186_8,
-    1.602_176_634e-19,
-    1.602_176_634e-19,
+    1.602_176_487e-19,
+    1.602_176_487e-19,
     HORSEPOWER * 3_600.0,
     HORSEPOWER * 3_600.0,
     3_600.0,
@@ -427,6 +427,7 @@ const BINARY_PREFIXES: &[(&str, f64)] = &[
 const CELSIUS_ZERO: f64 = 273.15;
 const FAHRENHEIT_SCALE: f64 = 1.8;
 const FAHRENHEIT_ZERO: f64 = 32.0;
+const FAHRENHEIT_ZERO_IN_RANKINE: f64 = 459.67;
 const REAUMUR_SCALE: f64 = 0.8;
 
 struct Resolved {
@@ -457,9 +458,7 @@ fn convert(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     }
 
     if from.group() == Group::Temperature as u8 {
-        let kelvins = to_kelvin(number * from.scale, from.symbol);
-
-        return Ok(from_kelvin(kelvins, to.symbol) / to.scale);
+        return Ok(convert_temperature(number, &from, &to));
     }
 
     Ok(number * (from.factor * from.scale) / (to.factor * to.scale))
@@ -509,27 +508,65 @@ fn find(symbol: &str, scale: f64) -> Option<Resolved> {
     })
 }
 
-/// Converting through Celsius keeps exact results such as 68 F = 20 C.
-fn to_kelvin(degrees: f64, symbol: &str) -> f64 {
-    let celsius = match symbol {
-        "F" | "fah" => (degrees - FAHRENHEIT_ZERO) / FAHRENHEIT_SCALE,
-        "K" | "kel" => degrees - CELSIUS_ZERO,
-        "Rank" => degrees / FAHRENHEIT_SCALE - CELSIUS_ZERO,
-        "Reau" => degrees / REAUMUR_SCALE,
-        _ => degrees,
-    };
-
-    celsius + CELSIUS_ZERO
+#[derive(Clone, Copy, PartialEq)]
+enum Degrees {
+    Celsius,
+    Fahrenheit,
+    Kelvin,
+    Rankine,
+    Reaumur,
 }
 
-fn from_kelvin(kelvins: f64, symbol: &str) -> f64 {
-    let celsius = kelvins - CELSIUS_ZERO;
+impl Degrees {
+    fn of(symbol: &str) -> Self {
+        match symbol {
+            "F" | "fah" => Self::Fahrenheit,
+            "K" | "kel" => Self::Kelvin,
+            "Rank" => Self::Rankine,
+            "Reau" => Self::Reaumur,
+            _ => Self::Celsius,
+        }
+    }
 
-    match symbol {
-        "F" | "fah" => celsius * FAHRENHEIT_SCALE + FAHRENHEIT_ZERO,
-        "K" | "kel" => kelvins,
-        "Rank" => kelvins * FAHRENHEIT_SCALE,
-        "Reau" => celsius * REAUMUR_SCALE,
-        _ => celsius,
+    const fn to_celsius(self, degrees: f64) -> f64 {
+        match self {
+            Self::Celsius => degrees,
+            Self::Fahrenheit => (degrees - FAHRENHEIT_ZERO) / FAHRENHEIT_SCALE,
+            Self::Kelvin => degrees - CELSIUS_ZERO,
+            Self::Rankine => degrees / FAHRENHEIT_SCALE - CELSIUS_ZERO,
+            Self::Reaumur => degrees / REAUMUR_SCALE,
+        }
+    }
+
+    const fn from_celsius(self, celsius: f64) -> f64 {
+        match self {
+            Self::Celsius => celsius,
+            Self::Fahrenheit => celsius * FAHRENHEIT_SCALE + FAHRENHEIT_ZERO,
+            Self::Kelvin => celsius + CELSIUS_ZERO,
+            Self::Rankine => (celsius + CELSIUS_ZERO) * FAHRENHEIT_SCALE,
+            Self::Reaumur => celsius * REAUMUR_SCALE,
+        }
+    }
+}
+
+/// Only kelvins take a prefix, and Excel leaves it out from kelvins to degrees Rankine and between
+/// kelvins and degrees Reaumur: `CONVERT(5,"mK","Rank")` is 9, and `CONVERT(0,"Reau","mK")` 273.15.
+/// Where no offset is needed it adds none, so `CONVERT(0.001,"K","mK")` is exactly 1.
+fn convert_temperature(number: f64, from: &Resolved, to: &Resolved) -> f64 {
+    let source = Degrees::of(from.symbol);
+    let target = Degrees::of(to.symbol);
+    if source == target {
+        return number * from.scale / to.scale;
+    }
+
+    match (source, target) {
+        (Degrees::Kelvin, Degrees::Rankine) => number * FAHRENHEIT_SCALE,
+        (Degrees::Rankine, Degrees::Kelvin) => number / FAHRENHEIT_SCALE / to.scale,
+        (Degrees::Fahrenheit, Degrees::Rankine) => number + FAHRENHEIT_ZERO_IN_RANKINE,
+        (Degrees::Rankine, Degrees::Fahrenheit) => number - FAHRENHEIT_ZERO_IN_RANKINE,
+        (Degrees::Kelvin, Degrees::Reaumur) | (Degrees::Reaumur, Degrees::Kelvin) => {
+            target.from_celsius(source.to_celsius(number))
+        }
+        _ => target.from_celsius(source.to_celsius(number * from.scale)) / to.scale,
     }
 }

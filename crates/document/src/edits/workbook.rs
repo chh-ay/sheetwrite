@@ -27,6 +27,7 @@ use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::undo_step::table_names::{NewNames, SavedTables};
+use crate::version::Version;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoCells {
@@ -135,6 +136,15 @@ pub struct CopiedCells {
     pub column_styles: Vec<u32>,
 }
 
+/// What somebody should know about a cell that took a text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryNote {
+    /// The number can't hold all digits that the text has before its decimal point.
+    LostDigits,
+    /// It looks like a phone number, `+49-170-1234567`, and became a formula.
+    LikeASum,
+}
+
 /// Cells in which a typed text makes the same.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypedCells {
@@ -142,8 +152,7 @@ pub struct TypedCells {
     pub input: CellInput<'static>,
     /// The number of the format that shows it as typed. `None` keeps the cells' own.
     pub style: Option<u32>,
-    /// The number can't hold all digits of the text.
-    pub loses_digits: bool,
+    pub note: Option<EntryNote>,
 }
 
 /// The formats that come along with texts from another program.
@@ -162,8 +171,8 @@ pub struct ReadTexts {
     /// For the cells that only show an entry as it was written with another format, such as
     /// a date. `None` leaves a cell alone.
     pub styles: Option<StyleRuns>,
-    /// The cells whose number can't hold all digits of its text, down each column.
-    pub digits_lost: Vec<Area>,
+    /// Down each column.
+    pub noted: Vec<(Area, EntryNote)>,
 }
 
 /// What a fill writes, down one column of its target after the other. `None` is a copy of
@@ -191,7 +200,8 @@ pub enum RuleAnswer {
 
 #[derive(Debug)]
 pub struct FinishedEdit {
-    pub local_revision: u32,
+    /// Of the workbook with the edit.
+    pub version: Version,
     /// Those that changed, as they are now.
     pub changed_objects: ObjectChanges,
 }
@@ -272,7 +282,8 @@ pub trait ProtectedWorkbook {
 
 /// What planning asks of a workbook. It changes nothing.
 pub trait EditedWorkbook: ProtectedWorkbook {
-    fn local_revision(&self) -> u32;
+    /// Before the edit that is being planned.
+    fn version(&self) -> Version;
 
     /// By the name as someone typed it, in capital or small letters.
     ///

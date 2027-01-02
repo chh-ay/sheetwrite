@@ -23,6 +23,7 @@ use super::criteria::{sum_range_extent, WildcardPattern};
 use super::info::error_number;
 use super::lift::LiftedCall;
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
+use super::reference::is_single_cell;
 use super::settled_columns::SettledRange;
 use super::value::{case_hash, differ_only_in_case, number_from_value};
 use super::{bool_from_value, EvalAt, EvalPass};
@@ -786,7 +787,8 @@ impl CellStore {
         ))
     }
 
-    /// The values of an evaluated argument. One value is a 1 × 1 array.
+    /// The values of an evaluated argument. A reference to one cell is one value, as the cell is
+    /// where it is written.
     pub(super) fn argument_matrix(
         &self,
         argument: Argument,
@@ -795,13 +797,14 @@ impl CellStore {
     ) -> Result<EvalMatrix, FormulaError> {
         match argument {
             Argument::Reference(Reference::Range(range)) => {
-                self.eval_range_matrix(range, pass, at.depth + 1)
+                let cells = self.eval_range_matrix(range, pass, at.depth + 1)?;
+                Ok(cells.as_one_value(is_single_cell(range)))
             }
             Argument::Reference(Reference::Union(_)) => Err(FormulaError::Value),
             Argument::References(list) => Ok(list.values()),
             Argument::Array(matrix) => Ok(matrix),
             Argument::Value(Value::Error(error)) => Err(error),
-            Argument::Value(value) => Ok(EvalMatrix::new(1, 1, vec![value])),
+            Argument::Value(value) => Ok(EvalMatrix::one_value(value)),
         }
     }
 

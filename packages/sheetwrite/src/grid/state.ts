@@ -1,6 +1,7 @@
 import type { TextBlock } from "#grid/clipboard";
 import type { Selection } from "#grid/selection";
 import type { Problem } from "#workbook/types";
+import type { Moment } from "#workbook/workbook";
 
 /** Counted from 0. */
 export interface Cell {
@@ -8,11 +9,11 @@ export interface Cell {
   readonly column: number;
 }
 
-/** A cell that somebody chose. Cells may have moved after `revision`, so it's checked before use. */
+/** A cell that somebody chose. Cells may have moved since then, so it's checked before use. */
 export interface Place {
   readonly sheetId: string;
   readonly cell: Cell;
-  readonly revision: number;
+  readonly chosenAt: Moment;
 }
 
 /** A text that isn't in the workbook yet. Whoever waits keeps its `id`, never its cell. */
@@ -30,6 +31,8 @@ export interface Notice {
   readonly problems: readonly Problem[];
   /** A refused text, until the person has done something with it. */
   readonly draft?: Draft;
+  /** It tells how the workbook is after a stop, so a later one takes its place. */
+  readonly isAboutStop?: boolean;
   /** A paste that could fill the cells that aren't locked. */
   readonly paste?: Place & { readonly block: TextBlock };
 }

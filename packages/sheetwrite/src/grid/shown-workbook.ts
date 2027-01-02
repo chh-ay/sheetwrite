@@ -1,7 +1,7 @@
-import { areasName, onSheet } from "#grid/address";
+import { areasName, areaWithName, onSheet } from "#grid/address";
 import { Clipboard } from "#grid/clipboard";
 import { type Command, commandWithId } from "#grid/commands";
-import { Editor } from "#grid/editor";
+import { Editor, type Picture } from "#grid/editor";
 import { CHANGED, type CommandResult, Edits, problemsOfSelection, UNCHANGED } from "#grid/edits";
 import { Keyboard } from "#grid/keyboard";
 import { Notices } from "#grid/notices";
@@ -10,9 +10,10 @@ import type { PaintedStyle } from "#grid/paint/theme";
 import { Pointer } from "#grid/pointer";
 import { oneCell, withoutOverlaps } from "#grid/selection";
 import { type Cell, type GridState, typingIn, WatchedState } from "#grid/state";
+import { fillText, TEXTS } from "#grid/texts";
 import type { Viewport } from "#grid/viewport";
-import type { GridReader, NumbersToShorten } from "#workbook/engine";
-import type { Workbook } from "#workbook/workbook";
+import type { NumbersToShorten } from "#workbook/engine";
+import type { Reopened, Workbook, WorkbookReader } from "#workbook/workbook";
 
 export interface GridParts {
   /** Takes the pointer and the wheel. */
@@ -30,10 +31,9 @@ export class ShownWorkbook {
   readonly editor: Editor;
   readonly notices: Notices;
   readonly pointer: Pointer;
-  /** The workbook's revision in the picture that one sees. */
-  shownAt: number;
+  #picture: Picture;
   readonly #edits: Edits;
-  readonly #reader: GridReader;
+  readonly #reader: WorkbookReader;
   readonly #end = new AbortController();
   readonly #stopListening: () => void;
 
@@ -48,10 +48,13 @@ export class ShownWorkbook {
     // A closed workbook throws here, before anything of the grid has changed.
     this.#reader = workbook.openReader();
 
-    this.shownAt = workbook.revision;
+    this.#picture = {
+      moment: workbook.moment,
+      merges: workbook.mergesOf(sheet.id).map(areaWithName),
+    };
     this.state = new WatchedState<GridState>({
       sheetId: sheet.id,
-      selection: oneCell({ row: 0, column: 0 }, this.shownAt),
+      selection: oneCell({ row: 0, column: 0 }, this.#picture.merges, this.#picture.moment),
       draft: null,
       draftProblems: [],
       next: null,
@@ -70,7 +73,7 @@ export class ShownWorkbook {
       workbook,
       this.#edits,
       this.notices,
-      () => this.shownAt,
+      () => this.#picture,
       () => this.pointer.release(),
     );
     const clipboard = new Clipboard(this.state, workbook, this.#edits, this.notices, this.editor);
@@ -80,11 +83,20 @@ export class ShownWorkbook {
       (commandId) => void this.run(commandId),
       () => this.pointer.release(),
     );
-    this.#stopListening = workbook.subscribe(cellsChanged);
+    this.#stopListening = workbook.subscribe((reopened) => {
+      cellsChanged();
+      const message = reopened && messageOf(reopened);
+      if (message) this.notices.add({ message, problems: [], isAboutStop: true });
+    });
+    if (workbook.hasGivenUp) {
+      this.notices.add({ message: TEXTS.notices.cantReopen, problems: [], isAboutStop: true });
+    }
 
     const { signal } = this.#end;
     field.addEventListener("keydown", (event) => keyboard.press(event), { signal });
-    field.addEventListener("input", () => this.editor.takeTyped(), { signal });
+    const takeTyped = (event: Event): void =>
+      this.editor.takeTyped((event as InputEvent).inputType === "historyUndo");
+    field.addEventListener("input", takeTyped, { signal });
     field.addEventListener("compositionstart", () => this.editor.startWord(), { signal });
     field.addEventListener("compositionend", () => this.editor.endWord(), { signal });
     field.addEventListener("paste", (event) => clipboard.paste(event), { signal });
@@ -94,6 +106,12 @@ export class ShownWorkbook {
     element.addEventListener("pointermove", (event) => this.pointer.move(event), { signal });
     // Comes after every end of a press, also when another element takes the pointer.
     element.addEventListener("lostpointercapture", (event) => this.pointer.lose(event), { signal });
+  }
+
+  /** The workbook has been read for a new picture. What is pressed from now on is chosen in it. */
+  notePicture(): void {
+    const { moment } = this.workbook;
+    this.#picture = { moment, merges: this.editor.mergesOf(this.state.current.sheetId) };
   }
 
   /** Keys, menus and the app all come through here. What is being typed is entered first. */
@@ -128,23 +146,21 @@ export class ShownWorkbook {
 
     const { sheetId } = this.state.current;
     const { selection } = typingIn(this.state.current);
-    const { chosenAt } = selection;
+    const chosen = this.editor.chosen(sheetId, selection.areas, selection.chosenAt);
     const cells = areasName(withoutOverlaps(selection.areas));
     const target = onSheet(workbook.sheetWithId(sheetId), cells);
     const look = (): PaintedStyle => lookOf(workbook, sheetId, selection.activeCell);
     return () => {
-      const asked = workbook.editPlaces(chosenAt, () => command.edits({ target, value, look }));
-      return this.#edits.make(asked, (result) =>
-        problemsOfSelection(result, !workbook.keepsPlacesSince(chosenAt)),
-      );
+      const asked = workbook.editChosen(chosen, () => command.edits({ target, value, look }));
+      return this.#edits.make(asked, (result) => problemsOfSelection(result, !chosen.areSame()));
     };
   }
 
-  view(parts: Uint32Array): Uint8Array {
+  view(parts: Uint32Array): Uint8Array | null {
     return this.workbook.view(this.#reader, this.state.current.sheetId, parts);
   }
 
-  readonly shortenNumbers = (asked: NumbersToShorten): string[] =>
+  readonly shortenNumbers = (asked: NumbersToShorten): string[] | null =>
     this.workbook.shortenNumbers(asked);
 
   /** Answers may still come, and nobody draws them any more. */
@@ -165,8 +181,19 @@ function lookOf(workbook: Workbook, sheetId: string, { row, column }: Cell): Pai
   const reader = workbook.openReader();
   try {
     const packed = workbook.view(reader, sheetId, Uint32Array.of(1, 1, row, column));
-    return JSON.parse(ShownCells.read(packed)[0]?.lookAt(0) ?? "{}");
+    return JSON.parse((packed && ShownCells.read(packed)[0]?.lookAt(0)) ?? "{}");
   } finally {
     workbook.closeReader(reader);
   }
+}
+
+/** Nothing has to be told when nothing is missing. */
+function messageOf({ writtenAt, missingCount }: Reopened): string | null {
+  const { cantReopen, reopened, reopenedWithoutOne } = TEXTS.notices;
+  if (!writtenAt) return cantReopen;
+  if (missingCount === 0) return null;
+  return fillText(missingCount === 1 ? reopenedWithoutOne : reopened, {
+    time: writtenAt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }),
+    count: missingCount.toLocaleString(),
+  });
 }
