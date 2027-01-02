@@ -52,16 +52,14 @@ impl CellStore {
                 self.mark_circular();
             }
         }
+        // Before the readers, so that theirs come along: a spill's first result in a
+        // pass tells nobody.
+        let mut spills = memo.take_work();
+        self.select_spills_over_dirty_cells(seeds, &mut spills);
         let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
         self.formula_slots.release_retired();
-        let mut affected = collect_affected_formulas(
-            &self.sheets,
-            &self.formula_slots,
-            seeds,
-            index,
-            memo.take_work(),
-        );
-        self.select_spills_over_dirty_cells(seeds, &mut affected);
+        let mut affected =
+            collect_affected_formulas(&self.sheets, &self.formula_slots, seeds, index, spills);
         self.select_known_loops(seeds, &mut affected);
 
         if affected.is_empty() {

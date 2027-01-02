@@ -96,6 +96,35 @@ fn the_spill_that_held_the_cells_keeps_them_for_everyone() {
     }
 }
 
+/// With 1 in `A4`, `B1` has room. The redo also takes the mark of `B3` away.
+#[test]
+fn a_reader_of_a_spill_follows_it_when_a_redo_removes_a_mark() {
+    for (reader, expected) in [("=MAX(B1#)", 1.0), ("=B1+1", 2.0)] {
+        let mut store = empty(1);
+        let edit = |cells: &[(&str, &str)]| {
+            let writes = cells.iter().map(|(cell, content)| {
+                format!(
+                    r#"{{"action":"writeCells","target":"Data!{cell}","values":[[{content}]]}}"#
+                )
+            });
+            format!("[{}]", writes.collect::<Vec<_>>().join(","))
+        };
+        let sheet = edit(&[
+            ("A1", r#"{"formula":"=SEQUENCE(8)"}"#),
+            ("B1", r#"{"formula":"=SEQUENCE(1+A8)"}"#),
+            ("B3", r#"{"formula":"=SEQUENCE(1)"}"#),
+            ("C1", &format!(r#"{{"formula":"{reader}"}}"#)),
+        ]);
+        apply(&mut store, &sheet).1.unwrap();
+        let shows = |store: &CellStore| store.get_cell(0, 0, 2).num();
+
+        let made = apply(&mut store, &edit(&[("A4", "1")])).1.unwrap();
+        assert_eq!(shows(&store), expected, "{reader}");
+        let redo = store.make_undo(&made.changes.undo).unwrap().undo;
+        store.make_undo(&redo).unwrap();
+        assert_eq!(shows(&store), expected, "{reader} after undo and redo");
+    }
+}
 /// Edits of others bring no mark, so the next own edit does, though it changes no spill.
 #[test]
 fn a_mark_that_was_missing_already_comes_with_any_own_edit() {
