@@ -572,6 +572,12 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
     fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
 
+    /// The cells among these whose formula would lose a reference with the sheet.
+    fn formulas_that_read(&self, sheet_id: &SheetId, among: &[SheetArea]) -> Vec<SheetArea>;
+
+    /// As [`crate::Document::objects_that_read`] says.
+    fn objects_that_read(&self, sheet_id: &SheetId, theirs: &[ObjectKey]) -> Vec<ObjectKey>;
+
     fn all_names(&self) -> AllNames;
 
     /// The formula with the new names, all at once.

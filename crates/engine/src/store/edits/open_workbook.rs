@@ -22,7 +22,7 @@ use super::header_names::with_new_names;
 use crate::calc::parse;
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
-use crate::formula_rewrite::translate_formula;
+use crate::formula_rewrite::{remove_formula_sheet, translate_formula};
 use crate::graph::DirtyRect;
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::{parts_of, ChangesInSteps};
@@ -671,6 +671,17 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn formulas_that_read(&self, sheet_id: &SheetId, among: &[SheetArea]) -> Vec<SheetArea> {
+        self.read(|store| store.formulas_that_read(sheet_id, among))
+    }
+
+    fn objects_that_read(&self, sheet_id: &SheetId, theirs: &[ObjectKey]) -> Vec<ObjectKey> {
+        self.read(|store| {
+            let document = store.objects.document();
+            document.objects_that_read(sheet_id, theirs, &store.object_formulas())
+        })
+    }
+
     fn merges_beside(&self, moved: &MoveChange) -> Vec<ObjectKey> {
         self.read(|store| merges_beside(store.objects.document().objects(), moved))
     }
@@ -758,6 +769,33 @@ impl CellStore {
         let objects = self.objects.document().objects();
 
         objects.meeting(&scope, object_type, areas)
+    }
+
+    /// Exactly those that would say `#REF!` without the sheet.
+    fn formulas_that_read(&self, sheet_id: &SheetId, among: &[SheetArea]) -> Vec<SheetArea> {
+        let Some(removed) = self.tabs.with_id(sheet_id) else {
+            return Vec::new();
+        };
+        let name = &self.tabs.names()[removed];
+
+        let mut readers = Vec::new();
+        for cells in among {
+            let Some(handle) = self.tabs.with_id(&cells.sheet_id) else {
+                continue;
+            };
+            let formulas = &self.sheets[handle].formulas;
+            let entries = formulas.iter_in(DirtyRect::of(cells.area), &self.formula_slots);
+            readers.extend(entries.filter_map(|(at, entry)| {
+                let text = entry.source(&self.written_names());
+                let loses_it = remove_formula_sheet(&text, name) != *text;
+                let area = area_between(at, at).filter(|_| loses_it)?;
+                Some(SheetArea {
+                    sheet_id: cells.sheet_id.clone(),
+                    area,
+                })
+            }));
+        }
+        readers
     }
 
     fn pivot_areas(&self, sheet: SheetHandle) -> Vec<Area> {

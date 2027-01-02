@@ -136,6 +136,10 @@ pub(crate) struct PartsLeft {
     /// Objects that don't come back, because others changed them, too.
     pub objects: Vec<ObjectKey>,
     pub has_gone: bool,
+    /// The sheets that the step would take away.
+    pub removed_sheets: Vec<SheetId>,
+    /// What others have written beside one of those, which can read it.
+    pub others_cells: Vec<SheetArea>,
     /// Something was made since the step, so merges can stand in its way.
     pub has_met_others: bool,
     pub beside_others: Vec<BesideOthers>,
@@ -286,6 +290,8 @@ impl UndoStep {
                     all.cells.extend(own.cells);
                     all.objects.extend(own.objects);
                     all.has_gone |= own.has_gone;
+                    all.removed_sheets.extend(own.removed_sheets);
+                    all.others_cells.extend(own.others_cells);
                 }
                 held @ (LeftOfStep::Torn(_) | LeftOfStep::HeldSheet(_)) => return Ok(held),
             }
@@ -745,8 +751,20 @@ impl UndoOfEdit {
             return Ok(LeftOfStep::HeldSheet(sheet_id.clone()));
         }
 
+        let removals = self.tab_changes().into_iter();
+        let removed = removals.filter_map(|change| match change {
+            TabChange::Remove { sheet_id } => Some(sheet_id),
+            _ => None,
+        });
+        let removed_sheets: Vec<_> = removed.collect();
         let mut theirs = self.others.all();
         let mut left = PartsLeft {
+            others_cells: if removed_sheets.is_empty() {
+                Vec::new()
+            } else {
+                theirs.content.areas().collect()
+            },
+            removed_sheets,
             others_objects: self.others_objects.clone(),
             objects_with_their_fields: self.objects_with_their_fields.clone(),
             cells: self.left_behind.areas(),

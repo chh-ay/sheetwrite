@@ -334,6 +334,27 @@ pub(super) fn torn_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Probl
     })
 }
 
+/// Cells of somebody else that read a sheet which an undo would remove.
+pub(super) fn read_by_other(sheet: &EditedSheet, areas: &[Area], removed: &str) -> Option<Problem> {
+    changed_by_other_as(sheet, areas, |reference| {
+        format!(
+            "{reference} reads the sheet {removed}, which this would remove. Somebody else has \
+             written it since, so the sheet stays."
+        )
+    })
+}
+
+/// The same for what stands on no cells, such as a name.
+pub(super) fn object_read_by_other(removed: &str) -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        format!(
+            "Somebody else has made something that reads the sheet {removed}, such as a name or \
+             a chart. This would remove the sheet, so it stays."
+        ),
+    )
+}
+
 fn changed_by_other_as(
     sheet: &EditedSheet,
     areas: &[Area],

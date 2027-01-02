@@ -269,6 +269,58 @@ fn a_sheet_that_somebody_else_uses_is_not_taken_away_again() {
     assert_eq!(names(&workbook), ["Data", "New"]);
 }
 
+/// Else their formula would say `#REF!` without a word.
+#[test]
+fn a_sheet_that_somebody_else_reads_is_not_taken_away_again() {
+    let rule = r#"{"type":"conditionalFormat","sheetId":"s1","put":{"id":"f1","priority":1,"areas":["C2:C4"],"condition":{"formula":"=New!A1>C2"},"style":{"font":{"bold":true}}}}"#;
+    let name_by_address = r#"{"type":"name","put":{"id":"n1","name":"Rate","target":{"cells":{"sheetId":"NEW","area":"A1"}}}}"#;
+    let name_by_formula =
+        r#"{"type":"name","put":{"id":"n1","name":"Rate","target":{"formula":"=New!$A$1*2"}}}"#;
+    let cases = [
+        ("a cell", None, Some("Data!F1")),
+        ("a rule", Some(rule), Some("Data!C2:C4")),
+        ("a name", Some(name_by_address), None),
+        ("a name's formula", Some(name_by_formula), None),
+    ];
+
+    for (case, object, place) in cases {
+        let mut workbook = empty();
+        make(&mut workbook, r#"{"action":"addSheet","sheetName":"New"}"#);
+        // My own formula is undone before the sheet goes, so it doesn't count.
+        write(&mut workbook, "Data!B1", r#"[[{"formula":"=New!A1"}]]"#);
+        if let Some(json) = object {
+            let on_new = json.replace("NEW", id_of(&workbook, "New").as_str());
+            as_other(&mut workbook, from_json(&format!("[{on_new}]")).unwrap());
+        } else {
+            write_as_other(&mut workbook, (0, 5), Content::Formula("=New!A1+1"));
+        }
+        assert_eq!(undo(&mut workbook), EditStatus::Changed, "{case}");
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        assert_eq!(undone.status, EditStatus::Refused, "{case}");
+        assert_eq!(codes(&undone), [ProblemCode::ChangedByOther], "{case}");
+        let named = undone.problems[0].location.as_ref();
+        assert_eq!(named.map(ToString::to_string).as_deref(), place, "{case}");
+        assert_eq!(names(&workbook), ["Data", "New"], "{case}");
+    }
+}
+
+/// Neither a formula beside it nor one that was mine.
+#[test]
+fn a_sheet_that_only_i_have_read_is_taken_away_again() {
+    let mut workbook = empty();
+    make(&mut workbook, r#"{"action":"addSheet","sheetName":"New"}"#);
+    write(&mut workbook, "Data!B1", r#"[[{"formula":"=New!A1"}]]"#);
+    write_as_other(&mut workbook, (0, 5), Content::Formula("=A1+1"));
+
+    for _ in ["my formula", "the sheet"] {
+        assert_eq!(undo(&mut workbook), EditStatus::Changed);
+    }
+
+    assert_eq!(names(&workbook), ["Data"]);
+}
+
 /// Another name for its tab is nothing on the sheet.
 #[test]
 fn a_sheet_that_somebody_else_renamed_is_taken_away_again() {

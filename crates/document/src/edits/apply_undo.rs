@@ -18,8 +18,8 @@ use crate::edits::locks::closed_cells::Asked;
 use crate::edits::locks::opened_cells::LocksOfUndo;
 use crate::edits::plan::PlannedList;
 use crate::edits::problems::{
-    beside_others, change_problem, changed_by_other, nothing_left_to_undo, partly_gone,
-    redo_is_outdated, torn_by_other,
+    beside_others, change_problem, changed_by_other, nothing_left_to_undo, object_read_by_other,
+    partly_gone, read_by_other, redo_is_outdated, torn_by_other,
 };
 use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
@@ -194,6 +194,12 @@ fn make_left_of(
             return Err(NotMade::Closed(StepAfter::Dropped));
         }
     };
+
+    let readers = readers_of_removed(&left, workbook);
+    if !readers.is_empty() {
+        list.refuse_all(readers);
+        return Err(NotMade::Closed(StepAfter::Dropped));
+    }
 
     let kept = left.beside_others.iter();
     let warnings = kept.filter_map(|what| beside_others(what, workbook));
@@ -693,6 +699,32 @@ fn place_of_lost_merge(
         !workbook.cells_of_object(&on_its_sheet).is_empty()
     };
     (can_be_merged && !after.iter().any(is_there)).then_some(after)
+}
+
+/// What others have made since that reads a sheet which the step would take away. What I made
+/// later is undone by now.
+fn readers_of_removed(left: &PartsLeft, workbook: &impl UndoableWorkbook) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    for sheet_id in &left.removed_sheets {
+        let Some(removed) = workbook.sheet_with_id(sheet_id) else {
+            continue;
+        };
+
+        let mut cells = workbook.formulas_that_read(sheet_id, &left.others_cells);
+        for theirs in [&left.others_objects, &left.objects_with_their_fields] {
+            for key in workbook.objects_that_read(sheet_id, theirs) {
+                let places = workbook.cells_of_object(&key);
+                if places.is_empty() {
+                    problems.push(object_read_by_other(&removed.name));
+                }
+                cells.extend(places);
+            }
+        }
+        problems.extend(problems_of(&each_once(cells), workbook, |sheet, areas| {
+            read_by_other(sheet, areas, &removed.name)
+        }));
+    }
+    problems
 }
 
 /// What others have changed, cut or deleted since.

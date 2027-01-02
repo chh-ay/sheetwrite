@@ -36,7 +36,7 @@ use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::Objects;
+use crate::objects::{references_of, Objects};
 use crate::problem::Problem;
 use crate::record::ChangedFields;
 use crate::rules;
@@ -720,6 +720,38 @@ impl Document {
         }
 
         effects
+    }
+
+    /// Those of these objects that would lose something without the sheet: a formula names it,
+    /// or the object reads cells there.
+    #[must_use]
+    pub fn objects_that_read(
+        &self,
+        sheet_id: &SheetId,
+        keys: &[ObjectKey],
+        formulas: &dyn FormulaReferences,
+    ) -> Vec<ObjectKey> {
+        let mut without = self.tabs.clone();
+        let removal = TabChange::Remove {
+            sheet_id: sheet_id.clone(),
+        };
+        if keys.is_empty() || without.change(vec![removal]).is_err() {
+            return Vec::new();
+        }
+
+        let reads = |object: &DocumentObject| {
+            let references = references_of(object, formulas);
+            let mut named = references.iter().flat_map(|all| all.iter().flatten());
+            let is_same = matches!(
+                object.without_missing_sheets(&without),
+                WithoutMissingSheets::Same
+            );
+            !is_same || named.any(|own| own.sheet_id.as_ref() == Some(sheet_id))
+        };
+        let readers = keys
+            .iter()
+            .filter(|key| self.objects.object(key).is_some_and(reads));
+        readers.cloned().collect()
     }
 
     /// Makes objects and settings follow their cells and then makes the changes,
