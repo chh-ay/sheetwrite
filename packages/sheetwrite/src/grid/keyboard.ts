@@ -76,7 +76,9 @@ export class Keyboard {
     }
     if (isTyping) {
       if (name === "Alt+Enter") editor.insertLineBreak();
-      return event.key === "Enter" || (name === "Mod+z" && !editor.canUndoTyping);
+      const command = commandOfKey(event);
+      const isHistory = command === "undo" || command === "redo";
+      return event.key === "Enter" || (isHistory && !editor.mayGoBack(command));
     }
 
     const extension = EXTENSIONS[name];

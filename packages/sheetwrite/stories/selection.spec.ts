@@ -306,6 +306,48 @@ test("Ctrl+Z in an open text never goes into another field of the page", async (
   await expect(other).toHaveValue("mine");
 });
 
+const ONE_STEP = "Playwright's WebKit undoes all typing of the page in one step";
+
+test("redo in an open text never goes into another field of the page", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", ONE_STEP);
+  await openStory(page);
+  const other = page.getByLabel("Text to copy");
+  await other.fill("");
+  await pressCell(page, "D5");
+  await page.keyboard.type("=1+");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(first).getByRole("status")).not.toBeEmpty();
+  await other.pressSequentially("mine");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(other).toHaveValue("");
+
+  const field = page.locator(`${first} textarea`);
+  await field.click();
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await page.keyboard.press("ControlOrMeta+y");
+  await expect(field).toHaveValue("=1+");
+  await expect(other).toHaveValue("");
+});
+
+test("Ctrl+Z brings back a text that was deleted in the open field", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", ONE_STEP);
+  await openStory(page);
+  await pressCell(page, "D5");
+  const field = page.locator(`${first} textarea`);
+  await page.keyboard.type("abc");
+  await field.evaluate((area: HTMLTextAreaElement) => area.select());
+  await page.keyboard.press("Backspace");
+  await expect(field).toHaveValue("");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(field).toHaveValue("abc");
+});
+
 test("an arrow into tall merged cells shows their first row, as recorded in Excel", async ({
   page,
 }) => {

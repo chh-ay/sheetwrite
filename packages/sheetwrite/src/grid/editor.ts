@@ -58,6 +58,9 @@ export class Editor {
   #word: PromiseWithResolvers<void> | null = null;
   /** What the field began with. */
   #filledWith = "";
+  #canUndoTyping = false;
+  /** Since the field was filled, also if it's undone by now. */
+  #wasTyped = false;
   /** The reference that the pointer put into the field last; the next one takes its place. */
   #reference: { readonly start: number; readonly end: number } | null = null;
   #lastId = 0;
@@ -104,9 +107,12 @@ export class Editor {
     return this.#reference !== null;
   }
 
-  /** WebKit goes on with the last change in any other field of the page when this one has none. */
-  get canUndoTyping(): boolean {
-    return this.#field.value !== this.#filledWith;
+  /**
+   * Whether the browser may undo or redo in the field. Chromium and WebKit go on with the last
+   * change in any other field of the page when this one has none.
+   */
+  mayGoBack(direction: "undo" | "redo"): boolean {
+    return direction === "undo" ? this.#canUndoTyping : this.#wasTyped;
   }
 
   /** What a screen reader says about the field. */
@@ -119,9 +125,11 @@ export class Editor {
   }
 
   /** The field's text has changed, by a key, an input method, a dictation or a command. */
-  takeTyped(): void {
+  takeTyped(isUndo: boolean): void {
     this.#reference = null;
     const text = this.#field.value;
+    this.#canUndoTyping = !isUndo || text !== this.#filledWith;
+    this.#wasTyped = true;
     if (text === "" && !this.openDraft) return;
     this.#state.update((state) => {
       const typing = typingIn(state);
@@ -304,6 +312,8 @@ export class Editor {
   #fill(text: string): void {
     this.#field.value = text;
     this.#filledWith = text;
+    this.#canUndoTyping = false;
+    this.#wasTyped = false;
     this.#reference = null;
   }
 
