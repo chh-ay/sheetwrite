@@ -13,13 +13,15 @@ name = "sheetwrite_xlsx"
 [dependencies]
 # The connection texts of a data model are encrypted with Triple DES.
 des = { version = "0.9", default-features = false }
-# Pure Rust without `unsafe`, and a third of the WebAssembly size of `flate2` on `zlib-rs`.
-miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 rustc-hash = "2.1.5"
 # Cell positions and errors.
 sheetwrite-base = { path = "../base" }
 # The cell blocks a sheet is read into.
 sheetwrite-document = { path = "../document" }
+sheetwrite-zip = { path = "../zip" }
+
+[dev-dependencies]
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
 [lints]
 workspace = true

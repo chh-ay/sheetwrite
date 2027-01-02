@@ -151,10 +151,6 @@ impl RangeSnapshot {
     /// counts it against its memory budget.
     #[wasm_bindgen(js_name = byteLength)]
     #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm-bindgen can't export a const function"
-    )]
     pub fn byte_length(&self) -> usize {
         self.0.byte_length()
     }

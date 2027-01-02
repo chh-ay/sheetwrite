@@ -21,6 +21,16 @@ choice! {
         OldOrLockedWorkbook = "old-or-locked-workbook",
         DamagedFile = "damaged-file",
         InvalidWorkbook = "invalid-workbook",
+        /// Something is wrong in the parts of a document that an app or a file of our own gave.
+        InvalidDocument = "invalid-document",
+        /// The document has something that only a newer version of Sheetwrite knows.
+        NewerDocument = "newer-document",
+        /// The object needs another one that is gone, so the document opened without it.
+        ObjectLeftOut = "object-left-out",
+        /// The object stays, without what it read or wrote on a sheet that is gone.
+        ObjectLostSheet = "object-lost-sheet",
+        /// The pivot keeps its last result, and nothing can refresh it.
+        PivotSourceGone = "pivot-source-gone",
         FileTooLarge = "file-too-large",
         TooLargeToSave = "too-large-to-save",
         InvalidAddress = "invalid-address",
@@ -52,7 +62,10 @@ choice! {
         ChangedByOther = "changed-by-other",
         SplitsMerge = "splits-merge",
         SplitsTable = "splits-table",
+        /// The cells aren't here yet. For missing code, see [`Self::CodeNotLoaded`].
         NotLoaded = "not-loaded",
+        /// The code that reads some of the objects is loaded later than the rest.
+        CodeNotLoaded = "code-not-loaded",
         NoRoom = "no-room",
         /// A mistake of Sheetwrite's own. Everything is as it was before the edits.
         InternalFault = "internal-fault",
@@ -210,6 +223,8 @@ impl ProblemCode {
             | Self::OldOrLockedWorkbook
             | Self::DamagedFile
             | Self::InvalidWorkbook
+            | Self::InvalidDocument
+            | Self::NewerDocument
             | Self::FileTooLarge
             | Self::TooLargeToSave
             | Self::InvalidAddress
@@ -237,6 +252,7 @@ impl ProblemCode {
             | Self::SplitsMerge
             | Self::SplitsTable
             | Self::NotLoaded
+            | Self::CodeNotLoaded
             | Self::NoRoom
             | Self::InternalFault
             | Self::FileExists
@@ -272,7 +288,10 @@ impl ProblemCode {
             | Self::ImageNotFound
             | Self::LastVisibleSheet
             | Self::TooManySheets => ProblemSeverity::Error,
-            Self::CircularReference
+            Self::ObjectLeftOut
+            | Self::ObjectLostSheet
+            | Self::PivotSourceGone
+            | Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
             | Self::ValidationAlert
@@ -324,7 +343,10 @@ impl ProblemCode {
     pub const fn affected_formulas(self) -> AffectedFormulas {
         if matches!(
             self,
-            Self::RichText
+            Self::ObjectLeftOut
+                | Self::ObjectLostSheet
+                | Self::PivotSourceGone
+                | Self::RichText
                 | Self::UnknownFormat
                 | Self::SimplifiedFormat
                 | Self::NamedStyle
@@ -361,6 +383,11 @@ impl ProblemCode {
             }
             Self::DamagedFile => "Download or export the file again.",
             Self::InvalidWorkbook => "Open the file in Excel and save it again.",
+            Self::InvalidDocument => "Correct this place, then open the document again.",
+            Self::NewerDocument => "Open it with a newer version of Sheetwrite.",
+            Self::ObjectLeftOut => "Add it again if you still need it.",
+            Self::ObjectLostSheet => "Choose other cells for it, or delete it.",
+            Self::PivotSourceGone => "Choose another source for the pivot, or delete it.",
             Self::FileTooLarge => "Raise the limit if you trust the file.",
             Self::TooLargeToSave => "Save fewer sheets or rows.",
             Self::InvalidAddress => "Write cells as in Data!B2:C5.",
@@ -395,6 +422,7 @@ impl ProblemCode {
             Self::SplitsMerge => "Take all merged cells, or unmerge them first.",
             Self::SplitsTable => "Take the whole table, or whole rows of it below its header.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
+            Self::CodeNotLoaded => "Do the same again once that code is there.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
             Self::InternalFault => "Report this message, with the edit that led to it.",
             Self::NoChange | Self::Apostrophe => "Nothing needs to be done.",

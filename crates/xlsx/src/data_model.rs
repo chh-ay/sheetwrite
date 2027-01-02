@@ -23,8 +23,8 @@ use self::column_files::segments::read_ids;
 use self::definitions::{column_names, read_definitions, DefinitionFiles, ReadDefinitions};
 use self::table_store::read::{read_table_store, ColumnLayout, ValuesPlace};
 use crate::error::{Error, ModelFault, Result};
-use crate::limits::Limits;
 use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u32};
+use sheetwrite_zip::Limits;
 
 /// Reads a data model part, one table and one column at a time. `B` holds the part's bytes.
 #[derive(Debug)]

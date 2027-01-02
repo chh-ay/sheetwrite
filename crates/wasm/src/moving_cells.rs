@@ -190,8 +190,8 @@ impl CellStore {
     /// and columns (cells that touch it at a corner count). The quick sort
     /// sorts this region. Empty for a cell outside the sheet.
     #[wasm_bindgen(js_name = currentRegion)]
-    pub fn current_region(&self, sheet: u32, row: usize, column: usize) -> Vec<u32> {
-        self.0.current_region(sheet, row, column)
+    pub fn current_region(&mut self, sheet: u32, row: usize, column: usize) -> Vec<u32> {
+        self.0.with_formulas().current_region(sheet, row, column)
     }
 
     /// Insert `count` rows at `at`. Returns the formulas that undo has to

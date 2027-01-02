@@ -17,6 +17,8 @@ sheetwrite-delimited = { path = "../delimited" }
 sheetwrite-document = { path = "../document" }
 # Reads Excel workbooks for `files/xlsx`.
 sheetwrite-xlsx = { path = "../xlsx" }
+# The archive of a file of our own, for `files/document`.
+sheetwrite-zip = { path = "../zip" }
 # `FxHashMap` and `FxHashSet` wherever a hash map is justified.
 rustc-hash = "2.1.5"
 

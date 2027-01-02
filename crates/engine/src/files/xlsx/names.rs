@@ -1,4 +1,4 @@
-use sheetwrite_document::{FileProblems, NameNotes, ProblemCode, ShortText};
+use sheetwrite_document::{FileProblems, NameNotes, ShortText};
 use sheetwrite_xlsx::DefinedName;
 
 use super::linked_workbooks::LinkedWorkbooks;
@@ -6,15 +6,10 @@ use crate::calc::{parse, Ast, NameId, RangeFlags, RefFlags};
 use crate::convert::usize_from_u32;
 use crate::formula_xlsx::formula_from_file;
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::{NameInput, NameTarget};
+use crate::store::names::{report_name, NameInput, NameTarget};
 use crate::store::CellStore;
 
 const BUILT_IN: &str = "_xlnm.";
-
-pub(super) fn report_name(problems: &mut FileProblems, name: &str) {
-    let message = format!("The name {name} can't be used here.");
-    problems.report((ProblemCode::NameNotLoaded, &message), None);
-}
 
 enum Reading<'a> {
     Name(&'a str),

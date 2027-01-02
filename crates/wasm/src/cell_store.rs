@@ -54,6 +54,12 @@ impl WatchedStore {
         &self.workbook
     }
 
+    /// For a question about cells that can come before the formulas are read. It reads those that
+    /// wait, and no reader has to hear of it, because [`Self::add_reader`] has read them already.
+    pub(crate) fn with_formulas(&mut self) -> &sheetwrite_engine::CellStore {
+        self.workbook.store_for_old_calls()
+    }
+
     /// As [`Workbook::store_for_old_calls`].
     #[inline]
     pub(crate) fn store_for_old_calls(&mut self) -> &mut sheetwrite_engine::CellStore {
@@ -86,11 +92,15 @@ impl Deref for WatchedStore {
 
 impl CellStore {
     pub(crate) fn of(store: sheetwrite_engine::CellStore) -> Result<Self, JsError> {
+        Ok(Self::of_workbook(Workbook::new(store, new_opening()?)))
+    }
+
+    pub(crate) fn of_workbook(workbook: Workbook) -> Self {
         let watched = WatchedStore {
-            workbook: ManuallyDrop::new(Workbook::new(store, new_opening()?)),
+            workbook: ManuallyDrop::new(workbook),
             readers: Vec::new(),
         };
-        Ok(Self(watched, FindSession::default()))
+        Self(watched, FindSession::default())
     }
 }
 

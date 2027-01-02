@@ -23,11 +23,11 @@ impl CellStore {
     }
 
     /// The objects of one type on a sheet as a JSON list; `undefined` for a type
-    /// or a sheet that doesn't exist.
+    /// or a sheet that doesn't exist. It reads no formula of a workbook that was just opened.
     #[wasm_bindgen(js_name = sheetObjects)]
     #[must_use]
     pub fn sheet_objects(&self, sheet: u32, object_type: &str) -> Option<String> {
-        self.0.sheet_objects(sheet, object_type)
+        self.0.workbook().sheet_objects(sheet, object_type)
     }
 
     /// Where the objects of a list are after an edit that only shifted them, four
@@ -57,7 +57,8 @@ impl CellStore {
     #[must_use]
     pub fn settings_of(&self, sheet_id: &str) -> String {
         let known = SheetId::new(sheet_id);
-        let settings = known.as_ref().and_then(|own| self.0.settings_of(own));
+        let document = self.0.workbook().document();
+        let settings = known.as_ref().and_then(|own| document.settings(own));
         to_json(&settings.map_or_else(SheetSettings::default, SheetSettings::without_rows))
     }
 
@@ -72,7 +73,7 @@ impl CellStore {
     #[must_use]
     pub fn row_sizes(&self, sheet_id: &str) -> Vec<f64> {
         let known = SheetId::new(sheet_id);
-        let sizes = known.map_or_else(Vec::new, |own| self.0.row_sizes(&own));
+        let sizes = known.map_or_else(Vec::new, |own| self.0.workbook().row_sizes(&own));
         let runs = sizes.into_iter().flat_map(|(lines, size)| {
             let (height, is_set) = match size {
                 RowSize::Hidden => (0.0, false),
@@ -100,7 +101,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = tabs)]
     #[must_use]
     pub fn tabs(&self) -> String {
-        to_json(self.0.document_tabs())
+        to_json(self.0.workbook().document().tabs())
     }
 
     /// What the last edit or load did to objects without being asked, as

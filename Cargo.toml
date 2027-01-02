@@ -11,6 +11,7 @@ members = [
     "crates/history",
     "crates/queries",
     "crates/xlsx",
+    "crates/zip",
 ]
 resolver = "2"
 

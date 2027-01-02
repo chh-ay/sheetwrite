@@ -14,8 +14,9 @@ use crate::cell_block::builder::{BlockParts, CellBlockBuilder};
 use crate::cell_block::BlockSize;
 use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
+use crate::open_result::{OpenResult, OpenStatus, OpenedSheet};
 use crate::problem::{Problem, ProblemCode};
-use crate::record::{write_list, Field, ObjectWriter, Record, TypeScript};
+use crate::record::{from_json, write_list, Field, ObjectWriter, Record, TypeScript};
 use crate::style::Style;
 use crate::version::{Opening, Version};
 
@@ -90,6 +91,50 @@ fn declare_result(types: &mut TypeScript) {
     });
 }
 
+/// As [`declare_result`], for the answer of each step of an opening.
+fn declare_open_result(types: &mut TypeScript) {
+    let sheets: Vec<OpenedSheet> =
+        vec![
+            from_json(r#"{"sheetId":"s1","name":"Data","sheet":0,"usedRows":2,"usedColumns":1}"#)
+                .unwrap(),
+        ];
+    let answer = OpenResult {
+        status: OpenStatus::Opened,
+        version: Some(Version::first(Opening::new(7))),
+        saved_results_hold: true,
+        sheets,
+        problems: vec![Problem::new(ProblemCode::NoChange, "Nothing changed.")],
+    };
+
+    types.interface("OpenResult", |own| {
+        let fields = vec![
+            Field::of::<OpenStatus>("status", own),
+            Field::of::<Option<Version>>("version", own),
+            Field {
+                can_be_left_out: false,
+                ..Field::of::<bool>("savedResultsHold", own)
+            },
+            list_field("sheets", &answer.sheets, own),
+            list_field("problems", &answer.problems, own),
+        ];
+        let values = [
+            r#""opened""#.to_owned(),
+            r#""0000000000000007-0""#.to_owned(),
+            "true".to_owned(),
+            json_of_list(&answer.sheets),
+            json_of_list(&answer.problems),
+        ];
+        let mut json = String::new();
+        let mut object = ObjectWriter::open(&mut json);
+        for (field, value) in fields.iter().zip(&values) {
+            object.json(field.name, value);
+        }
+        object.close();
+        assert_eq!(json, answer.to_json());
+        fields
+    });
+}
+
 #[test]
 fn typescript_has_the_types_of_the_records() {
     let mut types = TypeScript::default();
@@ -97,6 +142,7 @@ fn typescript_has_the_types_of_the_records() {
     UndoOptions::typescript(&mut types);
     Style::typescript(&mut types);
     declare_result(&mut types);
+    declare_open_result(&mut types);
     let text = format!(
         "// Written by a test of crates/document from its records.\n\n{}",
         types.into_text()

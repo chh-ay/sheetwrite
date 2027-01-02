@@ -16,7 +16,6 @@ mod outside_data;
 #[cfg(test)]
 mod outside_data_tests;
 mod sheet;
-mod sheet_size;
 mod tables;
 #[cfg(test)]
 mod test_workbook;
@@ -39,10 +38,10 @@ use self::date_shift::DateShift;
 use self::formulas::{modules_of, SheetTable};
 use self::linked_workbooks::LinkedWorkbooks;
 use self::sheet::LoadedSheet;
-use self::sheet_size::widen;
 use crate::convert::usize_from_u32;
 use crate::families::Module;
 use crate::sheet_handle::SheetHandle;
+use crate::store::bulk_load::sheet_size::widen;
 use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 

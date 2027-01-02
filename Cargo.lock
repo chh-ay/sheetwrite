@@ -415,6 +415,7 @@ dependencies = [
  "sheetwrite-delimited",
  "sheetwrite-document",
  "sheetwrite-xlsx",
+ "sheetwrite-zip",
 ]
 
 [[package]]
@@ -475,6 +476,16 @@ dependencies = [
  "rustc-hash",
  "sheetwrite-base",
  "sheetwrite-document",
+ "sheetwrite-zip",
+]
+
+[[package]]
+name = "sheetwrite-zip"
+version = "0.0.0"
+dependencies = [
+ "miniz_oxide",
+ "rustc-hash",
+ "sheetwrite-base",
 ]
 
 [[package]]

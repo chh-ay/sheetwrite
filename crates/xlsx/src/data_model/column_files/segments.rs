@@ -3,7 +3,7 @@ use sheetwrite_base::number_conversion::{u32_halves, usize_from_u32};
 use super::PACKED_RUN;
 use crate::data_model::Budget;
 use crate::error::{ModelFault, Result};
-use crate::fields::Fields;
+use sheetwrite_zip::Fields;
 
 const WORD_BITS: u32 = u64::BITS;
 

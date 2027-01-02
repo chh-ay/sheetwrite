@@ -128,7 +128,7 @@ impl RangeSnapshot {
     }
 
     #[must_use]
-    pub const fn byte_length(&self) -> usize {
+    pub fn byte_length(&self) -> usize {
         self.0.byte_length()
     }
 }

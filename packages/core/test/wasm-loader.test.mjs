@@ -253,6 +253,29 @@ describe("plain-value engine functions", () => {
     }
   });
 
+  it("packs the bytes that Rust writes for the same block", async () => {
+    const { loader } = await loaded();
+    const file = new URL(
+      "../../../crates/document/src/cell_block/bytes/version-1.hex",
+      import.meta.url,
+    );
+    const lines = (await readFile(file, "utf8")).split("\n");
+    const example = lines.flatMap((line) => line.split("#")[0].match(/[0-9a-f]{2}/g) ?? []);
+
+    const packed = loader.packCellBlock({
+      rows: 3,
+      cols: 2,
+      kinds: Uint8Array.of(1, 2, 0, 3, 0, 0),
+      numbers: Float64Array.of(1.5, 0, 0, 1, 0, 0),
+      texts: ["", "Zoë", "", "", "", ""],
+      styles: new Uint32Array(6).fill(7),
+      formulaOffsets: Uint32Array.of(4),
+      formulaSources: ["=A1"],
+    });
+
+    expect([...packed]).toEqual(example.map((byte) => Number.parseInt(byte, 16)));
+  });
+
   it("packs no block whose lists don't fit together", async () => {
     const { loader } = await loaded();
     const two_blanks = { rows: 2, cols: 1, kinds: Uint8Array.of(0, 0) };
@@ -266,6 +289,11 @@ describe("plain-value engine functions", () => {
       "a formula's kind": { kinds: Uint8Array.of(8, 0) },
       "too few numbers": { kinds: Uint8Array.of(1, 1), numbers: Float64Array.of(1) },
       "too few texts": { kinds: Uint8Array.of(2, 2), texts: ["a"] },
+      "a number without numbers": { kinds: Uint8Array.of(1, 0) },
+      "a boolean without numbers": { kinds: Uint8Array.of(3, 0) },
+      "a text without texts": { kinds: Uint8Array.of(2, 0) },
+      "a text that isn't there": { kinds: Uint8Array.of(0, 2), texts: ["", undefined] },
+      "too few styles": { styles: Uint32Array.of(1) },
       "half a boolean": { kinds: Uint8Array.of(3, 0), numbers: Float64Array.of(0.5, 0) },
     };
     for (const [name, misfit] of Object.entries(misfits)) {
@@ -315,6 +343,95 @@ describe("plain-value engine functions", () => {
     } finally {
       before.free();
       after.free();
+    }
+  });
+
+  it("opens a workbook from pieces, and nobody takes a waiting formula for a value", async () => {
+    const { loader, engine } = await loaded();
+    const head = {
+      version: 1,
+      sheets: [
+        {
+          sheetId: "s",
+          name: "Data",
+          cells: ["A1", "B1"],
+          objects: [{ type: "merge", object: { id: "m", area: "D1:E2" } }],
+        },
+      ],
+    };
+    const value = loader.packCellBlock({
+      rows: 1,
+      cols: 1,
+      kinds: Uint8Array.of(KIND_NUMBER),
+      numbers: Float64Array.of(4),
+    });
+    const formula = loader.packCellBlock({
+      rows: 1,
+      cols: 1,
+      kinds: Uint8Array.of(0),
+      formulaOffsets: Uint32Array.of(0),
+      formulaSources: ["=A1*2"],
+    });
+
+    const open = () => {
+      const opening = new engine.OpeningWorkbook(JSON.stringify(head));
+      opening.addCells("s", "B1", formula);
+      opening.addCells("s", "A1", value);
+      expect(opening.take()).toBeUndefined();
+      let answer = JSON.parse(opening.advance());
+      while (answer.status === "unfinished") answer = JSON.parse(opening.advance());
+      const store = opening.take();
+      opening.free();
+      return { answer, store };
+    };
+
+    const { answer, store } = open();
+    const clicked = open().store;
+    try {
+      expect(answer).toMatchObject({ status: "opened", savedResultsHold: false, problems: [] });
+      expect(answer.sheets).toEqual([
+        { sheetId: "s", name: "Data", sheet: 0, usedRows: 1, usedColumns: 2 },
+      ]);
+      expect(JSON.parse(store.sheetObjects(0, "merge"))).toHaveLength(1);
+      const size = [store.rowCount(0), store.colCount(0)];
+      expect(store.version()).toBe(answer.version);
+      expect(JSON.parse(store.tabs())).toMatchObject([{ sheetId: "s", name: "Data" }]);
+      expect(JSON.parse(store.sheetSettings("s"))).toEqual({});
+      expect(store.rowSizes("s")).toHaveLength(0);
+      expect(() => store.exportMemoryState()).toThrow(/formulas/);
+      expect(() => store.exportMemoryPiece(0)).toThrow(/formulas/);
+
+      expect(JSON.parse(store.readFormulas(1_000))).toEqual({ isFinished: true, problems: [] });
+      expect(store.formulaSource(0, 0, 1)).toBe("=A1*2");
+      expect(sheet_cells(store, 0, 1, 2).map((cell) => cell.num)).toEqual([4, 8]);
+      expect([store.rowCount(0), store.colCount(0)]).toEqual(size);
+      const copy = engine.CellStore.importMemoryState(store.exportMemoryState());
+      expect(copy.formulaSource(0, 0, 1)).toBe("=A1*2");
+      copy.free();
+
+      // Somebody clicks before the page has read the formulas.
+      expect([...clicked.currentRegion(0, 0, 0)]).toEqual([0, 0, 0, 1]);
+      const cell = clicked.getCell(0, 0, 1);
+      expect(cell.num).toBe(8);
+      cell.free();
+    } finally {
+      clicked.free();
+      store.free();
+    }
+  });
+
+  it("answers with the reason when a workbook can't be opened", async () => {
+    const { engine } = await loaded();
+    const csv = new TextEncoder().encode("sku,quantity\n1,2");
+    expect(JSON.parse(engine.fileKind(csv))).toEqual({ kind: "unknown" });
+
+    const opening = engine.OpeningWorkbook.ofFile(csv);
+    try {
+      const refused = JSON.parse(opening.advance());
+      expect([refused.status, refused.problems[0].code]).toEqual(["refused", "not-a-workbook"]);
+      expect(opening.take()).toBeUndefined();
+    } finally {
+      opening.free();
     }
   });
 

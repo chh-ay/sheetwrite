@@ -119,23 +119,22 @@ impl CellStore {
         before: &mut BlockBefore<'_>,
     ) -> Result<CellSource, BlockError> {
         let (row, column) = (usize_from_u32(place.0), usize_from_u32(place.1));
-        let is_calculated = data
+        let source_kind = data
             .cells
             .loaded_source_at(row, column)
-            .is_some_and(|(kind, _)| kind == KIND_FORMULA || kind == KIND_EMPTY);
+            .map(|(kind, _)| kind);
+        let is_calculated = matches!(source_kind, Some(KIND_FORMULA | KIND_EMPTY));
         let result = data
             .cells
             .contains_cell(row, column)
             .then(|| data.cells.index(row, column))
             .and_then(|index| data.cells.calculated_cell_at(index));
         let Some((kind, payload)) = result.filter(|_| is_calculated) else {
-            let own = self.source_before(data, place, before)?;
-            let is_formula = matches!(own, CellSource::Formula(_));
-            return Ok(if is_formula {
-                CellSource::NotLoaded
+            return if source_kind == Some(KIND_FORMULA) {
+                Ok(CellSource::NotLoaded)
             } else {
-                own
-            });
+                self.source_before(data, place, before)
+            };
         };
 
         let error = if kind == KIND_ERROR {

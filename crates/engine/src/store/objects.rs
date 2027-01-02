@@ -47,7 +47,7 @@ pub(crate) struct DocumentUndo {
     pub(crate) lost_formulas: Vec<CellBefore>,
 }
 
-fn on_demand_code() -> OnDemandCode {
+pub(crate) fn on_demand_code() -> OnDemandCode {
     if is_loaded(Module::Objects) {
         OnDemandCode::Loaded
     } else {
@@ -394,12 +394,6 @@ impl CellStore {
         self.objects.document.settings(sheet_id)
     }
 
-    /// All sheets in the order of their tabs, hidden ones too.
-    #[must_use]
-    pub const fn document_tabs(&self) -> &sheetwrite_document::Tabs {
-        self.objects.document.tabs()
-    }
-
     /// What the last edit or load did to objects without being asked, in the form of
     /// [`Self::change_objects`]; `None` when it touched no object.
     pub fn take_side_effects(&mut self) -> Option<String> {
@@ -530,6 +524,16 @@ impl CellStore {
         };
         self.objects_changed(&undo.objects_before(), WithoutTable::Nothing);
         Ok(Some(undo))
+    }
+
+    /// Only the document changes. What the store keeps of its objects is up to the caller.
+    pub(super) fn take_document(
+        &mut self,
+        changes: DocumentChanges,
+    ) -> Result<(), DocumentRefusal> {
+        let document = &mut self.objects.document;
+        document.change_made_by(changes, MadeBy::ThisPerson)?;
+        Ok(())
     }
 
     /// Changes objects and settings together, or none of them.

@@ -13,12 +13,10 @@ mod defined_names;
 mod distinct_texts;
 mod error;
 mod escaped_text;
-mod fields;
 mod file_words;
 mod filters;
 mod formats;
 mod input;
-mod limits;
 mod linked_workbooks;
 #[cfg(test)]
 mod names_and_tables_tests;
@@ -45,7 +43,6 @@ mod workbook;
 mod workbook_tests;
 mod workbook_writer;
 mod xml;
-mod zip;
 
 pub use data_model::definitions::{
     ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, LeftOut, LeftOuts,
@@ -60,13 +57,12 @@ pub use data_model::{ModelReader, TableLayout};
 pub use date_system::DateSystem;
 pub use defined_names::DefinedName;
 pub use error::{
-    ChangeFault, Error, ErrorKind, Excess, ModelFault, PackageFault, Result, SheetFault, XmlFault,
-    ZipFault,
+    ChangeFault, Error, ErrorKind, ModelFault, PackageFault, Result, SheetFault, XmlFault,
 };
 pub use formats::NewFormats;
 pub use input::Input;
-pub use limits::Limits;
 pub use linked_workbooks::{LinkedCell, LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
+pub use package::parts::PartReader;
 pub use package::relationships::{Relationship, Target};
 pub use package::{NewPart, PackageReader, PackageWriter};
 pub use pivot_areas::PivotAreas;
@@ -75,6 +71,7 @@ pub use sheet::{
     CellChange, ErrorReason, FileFormula, FormulaKind, FormulaText, NewContent, PlacedBlock,
     SheetReader, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
 };
+pub use sheetwrite_zip::{DeflatedBytes, Excess, Limits, ZipFault};
 pub use tables::{ColumnFormulas, FileTable, ObjectFormula};
 pub use workbook::{PartSheetReader, Sheet, SheetChanges, Visibility, WorkbookReader};
 pub use workbook_writer::{
@@ -84,5 +81,3 @@ pub use workbook_writer::{
 pub use xml::reader::{Token, XmlReader};
 pub use xml::tag::{Attribute, Attributes, StartTag};
 pub use xml::text::RawText;
-pub use zip::reader::PartReader;
-pub use zip::writer::DeflatedBytes;

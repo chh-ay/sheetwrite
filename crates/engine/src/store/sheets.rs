@@ -9,7 +9,7 @@ use crate::convert::usize_from_u32;
 use crate::store::names::from_document::ChangedName;
 use pivots::Pivot;
 use sheetwrite_base::{Axis, CellPos, Col, Row};
-use sheetwrite_document::SheetId;
+use sheetwrite_document::{OpenedSheet, SheetId, SheetName};
 
 /// A sheet that [`CellStore::take_sheet_out`] took, and what read it, whose results are
 /// out of date now.
@@ -342,6 +342,22 @@ impl CellStore {
             .collect()
     }
 
+    /// Each tab with the size that the store has for it.
+    pub(crate) fn opened_sheets(&self) -> Vec<OpenedSheet> {
+        let tabs = self.document().tabs().as_slice().iter();
+        tabs.filter_map(|tab| {
+            let sheet = self.tabs.with_id(&tab.sheet_id)?;
+            let last = self.last_stored_cell(sheet.raw());
+            Some(opened_sheet(
+                sheet,
+                tab.sheet_id.clone(),
+                tab.name.clone(),
+                last,
+            ))
+        })
+        .collect()
+    }
+
     /// The last one that the sheet can have: Excel's, or that of its data source.
     pub(crate) fn last_cell(&self, sheet: SheetHandle) -> Option<CellPos> {
         if self.sheets[sheet].cells.is_datasource_paged() {
@@ -390,7 +406,7 @@ impl CellStore {
         self.add_sheet_for(n_cols, row_count, None)
     }
 
-    /// `expected_cells` is how many cells the caller is about to fill, when it knows.
+    /// See [`Self::new_sheet_data`].
     pub(crate) fn add_sheet_for(
         &mut self,
         n_cols: usize,
@@ -403,7 +419,8 @@ impl CellStore {
         Ok(self.tabs.add())
     }
 
-    pub(super) fn new_sheet_data(
+    /// `expected_cells` is how many cells the caller is about to fill, when it knows.
+    pub(crate) fn new_sheet_data(
         &self,
         n_cols: usize,
         row_count: usize,
@@ -608,6 +625,21 @@ fn replaced_sheet_spans(
         placed.refresh_sheet_spans(order, sheet_names, names)
     });
     changed.then_some(placed)
+}
+
+pub(crate) fn opened_sheet(
+    sheet: SheetHandle,
+    sheet_id: SheetId,
+    name: SheetName,
+    last_cell: Option<CellPos>,
+) -> OpenedSheet {
+    OpenedSheet {
+        sheet_id,
+        name,
+        sheet: sheet.raw(),
+        used_rows: last_cell.map_or(0, |last| last.row.index() + 1),
+        used_columns: last_cell.map_or(0, |last| last.col.index() + 1),
+    }
 }
 
 /// Whether pages take clearly less memory than `cells` dense ones, when only

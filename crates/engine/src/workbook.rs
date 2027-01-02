@@ -3,16 +3,19 @@
 mod opened_store;
 mod steps;
 
+use sheetwrite_base::Lines;
 use sheetwrite_document::{
     apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, places_after,
-    steps_lost, AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit,
-    EditOptions, EditResult, EditStatus, NamesAround, NewIds, Opening, OthersChange, Permissions,
-    Problem, RecordError, SheetArea, StepAfter, Undo, UndoList, UndoOptions, UndoStep, Version,
+    steps_lost, AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Document,
+    Edit, EditOptions, EditResult, EditStatus, FormulasRead, NamesAround, NewIds, Opening,
+    OthersChange, Permissions, Problem, RecordError, SheetArea, SheetId, StepAfter, Undo, UndoList,
+    UndoOptions, UndoStep, Version,
 };
 
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
+use crate::store::row_sizes::RowSize;
 use crate::store::view::{View, ViewMemory, ViewedPart};
 use crate::store::CellStore;
 use opened_store::OpenedStore;
@@ -81,6 +84,61 @@ impl Workbook {
     /// same answer however often somebody asks.
     pub fn formula_problems(&mut self) -> Vec<Problem> {
         self.store.bound().formula_problems()
+    }
+
+    /// Reads at most `count` of the formulas that wait, for a page that must not stand still.
+    /// Everything that needs them reads those that are left by itself, and the version stays. So
+    /// a page calls this until all are read, also after other calls, and draws again then.
+    pub fn read_formulas(&mut self, count: usize) -> FormulasRead {
+        if self.store.bind_some(count) {
+            FormulasRead::Some
+        } else {
+            FormulasRead::All(self.formula_problems())
+        }
+    }
+
+    /// See [`CellStore::memory_state`], which refuses while formulas wait.
+    ///
+    /// # Errors
+    ///
+    /// Why the state can't be written now.
+    pub fn memory_state(&self) -> Result<Vec<u8>, &'static str> {
+        self.store.shown().memory_state()
+    }
+
+    /// See [`CellStore::memory_state_piece`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::memory_state`].
+    pub fn memory_state_piece(&self, position: usize) -> Result<Option<Vec<u8>>, &'static str> {
+        self.store.shown().memory_state_piece(position)
+    }
+
+    /// Everything besides the cells. Somebody can ask for it right after opening.
+    #[must_use]
+    pub const fn document(&self) -> &Document {
+        self.store.shown().document()
+    }
+
+    /// See [`CellStore::row_sizes`], which reads no cell.
+    #[must_use]
+    pub fn row_sizes(&self, sheet_id: &SheetId) -> Vec<(Lines, RowSize)> {
+        self.store.shown().row_sizes(sheet_id)
+    }
+
+    /// The rows and columns of a sheet, 0 when there is no such sheet. Reads no cell either.
+    #[must_use]
+    pub fn size_of_sheet(&self, sheet: u32) -> [usize; 2] {
+        let store = self.store.shown();
+        [store.row_count(sheet), store.col_count(sheet)]
+    }
+
+    /// The objects of one type on a sheet as a JSON list; `None` for a type or a sheet that
+    /// doesn't exist. Reads no cell, so somebody can ask right after opening.
+    #[must_use]
+    pub fn sheet_objects(&self, sheet: u32, object_type: &str) -> Option<String> {
+        self.store.shown().sheet_objects(sheet, object_type)
     }
 
     fn edit_and_see(
@@ -270,7 +328,7 @@ impl Workbook {
         &mut self,
         changes: Vec<Change>,
     ) -> Result<Option<Problem>, ChangeRefusal> {
-        let theirs = OthersChange::of_all(&changes, self.store.shown().document_tabs());
+        let theirs = OthersChange::of_all(&changes, self.document().tabs());
 
         let mut steps = self.store.bound().changes_in_steps(WholeEdit::MadeBefore);
         steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;

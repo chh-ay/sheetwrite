@@ -12,6 +12,6 @@ Each answer has a `version`, a text that is different after every change and eac
 
 A `CellStore` now needs `crypto.getRandomValues`, which every browser and Node.js have; without it, `new CellStore()` throws.
 
-`packCellBlock` packs many cells for `edit` and `check`, so that a large paste needs no JSON for its cells. A block holds values and formulas, no formats yet.
+`packCellBlock` packs many cells for `edit` and `check`, so that a large paste needs no JSON for its cells. It throws a `RangeError` when the lists of a block don't fit together, such as a cell whose text isn't in `texts`. A block can hold formats as well, but `edit` and `check` take only values and formulas so far.
 
 Don't use these calls together with the older ones that change cells, such as `setSparseBlock`, on the same `CellStore`: `undo` and `version` don't know what the older ones changed. The grid doesn't use the new calls yet.

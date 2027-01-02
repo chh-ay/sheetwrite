@@ -62,6 +62,7 @@ mod formula_slots;
 mod formula_tokens;
 mod formula_xlsx;
 mod graph;
+mod opening_document;
 mod opening_workbook;
 mod permute;
 mod pivot;

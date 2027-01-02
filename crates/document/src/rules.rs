@@ -18,13 +18,15 @@ pub(crate) mod workbook_names;
 
 use crate::ids::ObjectScope;
 use crate::images::Images;
-use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::change::ObjectChanges;
+use crate::object::change::ObjectKey;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
 pub(crate) use giving_way::giving_way;
 use overlap::object_in_the_way;
+pub(crate) use saved_queries::queries_without_their_joins;
 pub(crate) use sheet_kinds::can_have;
 pub(crate) use tables::{check_that_rows_stay, merges_on_tables};
 

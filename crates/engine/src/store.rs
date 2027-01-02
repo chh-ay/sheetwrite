@@ -95,7 +95,7 @@ mod recalculation;
 #[cfg(test)]
 mod related_measure_tests;
 pub(crate) mod relationships;
-mod sheets;
+pub(crate) mod sheets;
 #[cfg(test)]
 mod sparse_tests;
 mod spills;

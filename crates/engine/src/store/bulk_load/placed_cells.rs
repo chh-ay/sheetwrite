@@ -18,8 +18,8 @@ fn shown_value<'a>(
     let text = formula.text();
     let without_sign = text.strip_prefix('=').unwrap_or(text);
     formulas.push(at, without_sign, Calculation::WholeRanges);
-    let filled = formula.held_spill().and_then(BlockSize::cell_count);
-    if filled.is_some_and(|count| count > 1) {
+    let area = formula.array_area().or_else(|| formula.held_spill());
+    if area.is_some_and(|size| size != BlockSize::ONE_CELL) {
         formulas.note_filled_cells();
     }
     formula.saved().unwrap_or(BlockCell::Blank)
@@ -91,10 +91,6 @@ impl SheetLoad<PlacedCells> {
 
     /// Adds a block of a document where no other cells are yet. Its saved results go into the
     /// cells, and its formulas to those that wait.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "opening a document is the first caller")
-    )]
     pub(crate) fn place_block(
         &mut self,
         first: CellKey,

@@ -342,17 +342,23 @@ export declare function packTexts(texts: readonly string[]): {
   textOffsets: Uint32Array;
 };
 
-/** The cells of a block for {@link packCellBlock}, column by column. */
-export type PackedCells = Omit<CellBlock, "row" | "col" | "styles">;
+/**
+ * The cells of a block for {@link packCellBlock}, column by column. A style of 0
+ * is no format of its own, and `n` is the `n`-th entry of the list of styles that
+ * comes along, counted from 1.
+ */
+export type PackedCells = Omit<CellBlock, "row" | "col">;
 
 /**
- * Pack the content of a block of cells for `CellStore.edit` and `check`. An
- * edit names the block by its place in their list of blocks, and says where
- * the cells go: `{ "action": "writeCells", "target": "Data!A1", "values":
- * { "block": 0 } }`. All blocks of one call hold at most 20,000,000 cells together.
+ * Pack a block of cells for `CellStore.edit` and `check`. An edit names the
+ * block by its place in their list of blocks, and says where the cells go:
+ * `{ "action": "writeCells", "target": "Data!A1", "values": { "block": 0 } }`.
+ * All blocks of one call hold at most 20,000,000 cells together. Edits refuse
+ * a block with `styles`.
  *
  * Throws a `RangeError` when the lists don't fit together, such as a formula
- * without a cell of its own. What a cell holds is checked by the engine.
+ * without a cell of its own, or a number that isn't in `numbers`. What a cell
+ * holds is checked by the engine.
  *
  * @param cells - The block's size and its cells, column by column.
  * @returns The bytes that `CellStore.edit` and `check` take.

@@ -6,7 +6,7 @@ use super::backup::lz77::decompress;
 use super::backup::write::{FileGroup, NewBackup, NewFile};
 use super::column_files::segments::Segment;
 use super::*;
-use crate::zip::reader::Archive;
+use crate::package::parts::Parts;
 use crate::{ErrorKind, Input};
 
 /// The files of one model table that Excel 16.0.20625 made: a query of 1,500 rows, for row n: Id n;
@@ -24,8 +24,8 @@ const FIRST_DAY: u32 = 45_292;
 type Files = Vec<(String, Vec<u8>)>;
 
 fn stored_table() -> Files {
-    let mut archive = Archive::open(Cursor::new(STORED_TABLE), &Limits::default()).unwrap();
-    let names: Vec<String> = archive.part_names().map(str::to_owned).collect();
+    let mut archive = Parts::open(Cursor::new(STORED_TABLE), &Limits::default()).unwrap();
+    let names: Vec<String> = archive.names().map(str::to_owned).collect();
     let read = |name: String| {
         let mut part = archive.part(&name).unwrap().unwrap();
         let mut content = vec![0; 1 << 20];

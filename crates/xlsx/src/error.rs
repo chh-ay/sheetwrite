@@ -2,6 +2,7 @@ use std::collections::TryReserveError;
 use std::fmt;
 
 use sheetwrite_document::{BlockError, Problem, ProblemCode};
+use sheetwrite_zip::{Excess, ZipFault};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -42,21 +43,6 @@ pub enum ErrorKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ZipFault {
-    NotAnArchive,
-    /// An `.xls` file or a workbook with a password: both are OLE compound files.
-    CompoundFile,
-    Truncated,
-    Unsupported,
-    Method,
-    Name,
-    Header,
-    Deflate,
-    Size,
-    Checksum,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum XmlFault {
     Syntax,
     Truncated,
@@ -71,6 +57,10 @@ pub enum XmlFault {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PackageFault {
+    /// An `.xls` file or a workbook with a password: both are OLE compound files.
+    CompoundFile,
+    /// It could leave the package, or mean different parts to different readers.
+    PartName,
     MissingPart,
     Root,
     Relationship,
@@ -122,12 +112,6 @@ pub enum ChangeFault {
     NoPlaceForCells,
     /// The workbook has a digital signature, which any change breaks.
     Signed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Excess {
-    pub max: u64,
-    pub actual: u64,
 }
 
 impl Error {
@@ -183,9 +167,9 @@ impl ErrorKind {
                 "The file could not be read or written",
                 ProblemCode::FileAccess,
             ),
-            Self::Zip(fault) => fault.description(),
+            Self::Zip(fault) => zip_description(fault),
             Self::Xml(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
-            Self::Package(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
+            Self::Package(fault) => fault.description(),
             Self::Sheet(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Model(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Change(fault) => fault.description(),
@@ -197,41 +181,37 @@ impl ErrorKind {
     }
 }
 
-impl ZipFault {
-    const fn description(self) -> (&'static str, ProblemCode) {
-        match self {
-            Self::NotAnArchive => ("This is not an .xlsx file", ProblemCode::NotAWorkbook),
-            Self::CompoundFile => (
-                "This is an .xls file or a workbook with a password",
-                ProblemCode::OldOrLockedWorkbook,
-            ),
-            Self::Truncated => ("The file ends early", ProblemCode::DamagedFile),
-            Self::Unsupported => (
-                "The file needs ZIP64 or spans disks",
-                ProblemCode::InvalidWorkbook,
-            ),
-            Self::Method => (
-                "A part is encrypted or compressed in an unknown way",
-                ProblemCode::InvalidWorkbook,
-            ),
-            Self::Name => (
-                "A part has an unsafe name or occurs twice",
-                ProblemCode::InvalidWorkbook,
-            ),
-            Self::Header => (
-                "The archive's records contradict each other",
-                ProblemCode::DamagedFile,
-            ),
-            Self::Deflate => ("A compressed part is corrupt", ProblemCode::DamagedFile),
-            Self::Size => (
-                "A part does not have its declared size",
-                ProblemCode::DamagedFile,
-            ),
-            Self::Checksum => (
-                "A part does not match its checksum",
-                ProblemCode::DamagedFile,
-            ),
-        }
+const UNSAFE_NAME: (&str, ProblemCode) = (
+    "A part has an unsafe name or occurs twice",
+    ProblemCode::InvalidWorkbook,
+);
+
+const fn zip_description(fault: ZipFault) -> (&'static str, ProblemCode) {
+    match fault {
+        ZipFault::NotAnArchive => ("This is not an .xlsx file", ProblemCode::NotAWorkbook),
+        ZipFault::Truncated => ("The file ends early", ProblemCode::DamagedFile),
+        ZipFault::Unsupported => (
+            "The file needs ZIP64 or spans disks",
+            ProblemCode::InvalidWorkbook,
+        ),
+        ZipFault::Method => (
+            "A part is encrypted or compressed in an unknown way",
+            ProblemCode::InvalidWorkbook,
+        ),
+        ZipFault::Name => UNSAFE_NAME,
+        ZipFault::Header => (
+            "The archive's records contradict each other",
+            ProblemCode::DamagedFile,
+        ),
+        ZipFault::Deflate => ("A compressed part is corrupt", ProblemCode::DamagedFile),
+        ZipFault::Size => (
+            "A part does not have its declared size",
+            ProblemCode::DamagedFile,
+        ),
+        ZipFault::Checksum => (
+            "A part does not match its checksum",
+            ProblemCode::DamagedFile,
+        ),
     }
 }
 
@@ -252,13 +232,21 @@ impl XmlFault {
 }
 
 impl PackageFault {
-    const fn description(self) -> &'static str {
-        match self {
+    const fn description(self) -> (&'static str, ProblemCode) {
+        let sentence = match self {
+            Self::CompoundFile => {
+                return (
+                    "This is an .xls file or a workbook with a password",
+                    ProblemCode::OldOrLockedWorkbook,
+                )
+            }
+            Self::PartName => return UNSAFE_NAME,
             Self::MissingPart => "A part the workbook needs is missing",
             Self::Root => "A part has an unexpected root element",
             Self::Relationship => "A relationship is incomplete, repeated or leaves the file",
             Self::TooManyRelationships => "A part refers to too many others",
-        }
+        };
+        (sentence, ProblemCode::InvalidWorkbook)
     }
 }
 
@@ -376,9 +364,14 @@ impl From<std::io::Error> for Error {
     }
 }
 
-impl From<ZipFault> for Error {
-    fn from(fault: ZipFault) -> Self {
-        ErrorKind::Zip(fault).into()
+impl From<sheetwrite_zip::Error> for Error {
+    fn from(error: sheetwrite_zip::Error) -> Self {
+        match error {
+            sheetwrite_zip::Error::Io(kind) => ErrorKind::Io(kind),
+            sheetwrite_zip::Error::Fault(fault) => ErrorKind::Zip(fault),
+            sheetwrite_zip::Error::TooLarge(excess) => ErrorKind::TooLarge(excess),
+        }
+        .into()
     }
 }
 
