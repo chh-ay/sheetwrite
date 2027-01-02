@@ -31,6 +31,8 @@ export interface Notice {
   readonly problems: readonly Problem[];
   /** A refused text, until the person has done something with it. */
   readonly draft?: Draft;
+  /** It tells how the workbook is after a stop, so a later one takes its place. */
+  readonly isAboutStop?: boolean;
   /** A paste that could fill the cells that aren't locked. */
   readonly paste?: Place & { readonly block: TextBlock };
 }
