@@ -59,6 +59,26 @@ fn a_column_comes_back_between_sorted_ones_beside_its_own_rows() {
     assert_eq!(records(&workbook), before);
 }
 
+/// Nobody can tell whether a column right beside the sorted ones belongs to them.
+#[test]
+fn a_column_that_comes_back_right_beside_sorted_ones_is_named() {
+    for (column, is_filled) in [("D", true), ("E", false)] {
+        let mut workbook = with_records();
+        make(
+            &mut workbook,
+            &format!(r#"{{"action":"deleteCells","target":"Data!{column}:{column}"}}"#),
+        );
+        turn_rows_as_other(&mut workbook, if is_filled { 2 } else { 3 });
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        let named = codes(&undone).contains(&ProblemCode::ChangedByOther);
+        assert_eq!(named, is_filled, "{column}: {undone:?}");
+        let last = if is_filled { "x" } else { "z" };
+        assert!(records(&workbook)[0].ends_with(last), "{column}");
+    }
+}
+
 /// The note comes back where it was, and its record is in another row now.
 #[test]
 fn a_note_that_comes_back_beside_another_row_is_named() {
