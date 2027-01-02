@@ -95,6 +95,7 @@ fn areas_computed_from_a_table_follow_when_it_is_emptied_and_filled_again() {
     for has_totals in [false, true] {
         let mut workbook = filled();
         write(&mut workbook, "Data!H20:H22", "[[1],[1],[1]]");
+        write(&mut workbook, "Data!H24:J24", "[[1,1,1]]");
         if has_totals {
             make(
                 &mut workbook,
@@ -103,15 +104,20 @@ fn areas_computed_from_a_table_follow_when_it_is_emptied_and_filled_again() {
         }
         let own = if has_totals {
             // No row is left between the header and the totals.
-            vec![("IFERROR(SUM(Sales[Count] A1:C9),-1)", -1.0, 10.0)]
+            vec![
+                ("IFERROR(SUM(Sales[Count] A1:C9),-1)", -1.0, 10.0),
+                ("IFERROR(SUMIF(H24:J24,1,Sales[Count]),-1)", -1.0, 10.0),
+                ("IFERROR(LOOKUP(1,H24:J24,Sales[Count]),-1)", -1.0, 0.0),
+            ]
         } else {
-            // A stranger's value stands right below the header then. Only the sum over more rows
-            // than the table has reads on into it.
-            write(&mut workbook, "Data!B4", "7");
+            // A stranger's values stand right below the header then. Only the sums over more
+            // cells than the table has read on into them.
+            write(&mut workbook, "Data!B4:C4", "[[7,100]]");
             vec![
                 ("SUM(Sales[Count] A1:C9)", 0.0, 10.0),
                 ("SUM(A1:C9 Sales[Count])", 0.0, 10.0),
                 ("SUMIF(H20:H22,1,Sales[Count])", 7.0, 17.0),
+                ("SUMIF(H24:J24,1,Sales[Count])", 107.0, 10.0),
             ]
         };
         let cases: Vec<_> = over_table.into_iter().chain(own).collect();
