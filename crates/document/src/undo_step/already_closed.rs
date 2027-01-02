@@ -18,6 +18,8 @@ pub(crate) enum Closer {
     ProtectedSheet,
     /// The sheet is protected and forbids this in all of its cells.
     ForbiddenAction(SheetAction),
+    /// It keeps its tabs as they are.
+    ProtectedWorkbook,
     Pivot,
     Spill,
     /// Cells that aren't blank would leave the sheet.

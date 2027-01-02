@@ -2,10 +2,14 @@
 
 use super::*;
 use crate::calc::RefFlags;
-use crate::formula_rewrite::{rewrite_references, sort_formula, OnSheet, WrittenSheet};
+use crate::formula_rewrite::{
+    remove_formula_sheet, rename_formula_sheet, rewrite_references, sort_formula, OnSheet,
+    WrittenSheet,
+};
 use sheetwrite_base::{Axis, Row};
 use sheetwrite_document::{
-    FormulaReference, FormulaReferences, ReferenceEnd, ReferenceLines, SheetId,
+    FormulaReference, FormulaReferences, FormulaSheetNames, ReferenceEnd, ReferenceLines, SheetId,
+    SheetName,
 };
 
 pub(crate) struct ObjectFormulas<'a> {
@@ -42,6 +46,16 @@ impl FormulaReferences for ObjectFormulas<'_> {
     fn sorted_formula(&self, formula: &str, from: Row, to: Row) -> String {
         let down = to.index().wrapping_sub(from.index()).cast_signed();
         sort_formula(formula, down)
+    }
+}
+
+impl FormulaSheetNames for ObjectFormulas<'_> {
+    fn with_renamed_sheet(&self, formula: &str, earlier: &SheetName, name: &SheetName) -> String {
+        rename_formula_sheet(formula, earlier.as_str(), name.as_str())
+    }
+
+    fn without_sheet(&self, formula: &str, name: &SheetName) -> String {
+        remove_formula_sheet(formula, name.as_str())
     }
 }
 

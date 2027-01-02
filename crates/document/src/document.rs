@@ -1,3 +1,6 @@
+mod all_names;
+mod beside_others;
+mod changes_as_json;
 pub(crate) mod moved_formulas;
 mod moved_rules;
 mod names;
@@ -5,6 +8,8 @@ mod on_demand_move;
 mod patches;
 mod tables;
 pub(crate) mod without_cells;
+
+pub use self::all_names::AllNames;
 
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
@@ -14,6 +19,8 @@ use std::collections::BTreeSet;
 
 use moved_formulas::with_older_formulas_changed;
 use on_demand_move::follow_family;
+
+use sheetwrite_base::Shift;
 
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
@@ -29,12 +36,13 @@ use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::Objects;
+use crate::objects::{references_of, Objects};
 use crate::problem::Problem;
 use crate::record::ChangedFields;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
-use crate::tabs::{TabChange, TabRefusal, Tabs};
+use crate::tabs::{SheetKind, TabChange, TabRefusal, Tabs};
+use crate::workbook_settings::{WorkbookChange, WorkbookSettings};
 #[cfg(test)]
 use crate::{
     sheet_name::SheetName,
@@ -49,6 +57,7 @@ type FormulaRewrite<'c> = dyn Fn(&ObjectScope, &str) -> String + 'c;
 pub struct Document {
     tabs: Tabs,
 
+    workbook: WorkbookSettings,
     /// In the order of the ids, without the sheets that have the default ones.
     settings: Vec<(SheetId, SheetSettings)>,
     objects: Objects,
@@ -59,6 +68,7 @@ pub struct Document {
 /// sheets, then the objects.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocumentChanges {
+    pub workbook: Vec<WorkbookChange>,
     pub tabs: Vec<TabChange>,
     pub settings: Vec<(SheetId, SettingsChange)>,
     pub objects: ObjectChanges,
@@ -84,12 +94,17 @@ impl DocumentChanges {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         let Self {
+            workbook,
             tabs,
             settings,
             objects,
             patches,
         } = self;
-        tabs.is_empty() && settings.is_empty() && objects.is_empty() && patches.is_empty()
+        workbook.is_empty()
+            && tabs.is_empty()
+            && settings.is_empty()
+            && objects.is_empty()
+            && patches.is_empty()
     }
 
     /// Whether a name or a table changes. Formulas that read it can then give something else,
@@ -136,6 +151,8 @@ impl DocumentChanges {
 pub enum DocumentRefusal {
     Tab(TabRefusal),
     NoSuchSheet(SheetId),
+    /// A dashboard has no cells, rows or columns.
+    SheetWithoutCells(SheetId),
     Object(ObjectRefusal),
 }
 
@@ -209,6 +226,28 @@ impl MovedObjects {
 /// The tabs change before the objects, as in [`DocumentChanges`].
 pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 
+impl DocumentChanges {
+    /// As [`ObjectChanges::after_shift`], with the settings.
+    #[must_use]
+    pub fn after_shift(self, sheet_id: &SheetId, shift: Shift) -> Self {
+        let settings = self.settings.into_iter().filter_map(|(own_id, change)| {
+            let left = match shift {
+                Shift::Lines(lines) if own_id == *sheet_id => change.after_lines(lines).0,
+                Shift::Lines(_) | Shift::Cut(_) | Shift::Part(_) => Some(change),
+            };
+            left.map(|after| (own_id, after))
+        });
+
+        Self {
+            workbook: self.workbook,
+            tabs: self.tabs,
+            settings: settings.collect(),
+            objects: self.objects.after_shift(sheet_id, shift),
+            patches: self.patches,
+        }
+    }
+}
+
 impl From<ObjectChanges> for DocumentChanges {
     fn from(objects: ObjectChanges) -> Self {
         Self {
@@ -227,12 +266,19 @@ impl From<ObjectRefusal> for DocumentRefusal {
 impl Document {
     #[cfg(test)]
     pub(crate) fn with_sheets(sheet_ids: &[&str]) -> Self {
+        Self::with_sheets_of_kind(SheetKind::Worksheet, sheet_ids)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_sheets_of_kind(kind: SheetKind, sheet_ids: &[&str]) -> Self {
         let add = |(place, sheet_id): (usize, &&str)| TabChange::Add {
             place,
             tab: Tab {
                 sheet_id: SheetId::new(sheet_id).unwrap(),
                 name: SheetName::new(sheet_id).unwrap(),
                 visibility: SheetVisibility::Visible,
+                kind,
+                color: None,
             },
         };
 
@@ -259,7 +305,44 @@ impl Document {
         &self.tabs
     }
 
+    #[must_use]
+    pub const fn workbook_settings(&self) -> &WorkbookSettings {
+        &self.workbook
+    }
+
+    /// Not a change: another instance of the document had them.
+    pub fn set_workbook_settings(&mut self, settings: WorkbookSettings) {
+        self.workbook = settings;
+    }
+
     /// `None` for a sheet with the default settings.
+    pub fn settings_by_sheet(&self) -> impl Iterator<Item = (&SheetId, &SheetSettings)> {
+        self.settings.iter().map(|(sheet_id, own)| (sheet_id, own))
+    }
+
+    /// One without anything on its sheets.
+    #[must_use]
+    pub fn with_tabs(tabs: Tabs) -> Self {
+        Self {
+            tabs,
+            ..Self::default()
+        }
+    }
+
+    /// Not a change: another instance of the document had them.
+    pub fn set_settings(&mut self, sheet_id: &SheetId, settings: SheetSettings) {
+        self.with_settings_of(sheet_id, |own| *own = settings);
+    }
+
+    /// Whether the change would leave the settings of the sheet as they are.
+    #[must_use]
+    pub fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {
+        self.settings(sheet_id).map_or_else(
+            || SheetSettings::default().has(change),
+            |settings| settings.has(change),
+        )
+    }
+
     #[must_use]
     pub fn settings(&self, sheet_id: &SheetId) -> Option<&SheetSettings> {
         let place = self.place_of_settings(sheet_id).ok()?;
@@ -282,6 +365,15 @@ impl Document {
     #[must_use]
     pub const fn images(&self) -> &Images {
         &self.images
+    }
+
+    /// Why the sheet can't have cells, rows or columns. A sheet that doesn't exist isn't
+    /// refused here.
+    pub fn check_has_cells(&self, sheet_id: &SheetId) -> Result<(), DocumentRefusal> {
+        match self.tabs.tab(sheet_id).map(|tab| tab.kind) {
+            Some(SheetKind::Dashboard) => Err(DocumentRefusal::SheetWithoutCells(sheet_id.clone())),
+            Some(SheetKind::Worksheet) | None => Ok(()),
+        }
     }
 
     /// Not a change: there is nothing to undo, and nobody sees the image before
@@ -339,7 +431,13 @@ impl Document {
         // The undo removes an added sheet, and its settings with it.
         settings_undo.retain(|(sheet_id, _)| !removes(&tabs, sheet_id));
         let patches = self.patches_back(&mut objects, patched.keys);
+        let of_workbook = changes.workbook.into_iter();
+        let mut workbook_undo: Vec<_> = of_workbook
+            .filter_map(|change| self.workbook.change(change))
+            .collect();
+        workbook_undo.reverse();
         Ok(DocumentChanges {
+            workbook: workbook_undo,
             tabs,
             settings: settings_undo,
             objects,
@@ -347,10 +445,8 @@ impl Document {
         })
     }
 
-    /// [`Self::change_made_by`] for a host that still holds the settings of sheets
-    /// itself. Their code is much of the WebAssembly module, so only callers that
-    /// need it should reach it.
-    pub fn change_tabs_and_objects(
+    /// The part of [`Self::change`] without settings.
+    pub(crate) fn change_tabs_and_objects(
         &mut self,
         tabs: Vec<TabChange>,
         objects: ObjectChanges,
@@ -377,8 +473,12 @@ impl Document {
 
     /// Formulas name sheets by their names.
     fn formulas_may_name_others(&mut self, changes: &[TabChange]) {
-        let keeps_names =
-            |change: &TabChange| matches!(change, TabChange::Move { .. } | TabChange::Show { .. });
+        let keeps_names = |change: &TabChange| {
+            matches!(
+                change,
+                TabChange::Move { .. } | TabChange::Show { .. } | TabChange::Paint { .. }
+            )
+        };
         if !changes.iter().all(keeps_names) {
             self.objects.forget_formulas();
         }
@@ -391,7 +491,8 @@ impl Document {
                 TabChange::Remove { .. }
                 | TabChange::Rename { .. }
                 | TabChange::Move { .. }
-                | TabChange::Show { .. } => None,
+                | TabChange::Show { .. }
+                | TabChange::Paint { .. } => None,
             })
             .filter(|sheet_id| self.tabs.tab(sheet_id).is_none())
             .cloned()
@@ -407,6 +508,10 @@ impl Document {
         for (sheet_id, change) in changes {
             if self.tabs.tab(&sheet_id).is_none() {
                 return Err(DocumentRefusal::NoSuchSheet(sheet_id));
+            }
+
+            if change.is_about_cells() {
+                self.check_has_cells(&sheet_id)?;
             }
 
             let inverse = self.change_settings_of(&sheet_id, change);
@@ -570,7 +675,7 @@ impl Document {
                 continue;
             };
 
-            self.check_sheet(&key.scope)?;
+            self.check_sheet(key)?;
             match object.without_missing_sheets(&self.tabs) {
                 WithoutMissingSheets::Same => {}
                 WithoutMissingSheets::Changed(changed) => *change = Some(changed.into()),
@@ -583,13 +688,19 @@ impl Document {
         Ok(existing)
     }
 
-    fn check_sheet(&self, scope: &ObjectScope) -> Result<(), DocumentRefusal> {
-        match scope {
-            ObjectScope::Sheet(sheet_id) if self.tabs.tab(sheet_id).is_none() => {
-                Err(DocumentRefusal::NoSuchSheet(sheet_id.clone()))
-            }
-            ObjectScope::Sheet(_) | ObjectScope::Workbook => Ok(()),
+    /// Whether the object can be on its sheet.
+    fn check_sheet(&self, key: &ObjectKey) -> Result<(), DocumentRefusal> {
+        let ObjectScope::Sheet(sheet_id) = &key.scope else {
+            return Ok(());
+        };
+        let Some(tab) = self.tabs.tab(sheet_id) else {
+            return Err(DocumentRefusal::NoSuchSheet(sheet_id.clone()));
+        };
+        if !rules::can_have(tab.kind, key.object_type) {
+            return Err(ObjectRefusal::WrongKindOfSheet(key.clone()).into());
         }
+
+        Ok(())
     }
 
     /// Objects on a removed sheet go with it, and others lose what they had
@@ -598,7 +709,7 @@ impl Document {
         let mut effects = ObjectChanges::default();
         for (scope, object) in self.objects.all() {
             let key = ObjectKey::of(object, scope);
-            if self.check_sheet(scope).is_err() {
+            if self.check_sheet(&key).is_err() {
                 effects.push(key, None);
                 continue;
             }
@@ -612,6 +723,38 @@ impl Document {
         }
 
         effects
+    }
+
+    /// Those of these objects that would lose something without the sheet: a formula names it,
+    /// or the object reads cells there.
+    #[must_use]
+    pub fn objects_that_read(
+        &self,
+        sheet_id: &SheetId,
+        keys: &[ObjectKey],
+        formulas: &dyn FormulaReferences,
+    ) -> Vec<ObjectKey> {
+        let mut without = self.tabs.clone();
+        let removal = TabChange::Remove {
+            sheet_id: sheet_id.clone(),
+        };
+        if keys.is_empty() || without.change(vec![removal]).is_err() {
+            return Vec::new();
+        }
+
+        let reads = |object: &DocumentObject| {
+            let references = references_of(object, formulas);
+            let mut named = references.iter().flat_map(|all| all.iter().flatten());
+            let is_same = matches!(
+                object.without_missing_sheets(&without),
+                WithoutMissingSheets::Same
+            );
+            !is_same || named.any(|own| own.sheet_id.as_ref() == Some(sheet_id))
+        };
+        let readers = keys
+            .iter()
+            .filter(|key| self.objects.object(key).is_some_and(reads));
+        readers.cloned().collect()
     }
 
     /// Makes objects and settings follow their cells and then makes the changes,
@@ -633,10 +776,9 @@ impl Document {
             previous_objects: objects.previous,
             shifted_objects: objects.shifted,
             not_restored_by_moving_back: DocumentChanges {
-                tabs: Vec::new(),
                 settings: self.move_settings(moved),
                 objects: objects.not_restored_by_moving_back,
-                patches: Vec::new(),
+                ..DocumentChanges::default()
             },
         })
     }
@@ -835,23 +977,32 @@ impl Document {
         self.objects.apply(moved.previous);
     }
 
-    fn move_settings(&mut self, moved: &MovedCells<'_>) -> Vec<(SheetId, SettingsChange)> {
-        let (sheet_id, undo) = if let Some((sheet_id, shift)) = moved.shift_on_sheet() {
-            let undo = self.with_settings_of(sheet_id, |settings| settings.shift(shift));
-            (sheet_id, undo)
-        } else if let Some(between) = moved.cut_between_sheets() {
-            let (target_id, cut) = (between.target_id, between.cut);
-            let taken = self.with_settings_of(between.source_id, |settings| settings.cut(cut));
-            let undo = self.with_settings_of(target_id, |settings| settings.paste(cut, taken));
-            (target_id, undo)
-        } else {
-            // A sort leaves the settings where they are.
-            return Vec::new();
+    /// The settings follow their rows and columns. Returns what an undo has to change
+    /// after it has moved the cells back.
+    pub fn move_settings(&mut self, moved: &MovedCells<'_>) -> Vec<(SheetId, SettingsChange)> {
+        let on_sheet = |sheet_id: &SheetId, undo: Vec<SettingsChange>| {
+            let changes = undo.into_iter();
+            changes
+                .map(|change| (sheet_id.clone(), change))
+                .collect::<Vec<_>>()
         };
 
-        undo.into_iter()
-            .map(|change| (sheet_id.clone(), change))
-            .collect()
+        if let Some((sheet_id, shift)) = moved.shift_on_sheet() {
+            let undo = self.with_settings_of(sheet_id, |settings| settings.shift(shift));
+            on_sheet(sheet_id, undo)
+        } else if let Some(between) = moved.cut_between_sheets() {
+            let (source_id, target_id, cut) = (between.source_id, between.target_id, between.cut);
+            let (taken, undo_at_source) =
+                self.with_settings_of(source_id, |settings| settings.cut(cut));
+            let undo = self.with_settings_of(target_id, |settings| settings.paste(cut, taken));
+
+            let mut all = on_sheet(target_id, undo);
+            all.extend(on_sheet(source_id, undo_at_source));
+            all
+        } else {
+            // A sort leaves the settings where they are.
+            Vec::new()
+        }
     }
 
     fn changes_of_move(

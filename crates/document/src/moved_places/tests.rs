@@ -2,6 +2,7 @@ use sheetwrite_base::Lines;
 
 use super::*;
 use crate::record::from_json;
+use crate::tabs::{SheetKind, SheetVisibility, Tab};
 
 fn sheet(id: &str) -> SheetId {
     SheetId::new(id).unwrap()
@@ -9,13 +10,14 @@ fn sheet(id: &str) -> SheetId {
 
 /// The sheets "Data" and "My sheet".
 fn after(places: &str, moves: &[MoveChange]) -> String {
-    let sheets = [(sheet("s1"), "Data"), (sheet("s2"), "My sheet")];
-    let moved = places_after(
-        places,
-        moves,
-        |name| Some(&sheets.iter().find(|own| own.1 == name)?.0),
-        |id| Some(sheets.iter().find(|own| own.0 == *id)?.1),
-    );
+    let tabs = Tabs::of_file([("s1", "Data"), ("s2", "My sheet")].map(|(id, name)| Tab {
+        sheet_id: sheet(id),
+        name: SheetName::new(name).unwrap(),
+        visibility: SheetVisibility::Visible,
+        kind: SheetKind::Worksheet,
+        color: None,
+    }));
+    let moved = places_after(places, moves, &tabs, &tabs);
     moved.unwrap().unwrap()
 }
 
@@ -121,6 +123,6 @@ fn a_wrong_address_is_named_by_its_position() {
 
 #[test]
 fn without_a_move_the_places_are_not_even_read() {
-    let moved = places_after("not a list", &[], |_| None, |_| None);
+    let moved = places_after("not a list", &[], &Tabs::default(), &Tabs::default());
     assert_eq!(moved, None);
 }

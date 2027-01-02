@@ -29,6 +29,8 @@ pub(crate) struct MadeChanges {
     pub added: Option<Change>,
     /// Those that changed, as they are now.
     pub changed_objects: ObjectChanges,
+    /// The sheets whose settings changed, or moved with rows or columns.
+    pub changed_settings: Vec<SheetId>,
     /// A data source that has saved the cells says so with this number.
     pub revision: u64,
 }

@@ -18,8 +18,11 @@ pub(crate) mod plan;
 pub(crate) mod problems;
 pub(crate) mod received_block;
 pub(crate) mod result;
+mod settings_plan;
+mod sheet_plan;
 mod table_plan;
 mod table_rows_plan;
+
 mod taken_cells;
 mod target;
 #[cfg(test)]

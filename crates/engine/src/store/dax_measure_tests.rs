@@ -11,6 +11,7 @@ use sheetwrite_document::{
 };
 
 use super::pivot_tests::{ModelSource, PivotPayload};
+use super::tables::WithoutTable;
 use super::*;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::settled_cell_value;
@@ -306,7 +307,7 @@ impl TestModel {
         let changes = model.clone().removing(gone.collect());
 
         store
-            .change_document_objects(changes, MadeBy::ThisPerson)
+            .change_document(changes.into(), MadeBy::ThisPerson, WithoutTable::ItsCells)
             .unwrap();
         store.settle_pivots();
     }

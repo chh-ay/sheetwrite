@@ -237,7 +237,7 @@ fn an_undo_asks_the_locks_of_the_cells_that_it_gives_to_an_object() {
     }
 }
 
-/// A step that somebody else's change of the sheet's settings came after is gone, whatever it did.
+/// The step is still there, but the protection that somebody else has set since refuses it.
 #[test]
 fn nothing_comes_back_on_a_sheet_that_was_protected_since() {
     for (object_type, object) in [("note", NOTE), ("link", LINK), ("validationRule", RULE)] {
@@ -250,7 +250,12 @@ fn nothing_comes_back_on_a_sheet_that_was_protected_since() {
 
         let undone = workbook.undo(&UndoOptions::default());
 
-        assert_eq!(undone.status, EditStatus::Unchanged, "{object_type}");
+        assert_eq!(undone.status, EditStatus::Refused, "{object_type}");
+        assert_eq!(
+            codes(&undone),
+            [ProblemCode::ProtectedSheet],
+            "{object_type}"
+        );
         assert_eq!(objects(&workbook, object_type), "[]", "{object_type}");
     }
 }

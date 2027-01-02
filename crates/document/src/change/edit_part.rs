@@ -2,16 +2,21 @@
 
 use std::collections::BTreeSet;
 
+use sheetwrite_base::Shift;
+
 use super::{CellChange, Change, MoveChange};
 use crate::cell_block::builder::BlockError;
-use crate::document::DocumentChanges;
+use crate::document::{Document, DocumentChanges, DocumentRefusal};
 use crate::formula::{Formula, FormulaPlace};
-use crate::ids::ObjectScope;
+use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::record::ChangedFields;
+use crate::sheet_settings::SettingsChange;
+use crate::tabs::TabChange;
+use crate::workbook_settings::WorkbookChange;
 
 /// What takes a part back is a part again.
 #[derive(Clone, Debug)]
@@ -80,6 +85,30 @@ impl InPlaceChange {
 
     #[must_use]
     pub const fn as_objects(&self) -> Option<&DocumentChanges> {
+        match self {
+            Self::Cells(_) => None,
+            Self::Objects(changes) | Self::FollowedObjects(changes) => Some(changes),
+        }
+    }
+
+    /// Why its sheets can't take it. What a change may do with tabs and objects is asked
+    /// when it's made.
+    ///
+    /// # Errors
+    ///
+    /// When it's for the cells of a dashboard.
+    pub fn check_sheets(&self, document: &Document) -> Result<(), DocumentRefusal> {
+        match self {
+            Self::Cells(cells) => document.check_has_cells(cells.sheet_id()),
+            Self::Objects(changes) | Self::FollowedObjects(changes) => {
+                let settings = changes.settings.iter();
+                let mut about_cells = settings.filter(|(_, change)| change.is_about_cells());
+                about_cells.try_for_each(|(sheet_id, _)| document.check_has_cells(sheet_id))
+            }
+        }
+    }
+
+    pub(crate) const fn as_objects_mut(&mut self) -> Option<&mut DocumentChanges> {
         match self {
             Self::Cells(_) => None,
             Self::Objects(changes) | Self::FollowedObjects(changes) => Some(changes),
@@ -258,6 +287,13 @@ impl EditPart {
             .chain(after.into_iter().map(Change::from))
     }
 
+    /// Whether sheets come, go or change their tabs.
+    #[must_use]
+    pub fn changes_tabs(&self) -> bool {
+        let mut documents = self.in_place().filter_map(InPlaceChange::as_objects);
+        documents.any(|own| !own.tabs.is_empty())
+    }
+
     #[must_use]
     pub const fn moves_cells(&self) -> bool {
         matches!(self, Self::Move(_))
@@ -358,6 +394,24 @@ impl EditPart {
         })
     }
 
+    pub fn removed_sheets(&self) -> impl Iterator<Item = &SheetId> {
+        let changes = self.in_place().filter_map(InPlaceChange::as_objects);
+        let tabs = changes.flat_map(|own| &own.tabs);
+        tabs.filter_map(|change| {
+            if let TabChange::Remove { sheet_id } = change {
+                Some(sheet_id)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Without those whose settings only move with their rows or columns.
+    pub fn sheets_with_new_settings(&self) -> impl Iterator<Item = &SheetId> {
+        let changes = self.in_place().filter_map(InPlaceChange::as_objects);
+        changes.flat_map(|own| own.settings.iter().map(|(sheet_id, _)| sheet_id))
+    }
+
     /// Somebody else has changed this object since, or only the `fields`. Returns whether the
     /// part changes them, too.
     pub(crate) fn leave_out(&mut self, key: &ObjectKey, fields: Option<&ChangedFields>) -> bool {
@@ -379,6 +433,59 @@ impl EditPart {
             });
         }
         is_in_it
+    }
+
+    /// Somebody else has changed these settings of the sheet since. Returns them as they were
+    /// before this part, on the lines of then, and whether something of the part is left out.
+    pub(crate) fn leave_out_settings(
+        &mut self,
+        sheet_id: &SheetId,
+        theirs: SettingsChange,
+    ) -> (Option<SettingsChange>, bool) {
+        let lines = self.moved().and_then(|moved| match moved {
+            MoveChange::Shift {
+                sheet,
+                shift: Shift::Lines(edit),
+            } if sheet == sheet_id => Some(*edit),
+            MoveChange::Shift { .. } | MoveChange::CutToSheet { .. } | MoveChange::Permute(_) => {
+                None
+            }
+        });
+
+        let mut then = Some(theirs);
+        let mut has_left_out = false;
+        for (place, changes) in self.in_place_lists().enumerate() {
+            // The second list stands behind the move.
+            if let Some(edit) = lines.filter(|_| place == 1) {
+                then = then.and_then(|others| others.after_lines(edit).0);
+            }
+            let Some(others) = &then else {
+                break;
+            };
+            for own in changes.iter_mut().filter_map(InPlaceChange::as_objects_mut) {
+                has_left_out |= own.leave_out_settings(sheet_id, others);
+            }
+        }
+        self.drop_empty_changes();
+        (then, has_left_out)
+    }
+
+    /// Returns whether something of the part is left out.
+    pub(crate) fn leave_out_of_workbook(&mut self, theirs: &WorkbookChange) -> bool {
+        let mut has_left_out = false;
+        for changes in self.in_place_lists() {
+            for own in changes.iter_mut().filter_map(InPlaceChange::as_objects_mut) {
+                has_left_out |= own.leave_out_of_workbook(theirs);
+            }
+        }
+        self.drop_empty_changes();
+        has_left_out
+    }
+
+    fn drop_empty_changes(&mut self) {
+        for changes in self.in_place_lists() {
+            changes.retain(|change| change.as_objects().is_none_or(|own| !own.is_empty()));
+        }
     }
 
     /// Of the cells, the styles and the order of a sort. Everything else is small.

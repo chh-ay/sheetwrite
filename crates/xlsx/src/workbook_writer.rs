@@ -11,6 +11,8 @@ mod written_metadata;
 use std::fmt;
 use std::io::Write;
 
+use sheetwrite_document::{CalculationSettings, WorkbookSettings};
+
 use self::check::check_workbook;
 use self::linked_workbooks::write_linked_workbook;
 use self::pieces::Ids;
@@ -28,6 +30,7 @@ use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::{NewPart, PackageWriter};
+use crate::sheet_settings::{page_names, write_workbook_protection};
 use crate::spreadsheet::{spreadsheet_part, OFFICE_RELATIONSHIPS};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, WORKSHEETS};
 use crate::tables::FileTable;
@@ -44,6 +47,7 @@ const BUFFER_BYTES: usize = 64 * 1024;
 #[derive(Debug, Clone, Default)]
 pub struct NewWorkbook {
     pub sheets: Vec<NewSheet>,
+    pub settings: WorkbookSettings,
     /// A cell's `style` is a place in them.
     pub formats: NewFormats,
     pub date_system: DateSystem,
@@ -65,7 +69,11 @@ pub struct NewWorkbook {
 impl NewWorkbook {
     /// Starts the file. A workbook that this crate or Excel couldn't open is refused before
     /// anything goes to `output`.
-    pub fn write_to<W: Write>(self, output: W) -> Result<WorkbookWriter<W>> {
+    pub fn write_to<W: Write>(mut self, output: W) -> Result<WorkbookWriter<W>> {
+        for (place, sheet) in self.sheets.iter().enumerate() {
+            let own = page_names(&sheet.settings.page_setup, &sheet.name, place);
+            self.names.extend(own);
+        }
         check_workbook(&self)?;
 
         Ok(WorkbookWriter {
@@ -202,6 +210,7 @@ impl<W: Write> WorkbookWriter<W> {
             pieces,
             // Written by `workbook_xml`.
             sheets: _,
+            settings: _,
             date_system: _,
             names: _,
             recalculates_on_open: _,
@@ -278,6 +287,13 @@ fn workbook_xml<W: Write>(
     if workbook.date_system == DateSystem::From1904 {
         root.child("workbookPr").attribute("date1904", true);
     }
+    let WorkbookSettings {
+        protection,
+        calculation,
+    } = &workbook.settings;
+    if let Some(own) = protection {
+        write_workbook_protection(&mut root, own);
+    }
     root.piece(&pieces.views);
 
     let mut sheets = root.child("sheets").content();
@@ -318,10 +334,15 @@ fn workbook_xml<W: Write>(
         names.piece(&pieces.names);
     }
 
-    if workbook.recalculates_on_open || !pieces.calculation.is_empty() {
+    // What a new workbook has in Excel is left out, as Excel does.
+    let own = Some(calculation).filter(|own| **own != CalculationSettings::default());
+    if workbook.recalculates_on_open || own.is_some() || !pieces.calculation.is_empty() {
         let on_open = workbook.recalculates_on_open.then_some(true);
         root.child("calcPr")
             .optional_attribute("fullCalcOnLoad", on_open)
+            .optional_attribute("iterate", own.map(|its| its.iterates))
+            .optional_attribute("iterateCount", own.map(|its| its.iterations_max.get()))
+            .optional_attribute("iterateDelta", own.map(|its| its.change_max.get()))
             .attribute_piece(&pieces.calculation);
     }
     root.piece(&pieces.after_calculation);

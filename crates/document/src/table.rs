@@ -3,9 +3,7 @@ mod filter;
 mod headers;
 mod special_rows;
 
-pub use filter::TableFilter;
-pub use filter::TableFilterColumn;
-pub use filter::TableFilterColumns;
+pub use filter::{TableFilter, TableFilterColumn, TableFilterColumns};
 pub use headers::HeaderText;
 
 use std::collections::{BTreeMap, BTreeSet};

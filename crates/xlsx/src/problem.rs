@@ -46,6 +46,10 @@ pub(crate) const OVERLAPPING_ARRAY: Loss<'static> = (
     ProblemCode::OverlappingArray,
     "The results of two formulas overlap. The second one keeps the values from the file.",
 );
+pub(crate) const UNKNOWN_SETTING: Loss<'static> = (
+    ProblemCode::ContentNotRead,
+    "A setting of the sheet can't be read. It was left out.",
+);
 pub(crate) const FILTER_SETTING: Loss<'static> = (
     ProblemCode::ContentNotRead,
     "A filter of a table can't be read here. Its column was left without one.",

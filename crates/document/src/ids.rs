@@ -38,6 +38,11 @@ impl Record for SheetId {
     fn write(&self, out: &mut String) {
         write_string(out, self.as_str());
     }
+
+    #[cfg(test)]
+    fn typescript(_types: &mut crate::record::TypeScript) -> String {
+        "string".to_owned()
+    }
 }
 
 /// Where an object belongs. Its id is its own among those of its type there.
@@ -94,7 +99,7 @@ impl ObjectId {
     }
 }
 
-/// Ids for objects that a person makes. Nobody else who edits the same workbook gets one of
+/// Ids for objects and sheets that a person makes. Nobody else who edits the same workbook gets one of
 /// them, and later ones come after earlier ones.
 #[derive(Debug)]
 pub struct NewIds {
@@ -112,9 +117,17 @@ impl NewIds {
     }
 
     pub fn next(&self) -> ObjectId {
+        ObjectId(self.next_text())
+    }
+
+    pub fn next_of_sheet(&self) -> SheetId {
+        SheetId(self.next_text())
+    }
+
+    fn next_text(&self) -> Rc<str> {
         let number = self.given_count.get() + 1;
         self.given_count.set(number);
-        ObjectId(Rc::from(format!("{}-{number:010}", self.start)))
+        Rc::from(format!("{}-{number:010}", self.start))
     }
 }
 

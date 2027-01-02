@@ -1,6 +1,7 @@
 //! What proves that the locks were asked about a change.
 
 mod moves;
+mod settings;
 mod undo;
 mod undone_objects;
 

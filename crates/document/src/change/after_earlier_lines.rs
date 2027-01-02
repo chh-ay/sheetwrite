@@ -48,7 +48,8 @@ pub enum AfterEarlier {
     Left {
         /// In their order; mostly one.
         changes: Vec<Change>,
-        /// Some of the cells or objects are left out, because their lines are gone.
+        /// Some of the cells, objects or settings are left out, because their lines
+        /// are gone.
         is_shortened: bool,
     },
     /// Nothing is left, a cut lost a line, or a sort lost a row that it moves.
@@ -316,14 +317,19 @@ impl EarlierLines<'_> {
 
     /// Tabs have no place among lines.
     fn document(&self, changes: &DocumentChanges) -> AfterEarlier {
-        // Heights and hidden rows would go to other lines. The engine doesn't take
-        // settings in an edit yet.
-        if changes.settings.iter().any(|(sheet, _)| self.is_on(sheet)) {
-            return AfterEarlier::NoLongerFits;
-        }
-
         let moved = MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit));
-        let (after, is_shortened) = objects_after(changes, moved, self.formulas);
+        let (mut after, mut is_shortened) = objects_after(changes, moved, self.formulas);
+
+        after.settings.clear();
+        for (sheet, change) in &changes.settings {
+            let (left, has_lost) = if self.is_on(sheet) {
+                change.after_lines(self.edit)
+            } else {
+                (Some(change.clone()), false)
+            };
+            is_shortened |= has_lost;
+            after.settings.extend(left.map(|own| (sheet.clone(), own)));
+        }
         AfterEarlier::of(
             (!after.is_empty())
                 .then_some(Change::Document(after))
@@ -392,6 +398,7 @@ pub(crate) fn objects_after(
     }
 
     let after = DocumentChanges {
+        workbook: changes.workbook.clone(),
         tabs: changes.tabs.clone(),
         settings: changes.settings.clone(),
         objects,

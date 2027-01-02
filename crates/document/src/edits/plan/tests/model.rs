@@ -3,30 +3,66 @@
 mod in_steps;
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
-use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_base::Area;
+use sheetwrite_base::Axis;
+use sheetwrite_base::CellError;
+use sheetwrite_base::CellPos;
+use sheetwrite_base::Col;
+use sheetwrite_base::Lines;
+use sheetwrite_base::Row;
 
 use crate::areas::Areas;
-use crate::block_area::{cells_of, offset_in};
+use crate::block_area::cells_of;
+use crate::block_area::offset_in;
 use crate::cell_block::builder::BlockError;
-use crate::cell_block::{BlockCell, BlockSize, CellBlock};
-use crate::change::{CellChange, Change, ChangeRefusal, NoRoom};
+use crate::cell_block::BlockCell;
+use crate::cell_block::BlockSize;
+use crate::cell_block::CellBlock;
+use crate::change::CellChange;
+use crate::change::Change;
+use crate::change::ChangeRefusal;
+use crate::change::NoRoom;
+use crate::column_id::ColumnName;
 use crate::document::RowsToRemove;
-use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
-use crate::edits::cell_input::{CellInput, UnreadTexts};
+use crate::edits::apply::apply_edits;
+use crate::edits::apply::check_edits;
+use crate::edits::apply::EditOptions;
+use crate::edits::apply::OnRefusedCell;
+use crate::edits::apply::Permissions;
+use crate::edits::cell_input::CellInput;
+use crate::edits::cell_input::UnreadTexts;
 use crate::edits::copied_parts::CopiedStyles;
-use crate::edits::edit::{edits_from_json, Edit, FillRule};
+use crate::edits::edit::edits_from_json;
+use crate::edits::edit::Edit;
+use crate::edits::edit::FillRule;
 use crate::edits::locks::allowed_change::AllowedChange;
 use crate::edits::result::EditResult;
-use crate::edits::workbook::{
-    BroughtStyles, CalculatedCells, CopiedCells, EditedSheet, EditedWorkbook, LockState, NoCells,
-    NoOrder, NoTyping, ProtectedWorkbook, ReadTexts, RuleAnswer, RuleValue, SeriesCells, TriedCell,
-    TypedCells,
-};
+use crate::edits::workbook::BroughtStyles;
+use crate::edits::workbook::CalculatedCells;
+use crate::edits::workbook::CopiedCells;
+use crate::edits::workbook::EditedSheet;
+use crate::edits::workbook::EditedWorkbook;
+use crate::edits::workbook::LockState;
+use crate::edits::workbook::NoCells;
+use crate::edits::workbook::NoOrder;
+use crate::edits::workbook::NoTyping;
+use crate::edits::workbook::ProtectedWorkbook;
+use crate::edits::workbook::ReadTexts;
+use crate::edits::workbook::RuleAnswer;
+use crate::edits::workbook::RuleValue;
+use crate::edits::workbook::SeriesCells;
+use crate::edits::workbook::TriedCell;
+use crate::edits::workbook::TypedCells;
 use crate::formula::a1_text::A1Text;
-use crate::formula::{EndFromCell, Formula, FormulaReferences};
-use crate::ids::{ObjectId, SheetId};
+use crate::formula::EndFromCell;
+use crate::formula::Formula;
+use crate::formula::FormulaReferences;
+use crate::frozen_panes::FrozenPanes;
+use crate::ids::ObjectId;
+use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -34,14 +70,22 @@ use crate::on_demand_object::OnDemandObject;
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
+use crate::sheet_name::SheetName;
 use crate::sheet_protection::SheetProtection;
+use crate::sheet_settings::SettingsChange;
 use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
+use crate::style::Font;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
+use crate::tabs::SheetKind;
+use crate::tabs::SheetVisibility;
+use crate::tabs::Tab;
+use crate::tabs::Tabs;
 use crate::validation_rule::ValidationRule;
 use crate::version::{Opening, Version};
+use crate::workbook_settings::CalculationSettings;
 use in_steps::ModelInSteps;
 
 /// A lock that names a range and still depends on the row it is in.
@@ -67,6 +111,7 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) undo: Vec<Cells>,
     pub(in crate::edits) version: Version,
     pub(in crate::edits) protected: Vec<ProtectedRange>,
+    pub(in crate::edits) locks_sheets: bool,
     pub(in crate::edits) sheet_protection: Option<SheetProtection>,
     /// Cells of a protected sheet that their format leaves open.
     pub(in crate::edits) unlocked: Option<Area>,
@@ -95,6 +140,7 @@ impl Default for Model {
             undo: Vec::new(),
             version: Version::first(Opening::new(7)),
             protected: Vec::new(),
+            locks_sheets: false,
             sheet_protection: None,
             unlocked: None,
             rules: Vec::new(),
@@ -386,6 +432,10 @@ impl ProtectedWorkbook for Model {
         ranges
     }
 
+    fn locks_sheets(&self) -> bool {
+        self.locks_sheets
+    }
+
     fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
         let own = self.sheet_protection.clone();
         own.filter(|_| sheet_id.as_str() == "s1")
@@ -481,6 +531,40 @@ impl EditedWorkbook for Model {
         let both = ["Data", "Other"].into_iter();
         both.filter_map(|name| self.sheet(name).ok())
             .find(|sheet| sheet.sheet_id == *sheet_id)
+    }
+
+    fn tabs(&self) -> Tabs {
+        Tabs::of_file([("s1", "Data"), ("s2", "Other")].map(|(id, name)| Tab {
+            sheet_id: SheetId::new(id).unwrap(),
+            name: SheetName::kept(name),
+            visibility: SheetVisibility::Visible,
+            kind: SheetKind::Worksheet,
+            color: None,
+        }))
+    }
+
+    fn new_sheet_id(&self) -> SheetId {
+        SheetId::new("new").unwrap()
+    }
+
+    fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
+        FrozenPanes::default()
+    }
+
+    fn calculation(&self) -> CalculationSettings {
+        CalculationSettings::default()
+    }
+
+    fn plain_font(&self) -> Font {
+        Font::default()
+    }
+
+    fn column_name(&self, _sheet_id: &SheetId, _column: Col) -> Option<ColumnName> {
+        None
+    }
+
+    fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
+        false
     }
 
     fn object(&self, _key: &ObjectKey) -> Option<DocumentObject> {

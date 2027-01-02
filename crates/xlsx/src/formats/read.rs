@@ -23,7 +23,7 @@ use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::{is_flag_off, parse_flag, parse_index};
 use crate::problem::{known, APOSTROPHE, NAMED_STYLE};
-use crate::spreadsheet::check_root;
+use crate::spreadsheet::{check_root, read_children};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -280,28 +280,20 @@ impl CellFormat {
         problems: &mut FileProblems,
     ) -> Result<()> {
         let mut protection: Option<CellProtection> = None;
-        loop {
-            match xml.next_token()? {
-                Token::Start(tag) if tag.local_name() == b"alignment" => {
-                    self.alignment = parse_alignment(tag, problems);
-                    xml.skip_element()?;
-                }
-                Token::Start(tag) if tag.local_name() == b"protection" => {
-                    let read = parse_protection(tag);
-                    protection = Some(match protection.take() {
-                        Some(first) => stricter(&first, &read),
-                        None => read,
-                    });
-                    xml.skip_element()?;
-                }
-                Token::Start(_) => xml.skip_element()?,
-                Token::End | Token::Finish => {
-                    self.protection = protection.unwrap_or_default();
-                    return Ok(());
-                }
-                Token::Text(_) => {}
+        read_children(xml, |tag| match tag.local_name() {
+            b"alignment" => self.alignment = parse_alignment(tag, problems),
+            b"protection" => {
+                let read = parse_protection(tag);
+                protection = Some(match protection.take() {
+                    Some(first) => stricter(&first, &read),
+                    None => read,
+                });
             }
-        }
+            _ => {}
+        })?;
+
+        self.protection = protection.unwrap_or_default();
+        Ok(())
     }
 }
 

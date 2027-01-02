@@ -99,11 +99,13 @@ impl CellStore {
     }
 
     /// Those that the last edit of cells or sheets has changed.
-    pub(in crate::store) fn read_names_changed_along(&mut self) -> Vec<NameId> {
-        let changed = self
-            .objects_changed_along()
-            .map_or_else(Vec::new, |moved| names_among(&moved.previous));
+    pub(in crate::store) fn names_changed_along(&self) -> Vec<ChangedName> {
+        self.objects_changed_along()
+            .map_or_else(Vec::new, |moved| names_among(&moved.previous))
+    }
 
+    pub(in crate::store) fn read_names_changed_along(&mut self) -> Vec<NameId> {
+        let changed = self.names_changed_along();
         self.read_changed_names(&changed)
     }
 

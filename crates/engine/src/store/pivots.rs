@@ -40,6 +40,7 @@ use source::{SourceRect, StoreSource};
 mod answers;
 mod moved;
 mod payload;
+mod removed_sheet;
 pub(super) mod shown;
 pub(super) mod source;
 
@@ -216,7 +217,7 @@ impl Pending {
     }
 }
 
-struct Pivot {
+pub(super) struct Pivot {
     saved: SheetPivot,
     /// `None` until built, and after a source error, a failed build, a
     /// cycle, or while its anchor collides with another pivot's.
@@ -1350,20 +1351,6 @@ impl CellStore {
             self.show_output_error(owner, pivot.saved.anchor, error, attempt);
         pivot.attempt = shown_attempt;
         changed
-    }
-
-    /// Pivots that read the sheet show `#REF!`.
-    pub(crate) fn forget_pivot_sheet(&mut self, sheet: SheetHandle) {
-        let Some(registry) = self.pivots.as_deref_mut() else {
-            return;
-        };
-        registry.sheets.remove(&sheet);
-        for pivot in registry.pivots_mut() {
-            pivot.pending.rebuild = true;
-        }
-        if registry.sheets.is_empty() {
-            self.pivots = None;
-        }
     }
 
     /// Returns whether any pivot reads a model source.

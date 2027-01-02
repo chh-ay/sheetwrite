@@ -1,7 +1,7 @@
 //! What another writer adds to a workbook: elements around the cells and whole parts.
 
 use super::{cell, open, part, plain_sheet, write_sheet};
-use sheetwrite_document::Style;
+use sheetwrite_document::{from_json, Style};
 
 use crate::package::relationships::{Relationship, Target};
 use crate::{
@@ -94,6 +94,27 @@ fn pieces_of_a_sheet_stand_in_the_order_of_the_format() {
         ],
     );
     assert_eq!(part(&file, DRAWING), "<xdr/>");
+}
+
+#[test]
+fn the_settings_of_the_calculation_are_written_unless_they_are_the_usual_ones() {
+    let written = |calculation: &str| {
+        let settings = format!(r#"{{"calculation":{calculation}}}"#);
+        let workbook = NewWorkbook {
+            sheets: vec![plain_sheet()],
+            settings: from_json(&settings).unwrap(),
+            ..NewWorkbook::default()
+        };
+        let writer = workbook.write_to(Vec::new()).unwrap();
+        let file = writer.start_sheet().unwrap().finish().unwrap().finish();
+        part(&file.unwrap(), "xl/workbook.xml")
+    };
+
+    let own = written(r#"{"iterates":true,"maxIterations":50,"maxChange":0.5}"#);
+    let element = r#"<calcPr iterate="1" iterateCount="50" iterateDelta="0.5"/>"#;
+    assert!(own.contains(element), "{own}");
+    let usual = written(r#"{"iterates":false,"maxIterations":100,"maxChange":0.001}"#);
+    assert!(!usual.contains("calcPr"), "{usual}");
 }
 
 /// Cells can name a linked workbook that nothing else does, so its number is known only after them.

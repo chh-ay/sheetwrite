@@ -131,10 +131,10 @@ describe("SUBTOTAL over hidden rows", () => {
     expect(subtotals(store_with_subtotals(workbook_with_saved_view()))).toEqual([51, 10.5]);
   });
 
-  it("closes the mutation when the engine rejects the hidden rows", () => {
+  it("closes the mutation when the engine rejects the rows that a filter keeps", () => {
     const store = store_with_subtotals();
-    const set_hidden_rows = spyOn(getEngine().CellStore.prototype, "setRowVisibility");
-    set_hidden_rows.mockReturnValue(false);
+    const set_filtered_rows = spyOn(getEngine().CellStore.prototype, "setFilteredRows");
+    set_filtered_rows.mockReturnValue(false);
     try {
       expect(() =>
         store.applyTransaction({
@@ -144,14 +144,18 @@ describe("SUBTOTAL over hidden rows", () => {
               addr: { sheet: "s1", row: 0, col: 1 },
               value: { kind: "literal", value: 100 },
             },
-            { op: "setRowMeta", sheet: "s1", row: 1, meta: { hidden: true } },
+            {
+              op: "setSheetMeta",
+              sheet: "s1",
+              patch: { filters: [[2, { kind: "values", values: ["Tokyo"] }]] },
+            },
           ],
         }),
       ).toThrow(RangeError);
       // The barrier still ran, so the edit of B1 (0.5 to 100) is recalculated.
       expect(subtotals(store)).toEqual([252.5, 252.5]);
     } finally {
-      set_hidden_rows.mockRestore();
+      set_filtered_rows.mockRestore();
     }
   });
 

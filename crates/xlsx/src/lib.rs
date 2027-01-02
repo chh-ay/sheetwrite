@@ -47,7 +47,6 @@ mod workbook_writer;
 mod xml;
 mod zip;
 
-pub use columns::{ColumnSettings, ColumnWidth};
 pub use data_model::definitions::{
     ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, LeftOut, LeftOuts,
     ReadDefinitions, RelationshipDefinition, TableDefinition,

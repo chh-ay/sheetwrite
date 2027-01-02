@@ -28,13 +28,12 @@ use crate::formula_binding::more_formulas;
 pub use crate::store::bulk_load::LoadRefusal;
 use rustc_hash::FxHashMap;
 use sheetwrite_base::Area;
-use sheetwrite_document::{A1Reference, FileProblems, Loss, Problem, ProblemCode};
-pub use sheetwrite_xlsx::Limits;
-pub use sheetwrite_xlsx::ModelFault;
-pub use sheetwrite_xlsx::ModelReader;
-pub use sheetwrite_xlsx::TableLayout;
-pub use sheetwrite_xlsx::{ColumnName, Error};
-use sheetwrite_xlsx::{DefinedName, FileTable, RowSettings, WorkbookReader};
+use sheetwrite_document::{
+    A1Reference, DocumentChanges, FileProblems, Loss, MadeBy, Problem, ProblemCode,
+    SheetVisibility, WorkbookSettings,
+};
+pub use sheetwrite_xlsx::{ColumnName, Error, Limits, ModelFault, ModelReader, TableLayout};
+use sheetwrite_xlsx::{DefinedName, FileTable, RowSettings, Visibility, WorkbookReader};
 
 use self::date_shift::DateShift;
 use self::formulas::{modules_of, SheetTable};
@@ -44,6 +43,7 @@ use self::sheet_size::widen;
 use crate::convert::usize_from_u32;
 use crate::families::Module;
 use crate::sheet_handle::SheetHandle;
+use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 
 #[derive(Debug)]
@@ -70,6 +70,11 @@ pub struct ImportOptions {
     /// For a caller that reads what the engine doesn't: see [`LoadedWorkbook::take_markup`].
     pub keeps_markup: bool,
 }
+
+const NO_VISIBLE_SHEET: Loss<'static> = (
+    ProblemCode::ContentNotRead,
+    "Every sheet of the workbook is hidden. They are shown here, with tabs of the usual color.",
+);
 
 const SPILL_NEEDS_ROOM: Loss<'static> = (
     ProblemCode::SpillNeedsRoom,
@@ -123,6 +128,15 @@ pub struct LoadedWorkbook {
     links: LinkedWorkbooks,
     format_count: u32,
     problems: Vec<Problem>,
+    settings: WorkbookSettings,
+}
+
+const fn visibility_of(sheet: Visibility) -> SheetVisibility {
+    match sheet {
+        Visibility::Visible => SheetVisibility::Visible,
+        Visibility::Hidden => SheetVisibility::Hidden,
+        Visibility::VeryHidden => SheetVisibility::VeryHidden,
+    }
 }
 
 impl LoadedWorkbook {
@@ -142,7 +156,8 @@ impl LoadedWorkbook {
         let mut sheets = Vec::with_capacity(names.len());
         let mut cells_left = options.filled_cells_max;
         for (index, name) in names.into_iter().enumerate() {
-            let mut sheet = LoadedSheet::new(name, cells_left);
+            let visibility = visibility_of(workbook.sheets()[index].visibility);
+            let mut sheet = LoadedSheet::new(name, visibility, cells_left);
             let on_sheet = workbook
                 .tables()
                 .iter()
@@ -162,6 +177,8 @@ impl LoadedWorkbook {
                 sheet.add_table(table);
             }
 
+            sheet.separate_filtered_rows();
+
             sheet.check_size()?;
             cells_left -= sheet.cell_count();
             sheets.push(sheet);
@@ -174,6 +191,7 @@ impl LoadedWorkbook {
             links,
             format_count: workbook.cell_format_count(),
             problems: workbook.problems().cloned().collect(),
+            settings: workbook.settings(),
         })
     }
 
@@ -265,6 +283,30 @@ impl LoadedWorkbook {
     #[must_use]
     pub const fn format_count(&self) -> u32 {
         self.format_count
+    }
+
+    /// Gives the store what its sheets and the workbook have besides cells, for
+    /// [`Self::fill`] afterwards. `sheets` has the store's sheet for each one of the file;
+    /// `None` leaves one out. Returns what the store couldn't take.
+    pub fn give_settings(&mut self, store: &mut CellStore, sheets: &[Option<u32>]) -> FileProblems {
+        let own = self.sheets.iter_mut().zip(sheets);
+        let of_tabs = own.filter_map(|(sheet, target)| {
+            sheet.give_settings(store, SheetHandle::from_raw((*target)?))
+        });
+        let changes = DocumentChanges {
+            tabs: of_tabs.flatten().collect(),
+            ..DocumentChanges::default()
+        };
+
+        let mut problems = FileProblems::default();
+        let looks = store.change_document(changes, MadeBy::ThisPerson, WithoutTable::Nothing);
+        if looks.is_err() {
+            problems.report(NO_VISIBLE_SHEET, None);
+        }
+
+        // Last, because the workbook's protection can lock the tabs.
+        store.load_workbook_settings(std::mem::take(&mut self.settings));
+        problems
     }
 
     /// Fills sheets that the store has already, in the order of the file; `None` leaves one out.
@@ -364,11 +406,7 @@ impl LoadedWorkbook {
         widen(store, last_columns);
 
         for (sheet, handle) in self.sheets.into_iter().zip(handles) {
-            let stored = sheet.store_in(store, *handle, &loaded_styles);
-            stored.map_err(|refusal| {
-                let name = store.tabs.names()[*handle].clone();
-                ImportError::Sheet(name, refusal)
-            })?;
+            sheet.store_in(store, *handle, &loaded_styles)?;
         }
 
         store.load_waiting_formulas(usize::MAX);

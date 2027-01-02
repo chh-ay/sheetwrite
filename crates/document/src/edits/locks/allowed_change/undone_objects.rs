@@ -1,4 +1,4 @@
-//! What locks say about taking back an edit of notes, rules and the like.
+//! What locks say about taking back an edit of notes, rules and other objects.
 
 use sheetwrite_base::Area;
 
@@ -9,7 +9,7 @@ use crate::document::DocumentChanges;
 use crate::edits::locks::closed_cells::Asked;
 use crate::edits::problems::RefusedCells;
 use crate::edits::workbook::{EditedSheet, UndoableWorkbook};
-use crate::ids::ObjectScope;
+use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::patch::ObjectPatch;
 use crate::object::shared::SharedObject;
@@ -82,27 +82,34 @@ impl UndoneObject {
 /// Every field is named, so that a new one doesn't compile until somebody decides about it.
 pub(super) fn undone_objects(
     changes: &DocumentChanges,
+    comes_or_goes: &dyn Fn(&SheetId) -> bool,
     workbook: &impl UndoableWorkbook,
 ) -> Result<Vec<UndoneObject>, ChangeRefusal> {
     let DocumentChanges {
-        tabs,
-        settings,
+        // `closed_settings` asks about these.
+        workbook: _,
+        tabs: _,
+        settings: _,
         objects,
         patches,
     } = changes;
-    if !tabs.is_empty() || !settings.is_empty() {
-        return Err(ChangeRefusal::NotMadeHere);
-    }
+    let is_judged = |key: &ObjectKey| {
+        // The marks of spills say what the sheet shows already.
+        key.object_type == ObjectType::SpillHolder
+            || matches!(&key.scope, ObjectScope::Sheet(own) if comes_or_goes(own))
+    };
 
-    // The marks of spills say what the sheet shows already.
-    let is_mark = |key: &ObjectKey| key.object_type == ObjectType::SpillHolder;
     let mut undone = Vec::new();
-    for (key, object) in objects.iter().filter(|(key, _)| !is_mark(key)) {
+    for (key, object) in objects.iter().filter(|(key, _)| !is_judged(key)) {
         let after = object.cloned().map(SharedObject::from);
-        let one = UndoneObject::new(key, workbook.object(key), after, workbook)?;
-        undone.extend(one);
+        undone.extend(UndoneObject::new(
+            key,
+            workbook.object(key),
+            after,
+            workbook,
+        )?);
     }
-    for patch in patches {
+    for patch in patches.iter().filter(|patch| !is_judged(&patch.key())) {
         let key = patch.key();
         let before = workbook.object(&key);
         let after = before.as_ref().and_then(|own| patch.applied_to(own));

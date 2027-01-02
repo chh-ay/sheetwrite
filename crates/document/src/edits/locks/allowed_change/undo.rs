@@ -3,6 +3,7 @@
 use sheetwrite_base::{Area, Cut, Shift};
 
 use super::moves::{refused_cut, refused_pivots, refused_shift, refused_sort};
+use super::settings::{refused_settings, refused_structure, refused_tabs};
 use super::undone_objects::undone_objects;
 use crate::area_index::AreaIndex;
 use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
@@ -58,6 +59,8 @@ impl AllowedUndo {
         let left = match part {
             whole if stops.is_empty() => Some(whole),
             EditPart::Move(_) => None,
+            // A sheet can't come back or go in part.
+            EditPart::InPlace(_) if !stops.settings.is_empty() => None,
             EditPart::InPlace(changes) => {
                 let left = without(changes, &stops)?;
                 (!left.is_empty()).then_some(EditPart::InPlace(left))
@@ -80,6 +83,8 @@ impl AllowedUndo {
         }
         let of_objects = stops.objects.into_iter().map(|own| own.cells.problem);
         undone.problems.extend(of_objects);
+        let of_settings = stops.settings.into_iter().map(|(_, cells)| cells.problem);
+        undone.problems.extend(of_settings);
         Ok(undone)
     }
 }
@@ -100,7 +105,7 @@ impl AlreadyClosed {
         let of_cells = stops.cells.into_iter().map(|own| (own.sheet_id, own.cells));
         let objects = stops.objects.into_iter();
         let of_objects = objects.map(|own| (own.sheet_id, own.cells));
-        for (sheet_id, cells) in of_cells.chain(of_objects) {
+        for (sheet_id, cells) in of_cells.chain(of_objects).chain(stops.settings) {
             // Nobody knows yet what a cell says that isn't loaded, and what would leave the
             // sheet is lost whenever it was written.
             let is_known =
@@ -118,11 +123,13 @@ impl AlreadyClosed {
 struct Stops {
     cells: Vec<Stop>,
     objects: Vec<ClosedObject>,
+    /// Of settings and tabs, with their sheet.
+    settings: Vec<(SheetId, RefusedCells)>,
 }
 
 impl Stops {
     const fn is_empty(&self) -> bool {
-        self.cells.is_empty() && self.objects.is_empty()
+        self.cells.is_empty() && self.objects.is_empty() && self.settings.is_empty()
     }
 }
 
@@ -170,15 +177,53 @@ fn stops(
         EditPart::InPlace(changes) => changes,
     };
 
+    // Its tab says yes or no to all that is on a sheet that comes back or goes.
+    let comes_or_goes = |sheet_id: &SheetId| {
+        let mut documents = changes.iter().filter_map(InPlaceChange::as_objects);
+        documents.any(|own| own.adds_sheet(sheet_id) || own.removes_sheet(sheet_id))
+    };
     for written in written_cells(changes) {
-        let of_cells = stops_of_cells(&written, workbook, asked)?;
-        stops.cells.extend(of_cells);
+        if !comes_or_goes(written.sheet_id) {
+            let of_cells = stops_of_cells(&written, workbook, asked)?;
+            stops.cells.extend(of_cells);
+        }
     }
-    for objects in changes.iter().filter_map(InPlaceChange::as_objects) {
-        let closed = closed_objects(objects, workbook, asked)?;
+    for own in changes.iter().filter_map(InPlaceChange::as_objects) {
+        let closed = closed_objects(own, &comes_or_goes, workbook, asked)?;
         stops.objects.extend(closed);
+        let closed = closed_settings(own, &comes_or_goes, workbook, asked)?;
+        stops.settings.extend(closed);
     }
     Ok(stops)
+}
+
+/// What the workbook itself has, such as its protection, closes nothing: whoever may open it
+/// can change that.
+fn closed_settings(
+    changes: &DocumentChanges,
+    comes_or_goes: &dyn Fn(&SheetId) -> bool,
+    workbook: &impl UndoableWorkbook,
+    asked: &Asked<'_>,
+) -> Result<Vec<(SheetId, RefusedCells)>, ChangeRefusal> {
+    let mut closed = Vec::new();
+    for change in &changes.tabs {
+        let sheet_id = change.sheet_id();
+        let refused = if changes.adds_sheet(sheet_id) {
+            refused_structure(workbook).into_iter().collect()
+        } else {
+            let sheet = sheet_with_id(sheet_id, workbook)?;
+            refused_tabs(&sheet, std::slice::from_ref(change), workbook, asked)
+        };
+        closed.extend(refused.into_iter().map(|cells| (sheet_id.clone(), cells)));
+    }
+
+    let on_other_sheets = changes.settings.iter();
+    for (sheet_id, change) in on_other_sheets.filter(|(own, _)| !comes_or_goes(own)) {
+        let sheet = sheet_with_id(sheet_id, workbook)?;
+        let refused = refused_settings(&sheet, change, workbook, asked).into_iter();
+        closed.extend(refused.map(|cells| (sheet_id.clone(), cells)));
+    }
+    Ok(closed)
 }
 
 /// A paste between locked cells is thousands of changes, and every question reads the locks
@@ -316,11 +361,12 @@ fn stops_of_cells(
 
 fn closed_objects(
     objects: &DocumentChanges,
+    comes_or_goes: &dyn Fn(&SheetId) -> bool,
     workbook: &impl UndoableWorkbook,
     asked: &Asked<'_>,
 ) -> Result<Vec<ClosedObject>, ChangeRefusal> {
     let mut closed = Vec::new();
-    for undone in undone_objects(objects, workbook)? {
+    for undone in undone_objects(objects, comes_or_goes, workbook)? {
         let ObjectScope::Sheet(sheet_id) = &undone.key.scope else {
             continue;
         };

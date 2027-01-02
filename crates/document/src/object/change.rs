@@ -1,15 +1,23 @@
 use std::cmp::Ordering;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Axis, Shift};
+use sheetwrite_base::Axis;
+use sheetwrite_base::Shift;
 
+use crate::ids::ObjectId;
+use crate::ids::ObjectScope;
 use crate::ids::SheetId;
-use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, MadeBy, MovedCells};
+use crate::moved_cells::AfterMove;
+use crate::moved_cells::MadeBy;
+use crate::moved_cells::MovedCells;
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::record::{Fields, Input, ObjectWriter, Record};
+use crate::record::write_list_with;
+use crate::record::Fields;
+use crate::record::Input;
+use crate::record::ObjectWriter;
+use crate::record::Record;
 use crate::sorted_positions::sorted_if_different;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -331,6 +339,11 @@ fn write_change(
     writer.close();
 }
 
+pub(crate) fn write_entry((key, object): (&ObjectKey, Option<&DocumentObject>), out: &mut String) {
+    let object_or_removed_id = object.ok_or(&key.id);
+    write_change(out, &key.scope, key.object_type, object_or_removed_id);
+}
+
 /// A list, in the order of the keys.
 impl Record for ObjectChanges {
     fn read(input: &mut Input<'_, '_>) -> Self {
@@ -339,17 +352,7 @@ impl Record for ObjectChanges {
     }
 
     fn write(&self, out: &mut String) {
-        out.push('[');
-        for (position, (key, object)) in self.iter().enumerate() {
-            if position > 0 {
-                out.push(',');
-            }
-
-            let object_or_removed_id = object.ok_or(&key.id);
-            write_change(out, &key.scope, key.object_type, object_or_removed_id);
-        }
-
-        out.push(']');
+        write_list_with(out, self.iter(), write_entry);
     }
 }
 

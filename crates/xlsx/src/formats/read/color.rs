@@ -61,7 +61,7 @@ impl Palette {
     }
 
     /// Where a colour is written in more than one way, Excel takes the theme's first, then `rgb`.
-    pub(super) fn parse_color(&self, tag: StartTag<'_>) -> Option<Color> {
+    pub(crate) fn parse_color(&self, tag: StartTag<'_>) -> Option<Color> {
         let index = |name: &[u8]| parse_index(tag.attribute(name)?.bytes());
         let tint = tag
             .attribute(b"tint")

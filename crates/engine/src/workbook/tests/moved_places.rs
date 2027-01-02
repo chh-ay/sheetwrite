@@ -15,7 +15,7 @@ fn two_sheets() -> Workbook {
 }
 
 fn places_in(workbook: &Workbook, result: &EditResult, places: &str) -> Option<String> {
-    let now = workbook.store().places_after(places, &result.moves);
+    let now = workbook.places_after(places, result);
     now.map(Result::unwrap)
 }
 
@@ -37,6 +37,36 @@ fn check(edits: &str, places: &str, after: &str, back: &str) {
     let redone = workbook.redo(&options);
     let now = places_in(&workbook, &redone, places);
     assert_eq!(now.as_deref(), Some(after), "redo of {edits}");
+}
+
+/// The grid sends its places with the names from before the edit.
+#[test]
+fn a_place_goes_along_with_the_name_of_its_sheet() {
+    let places = r#"[["Data!B2"],["'My sheet'!A1"]]"#;
+    let rename =
+        r#"{"action":"updateSheetSettings","sheetName":"Data","settings":{"name":"It's new"}}"#;
+    check(
+        rename,
+        places,
+        r#"[["'It''s new'!B2"],["'My sheet'!A1"]]"#,
+        places,
+    );
+
+    let and_insert = format!(r#"{rename},{{"action":"insertCells","target":"'It''s new'!1:1"}}"#);
+    check(
+        &and_insert,
+        places,
+        r#"[["'It''s new'!B3"],["'My sheet'!A1"]]"#,
+        places,
+    );
+
+    // What is gone stays gone for the grid, also when the sheet comes back.
+    check(
+        r#"{"action":"removeSheet","sheetName":"Data"}"#,
+        places,
+        r#"[[],["'My sheet'!A1"]]"#,
+        r#"[[],["'My sheet'!A1"]]"#,
+    );
 }
 
 #[test]

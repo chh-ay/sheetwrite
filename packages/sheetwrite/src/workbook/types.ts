@@ -200,6 +200,7 @@ export interface EditResult {
   readonly version: string;
   readonly writtenCells: readonly string[];
   readonly movedCells: readonly NewPlace[];
+  readonly changedSettings: readonly string[];
   readonly problems: readonly Problem[];
 }
 
@@ -250,6 +251,7 @@ export type ProblemCode =
   | "protected"
   | "locked"
   | "protected-sheet"
+  | "protected-workbook"
   | "pivot-output"
   | "splits-spill"
   | "changed-by-other"
@@ -291,7 +293,11 @@ export type ProblemCode =
   | "pivot-has-problem"
   | "pivots-read-different-sources"
   | "overlaps-dashboard-item"
+  | "wrong-kind-of-sheet"
+  | "sheet-without-cells"
   | "image-not-found"
+  | "last-visible-sheet"
+  | "too-many-sheets"
   | "lost-digits"
   | "calculated-like-a-sum"
   | "rich-text"

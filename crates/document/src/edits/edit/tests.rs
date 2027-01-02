@@ -1,4 +1,4 @@
-use super::{edits_from_json, Edit, EditAction};
+use super::edits_from_json;
 use crate::problem::{Problem, ProblemCode};
 
 fn problem(edit: &str) -> Problem {
@@ -167,16 +167,6 @@ fn says_what_is_wrong_with_styles_and_parts() {
         ),
         (copied("[]"), ProblemCode::InvalidEdit, both),
     ]);
-}
-
-#[test]
-fn a_known_edit_without_support_is_read_whatever_it_holds() {
-    let edits = edits_from_json(r#"[{"action":"setRowLayout","target":"Data!3:3"}]"#).unwrap();
-
-    assert!(matches!(
-        edits.as_slice(),
-        [Edit::NotSupported(EditAction::SetRowLayout)]
-    ));
 }
 
 #[test]

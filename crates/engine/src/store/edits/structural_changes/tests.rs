@@ -1,7 +1,8 @@
-use crate::store::pivot_tests::{fixture, install, SUM};
-use crate::store::CellStore;
 use sheetwrite_base::{LineShift, Shift};
 use sheetwrite_document::{Change, MoveChange, SheetId};
+
+use crate::store::pivot_tests::{fixture, install, SUM};
+use crate::store::CellStore;
 
 /// A pivot on the second sheet that reads the first one.
 pub(super) fn with_a_pivot() -> CellStore {
@@ -13,7 +14,7 @@ pub(super) fn with_a_pivot() -> CellStore {
     store
 }
 
-/// All cells of all sheets, however many they are now, and the objects.
+/// All cells of all sheets, however many they are now, the objects and the settings.
 pub(super) fn everything(store: &CellStore) -> Vec<String> {
     let objects = ["note", "merge", "protectedRange"]
         .map(|object_type| format!("{:?}", store.sheet_objects(0, object_type)));
@@ -38,6 +39,7 @@ pub(super) fn everything(store: &CellStore) -> Vec<String> {
             cells.collect::<Vec<_>>()
         })
         .chain(objects)
+        .chain([format!("{:?}", store.objects.settings_as_transfer())])
         .collect()
 }
 

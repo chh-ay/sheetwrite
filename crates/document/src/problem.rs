@@ -44,6 +44,8 @@ choice! {
         Locked = "locked",
         /// The sheet is protected as a whole and doesn't allow this.
         ProtectedSheet = "protected-sheet",
+        /// The structure of the workbook is protected, so its tabs stay as they are.
+        ProtectedWorkbook = "protected-workbook",
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
         /// An undo leaves alone what somebody else wrote since.
@@ -92,7 +94,13 @@ choice! {
         PivotHasProblem = "pivot-has-problem",
         PivotsReadDifferentSources = "pivots-read-different-sources",
         OverlapsDashboardItem = "overlaps-dashboard-item",
+        WrongKindOfSheet = "wrong-kind-of-sheet",
+        /// A dashboard has no cells, rows or columns.
+        SheetWithoutCells = "sheet-without-cells",
         ImageNotFound = "image-not-found",
+        /// A workbook shows at least one sheet.
+        LastVisibleSheet = "last-visible-sheet",
+        TooManySheets = "too-many-sheets",
         /// A text became a number that can't hold all of its digits, such as a card number.
         LostDigits = "lost-digits",
         /// A text that looks like a phone number, `+49-170-1234567`, became a formula.
@@ -219,6 +227,7 @@ impl ProblemCode {
             | Self::Protected
             | Self::Locked
             | Self::ProtectedSheet
+            | Self::ProtectedWorkbook
             | Self::PasswordNeeded
             | Self::WrongPassword
             | Self::UnsupportedPassword
@@ -258,7 +267,11 @@ impl ProblemCode {
             | Self::PivotHasProblem
             | Self::PivotsReadDifferentSources
             | Self::OverlapsDashboardItem
-            | Self::ImageNotFound => ProblemSeverity::Error,
+            | Self::WrongKindOfSheet
+            | Self::SheetWithoutCells
+            | Self::ImageNotFound
+            | Self::LastVisibleSheet
+            | Self::TooManySheets => ProblemSeverity::Error,
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
@@ -375,6 +388,7 @@ impl ProblemCode {
             Self::OutsideSheet => "Choose cells inside the sheet.",
             Self::Protected | Self::Locked => "Write to other cells.",
             Self::ProtectedSheet => "Take the protection off the sheet first.",
+            Self::ProtectedWorkbook => "Take the protection off the workbook first.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
             Self::ChangedByOther => "Change the cells by hand if you want the old values.",
@@ -401,9 +415,9 @@ impl ProblemCode {
             Self::RemovesTableRows => "Keep one row, or remove the whole table.",
             Self::TableDoesntFitItsArea => "Give the table one column for each column of its area, and a row for data.",
             Self::FormulaTooLong => "Shorten the formula first.",
-            Self::PartsCellsFromLock => "Move whole rows.",
+            Self::PartsCellsFromLock => "Insert, delete or move whole rows or columns instead.",
             Self::TooManyAreas => "Use fewer areas.",
-            Self::TooManyObjects | Self::TooManyEntries => "Remove some first.",
+            Self::TooManyObjects | Self::TooManyEntries | Self::TooManySheets => "Remove some first.",
             Self::NameTaken => "Choose another name.",
             Self::RelatesTableToItself => "Choose two tables.",
             Self::ColumnsAlreadyRelated => "Change the relationship that is there.",
@@ -414,7 +428,10 @@ impl ProblemCode {
             Self::PivotHasProblem => "Correct the pivot table.",
             Self::PivotsReadDifferentSources => "Choose pivot tables with one source.",
             Self::OverlapsDashboardItem => "Choose a free place.",
+            Self::WrongKindOfSheet => "Choose another sheet.",
+            Self::SheetWithoutCells => "Choose a worksheet.",
             Self::ImageNotFound => "Add the image first.",
+            Self::LastVisibleSheet => "Add or show another sheet first.",
             Self::LostDigits => LOST_DIGITS_HINT,
             Self::CalculatedLikeASum => LIKE_A_SUM_HINT,
             Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",

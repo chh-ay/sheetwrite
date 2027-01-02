@@ -191,7 +191,7 @@ impl MarkedAreas {
         Self::of(&[&cells_after(moved, self.areas())])
     }
 
-    fn areas(&self) -> impl Iterator<Item = SheetArea> + '_ {
+    pub(super) fn areas(&self) -> impl Iterator<Item = SheetArea> + '_ {
         self.0
             .iter()
             .flat_map(|(sheet, areas)| areas.all().map(move |area| on_sheet(sheet, area)))

@@ -1,11 +1,13 @@
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, Axis, CellError, CellPos, LineShift, Lines, PartShift};
+use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, LineShift, Lines, PartShift};
 
 use crate::block_area::area_of_block;
 use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::{ChangeRefusal, MoveChange};
+use crate::column_id::ColumnName;
+use crate::document::AllNames;
 use crate::document::RowsToRemove;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::{CellInput, UnreadTexts};
@@ -13,23 +15,25 @@ use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::locks::opened_cells::Compared;
-use crate::formula::FormulaPlace;
-use crate::formula::{Formula, FormulaReferences};
+use crate::formula::{Formula, FormulaPlace, FormulaReferences};
+use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::SavedNames;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetProtection;
+use crate::sheet_settings::SettingsChange;
 use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
-use crate::style::Style;
+use crate::style::{Font, Style};
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
+use crate::tabs::Tabs;
 use crate::undo_step::saved_names::RenamedSince;
 use crate::version::Version;
+use crate::workbook_settings::CalculationSettings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoCells {
@@ -206,6 +210,8 @@ pub struct FinishedEdit {
     pub version: Version,
     /// Those that changed, as they are now.
     pub changed_objects: ObjectChanges,
+    /// The sheets whose settings changed, or moved with rows or columns.
+    pub changed_settings: Vec<SheetId>,
 }
 
 /// Why rows can't be sorted.
@@ -236,6 +242,9 @@ pub trait ProtectedWorkbook {
 
     /// Those with a cell in one of the areas.
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange>;
+
+    /// Whether the structure of the workbook is protected.
+    fn locks_sheets(&self) -> bool;
 
     /// `None` for a sheet that isn't protected as a whole.
     fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection>;
@@ -295,6 +304,23 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells>;
 
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
+
+    fn tabs(&self) -> Tabs;
+
+    /// Another one each time.
+    fn new_sheet_id(&self) -> SheetId;
+
+    fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes;
+
+    fn calculation(&self) -> CalculationSettings;
+
+    /// Of the workbook's plain style. Widths of columns count in its digits.
+    fn plain_font(&self) -> Font;
+
+    fn column_name(&self, sheet_id: &SheetId, column: Col) -> Option<ColumnName>;
+
+    /// Whether the change would leave the settings of the sheet as they are.
+    fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool;
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
 
@@ -546,7 +572,13 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
     fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
 
-    fn saved_names(&self) -> SavedNames;
+    /// The cells among these whose formula would lose a reference with the sheet.
+    fn formulas_that_read(&self, sheet_id: &SheetId, among: &[SheetArea]) -> Vec<SheetArea>;
+
+    /// As [`crate::Document::objects_that_read`] says.
+    fn objects_that_read(&self, sheet_id: &SheetId, theirs: &[ObjectKey]) -> Vec<ObjectKey>;
+
+    fn all_names(&self) -> AllNames;
 
     /// The formula with the new names, all at once.
     fn with_new_names(

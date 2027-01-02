@@ -1,10 +1,13 @@
 use sheetwrite_base::{Area, CellError};
-use sheetwrite_document::{BlockCell, BlockFormula, Problem};
+use sheetwrite_document::{
+    BlockCell, BlockFormula, Color, LineRuns, Problem, RowPatch, SheetSettings, SheetVisibility,
+    TabChange,
+};
 use sheetwrite_xlsx::{FileTable, Input, PlacedBlock, RowSettings, SheetReader};
 
 use super::date_shift::DateShift;
 use super::formulas::{ArrayFormulas, FormulaReader, SheetTable};
-use super::hidden_rows::HiddenRows;
+use super::hidden_rows::{filter_rows, take_filtered_rows};
 use super::linked_workbooks::LinkedWorkbooks;
 use super::sheet_size::{SheetSize, PLACES_MAX};
 use super::{FoundCell, FoundValue, ImportError};
@@ -27,7 +30,11 @@ pub(super) struct LoadedSheet {
     /// What formulas and tables need, even where the cells are blank.
     room: SheetSize,
     last_set_column: Option<u32>,
-    hidden: HiddenRows,
+    filtered_areas: Vec<Area>,
+    filtered: LineRuns<RowPatch>,
+    visibility: SheetVisibility,
+    settings: SheetSettings,
+    tab_color: Option<Color>,
     rows: Vec<RowSettings>,
     markup: Vec<u8>,
     problems: Vec<Problem>,
@@ -57,7 +64,7 @@ impl std::fmt::Debug for LoadedSheet {
 }
 
 impl LoadedSheet {
-    pub(super) fn new(name: String, filled_cells_max: usize) -> Self {
+    pub(super) fn new(name: String, visibility: SheetVisibility, filled_cells_max: usize) -> Self {
         Self {
             name,
             load: SheetLoad::new(PLACES_MAX),
@@ -66,7 +73,11 @@ impl LoadedSheet {
             arrays: ArrayFormulas::default(),
             room: SheetSize::ONE_CELL,
             last_set_column: None,
-            hidden: HiddenRows::default(),
+            filtered_areas: Vec::new(),
+            filtered: LineRuns::default(),
+            visibility,
+            settings: SheetSettings::default(),
+            tab_color: None,
             rows: Vec::new(),
             markup: Vec::new(),
             problems: Vec::new(),
@@ -106,13 +117,10 @@ impl LoadedSheet {
         }
 
         self.formulas.sort();
-        let set_columns = reader.columns().iter();
-        self.last_set_column = set_columns.map(|run| run.columns.last()).max();
-        let hidden_rows = reader.rows().iter().filter(|run| run.hides_cells());
-        self.hidden.rows = hidden_rows
-            .map(|run| [run.rows.first(), run.rows.last()])
-            .collect();
-        self.hidden.filtered_areas.extend(reader.filtered_area());
+        self.last_set_column = reader.last_set_column();
+        self.settings = reader.take_settings();
+        self.tab_color = reader.tab_color();
+        self.filtered_areas.extend(reader.filtered_area());
         self.rows = reader.rows().to_vec();
         self.markup = reader.take_markup();
         self.problems = reader.problems().to_vec();
@@ -216,8 +224,34 @@ impl LoadedSheet {
         let last = table.area().last();
         self.room.reach(last.row.index(), last.col.index());
         if table.is_filtered {
-            self.hidden.filtered_areas.push(table.area());
+            self.filtered_areas.push(table.area());
         }
+    }
+
+    /// Once every table was added.
+    pub(super) fn separate_filtered_rows(&mut self) {
+        self.filtered = take_filtered_rows(&mut self.settings.rows, &self.filtered_areas);
+    }
+
+    /// Gives the store what the sheet has besides its cells and formulas, and returns how its tab
+    /// looks.
+    pub(super) fn give_settings(
+        &mut self,
+        store: &mut CellStore,
+        sheet: SheetHandle,
+    ) -> Option<[TabChange; 2]> {
+        let sheet_id = store.tabs.id(sheet)?.clone();
+        store.load_settings(sheet, &sheet_id, std::mem::take(&mut self.settings));
+        Some([
+            TabChange::Show {
+                sheet_id: sheet_id.clone(),
+                visibility: self.visibility,
+            },
+            TabChange::Paint {
+                sheet_id,
+                color: self.tab_color,
+            },
+        ])
     }
 
     pub(super) fn check_size(&self) -> Result<(), ImportError> {
@@ -374,9 +408,17 @@ impl LoadedSheet {
         store: &mut CellStore,
         sheet: SheetHandle,
         styles: &[u32],
-    ) -> Result<(), LoadRefusal> {
-        store.store_sheet(sheet, self.load, self.formulas, styles)?;
-        self.hidden.attach(store, sheet);
+    ) -> Result<(), ImportError> {
+        let stored = store.store_sheet(sheet, self.load, self.formulas, styles);
+        stored.map_err(|refusal| {
+            let name = store.tabs.names()[sheet].clone();
+            ImportError::Sheet(name, refusal)
+        })?;
+
+        if !filter_rows(store, sheet, &self.filtered) {
+            let reason = "The filtered rows of a sheet would be lost.";
+            return Err(ImportError::Store(reason.to_owned()));
+        }
         Ok(())
     }
 }

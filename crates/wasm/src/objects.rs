@@ -1,5 +1,8 @@
 //! Notes, links, merges and protected ranges, as JSON.
 
+use sheetwrite_base::{Axis, Lines};
+use sheetwrite_document::{to_json, HeightSource, SheetId, SheetSettings};
+use sheetwrite_engine::RowSize;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -36,13 +39,68 @@ impl CellStore {
         self.0.sheet_object_areas(sheet, object_type)
     }
 
-    /// How many rows and columns of a sheet are frozen. A merge can't be drawn
-    /// across their edge, so an edit that would move one there is refused.
-    #[wasm_bindgen(js_name = setFrozenLines)]
-    pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
-        self.0
-            .store_for_old_calls()
-            .set_frozen_lines(sheet, rows, columns);
+    /// The rows from `first` to `last` that have settings, as a list of
+    /// `{"firstIndex", "lastIndex", "settings"}`; empty for a missing sheet.
+    #[wasm_bindgen(js_name = rowSettings)]
+    #[must_use]
+    pub fn row_settings(&self, sheet: u32, first: u32, last: u32) -> String {
+        let rows = self.0.sheet_settings(sheet).map(|own| &own.rows);
+        rows.zip(Lines::between(Axis::Row, first, last))
+            .map_or_else(|| "[]".to_owned(), |(all, asked)| all.json_of(asked))
+    }
+
+    /// The settings of a sheet, as a saved document has them, but without `rows`, which can be
+    /// very long: `rowSizes` has their heights. The default ones for a missing sheet.
+    ///
+    /// @enginePublic The grid that will draw from it isn't published yet.
+    #[wasm_bindgen(js_name = sheetSettings)]
+    #[must_use]
+    pub fn settings_of(&self, sheet_id: &str) -> String {
+        let known = SheetId::new(sheet_id);
+        let settings = known.as_ref().and_then(|own| self.0.settings_of(own));
+        to_json(&settings.map_or_else(SheetSettings::default, SheetSettings::without_rows))
+    }
+
+    /// The rows that are shown differently than the `lineDefaults` of the sheet say, in order, as
+    /// four numbers for each run of them: the first and the last row, the height in points, and 1
+    /// if somebody has set that height, so that it doesn't fit its texts. Rows that are hidden,
+    /// for whatever reason, have the height 0. Where `hidesRows` is on, these are all rows that are
+    /// shown, and the height is -1 for the default one.
+    ///
+    /// @enginePublic The grid that will draw from it isn't published yet.
+    #[wasm_bindgen(js_name = rowSizes)]
+    #[must_use]
+    pub fn row_sizes(&self, sheet_id: &str) -> Vec<f64> {
+        let known = SheetId::new(sheet_id);
+        let sizes = known.map_or_else(Vec::new, |own| self.0.row_sizes(&own));
+        let runs = sizes.into_iter().flat_map(|(lines, size)| {
+            let (height, is_set) = match size {
+                RowSize::Hidden => (0.0, false),
+                RowSize::AsByDefault => (-1.0, false),
+                RowSize::Own(own) => (own.points.get(), own.source == HeightSource::Set),
+            };
+            let (first, last) = (f64::from(lines.first()), f64::from(lines.last()));
+            [first, last, height, f64::from(u8::from(is_set))]
+        });
+        runs.collect()
+    }
+
+    /// How many rows and columns of a sheet stay in sight, as `{"rowCount", "columnCount"}`.
+    #[wasm_bindgen(js_name = frozenPanes)]
+    #[must_use]
+    pub fn frozen_panes(&self, sheet: u32) -> String {
+        let settings = self.0.sheet_settings(sheet);
+        to_json(&settings.map(|own| own.frozen).unwrap_or_default())
+    }
+
+    /// All sheets in the order of their tabs, hidden ones too, as a list of
+    /// `{"sheetId", "name", "visibility", "kind", "color"}`.
+    ///
+    /// @enginePublic The grid that will draw from it isn't published yet.
+    #[wasm_bindgen(js_name = tabs)]
+    #[must_use]
+    pub fn tabs(&self) -> String {
+        to_json(self.0.document_tabs())
     }
 
     /// What the last edit or load did to objects without being asked, as

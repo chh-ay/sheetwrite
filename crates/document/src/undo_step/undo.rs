@@ -14,6 +14,8 @@ use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::record::ChangedFields;
 use crate::sheet_area::SheetArea;
+use crate::sheet_settings::SettingsChange;
+use crate::workbook_settings::WorkbookChange;
 
 /// What takes one part of an edit back.
 #[derive(Clone, Debug)]
@@ -115,13 +117,15 @@ fn are_last_writes_there(
 /// The engine sets them by itself for a formula that waits for room.
 fn is_marks_of_spills(changes: &DocumentChanges) -> bool {
     let DocumentChanges {
+        workbook,
         tabs,
         settings,
         objects,
         patches,
     } = changes;
     let is_mark = |key: &ObjectKey| key.object_type == ObjectType::SpillHolder;
-    tabs.is_empty()
+    workbook.is_empty()
+        && tabs.is_empty()
         && settings.is_empty()
         && patches.is_empty()
         && objects.iter().all(|(key, _)| is_mark(key))
@@ -223,9 +227,46 @@ impl Undo {
         for own in &mut self.parts {
             is_in_it |= own.part.leave_out(key, fields);
         }
+        self.drop_empty_parts();
+        is_in_it
+    }
+
+    /// Somebody else has changed these settings of the sheet since. Returns them as they are
+    /// for the steps before, and whether something of this undo is left out.
+    pub(crate) fn leave_out_settings(
+        &mut self,
+        sheet_id: &SheetId,
+        theirs: SettingsChange,
+    ) -> (Option<SettingsChange>, bool) {
+        let mut then = Some(theirs);
+        let mut has_left_out = false;
+        for own in &mut self.parts {
+            let Some(others) = then.take() else {
+                break;
+            };
+            let (before, is_shared) = own.part.leave_out_settings(sheet_id, others);
+            then = before;
+            has_left_out |= is_shared;
+        }
+
+        self.drop_empty_parts();
+        (then, has_left_out)
+    }
+
+    /// Returns whether something of this undo is left out.
+    pub(crate) fn leave_out_of_workbook(&mut self, theirs: &WorkbookChange) -> bool {
+        let mut has_left_out = false;
+        for own in &mut self.parts {
+            has_left_out |= own.part.leave_out_of_workbook(theirs);
+        }
+
+        self.drop_empty_parts();
+        has_left_out
+    }
+
+    fn drop_empty_parts(&mut self) {
         self.parts.retain(|own| !own.part.is_empty());
         self.count_bytes();
-        is_in_it
     }
 
     fn count_bytes(&mut self) {

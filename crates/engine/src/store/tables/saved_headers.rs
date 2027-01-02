@@ -12,6 +12,7 @@ use sheetwrite_document::{
 };
 
 use super::header_text::header_text;
+use super::WithoutTable;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -77,8 +78,9 @@ impl CellStore {
             debug_assert!(false, "each table is there once");
             return;
         };
-        let previous = match self.change_document_objects(changes, MadeBy::Peer) {
-            Ok(previous) => previous,
+        let changed = self.change_document(changes.into(), MadeBy::Peer, WithoutTable::ItsCells);
+        let previous = match changed {
+            Ok(undo) => undo.changes.objects_before().into_owned(),
             Err(refusal) => {
                 self.objects.note_refused_load(refusal);
                 return;

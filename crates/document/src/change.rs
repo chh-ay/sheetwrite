@@ -13,7 +13,7 @@ use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
 use crate::cell_block::builder::{BlockError, BlockParts};
 use crate::cell_block::CellBlock;
-use crate::document::{DocumentChanges, DocumentRefusal};
+use crate::document::{Document, DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
@@ -147,6 +147,24 @@ pub enum MoveChange {
         cut: Cut,
     },
     Permute(RowSort),
+}
+
+impl MoveChange {
+    /// Why its sheets have no cells to move.
+    ///
+    /// # Errors
+    ///
+    /// When one of them is a dashboard.
+    pub fn check_sheets(&self, document: &Document) -> Result<(), DocumentRefusal> {
+        match self {
+            Self::CutToSheet { source, target, .. } => {
+                document.check_has_cells(source)?;
+                document.check_has_cells(target)
+            }
+            Self::Shift { sheet, .. } => document.check_has_cells(sheet),
+            Self::Permute(sort) => document.check_has_cells(sort.sheet_id()),
+        }
+    }
 }
 
 impl From<CellChange> for Change {

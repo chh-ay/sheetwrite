@@ -145,7 +145,8 @@ describe("snapshot persistence boundary", () => {
     expect(first.sheets[0]).toMatchObject({
       frozenRows: 1,
       frozenCols: 1,
-      rowMeta: [[2, { height: 36, hidden: true }]],
+      // The collapsed group hides the row already.
+      rowMeta: [[2, { height: 36 }]],
       merges: [{ r0: 1, c0: 0, r1: 1, c1: 1 }],
       rowGroups: [{ start: 2, end: 3, collapsed: true }],
     });

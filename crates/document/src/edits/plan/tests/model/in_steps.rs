@@ -2,12 +2,13 @@
 
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
 
 use super::Model;
 use crate::cell_block::builder::BlockError;
 use crate::cell_block::CellBlock;
 use crate::change::{ChangeRefusal, NoRoom};
+use crate::column_id::ColumnName;
 use crate::document::RowsToRemove;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::UnreadTexts;
@@ -21,6 +22,7 @@ use crate::edits::workbook::{
     RuleValue, SeriesCells, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::{Formula, FormulaReferences};
+use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
@@ -28,12 +30,15 @@ use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetProtection;
+use crate::sheet_settings::SettingsChange;
 use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
-use crate::style::Style;
+use crate::style::{Font, Style};
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
+use crate::tabs::Tabs;
 use crate::version::Version;
+use crate::workbook_settings::CalculationSettings;
 
 /// The model while a list of edits is made.
 pub(in crate::edits::plan) struct ModelInSteps<'m> {
@@ -44,6 +49,10 @@ pub(in crate::edits::plan) struct ModelInSteps<'m> {
 impl ProtectedWorkbook for ModelInSteps<'_> {
     fn closes_cells(&self) -> bool {
         self.model.closes_cells()
+    }
+
+    fn locks_sheets(&self) -> bool {
+        self.model.locks_sheets()
     }
 
     fn sheets_with_locks(&self) -> Vec<EditedSheet> {
@@ -107,6 +116,34 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
         self.model.sheet_with_id(sheet_id)
+    }
+
+    fn tabs(&self) -> Tabs {
+        self.model.tabs()
+    }
+
+    fn new_sheet_id(&self) -> SheetId {
+        self.model.new_sheet_id()
+    }
+
+    fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
+        FrozenPanes::default()
+    }
+
+    fn calculation(&self) -> CalculationSettings {
+        self.model.calculation()
+    }
+
+    fn plain_font(&self) -> Font {
+        Font::default()
+    }
+
+    fn column_name(&self, _sheet_id: &SheetId, _column: Col) -> Option<ColumnName> {
+        None
+    }
+
+    fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
+        false
     }
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
@@ -322,6 +359,7 @@ impl EditableWorkbook for ModelInSteps<'_> {
         Ok(FinishedEdit {
             version: self.model.version,
             changed_objects: ObjectChanges::default(),
+            changed_settings: Vec::new(),
         })
     }
 

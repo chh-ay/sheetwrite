@@ -5,8 +5,10 @@ mod written_cell;
 
 use std::fmt;
 
-use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
-use sheetwrite_document::{BlockSize, FileProblems, Problem, SheetProtection};
+use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_document::{
+    BlockSize, Color, FileProblems, Problem, SheetProtection, SheetSettings,
+};
 
 pub use self::changed_cells::{CellChange, NewContent};
 use self::filled_columns::FilledColumns;
@@ -18,20 +20,22 @@ pub use self::written_cell::{
 };
 use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
-use crate::columns::{read_columns, ColumnSettings};
+use crate::columns::Columns;
 use crate::date_system::DateSystem;
 use crate::date_text::parse_date;
+use crate::defined_names::DefinedName;
 use crate::error::{Result, SheetFault};
 use crate::escaped_text::decode_escapes;
+use crate::formats::{Palette, Styles};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::{
     DATA_TABLE, DATE_TEXT, OVERLAPPING_ARRAY, PHONETIC_TEXT, RICH_TEXT, UNKNOWN_ERROR,
 };
 use crate::rich_errors::RichErrors;
-use crate::rows::RowSettings;
+use crate::rows::{self, RowSettings};
 use crate::shared_strings::SharedStrings;
-use crate::sheet_settings::add_sheet_protection;
+use crate::sheet_settings::{FoundSettings, SettingsContent};
 use crate::skipped;
 use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
 use crate::subjects::WORKSHEETS;
@@ -68,8 +72,9 @@ pub enum FormulaKind {
 pub(crate) struct Shared<'a> {
     pub(crate) strings: &'a SharedStrings,
     pub(crate) rich_errors: &'a RichErrors,
+    pub(crate) palette: &'a Palette,
     pub(crate) date_system: DateSystem,
-    pub(crate) cell_format_count: u32,
+    pub(crate) styles: &'a Styles,
     pub(crate) keeps_sheet_markup: bool,
     pub(crate) keeps_filled_values: bool,
 }
@@ -84,10 +89,10 @@ pub struct SheetReader<'a, I> {
     value: String,
     formula: String,
     kept_formula: String,
-    columns: Vec<ColumnSettings>,
+    columns: Columns,
+    settings: FoundSettings,
     rows: Vec<RowSettings>,
     filtered_area: Option<Area>,
-    protection: Option<SheetProtection>,
     problems: FileProblems,
 }
 
@@ -127,6 +132,21 @@ struct FormulaTag {
     area: Option<Area>,
 }
 
+/// An element beside the cells, after its start tag.
+enum Element {
+    Settings(SettingsContent),
+    Skipped(skipped::Rest),
+}
+
+impl Element {
+    fn open(tag: StartTag<'_>, settings: &mut FoundSettings, problems: &mut FileProblems) -> Self {
+        match settings.open(tag, problems) {
+            Some(content) => Self::Settings(content),
+            None => Self::Skipped(skipped::add_sheet_element(problems, tag)),
+        }
+    }
+}
+
 impl<'a, I: Input> SheetReader<'a, I> {
     pub(crate) fn new(mut xml: XmlReader<I>, name: &str, shared: Shared<'a>) -> Result<Self> {
         if shared.keeps_sheet_markup {
@@ -145,12 +165,18 @@ impl<'a, I: Input> SheetReader<'a, I> {
             value: String::new(),
             formula: String::new(),
             kept_formula: String::new(),
-            columns: Vec::new(),
+            columns: Columns::default(),
+            settings: FoundSettings::default(),
             rows: Vec::new(),
             filtered_area: None,
-            protection: None,
             problems: FileProblems::on_sheet(name),
         })
+    }
+
+    /// `sheet` is its place in the workbook's list.
+    pub(crate) fn read_page_names(&mut self, names: &[DefinedName], sheet: usize) {
+        self.settings
+            .read_page_names(names, sheet, &mut self.problems);
     }
 
     /// The next cells of the sheet, or `None` once the whole part was read. No two blocks overlap.
@@ -169,9 +195,29 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
     }
 
-    /// The settings of columns, which come before the cells. Where two overlap, the later counts.
-    pub fn columns(&self) -> &[ColumnSettings] {
-        &self.columns
+    /// The last column with a width or a format of its own.
+    pub fn last_set_column(&self) -> Option<u32> {
+        self.columns.last()
+    }
+
+    /// Once [`Self::next_block`] gave `None`. [`Self::problems`] has what couldn't be read only after
+    /// this.
+    pub fn take_settings(&mut self) -> SheetSettings {
+        SheetSettings {
+            rows: rows::runs_for_document(&self.rows, self.shared.styles, &mut self.problems),
+            columns: self.columns.take_runs(self.shared.styles),
+            ..std::mem::take(&mut self.settings.settings)
+        }
+    }
+
+    pub const fn tab_color(&self) -> Option<Color> {
+        self.settings.tab_color
+    }
+
+    /// The number of each run's format, in the order of the file. Where two runs of a damaged file
+    /// overlap, both are here.
+    pub fn column_formats(&self) -> impl Iterator<Item = (Lines, u32)> + '_ {
+        self.columns.formats()
     }
 
     pub fn rows(&self) -> &[RowSettings] {
@@ -186,7 +232,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
 
     /// `None` for a sheet that isn't protected. It is known once [`Self::next_block`] gave `None`.
     pub const fn protection(&self) -> Option<&SheetProtection> {
-        self.protection.as_ref()
+        self.settings.settings.protection.as_ref()
     }
 
     /// The part as the file has it, but without its rows, once [`Self::next_block`] gave `None`.
@@ -210,18 +256,19 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     self.xml.leave_out_content();
                     return Ok(());
                 }
+
                 Token::Start(tag) if tag.local_name() == b"cols" => {
-                    let format_count = self.shared.cell_format_count;
-                    read_columns(&mut self.xml, format_count, &mut self.columns)?;
+                    self.columns.read(
+                        &mut self.xml,
+                        self.shared.styles.cell_format_count(),
+                        self.settings.settings.line_defaults.width,
+                        &mut self.problems,
+                    )?;
                 }
-                // It belongs after the cells, but a damaged file can have it here.
-                Token::Start(tag) if tag.local_name() == b"sheetProtection" => {
-                    add_sheet_protection(&mut self.protection, tag, &mut self.problems);
-                    self.xml.skip_element()?;
-                }
+                // A damaged file can have elements here that belong after the cells.
                 Token::Start(tag) => {
-                    let rest = skipped::add_sheet_element(&mut self.problems, tag);
-                    skipped::skip(&mut self.problems, rest, &mut self.xml)?;
+                    let element = Element::open(tag, &mut self.settings, &mut self.problems);
+                    self.finish_element(element)?;
                 }
                 Token::Finish => {
                     self.phase = Phase::Finished;
@@ -236,7 +283,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
         match self.xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"row" => {
                 let parsed = parse_row(tag, self.next_row).and_then(|row| {
-                    let settings = RowSettings::parse(tag, row, self.shared.cell_format_count)?;
+                    let settings =
+                        RowSettings::parse(tag, row, self.shared.styles.cell_format_count())?;
                     Ok((row, settings))
                 });
                 let (row, settings) = parsed.map_err(|fault| self.xml.locate(fault))?;
@@ -265,13 +313,9 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     let area = filter_area(tag);
                     self.read_filter(area)?;
                 }
-                Token::Start(tag) if tag.local_name() == b"sheetProtection" => {
-                    add_sheet_protection(&mut self.protection, tag, &mut self.problems);
-                    self.xml.skip_element()?;
-                }
                 Token::Start(tag) => {
-                    let rest = skipped::add_sheet_element(&mut self.problems, tag);
-                    skipped::skip(&mut self.problems, rest, &mut self.xml)?;
+                    let element = Element::open(tag, &mut self.settings, &mut self.problems);
+                    self.finish_element(element)?;
                 }
                 Token::Finish => break,
                 Token::End | Token::Text(_) => {}
@@ -281,6 +325,18 @@ impl<'a, I: Input> SheetReader<'a, I> {
         self.tiles.finish();
         self.phase = Phase::Finished;
         Ok(())
+    }
+
+    fn finish_element(&mut self, element: Element) -> Result<()> {
+        match element {
+            Element::Settings(content) => self.settings.read_content(
+                content,
+                &mut self.xml,
+                self.shared.palette,
+                &mut self.problems,
+            ),
+            Element::Skipped(rest) => skipped::skip(&mut self.problems, rest, &mut self.xml),
+        }
     }
 
     fn read_filter(&mut self, area: Option<Area>) -> Result<()> {
@@ -314,12 +370,6 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
     }
 
-    fn column_style(&self, column: u32) -> u32 {
-        let mut runs = self.columns.iter().rev();
-        let holder = runs.find(|run| (run.columns.first()..=run.columns.last()).contains(&column));
-        holder.map_or(0, |run| run.style)
-    }
-
     /// `row` is the one that is read now.
     fn row_style(&self, row: u32) -> u32 {
         let last = self.rows.last().filter(|run| run.rows.contains(row));
@@ -332,8 +382,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
 
         // Without it, the format of the row or the column would show here.
-        let is_in_formatted_row = self.row_style(cell.at.row.index()) != 0;
-        if is_filled || is_in_formatted_row || self.column_style(cell.at.col.index()) != 0 {
+        let [row, column] = [cell.at.row.index(), cell.at.col.index()];
+        if is_filled || self.row_style(row) != 0 || self.columns.style_of(column) != 0 {
             return self.tiles.set_plain_blank(cell.at);
         }
         Ok(())
@@ -386,7 +436,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
         tag: Option<FormulaTag>,
         formulas: &mut impl FormulaText,
     ) -> Result<()> {
-        if cell.style >= self.shared.cell_format_count {
+        if cell.style >= self.shared.styles.cell_format_count() {
             return Err(self.xml.locate(SheetFault::Style));
         }
 

@@ -6,12 +6,13 @@ use sheetwrite_base::{Area, CellPos};
 
 use super::apply::{EditOptions, OnRefusedCell};
 use super::apply_undo::UndoOptions;
-use super::edit::{edits_with_blocks, options_from_json, Edit};
+use super::edit::{edits_with_blocks, options_from_json};
 use super::received_block::blocks_from_bytes;
 use super::result::{EditResult, EditStatus, NewPlace};
 use crate::address::A1Reference;
 use crate::cell_block::builder::{BlockParts, CellBlockBuilder};
 use crate::cell_block::BlockSize;
+use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{write_list, Field, ObjectWriter, Record, TypeScript};
@@ -54,7 +55,9 @@ fn declare_result(types: &mut TypeScript) {
             target: cells,
         }],
         changed_objects: ObjectChanges::default(),
+        changed_settings: vec![SheetId::new("data").unwrap()],
         moves: Vec::new(),
+        tabs_before: None,
         problems: vec![Problem::new(ProblemCode::NoChange, "Nothing changed.")],
     };
 
@@ -64,6 +67,7 @@ fn declare_result(types: &mut TypeScript) {
             Field::of::<Version>("version", own),
             list_field("writtenCells", &answer.written_cells, own),
             list_field("movedCells", &answer.moved_cells, own),
+            list_field("changedSettings", &answer.changed_settings, own),
             list_field("problems", &answer.problems, own),
         ];
 
@@ -72,6 +76,7 @@ fn declare_result(types: &mut TypeScript) {
             r#""0000000000000007-0""#.to_owned(),
             json_of_list(&answer.written_cells),
             json_of_list(&answer.moved_cells),
+            json_of_list(&answer.changed_settings),
             json_of_list(&answer.problems),
         ];
         let mut json = String::new();
@@ -134,10 +139,5 @@ fn the_sample_edits_of_typescript_can_be_read() {
     let blocks = blocks_from_bytes([block.finish().to_bytes()]).unwrap();
     let edits = edits_with_blocks(samples, blocks).unwrap();
 
-    assert!(
-        !edits
-            .iter()
-            .any(|edit| matches!(edit, Edit::NotSupported(_))),
-        "{edits:?}"
-    );
+    assert!(!edits.is_empty());
 }

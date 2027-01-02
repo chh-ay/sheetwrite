@@ -39,34 +39,20 @@ impl CellStore {
             .remove_external_sheet(book, sheet)
     }
 
-    /// Replaces the hidden rows of `sheet`. `manual` holds the rows that the
-    /// user or a collapsed row group hides, packed `[first, last]` inclusive
-    /// row pairs in ascending order without overlap. `kept` holds the rows
-    /// that the filters keep, ascending, or is `None` when no filter is on;
-    /// every other row is hidden by a filter. Passing the kept rows, which the
-    /// view already has, spares the caller listing the hidden ones. Returns
-    /// `false`, and changes nothing, for a missing sheet, invalid pairs, or
-    /// kept rows out of order or past the sheet.
-    ///
-    /// A change marks dirty every SUBTOTAL or AGGREGATE formula that can read
-    /// the sheet; no other formula recalculates. Inside a mutation or a page
-    /// load, `commitSources` recalculates them with the other edits of the
-    /// batch; otherwise this call does.
-    #[wasm_bindgen(js_name = setRowVisibility)]
-    pub fn set_row_visibility(
-        &mut self,
-        sheet: u32,
-        manual: &[u32],
-        kept: Option<Vec<u32>>,
-    ) -> bool {
+    /// Tells which rows the filters of a sheet keep, ascending, or `undefined` without
+    /// a filter; they hide the others. SUBTOTAL and AGGREGATE skip these. Returns
+    /// `false`, and changes nothing, for a missing sheet and for rows out of order or
+    /// past its end. The rows that a person hides are settings, see `changeObjects`.
+    #[wasm_bindgen(js_name = setFilteredRows)]
+    pub fn set_filtered_rows(&mut self, sheet: u32, kept: Option<Vec<u32>>) -> bool {
         self.0
             .store_for_old_calls()
-            .set_row_visibility(sheet, manual, kept)
+            .set_filtered_rows(sheet, kept.as_deref())
     }
 
     /// Whether a formula may read the rows that views hide: a cell formula
     /// that calls SUBTOTAL or AGGREGATE, or a conditional-format formula rule.
-    /// While none does, the host may hold back `setRowVisibility` and send
+    /// While none does, the host may hold back `setFilteredRows` and send
     /// the rows once one does; a formula previewed with `previewFormula`
     /// needs them sent first.
     #[wasm_bindgen(js_name = readsRowVisibility)]

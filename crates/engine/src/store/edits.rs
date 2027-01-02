@@ -13,6 +13,7 @@ pub(crate) mod made_changes;
 pub(crate) mod open_workbook;
 pub(super) mod room;
 pub(crate) mod rule_formulas;
+pub(super) mod sheet_changes;
 mod shown_values;
 mod signed_text;
 mod sort_order;
@@ -24,6 +25,11 @@ mod typing;
 #[cfg(test)]
 pub(crate) mod confirmed_changes;
 #[cfg(test)]
+mod settings_tests;
+#[cfg(test)]
+mod sheet_tests;
+#[cfg(test)]
 pub(crate) mod tests;
+
 #[cfg(test)]
 pub(crate) mod whole_store;

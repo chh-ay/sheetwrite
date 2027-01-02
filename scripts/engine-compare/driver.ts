@@ -65,6 +65,11 @@ interface OneNameStore {
   ): boolean;
 }
 
+/** The call for hidden rows that settings and `setFilteredRows` replaced after 0.8. */
+interface RowVisibilityStore {
+  setRowVisibility(sheet: number, manual: Uint32Array, kept: Uint32Array | null): boolean;
+}
+
 /** The call that the document's conditional formats replaced after 0.8. */
 interface PackedRulesStore {
   setConditionalRules(
@@ -343,13 +348,7 @@ export class CaseDriver {
         return undefined;
       case "hide":
         this.rebuildable = false;
-        this.note(
-          store.setRowVisibility(
-            this.sheet(step.sheet).handle,
-            Uint32Array.from(step.manual),
-            step.kept && Uint32Array.from(step.kept),
-          ),
-        );
+        this.note(this.hide(step));
 
         return undefined;
       case "iterate":
@@ -375,6 +374,27 @@ export class CaseDriver {
       case "transfer":
         return undefined;
     }
+  }
+
+  /** Hides exactly the rows that `step` names, and those that its filter does not keep. */
+  private hide(step: Extract<Step, { op: "hide" }>): boolean {
+    const { handle } = this.sheet(step.sheet);
+    const kept = step.kept && Uint32Array.from(step.kept);
+    if (!("setFilteredRows" in this.store)) {
+      const older = this.store as RowVisibilityStore;
+      return older.setRowVisibility(handle, Uint32Array.from(step.manual), kept);
+    }
+
+    const hidden = new Set(step.manual);
+    const rows = Array.from({ length: this.store.rowCount(handle) }, (_, row) => ({
+      firstIndex: row,
+      lastIndex: row,
+      settings: { isHidden: hidden.has(row) },
+    }));
+    const change = { type: "settings", sheetId: sheetId(step.sheet), put: { rows } };
+    const answer: object = JSON.parse(this.store.changeObjects(JSON.stringify([change]), false));
+
+    return !("refused" in answer) && this.store.setFilteredRows(handle, kept);
   }
 
   private allocate(name: string, rows: number, cols: number, storage: Storage): number {

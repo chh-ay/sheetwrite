@@ -1,7 +1,10 @@
 //! SUBTOTAL over hidden rows and nested subtotals, and the recalculation that
 //! a hidden-row change starts.
 
+use sheetwrite_document::MadeBy;
+
 use crate::store::CellStore;
+use crate::tests::support::hide_rows;
 use crate::types::FormulaError;
 
 const DATA_COLUMN: usize = 0;
@@ -12,6 +15,7 @@ const FORMULA_COLUMN: usize = 2;
 fn microsoft_example(formulas: &[&str]) -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 12);
+    store.set_sheet_name(sheet, "s1", "Data");
     for (row, value) in [120.0, 10.0, 150.0, 23.0].into_iter().enumerate() {
         store.set_number(sheet, row, DATA_COLUMN, value, 0);
     }
@@ -42,7 +46,7 @@ fn a_cell_argument_is_a_reference_whose_row_can_be_hidden() {
     let (mut store, sheet) = microsoft_example(&formulas);
     assert_eq!(results(&store, sheet, formulas.len()), ["130", "10"]);
 
-    assert!(store.set_row_visibility(sheet, &[1, 1], None));
+    hide_rows(&mut store, sheet, 1, 1);
 
     assert_eq!(results(&store, sheet, formulas.len()), ["120", "10"]);
 }
@@ -51,6 +55,7 @@ fn a_cell_argument_is_a_reference_whose_row_can_be_hidden() {
 fn nested_subtotals_and_errors_in_hidden_rows_are_skipped() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 12);
+    store.set_sheet_name(sheet, "s1", "Data");
     store.set_number(sheet, 0, 0, 10.0, 0);
     store.set_number(sheet, 1, 0, 20.0, 0);
     store.set_formula(sheet, 2, 0, "=SUBTOTAL(9,A1:A2)", 0);
@@ -60,7 +65,7 @@ fn nested_subtotals_and_errors_in_hidden_rows_are_skipped() {
     store.set_formula(sheet, 2, FORMULA_COLUMN, "=SUBTOTAL(9,A1:A4)", 0);
     store.commit_sources();
 
-    assert!(store.set_row_visibility(sheet, &[3, 3], None));
+    hide_rows(&mut store, sheet, 3, 3);
 
     assert_eq!(
         results(&store, sheet, 3),
@@ -73,7 +78,7 @@ fn inside_a_mutation_the_commit_barrier_recalculates() {
     let (mut store, sheet) = microsoft_example(&["=SUBTOTAL(109,A1:A4)"]);
 
     store.begin_mutation();
-    assert!(store.set_row_visibility(sheet, &[2, 3], None));
+    hide_rows(&mut store, sheet, 2, 3);
     assert_eq!(results(&store, sheet, 1), ["303"]);
 
     store.commit_sources();
@@ -81,22 +86,41 @@ fn inside_a_mutation_the_commit_barrier_recalculates() {
 }
 
 #[test]
-fn rejects_invalid_runs_and_missing_sheets() {
-    let (mut store, sheet) = microsoft_example(&["=SUBTOTAL(109,A1:A4)"]);
+fn rejects_kept_rows_out_of_order_and_missing_sheets() {
+    let (mut store, sheet) = microsoft_example(&["=SUBTOTAL(9,A1:A4)"]);
 
-    assert!(!store.set_row_visibility(sheet, &[3, 2], None));
-    assert!(!store.set_row_visibility(sheet, &[1], None));
-    assert!(!store.set_row_visibility(sheet, &[], Some(vec![2, 1])));
-    assert!(!store.set_row_visibility(sheet, &[], Some(vec![1, 1])));
-    assert!(!store.set_row_visibility(sheet, &[], Some(vec![12])));
-    assert!(!store.set_row_visibility(sheet + 1, &[0, 0], None));
+    for kept in [&[2, 1][..], &[1, 1], &[12]] {
+        assert!(!store.set_filtered_rows(sheet, Some(kept)), "{kept:?}");
+    }
+    assert!(!store.set_filtered_rows(sheet + 1, Some(&[0])));
+    assert_eq!(results(&store, sheet, 1), ["303"]);
+}
+
+/// A row that goes to another place takes its mark along, and an undo shows it again.
+#[test]
+fn a_hidden_row_is_left_out_where_it_goes_and_comes_back_with_an_undo() {
+    let (mut store, sheet) = microsoft_example(&["=SUBTOTAL(109,A1:A8)"]);
+    let hide = r#"[{"type":"settings","sheetId":"s1","put":{"rows":[
+        {"firstIndex":1,"lastIndex":1,"settings":{"isHidden":true}}]}}]"#;
+    let answer = store.change_objects(hide);
+    assert_eq!(results(&store, sheet, 1), ["293"]);
+
+    store.move_rows(sheet, 1, 1, 6, MadeBy::ThisPerson);
+    store.commit_sources();
+    assert_eq!(results(&store, sheet, 1), ["293"]);
+    store.move_rows(sheet, 6, 1, 1, MadeBy::ThisPerson);
+    store.commit_sources();
+    assert_eq!(results(&store, sheet, 1), ["293"]);
+
+    let undo = answer.split_once(r#""undo":"#).unwrap().1;
+    store.change_objects(undo.strip_suffix('}').unwrap());
     assert_eq!(results(&store, sheet, 1), ["303"]);
 }
 
 #[test]
 fn hidden_rows_move_with_inserted_and_deleted_rows() {
     let (mut store, sheet) = microsoft_example(&["=SUBTOTAL(109,A1:A4)"]);
-    assert!(store.set_row_visibility(sheet, &[1, 1], None));
+    hide_rows(&mut store, sheet, 1, 1);
 
     assert!(store.add_rows(sheet, 0, 1).is_some());
     store.commit_sources();
@@ -124,7 +148,8 @@ fn aggregate_odd_options_skip_rows_hidden_by_hand_or_by_a_filter() {
     store.set_formula(sheet, 4, DATA_COLUMN, "=1/0", 0);
     // Row 2 is hidden by hand, rows 3 and 5 by a filter.
     let kept = vec![0, 1, 3, 5, 6, 7, 8, 9, 10, 11];
-    assert!(store.set_row_visibility(sheet, &[1, 1], Some(kept)));
+    hide_rows(&mut store, sheet, 1, 1);
+    assert!(store.set_filtered_rows(sheet, Some(&kept)));
     store.commit_sources();
 
     assert_eq!(
@@ -157,6 +182,7 @@ fn a_returned_reference_leaves_out_hidden_rows_and_nested_subtotals() {
 
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, formulas.len());
+    store.set_sheet_name(sheet, "s1", "Data");
     for (row, value) in [120.0, 10.0, 150.0, 23.0].into_iter().enumerate() {
         store.set_number(sheet, row, DATA_COLUMN, value, 0);
     }
@@ -168,7 +194,7 @@ fn a_returned_reference_leaves_out_hidden_rows_and_nested_subtotals() {
 
     store.commit_sources();
 
-    assert!(store.set_row_visibility(sheet, &[1, 2], None));
+    hide_rows(&mut store, sheet, 1, 2);
 
     assert_eq!(results(&store, sheet, formulas.len()), expected);
 }
@@ -184,6 +210,7 @@ fn a_lambda_reads_a_range_parameter_without_its_hidden_rows() {
     ];
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 12);
+    store.set_sheet_name(sheet, "s1", "Data");
     assert!(store.set_named_formula("Total", -1, "=LAMBDA(r,SUBTOTAL(9,r))"));
     for (row, value) in [120.0, 10.0, 150.0, 23.0].into_iter().enumerate() {
         store.set_number(sheet, row, DATA_COLUMN, value, 0);
@@ -199,7 +226,7 @@ fn a_lambda_reads_a_range_parameter_without_its_hidden_rows() {
     assert!(store.reads_row_visibility());
 
     // The filter keeps rows 1 and 3: 120 and 150.
-    assert!(store.set_row_visibility(sheet, &[], Some(vec![0, 2])));
+    assert!(store.set_filtered_rows(sheet, Some(&[0, 2])));
 
     assert_eq!(
         results(&store, sheet, formulas.len()),

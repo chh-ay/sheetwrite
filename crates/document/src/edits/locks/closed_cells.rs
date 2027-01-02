@@ -236,7 +236,8 @@ pub(in crate::edits) fn less_protected(
     changed_locks_problem(sheet, since)
 }
 
-fn refused_by_ranges(
+/// The cells of the areas that protected ranges close, whatever their sheet allows.
+pub(in crate::edits) fn refused_by_ranges(
     sheet: &EditedSheet,
     areas: &[Area],
     workbook: &dyn ProtectedWorkbook,

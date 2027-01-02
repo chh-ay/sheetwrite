@@ -1,6 +1,7 @@
 use super::{LeftOfStep, OthersChange, PassingChanges, UndoStep};
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::Change;
+use crate::document::AllNames;
 use crate::document::DocumentChanges;
 use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
@@ -8,7 +9,7 @@ use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::SavedNames;
+use crate::tabs::Tabs;
 use crate::undo_step::undo::{Undo, UndoPart};
 use crate::version::{Opening, Version};
 
@@ -43,7 +44,7 @@ fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
         };
         assert_eq!(*passed_on, note(id));
 
-        let all = step.left(SavedNames::default(), &|formula, _, _| formula.to_owned());
+        let all = step.left(AllNames::default(), &|formula, _, _| formula.to_owned());
         let LeftOfStep::Parts(left) = all.unwrap() else {
             panic!("nothing was moved")
         };
@@ -71,7 +72,8 @@ fn an_undo_gives_up_only_the_fields_that_somebody_else_changed() {
         let part = EditPart::InPlace(vec![changes(mine.clone()).into()]);
         let version = Version::first(Opening::new(1));
         let mut step = UndoStep::new(Undo::new(vec![UndoPart::from(part)]), version);
-        let theirs = OthersChange::of(&Change::Document(changes(patch(fields))));
+        let made = [Change::Document(changes(patch(fields)))];
+        let theirs = OthersChange::of_all(&made, &Tabs::default());
         step.go_past(&mut theirs.into(), &A1Text).unwrap();
         step
     };

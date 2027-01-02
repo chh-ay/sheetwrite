@@ -44,6 +44,7 @@ impl TableRefusal {
             | Self::Document(DocumentRefusal::Tab(_) | DocumentRefusal::NoSuchSheet(_)) => {
                 "Its sheet isn't there."
             }
+            Self::Document(DocumentRefusal::SheetWithoutCells(_)) => "A dashboard has no cells.",
             Self::BeyondSheet => "It's larger than its sheet.",
             Self::Document(DocumentRefusal::Object(refusal)) => refusal.message(),
         }
@@ -221,7 +222,8 @@ impl CellStore {
         let scope = self.scope_of_sheet(sheet).ok_or(TableRefusal::Sheet)?;
         let object = DocumentObject::Table(Box::new(table));
         let key = ObjectKey::of(&object, &scope);
-        self.change_document_objects(ObjectChanges::of_one(&scope, object), made_by)
+        let changes = ObjectChanges::of_one(&scope, object).into();
+        self.change_document(changes, made_by, WithoutTable::ItsCells)
             .map_err(TableRefusal::Document)?;
         self.recompute_all_sheets();
         if known_on.is_none() {
@@ -261,7 +263,7 @@ impl CellStore {
 
         let is_removed =
             ObjectChanges::new(vec![ObjectChange::Remove(key)]).is_some_and(|changes| {
-                self.change_document_objects(changes, MadeBy::ThisPerson)
+                self.change_document(changes.into(), MadeBy::ThisPerson, WithoutTable::ItsCells)
                     .is_ok()
             });
         if is_removed {

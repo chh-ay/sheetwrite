@@ -8,16 +8,20 @@ use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
 use crate::edits::edit::EditAction;
 use crate::edits::locks::closed_cells::{ClosedBy, ClosedCells};
+use crate::edits::target::Refusal;
 use crate::edits::workbook::{
-    CalculatedCells, EditedSheet, EntryNote, LockState, NoOrder, NoTyping,
+    CalculatedCells, EditedSheet, EntryNote, LockState, NoOrder, NoTyping, UndoableWorkbook,
 };
 use crate::formula::FormulaReferences;
+use crate::ids::SheetId;
 use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_protection::SheetAction;
+use crate::tabs::{TabRefusal, Tabs};
 use crate::undo_step::already_closed::Closer;
+use crate::undo_step::BesideOthers;
 
 /// A rule with more refused places than this gives one problem that counts them.
 pub(super) const PLACES_LISTED_MAX: usize = 1_000;
@@ -199,6 +203,7 @@ pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem
         SheetAction::SetValidationRules => "setting validation rules",
         SheetAction::ChangeTables => "changing tables",
         SheetAction::InsertLinks => "inserting links",
+        SheetAction::GroupLines => "grouping rows and columns",
         SheetAction::EditObjects => "changing notes, charts and pictures",
         SheetAction::ChangePivots => "changing pivot tables",
     };
@@ -329,6 +334,27 @@ pub(super) fn torn_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Probl
     })
 }
 
+/// Cells of somebody else that read a sheet which an undo would remove.
+pub(super) fn read_by_other(sheet: &EditedSheet, areas: &[Area], removed: &str) -> Option<Problem> {
+    changed_by_other_as(sheet, areas, |reference| {
+        format!(
+            "{reference} reads the sheet {removed}, which this would remove. Somebody else has \
+             written it since, so the sheet stays."
+        )
+    })
+}
+
+/// The same for what stands on no cells, such as a name.
+pub(super) fn object_read_by_other(removed: &str) -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        format!(
+            "Somebody else has made something that reads the sheet {removed}, such as a name or \
+             a chart. This would remove the sheet, so it stays."
+        ),
+    )
+}
+
 fn changed_by_other_as(
     sheet: &EditedSheet,
     areas: &[Area],
@@ -343,6 +369,41 @@ fn changed_by_other_as(
     }
 
     Some(problem)
+}
+
+/// What an undo does otherwise because of somebody else's tabs and settings. `None` when the
+/// sheet is gone.
+pub(super) fn beside_others(
+    what: &BesideOthers,
+    workbook: &impl UndoableWorkbook,
+) -> Option<Problem> {
+    let name_of = |sheet_id: &SheetId| Some(workbook.sheet_with_id(sheet_id)?.name);
+
+    let message = match what {
+        BesideOthers::KeepsSettings(sheet_id) => format!(
+            "Somebody else has changed rows, columns or settings of {} since. Those stay as \
+             they are.",
+            name_of(sheet_id)?
+        ),
+        BesideOthers::KeepsTab(sheet_id) => format!(
+            "Somebody else has changed the tab of {} since. That stays as it is.",
+            name_of(sheet_id)?
+        ),
+        BesideOthers::KeepsWorkbook => {
+            "Somebody else has changed settings of the workbook since. Those stay as they are."
+                .to_owned()
+        }
+        BesideOthers::GivesUpName { earlier, now } => {
+            let message = format!(
+                "{} comes back as {}. Another sheet has its name now.",
+                earlier.as_str(),
+                now.as_str()
+            );
+            return Some(Problem::new(ProblemCode::NameTaken, message));
+        }
+    };
+
+    Some(Problem::new(ProblemCode::ChangedByOther, message))
 }
 
 /// Steps that can't follow a change are gone. They would write to the wrong cells.
@@ -400,17 +461,55 @@ pub fn change_problem(refusal: ChangeRefusal) -> Problem {
             )
         }
         ChangeRefusal::Document(DocumentRefusal::Object(object)) => object_problem(&object),
-        ChangeRefusal::Document(DocumentRefusal::Tab(_)) | ChangeRefusal::NotMadeHere => {
-            Problem::new(
-                ProblemCode::EditNotSupported,
-                "The workbook can't move cells or change objects here yet.",
-            )
-        }
+        ChangeRefusal::Document(DocumentRefusal::SheetWithoutCells(_)) => Problem::new(
+            ProblemCode::SheetWithoutCells,
+            "A dashboard has no cells, rows or columns.",
+        ),
+        ChangeRefusal::Document(DocumentRefusal::Tab(reason)) => *tab_problem(reason),
+        ChangeRefusal::NotMadeHere => Problem::new(
+            ProblemCode::EditNotSupported,
+            "The workbook can't move cells or change its document here yet.",
+        ),
         ChangeRefusal::Fault(subject) => Problem::new(
             ProblemCode::InternalFault,
             format!("Sheetwrite made a mistake with {subject}. Nothing was changed."),
         ),
     }
+}
+
+pub(super) fn locked_sheets_problem() -> Problem {
+    let message = "The workbook is protected, so its sheets can't be added, copied, removed, \
+                   renamed, moved, hidden, shown or colored.";
+    Problem::new(ProblemCode::ProtectedWorkbook, message)
+}
+
+/// Why the tabs can't change like this.
+pub(super) fn tab_problem(refusal: TabRefusal) -> Refusal {
+    Box::new(match refusal {
+        TabRefusal::NotFound(_) => {
+            Problem::new(ProblemCode::SheetNotFound, "The sheet of an edit is gone.")
+        }
+        TabRefusal::IdInUse(_) => Problem::new(
+            ProblemCode::NameTaken,
+            "Another sheet has the id of the new one.",
+        ),
+        TabRefusal::NameInUse(_) => {
+            Problem::new(ProblemCode::NameTaken, "Another sheet has this name.")
+        }
+        TabRefusal::NoSuchPlace(place) => {
+            let message = format!("There is no place {place} among the tabs.");
+            Problem::new(ProblemCode::InvalidEdit, message)
+                .with_hint("Count the tabs from 0, hidden ones too.")
+        }
+        TabRefusal::NoVisibleSheet => Problem::new(
+            ProblemCode::LastVisibleSheet,
+            "The workbook has to show at least one sheet.",
+        ),
+        TabRefusal::TooManySheets => Problem::new(
+            ProblemCode::TooManySheets,
+            format!("A workbook has at most {} sheets.", Tabs::COUNT_MAX),
+        ),
+    })
 }
 
 /// Why the objects of the workbook don't allow a change.
@@ -432,7 +531,9 @@ pub(super) fn no_order_problem(reason: NoOrder, place: A1Reference) -> Problem {
     match reason {
         NoOrder::MergedCells => {
             let message = "To sort these rows, all merged cells need to have the same size.";
-            Problem::new(ProblemCode::SplitsMerge, message).at(place)
+            Problem::new(ProblemCode::SplitsMerge, message)
+                .with_hint("Unmerge them first.")
+                .at(place)
         }
         NoOrder::Refused(refusal) => no_answer_problem(EditAction::SortRows, refusal),
     }

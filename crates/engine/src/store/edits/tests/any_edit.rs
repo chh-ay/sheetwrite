@@ -142,6 +142,45 @@ impl Random {
                 let key = r#"{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}"#;
                 format!(r#""target":"Data!A{first}:D{last}","keys":[{key}]"#)
             }
+            "setRowLayout" => {
+                let first = self.below(6) + 1;
+                let layout = self.one_of(&[r#""hidden":true"#, r#""heightInPixels":40"#]);
+                format!(
+                    r#""target":"Data!{first}:{}",{layout}"#,
+                    first + self.below(3)
+                )
+            }
+            "setColumnLayout" => {
+                let column = self.one_of(&COLUMNS);
+                let layout = self.one_of(&[
+                    r#""hidden":true"#,
+                    r#""widthInPixels":80"#,
+                    r#""numberLocale":"de-DE""#,
+                    r#""name":"price""#,
+                ]);
+                format!(r#""target":"Data!{column}:{column}",{layout}"#)
+            }
+            "addSheet" => {
+                let name = self.one_of(&["New", "Later"]);
+                let settings = self.one_of(&["", r#","settings":{"tabIndex":0}"#]);
+                format!(r#""sheetName":"{name}"{settings}"#)
+            }
+            "updateSheetSettings" => self
+                .one_of(&[
+                    r#""sheetName":"Data","settings":{"frozenRowCount":1}"#,
+                    r#""sheetName":"Data","settings":{"tabIndex":1}"#,
+                    // The locks of some kinds read this sheet.
+                    r#""sheetName":"Status","settings":{"name":"Done"}"#,
+                    r#""sheetName":"Status","settings":{"visibility":"hidden"}"#,
+                ])
+                .to_owned(),
+            "removeSheet" => {
+                let name = self.one_of(&["Data", "Status"]);
+                format!(r#""sheetName":"{name}""#)
+            }
+            "updateWorkbookSettings" => {
+                r#""settings":{"iterativeCalculation":true,"maxIterations":3}"#.to_owned()
+            }
             "mergeCells" => format!(r#""target":"{area}""#),
             "setObject" => {
                 let cells = area.trim_start_matches("Data!");
@@ -396,13 +435,18 @@ impl State {
 }
 
 /// These leave every cell in its place.
-const IN_PLACE: [&str; 12] = [
+const IN_PLACE: [&str; 17] = [
     "writeCells",
     "enterText",
     "setCellStyle",
     "clearCells",
     "copyCells",
     "fillCells",
+    "setRowLayout",
+    "setColumnLayout",
+    "addSheet",
+    "updateSheetSettings",
+    "updateWorkbookSettings",
     "mergeCells",
     "setObject",
     "removeObject",
@@ -436,7 +480,9 @@ fn faults(kind: &str, action: &str, edit: &str) -> Option<Vec<String>> {
     let mut faults = Vec::new();
     let mut opened = before.closed_numbers();
     opened.retain(|number| !after.closed_numbers().contains(number));
-    if !opened.is_empty() {
+    // As in Excel, a protected sheet can be removed whole.
+    let removes_protected = kind == "sheet" && action == "removeSheet";
+    if !opened.is_empty() && !removes_protected {
         let numbers: Vec<f64> = opened.into_iter().map(f64::from_bits).collect();
         faults.push(format!("loses or opens {numbers:?}"));
     }
@@ -447,9 +493,12 @@ fn faults(kind: &str, action: &str, edit: &str) -> Option<Vec<String>> {
     }
     if IN_PLACE.contains(&action) {
         let mut cells = before.cells.iter().zip(&after.cells).zip(&before.is_closed);
-        // The protected sheet allows new formats, but none that opens a cell.
+        // The protected sheet allows new formats, but none that opens a cell. A formula goes on
+        // reading a sheet that gets another name.
         let is_same = |old: &Cell, new: &Cell| {
-            (old.0, old.1, &old.2) == (new.0, new.1, &new.2) && (kind == "sheet" || old.3 == new.3)
+            let formula = new.2.as_ref().map(|own| own.replace("Done!", "Status!"));
+            (old.0, old.1, &old.2) == (new.0, new.1, &formula)
+                && (kind == "sheet" || old.3 == new.3)
         };
         if cells.any(|((old, new), is_closed)| *is_closed && !is_same(old, new)) {
             faults.push("changes a closed cell".to_owned());

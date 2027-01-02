@@ -111,12 +111,9 @@ fn put(document: &mut Document, objects: Vec<OnDemandObject>) {
             object: object.into(),
         })
         .collect();
+    let puts = ObjectChanges::new(changes).unwrap();
     document
-        .change_tabs_and_objects(
-            Vec::new(),
-            ObjectChanges::new(changes).unwrap(),
-            MadeBy::ThisPerson,
-        )
+        .change_made_by(puts.into(), MadeBy::ThisPerson)
         .unwrap();
 }
 

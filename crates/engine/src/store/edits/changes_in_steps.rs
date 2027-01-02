@@ -57,7 +57,7 @@ struct MadePart {
     /// person works the old name out from the cell, because somebody can have taken it since.
     with_names: Option<EditPart>,
     formulas: ChangedFormulas,
-    /// For a part that moved cells.
+    /// For a part that moved cells, or took a sheet out with its names.
     carried: Option<CarriedAlong>,
     marks: MarksBefore,
 }
@@ -207,7 +207,8 @@ impl ChangesInSteps<'_> {
         part: &EditPart,
         made_by: MadeBy,
     ) -> Result<(), ChangeRefusal> {
-        let carried = part.moves_cells().then(|| CarriedAlong::of(self.store));
+        let carried =
+            (part.moves_cells() || part.changes_tabs()).then(|| CarriedAlong::of(self.store));
         if part.moves_cells() {
             self.store.note_all_marks(&mut self.marks);
         }
@@ -274,6 +275,10 @@ impl ChangesInSteps<'_> {
                     WithoutTable::Nothing,
                     &mut back.before,
                 )?;
+                let document = self.store.document();
+                own.moved
+                    .check_sheets(document)
+                    .map_err(ChangeRefusal::Document)?;
                 self.store.note_results_before_move(&own.moved);
                 let saved = if made_by == MadeBy::Peer {
                     self.store.saved_sheets_of(&own.moved)
@@ -313,6 +318,11 @@ impl ChangesInSteps<'_> {
         let mut later = changes;
         for alike in changes.chunk_by(|one, next| are_cells(one) && are_cells(next)) {
             later = &later[alike.len()..];
+            let document = self.store.document();
+            alike
+                .iter()
+                .try_for_each(|change| change.check_sheets(document))
+                .map_err(ChangeRefusal::Document)?;
             if let [InPlaceChange::Objects(objects)] = alike {
                 let undo = self.store.make_document_change(objects, made_by, without)?;
                 back.extend(undo.into_iter().rev().map(BackStep::OfUndo));
@@ -433,6 +443,7 @@ impl ChangesInSteps<'_> {
             // In place of what the way back made of them.
             self.store.restore_formulas(changed_on_the_way);
             self.store.restore_formulas(before);
+            self.store.restore_kept_sheets();
             self.store.restore_marks(made.marks);
         }
     }
@@ -485,6 +496,26 @@ impl ChangesInSteps<'_> {
         ways_back.flat_map(EditPart::changed_objects).collect()
     }
 
+    /// The sheets whose settings the edit changed or moved, without those that are gone.
+    fn changed_settings(&self) -> Vec<SheetId> {
+        let document = self.store.document();
+        let has_settings = |sheet_id: &&SheetId| document.settings(sheet_id).is_some();
+        let mut sheets = BTreeSet::new();
+        for made in &self.made {
+            let way_back = &made.undo.part;
+            sheets.extend(way_back.sheets_with_new_settings().cloned());
+            // The edit has added those.
+            sheets.extend(way_back.removed_sheets().filter(has_settings).cloned());
+            if let EditPart::Move(own) = way_back {
+                let moved = self.store.sheets_of_move(&own.moved).into_iter();
+                let ids = moved.filter_map(|sheet| self.store.tabs.id(sheet));
+                sheets.extend(ids.filter(has_settings).cloned());
+            }
+        }
+        sheets.retain(|sheet_id| document.tabs().tab(sheet_id).is_some());
+        sheets.into_iter().collect()
+    }
+
     /// Whether the edit could be finished as it is now.
     ///
     /// # Errors
@@ -507,15 +538,18 @@ impl ChangesInSteps<'_> {
         let added = self.add_marks()?;
         self.before = None;
         self.store.stop_noting();
+        self.store.tabs.forget_kept_sheets();
         self.store.commit_sources();
 
         let objects = self.store.document().objects();
         let changed_objects = objects.as_changes(self.changed_objects());
+        let changed_settings = self.changed_settings();
         let made = std::mem::take(&mut self.made).into_iter().rev();
         Ok(MadeChanges {
             undo: Undo::new(made.map(|part| part.undo).collect()),
             added,
             changed_objects,
+            changed_settings,
             revision: self.revision,
         })
     }
@@ -534,6 +568,7 @@ impl Drop for ChangesInSteps<'_> {
         };
 
         self.take_back_to(0);
+        self.store.forget_added_sheets(before.sizes.len());
         for sheet in &mut self.store.sheets {
             sheet.cells.restore_replaced_results();
             sheet.spill.restore_changes();

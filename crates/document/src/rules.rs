@@ -10,6 +10,7 @@ mod overlap;
 mod pictures;
 mod pivots;
 mod saved_queries;
+mod sheet_kinds;
 mod slicers;
 mod sparklines;
 mod tables;
@@ -24,8 +25,8 @@ use crate::object_type::ObjectType;
 use crate::objects::Objects;
 pub(crate) use giving_way::giving_way;
 use overlap::object_in_the_way;
-pub(crate) use tables::check_that_rows_stay;
-pub(crate) use tables::merges_on_tables;
+pub(crate) use sheet_kinds::can_have;
+pub(crate) use tables::{check_that_rows_stay, merges_on_tables};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Rule {

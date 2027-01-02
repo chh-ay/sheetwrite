@@ -40,7 +40,7 @@ mod binding;
 mod binding_tests;
 mod defining;
 mod definition;
-mod from_document;
+pub(in crate::store) mod from_document;
 mod order;
 mod read;
 mod renamed;

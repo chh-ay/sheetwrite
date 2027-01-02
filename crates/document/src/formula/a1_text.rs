@@ -1,10 +1,16 @@
 //! Reads references such as `$B4`, `Data!C$1` and `$B$2:$B$5` for the tests of
 //! this crate, which can't use the engine's parser. The name of a sheet is its id.
 
-use sheetwrite_base::{CellPos, Row};
+use sheetwrite_base::CellPos;
+use sheetwrite_base::Row;
 
-use super::{FormulaReference, FormulaReferences, ReferenceEnd, ReferenceLines};
+use super::FormulaReference;
+use super::FormulaReferences;
+use super::FormulaSheetNames;
+use super::ReferenceEnd;
+use super::ReferenceLines;
 use crate::ids::SheetId;
+use crate::sheet_name::SheetName;
 
 pub(crate) struct A1Text;
 
@@ -41,6 +47,21 @@ impl FormulaReferences for A1Text {
         let in_row = |row| CellPos { row, ..CellPos::A1 };
         self.with_references(formula, &mut |reference| {
             Some(reference.from_cell(in_row(from)).seen_from(in_row(to)))
+        })
+    }
+}
+
+impl FormulaSheetNames for A1Text {
+    fn with_renamed_sheet(&self, formula: &str, earlier: &SheetName, name: &SheetName) -> String {
+        let [before, after] = [earlier, name].map(|own| format!("{}!", own.as_str()));
+        formula.replace(&before, &after)
+    }
+
+    fn without_sheet(&self, formula: &str, name: &SheetName) -> String {
+        self.with_references(formula, &mut |reference| {
+            let names_it = |own: &SheetId| own.as_str() == name.as_str();
+            let is_gone = reference.sheet_id.as_ref().is_some_and(names_it);
+            (!is_gone).then_some(reference)
         })
     }
 }

@@ -3,25 +3,26 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, Axis, CellPos, Lines, Row};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 use sheetwrite_document::{
-    cells_of_object, covered_cells, merges_beside, objects_that_hold, AllowedChange, AllowedUndo,
-    AlreadyClosed, AreaIndex, BlockError, BlockSize, BroughtStyles, CalculatedCells, CellBlock,
-    ChangeRefusal, Compared, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
-    EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaPlace, FormulaReference,
-    FormulaReferences, LockState, MadeBy, MoveChange, NewIds, NoCells, NoOrder, NoTyping,
-    ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
-    ProtectedWorkbook, ReadTexts, RenamedSince, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
-    SavedNames, SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns,
-    Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook, UnreadTexts, Version,
-    WhenMade,
+    cells_of_object, covered_cells, merges_beside, objects_that_hold, AllNames, AllowedChange,
+    AllowedUndo, AlreadyClosed, AreaIndex, BlockError, BlockSize, BroughtStyles, CalculatedCells,
+    CalculationSettings, CellBlock, ChangeRefusal, ColumnName, Compared, CopiedCells, CopiedStyles,
+    DocumentObject, EditPart, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule,
+    FinishedEdit, Font, Formula, FormulaPlace, FormulaReference, FormulaReferences,
+    FormulaSheetNames, FrozenPanes, LockState, MadeBy, MoveChange, NewIds, NoCells, NoOrder,
+    NoTyping, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions,
+    ProtectedRange, ProtectedWorkbook, ReadTexts, RenamedSince, RowOrder, RowsToRemove, RuleAnswer,
+    RuleValue, SeriesCells, SettingsChange, SheetArea, SheetId, SheetName, SheetProtection,
+    SortKeys, Style, StyleRuns, Table, Tabs, TriedCell, TypedCells, UndoList, UndoPart,
+    UndoableWorkbook, UnreadTexts, Version, WhenMade,
 };
 
 use super::header_names::with_new_names;
 use crate::calc::parse;
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
-use crate::formula_rewrite::translate_formula;
+use crate::formula_rewrite::{remove_formula_sheet, translate_formula};
 use crate::graph::DirtyRect;
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::{parts_of, ChangesInSteps};
@@ -125,6 +126,20 @@ const fn place(at: CellPos) -> (u32, u32) {
     (at.row.index(), at.col.index())
 }
 
+impl FormulaSheetNames for OpenWorkbook<'_> {
+    fn with_renamed_sheet(&self, formula: &str, earlier: &SheetName, name: &SheetName) -> String {
+        self.read(|store| {
+            store
+                .object_formulas()
+                .with_renamed_sheet(formula, earlier, name)
+        })
+    }
+
+    fn without_sheet(&self, formula: &str, name: &SheetName) -> String {
+        self.read(|store| store.object_formulas().without_sheet(formula, name))
+    }
+}
+
 impl FormulaReferences for OpenWorkbook<'_> {
     fn with_references(
         &self,
@@ -165,6 +180,16 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
                 .objects_on(sheet_id, ObjectType::ProtectedRange, areas)
                 .into_iter();
             found.filter_map(protected_range).cloned().collect()
+        })
+    }
+
+    fn locks_sheets(&self) -> bool {
+        self.read(|store| {
+            let settings = store.document().workbook_settings();
+            settings
+                .protection
+                .as_ref()
+                .is_some_and(|own| own.locks_sheets)
         })
     }
 
@@ -268,6 +293,40 @@ impl EditedWorkbook for OpenWorkbook<'_> {
             });
             found.next()
         })
+    }
+
+    fn tabs(&self) -> Tabs {
+        self.read(|store| store.document().tabs().clone())
+    }
+
+    fn new_sheet_id(&self) -> SheetId {
+        self.new_ids.next_of_sheet()
+    }
+
+    fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes {
+        self.read(|store| {
+            let settings = store.objects.document().settings(sheet_id);
+            settings.map(|own| own.frozen).unwrap_or_default()
+        })
+    }
+
+    fn calculation(&self) -> CalculationSettings {
+        self.read(|store| store.document().workbook_settings().calculation)
+    }
+
+    fn plain_font(&self) -> Font {
+        self.read(|store| store.styles.plain().font.clone())
+    }
+
+    fn column_name(&self, sheet_id: &SheetId, column: Col) -> Option<ColumnName> {
+        self.read(|store| {
+            let settings = store.document().settings(sheet_id)?;
+            settings.column_names.name_of(column).cloned()
+        })
+    }
+
+    fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {
+        self.read(|store| store.objects.document().has_settings(sheet_id, change))
     }
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
@@ -561,6 +620,7 @@ impl EditableWorkbook for OpenWorkbook<'_> {
     fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
         let mut changes = self.steps.into_inner().finish()?;
         let changed_objects = std::mem::take(&mut changes.changed_objects);
+        let changed_settings = std::mem::take(&mut changes.changed_settings);
         let version = self.version.next();
         *self.made = Some(MadeEdit {
             changes,
@@ -570,6 +630,7 @@ impl EditableWorkbook for OpenWorkbook<'_> {
         Ok(FinishedEdit {
             version,
             changed_objects,
+            changed_settings,
         })
     }
 
@@ -610,12 +671,23 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn formulas_that_read(&self, sheet_id: &SheetId, among: &[SheetArea]) -> Vec<SheetArea> {
+        self.read(|store| store.formulas_that_read(sheet_id, among))
+    }
+
+    fn objects_that_read(&self, sheet_id: &SheetId, theirs: &[ObjectKey]) -> Vec<ObjectKey> {
+        self.read(|store| {
+            let document = store.objects.document();
+            document.objects_that_read(sheet_id, theirs, &store.object_formulas())
+        })
+    }
+
     fn merges_beside(&self, moved: &MoveChange) -> Vec<ObjectKey> {
         self.read(|store| merges_beside(store.objects.document().objects(), moved))
     }
 
-    fn saved_names(&self) -> SavedNames {
-        self.read(|store| store.document().objects().saved_names())
+    fn all_names(&self) -> AllNames {
+        self.read(|store| store.document().all_names())
     }
 
     fn with_new_names(
@@ -631,8 +703,9 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
             let cell = place.sheet_id.zip(place.cell);
             with_new_names(text, cell, &renamed.tables)
         };
+        let on_sheets = renamed.sheets_in(formula, self);
         self.read(|store| {
-            store.with_renamed_names(formula, place.sheet_id, &renamed.names, follow_tables)
+            store.with_renamed_names(&on_sheets, place.sheet_id, &renamed.names, follow_tables)
         })
     }
 
@@ -696,6 +769,33 @@ impl CellStore {
         let objects = self.objects.document().objects();
 
         objects.meeting(&scope, object_type, areas)
+    }
+
+    /// Exactly those that would say `#REF!` without the sheet.
+    fn formulas_that_read(&self, sheet_id: &SheetId, among: &[SheetArea]) -> Vec<SheetArea> {
+        let Some(removed) = self.tabs.with_id(sheet_id) else {
+            return Vec::new();
+        };
+        let name = &self.tabs.names()[removed];
+
+        let mut readers = Vec::new();
+        for cells in among {
+            let Some(handle) = self.tabs.with_id(&cells.sheet_id) else {
+                continue;
+            };
+            let formulas = &self.sheets[handle].formulas;
+            let entries = formulas.iter_in(DirtyRect::of(cells.area), &self.formula_slots);
+            readers.extend(entries.filter_map(|(at, entry)| {
+                let text = entry.source(&self.written_names());
+                let loses_it = remove_formula_sheet(&text, name) != *text;
+                let area = area_between(at, at).filter(|_| loses_it)?;
+                Some(SheetArea {
+                    sheet_id: cells.sheet_id.clone(),
+                    area,
+                })
+            }));
+        }
+        readers
     }
 
     fn pivot_areas(&self, sheet: SheetHandle) -> Vec<Area> {

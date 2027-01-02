@@ -1,13 +1,15 @@
-//! Formulas are saved as texts, and others can rename a table or a defined name while an undo
-//! waits. Then the formulas that it gives back need the names of now.
+//! Formulas are saved as texts, and others can rename a table, a defined name or a sheet while an
+//! undo waits. Then the formulas that it gives back need the names of now.
 
 use std::collections::BTreeMap;
 
 use sheetwrite_base::{name_key, Area, NameKey};
 
+use super::sheet_names::{RenamedSheet, SheetNames};
 use super::undo::UndoPart;
 use crate::cell_block::builder::BlockError;
 use crate::column_id::ColumnId;
+use crate::document::AllNames;
 use crate::formula::FormulaPlace;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::ObjectChanges;
@@ -19,8 +21,8 @@ use crate::objects::{Objects, SavedNames};
 /// renamed by others: what the edit itself has renamed gets its old name from the undo.
 #[derive(Clone, Debug, Default)]
 pub struct NamesAround {
-    pub before: SavedNames,
-    pub after: SavedNames,
+    pub before: AllNames,
+    pub after: AllNames,
 }
 
 /// What others have renamed since an edit.
@@ -28,6 +30,7 @@ pub struct NamesAround {
 pub struct RenamedSince {
     pub tables: Vec<NewNames>,
     pub names: Vec<RenamedName>,
+    pub sheets: Vec<RenamedSheet>,
 }
 
 /// A defined name with another spelling than before.
@@ -69,10 +72,11 @@ pub(crate) type WriteNewNames<'w> = dyn Fn(&str, FormulaPlace<'_>, &RenamedSince
 
 /// What everything is called when the turn of an edit comes.
 pub(super) enum CalledNow {
-    Saved(SavedNames),
+    Saved(AllNames),
     Listed {
         tables: Vec<TableNames>,
         names: Vec<CalledName>,
+        sheets: SheetNames,
     },
 }
 
@@ -212,6 +216,12 @@ impl TableNames {
     }
 }
 
+impl RenamedSince {
+    const fn is_empty(&self) -> bool {
+        self.tables.is_empty() && self.names.is_empty() && self.sheets.is_empty()
+    }
+}
+
 impl NamesAround {
     /// Writes the formulas of an undo with the names of `now`, all at once: two tables can
     /// have traded theirs. Returns what is called how once the edit is undone, for the edit
@@ -222,20 +232,33 @@ impl NamesAround {
         now: CalledNow,
         write: &WriteNewNames<'_>,
     ) -> Result<CalledNow, BlockError> {
-        let (tables, names) = match now {
-            CalledNow::Saved(own) if own.is_same_list(&self.after) => {
+        let (tables, names, sheets) = match now {
+            CalledNow::Saved(own) if own.is_same(&self.after) => {
                 return Ok(CalledNow::Saved(self.before.clone()));
             }
-            CalledNow::Saved(own) => (tables_of(&own), names_of(&own)),
-            CalledNow::Listed { tables, names } => (tables, names),
+            CalledNow::Saved(AllNames {
+                tables_and_names,
+                tabs,
+            }) => (
+                tables_of(&tables_and_names),
+                names_of(&tables_and_names),
+                SheetNames::of(&tabs),
+            ),
+            CalledNow::Listed {
+                tables,
+                names,
+                sheets,
+            } => (tables, names, sheets),
         };
+        let tabs = [&self.before.tabs, &self.after.tabs];
 
         let names_then = self.names_once_undone(&names);
         let renamed = RenamedSince {
             tables: self.new_names(&tables),
-            names: RenamedName::between(&names_of(&self.before), &names_then),
+            names: RenamedName::between(&names_of(&self.before.tables_and_names), &names_then),
+            sheets: sheets.renamed(tabs),
         };
-        if !renamed.tables.is_empty() || !renamed.names.is_empty() {
+        if !renamed.is_empty() {
             for own in parts {
                 own.part
                     .respell_formulas(&|formula, place| write(formula, place, &renamed))?;
@@ -244,11 +267,15 @@ impl NamesAround {
         Ok(CalledNow::Listed {
             tables: self.tables_once_undone(&tables),
             names: names_then,
+            sheets: sheets.once_undone(tabs),
         })
     }
 
     fn names_once_undone(&self, now: &[CalledName]) -> Vec<CalledName> {
-        let (all_before, all_after) = (names_of(&self.before), names_of(&self.after));
+        let (all_before, all_after) = (
+            names_of(&self.before.tables_and_names),
+            names_of(&self.after.tables_and_names),
+        );
         let lists = [&all_before, &all_after, now].map(by_id);
         let added = now
             .iter()
@@ -274,8 +301,9 @@ impl NamesAround {
     }
 
     fn new_names(&self, now: &[TableNames]) -> Vec<NewNames> {
-        let all_after = tables_of(&self.after);
-        let tables = tables_of(&self.before).into_iter().filter_map(|was| {
+        let all_after = tables_of(&self.after.tables_and_names);
+        let all_before = tables_of(&self.before.tables_and_names);
+        let tables = all_before.into_iter().filter_map(|was| {
             let own_after = same_table(&all_after, &was);
             let own_now = same_table(now, &was);
             let name_in = |table: Option<&TableNames>| Some(table?.name.clone());
@@ -302,7 +330,10 @@ impl NamesAround {
     }
 
     fn tables_once_undone(&self, now: &[TableNames]) -> Vec<TableNames> {
-        let (all_before, all_after) = (tables_of(&self.before), tables_of(&self.after));
+        let (all_before, all_after) = (
+            tables_of(&self.before.tables_and_names),
+            tables_of(&self.after.tables_and_names),
+        );
         let added = now
             .iter()
             .filter(|own| same_table(&all_before, own).is_none());
@@ -348,7 +379,7 @@ fn renamed_by_others(after: Option<String>, now: Option<String>) -> Option<NewNa
 }
 
 /// Gets a name before the edit, right after it, and now.
-fn once_undone([was, after, now]: [Option<String>; 3]) -> Option<String> {
+pub(super) fn once_undone<T: PartialEq>([was, after, now]: [Option<T>; 3]) -> Option<T> {
     if after == now {
         was
     } else {

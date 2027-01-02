@@ -1,10 +1,7 @@
 //! The styles of a workbook. Each has one number, which cells, rows and columns hold.
 
-use rustc_hash::FxHashMap;
-use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-
 use super::Style;
-use crate::record::to_json;
+use crate::numbered_values::NumberedValues;
 
 /// Excel opens a workbook with 65,430 cell formats and refuses one with 65,431.
 pub const CELL_FORMATS_MAX: usize = 65_430;
@@ -33,22 +30,21 @@ impl StyleId {
     }
 }
 
-/// Equal formats have one number, so neighbours that look the same join into one run.
+/// The formats that cells, rows and columns have.
 #[derive(Clone, Debug)]
 pub struct StyleTable {
     /// The first is that of [`StyleId::PLAIN`], which Excel calls "Normal".
-    styles: Vec<Style>,
-    /// By a format's text: equal formats are written alike.
-    ids: FxHashMap<Box<str>, StyleId>,
+    styles: NumberedValues<Style>,
+    plain: Style,
 }
 
 impl Default for StyleTable {
     fn default() -> Self {
-        let plain = Style::default();
-        let ids = FxHashMap::from_iter([(to_json(&plain).into(), StyleId::PLAIN)]);
+        let mut styles = NumberedValues::default();
+        styles.number_of(Style::default());
         Self {
-            styles: vec![plain],
-            ids,
+            styles,
+            plain: Style::default(),
         }
     }
 }
@@ -56,39 +52,26 @@ impl Default for StyleTable {
 impl StyleTable {
     /// What a cell looks like when neither it nor its row or column has a format.
     #[must_use]
-    pub fn plain(&self) -> &Style {
-        &self.styles[0]
+    pub const fn plain(&self) -> &Style {
+        &self.plain
     }
 
     /// Changes the look of every plain cell. All other numbers keep their style.
     pub fn set_plain(&mut self, format: Style) {
-        self.ids.remove(to_json(self.plain()).as_str());
-
-        let plain = format.as_whole_format();
-        self.ids.insert(to_json(&plain).into(), StyleId::PLAIN);
-        self.styles[0] = plain;
+        self.plain = format.as_whole_format();
+        self.styles.replace(StyleId::PLAIN.0, self.plain.clone());
     }
 
     /// The number of a cell's whole format. It is never [`StyleId::NOT_LISTED`].
     pub fn add(&mut self, format: Style) -> StyleId {
-        let whole = format.as_whole_format();
-        let text = to_json(&whole);
-        if let Some(known) = self.ids.get(text.as_str()) {
-            return *known;
-        }
-
-        self.styles.push(whole);
-        let id = StyleId(u32_from_usize(self.styles.len()));
-        self.ids.insert(text.into(), id);
-        id
+        StyleId(self.styles.number_of(format.as_whole_format()))
     }
 
     /// `None` for [`StyleId::NOT_LISTED`] and for a number that this workbook hasn't
     /// given.
     #[must_use]
     pub fn get(&self, id: StyleId) -> Option<&Style> {
-        let place = usize_from_u32(id.0).checked_sub(1)?;
-        self.styles.get(place)
+        self.styles.get(id.0)
     }
 
     /// In the order of their numbers, without the plain one. Added to an empty list in
@@ -99,14 +82,12 @@ impl StyleTable {
 
     #[must_use]
     pub const fn count(&self) -> usize {
-        self.styles.len()
+        self.styles.count()
     }
 
     /// Forgets those after the first `count`. No cell may have one of them.
     pub fn truncate(&mut self, count: usize) {
-        for style in self.styles.drain(count.max(1)..) {
-            self.ids.remove(to_json(&style).as_str());
-        }
+        self.styles.truncate(count.max(1));
     }
 
     /// The number of what `shown` looks like after a change. `shown` is what the cell

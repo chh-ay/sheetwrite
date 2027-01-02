@@ -9,7 +9,9 @@ use crate::change::{on_sheet, MoveChange};
 use crate::ids::SheetId;
 use crate::record::{read_with, write_list_with, Input, OnDemandCode, Record, RecordError};
 use crate::sheet_area::SheetArea;
+use crate::sheet_name::SheetName;
 use crate::sorted_rows::RowOrder;
+use crate::tabs::Tabs;
 
 /// A sort can scatter a selection over as many areas as it has rows. A place that gets more new
 /// areas than this is given up. It must not come back larger instead: Delete would then clear
@@ -23,17 +25,20 @@ const ADDED_AREAS_MAX: usize = 1_000;
 /// A place is where somebody looks, so it stays when cells are pasted onto it, unlike a
 /// reference in a formula. It never takes in other cells than those that are inserted into it.
 ///
-/// `None` when nothing has moved. The places aren't read then, because a copied list with a
-/// filter can have thousands of areas, and every typed value would read them. So a mistake in
-/// them shows only once the edit is made, and the edit stays.
+/// The addresses name their sheets as `tabs_before` does, and the answer as `tabs_now` does. A
+/// place on a sheet that is gone counts as deleted.
+///
+/// `None` when nothing has moved and no tab has changed. The places aren't read then, because a
+/// copied list with a filter can have thousands of areas, and every typed value would read
+/// them. So a mistake in them shows only once the edit is made, and the edit stays.
 #[must_use]
-pub fn places_after<'s>(
+pub fn places_after(
     places: &str,
     moves: &[MoveChange],
-    sheet_id_of: impl Fn(&str) -> Option<&'s SheetId>,
-    sheet_name_of: impl Fn(&SheetId) -> Option<&'s str>,
+    tabs_before: &Tabs,
+    tabs_now: &Tabs,
 ) -> Option<Result<String, RecordError>> {
-    if moves.is_empty() {
+    if moves.is_empty() && tabs_before == tabs_now {
         return None;
     }
 
@@ -44,15 +49,19 @@ pub fn places_after<'s>(
     let followers: Vec<_> = moves.iter().map(Follower::of).collect();
     let after = before.iter().map(|addresses| {
         let areas = addresses.iter().filter_map(|address| {
-            let sheet_id = sheet_id_of(address.sheet_name()?)?;
+            let name = SheetName::kept(address.sheet_name()?);
+            let sheet_id = tabs_before.sheet_id_of_name_key(name.key())?;
             let areas = address.areas().iter();
             Some(areas.map(|&area| on_sheet(sheet_id, area)))
         });
-        place_after(areas.flatten().collect(), &followers)
+        let mut after = place_after(areas.flatten().collect(), &followers)?;
+        after.retain(|cells| tabs_now.tab(&cells.sheet_id).is_some());
+        Some(after)
     });
 
     let write_area = |cells: SheetArea, out: &mut String| {
-        A1Reference::new(sheet_name_of(&cells.sheet_id), cells.area).write(out);
+        let name = tabs_now.tab(&cells.sheet_id).map(|tab| tab.name.as_str());
+        A1Reference::new(name, cells.area).write(out);
     };
     let mut json = String::new();
     write_list_with(&mut json, after, |place, out| match place {

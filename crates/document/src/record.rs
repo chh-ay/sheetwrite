@@ -15,10 +15,7 @@ mod shapes;
 #[cfg(test)]
 mod typescript;
 
-pub use by_id::ById;
-pub use by_id::ByIdChange;
-pub use by_id::ByIdPatch;
-pub use by_id::Keyed;
+pub use by_id::{ById, ByIdChange, ByIdPatch, Keyed};
 pub(crate) use choice::choice;
 pub(crate) use choice::Choice;
 pub use list_order::ListOrder;
@@ -48,7 +45,9 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::fmt;
 
-use sheetwrite_base::{JsonError, JsonKind, JsonReader};
+use sheetwrite_base::JsonError;
+use sheetwrite_base::JsonKind;
+use sheetwrite_base::JsonReader;
 
 use crate::address::AddressError;
 

@@ -15,6 +15,8 @@ mod name_key;
 mod name_letters;
 pub mod number_conversion;
 mod number_key;
+mod runs;
+
 mod shift;
 mod text_order;
 pub mod windows_1252;
@@ -32,6 +34,9 @@ mod json_tests;
 #[cfg(test)]
 mod name_key_tests;
 #[cfg(test)]
+mod runs_tests;
+
+#[cfg(test)]
 mod shift_tests;
 #[cfg(test)]
 mod text_order_tests;
@@ -45,6 +50,7 @@ pub use lines::{Axis, Lines};
 pub use name_key::{name_key, same_local_name, same_name, sheet_name_key, NameKey, SheetNameKey};
 pub use name_letters::{is_in_name, is_letter_or_digit, starts_name};
 pub use number_key::NumberKey;
+pub use runs::{HeapBytes, Runs};
 pub use shift::{Carried, Cut, CutAway, LineMove, LineShift, PartShift, Shift};
 pub use text_order::{compare_texts, push_text_key};
 

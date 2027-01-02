@@ -81,6 +81,24 @@ impl<E: Keyed> ByIdPatch<E> {
 
         sorted_if_different(changes, |one, other| one.key().cmp(other.key())).map(Self)
     }
+
+    #[must_use]
+    pub const fn as_slice(&self) -> &[ByIdChange<E>] {
+        self.0.as_slice()
+    }
+
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// With what `change` makes of each change, which keeps its key.
+    pub(crate) fn with_each(
+        &self,
+        change: impl FnMut(&ByIdChange<E>) -> Option<ByIdChange<E>>,
+    ) -> Self {
+        Self(self.0.iter().filter_map(change).collect())
+    }
 }
 
 fn by_key<E: Keyed>(one: &E, other: &E) -> Ordering {
@@ -105,8 +123,15 @@ impl<E: Keyed> ById<E> {
     }
 
     #[must_use]
-    pub fn as_slice(&self) -> &[E] {
-        &self.0
+    pub const fn as_slice(&self) -> &[E] {
+        self.0.as_slice()
+    }
+
+    /// Every entry, for a list that had none before.
+    pub(crate) fn to_patch(&self) -> ByIdPatch<E> {
+        let mut changes: Vec<_> = self.0.iter().cloned().map(ByIdChange::Put).collect();
+        changes.sort_unstable_by(|one, other| one.key().cmp(other.key()));
+        ByIdPatch(changes)
     }
 
     #[must_use]

@@ -1,6 +1,6 @@
 use sheetwrite_base::sheet_name_key;
 
-use super::{SheetVisibility, Tab, TabChange, TabRefusal, Tabs};
+use super::{SheetKind, SheetVisibility, Tab, TabChange, TabRefusal, Tabs};
 use crate::ids::SheetId;
 use crate::sheet_name::SheetName;
 
@@ -19,6 +19,8 @@ fn add(place: usize, sheet: &str) -> TabChange {
             sheet_id: id(sheet),
             name: name(&format!("Sheet {sheet}")),
             visibility: SheetVisibility::Visible,
+            kind: SheetKind::Worksheet,
+            color: None,
         },
     }
 }
@@ -48,6 +50,30 @@ fn four_tabs() -> Tabs {
 
 fn order(tabs: &[Tab]) -> String {
     tabs.iter().map(|tab| tab.sheet_id.as_str()).collect()
+}
+
+/// Recorded in Excel by copying sheets with these names. The last one is too long for the
+/// number, and the case before it isn't recorded: two copies are there already.
+#[test]
+fn a_free_name_counts_up_as_excel_names_copies() {
+    let free = |all: &[&str]| {
+        let tabs = all.iter().map(|own| Tab {
+            sheet_id: id(own),
+            name: name(own),
+            visibility: SheetVisibility::Visible,
+            kind: SheetKind::Worksheet,
+            color: None,
+        });
+        let own = name(all[0]);
+        Tabs::of_file(tabs).free_name_like(&own).as_str().to_owned()
+    };
+
+    assert_eq!(free(&["Jan"]), "Jan (2)");
+    assert_eq!(free(&["Jan (7)"]), "Jan (8)");
+    assert_eq!(free(&["Jan(2)"]), "Jan(3)");
+    assert_eq!(free(&["Jan", "JAN (2)", "Jan (3)"]), "Jan (4)");
+    let long = "A".repeat(SheetName::UNITS_MAX);
+    assert_eq!(free(&[&long]), format!("{} (2)", "A".repeat(27)));
 }
 
 #[test]

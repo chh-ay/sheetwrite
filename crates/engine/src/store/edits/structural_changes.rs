@@ -15,7 +15,7 @@ use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
     BlockError, BlockParts, BlockSize, CellBlockBuilder, CellChange, CellOffset, CellSource,
     ChangeRefusal, DocumentChanges, EditPart, InPlaceChange, MadeBy, MoveChange, MovePart,
-    NewFormula, NoRoom, ObjectChanges, ScatteredCells, SheetId,
+    MovedObjects, NewFormula, NoRoom, ObjectChanges, ScatteredCells, SheetId,
 };
 
 use crate::cell_area::{area_between, cell_at};
@@ -58,7 +58,7 @@ impl CellStore {
     ///
     /// When the document refuses a cut, it is made together with the objects that come or go
     /// behind it: a table can only be cut onto another one if that one goes. Objects that only
-    /// change are there either way, so their new fields still follow.
+    /// change are there either way, so their new fields still follow, and so do settings.
     pub(super) fn make_move_of<'p>(
         &mut self,
         part: &'p MovePart,
@@ -69,14 +69,14 @@ impl CellStore {
             (
                 Err(ChangeRefusal::Document(_)),
                 [InPlaceChange::Objects(behind) | InPlaceChange::FollowedObjects(behind), left @ ..],
-            ) if is_cut(&part.moved) && behind.tabs.is_empty() && behind.settings.is_empty() => {
+            ) if is_cut(&part.moved) && behind.tabs.is_empty() => {
                 let back = self.make_move(&part.moved, &behind.objects, made_by)?;
-                let patches = DocumentChanges {
+                let rest = DocumentChanges {
+                    settings: behind.settings.clone(),
                     patches: behind.patches.clone(),
                     ..DocumentChanges::default()
                 };
-                let changed =
-                    (!patches.is_empty()).then_some(InPlaceChange::FollowedObjects(patches));
+                let changed = (!rest.is_empty()).then_some(InPlaceChange::FollowedObjects(rest));
                 let after_the_move = changed.into_iter().chain(left.iter().cloned());
                 Ok(MadeMove {
                     back,
@@ -160,7 +160,7 @@ impl CellStore {
         }
     }
 
-    fn sheets_of_move(&self, moved: &MoveChange) -> Vec<SheetHandle> {
+    pub(super) fn sheets_of_move(&self, moved: &MoveChange) -> Vec<SheetHandle> {
         let sheet_ids = match moved {
             MoveChange::Shift { sheet, .. } => vec![sheet],
             MoveChange::CutToSheet { source, target, .. } => vec![source, target],
@@ -221,7 +221,7 @@ impl CellStore {
         without: WithoutTable,
     ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         if !changes.tabs.is_empty() {
-            return Err(ChangeRefusal::NotMadeHere);
+            return self.make_tab_changes(changes, made_by, without);
         }
 
         let undo = self
@@ -233,7 +233,10 @@ impl CellStore {
     }
 
     /// Formulas that the change back doesn't restore, as they were.
-    fn formulas_back(&self, lost: Vec<CellBefore>) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
+    pub(super) fn formulas_back(
+        &self,
+        lost: Vec<CellBefore>,
+    ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         let mut by_sheet: BTreeMap<u32, Vec<CellBefore>> = BTreeMap::new();
         for cell in lost {
             by_sheet.entry(cell.at.sheet.raw()).or_default().push(cell);
@@ -308,9 +311,12 @@ impl CellStore {
         self.finish_with_lost(moved, back)
     }
 
-    /// What the move back doesn't restore of the objects that the last move changed.
+    /// What the move back doesn't restore of the objects and settings that the last move
+    /// changed.
     fn objects_back(&mut self) -> Option<InPlaceChange> {
-        let changes = self.take_moved_objects()?.into_way_back();
+        let moved = self.take_moved_objects();
+        let mut changes = moved.map_or_else(DocumentChanges::default, MovedObjects::into_way_back);
+        changes.settings = self.take_lost_settings();
         (!changes.is_empty()).then_some(InPlaceChange::FollowedObjects(changes))
     }
 

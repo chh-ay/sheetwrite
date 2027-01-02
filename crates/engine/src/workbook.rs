@@ -4,10 +4,10 @@ mod opened_store;
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, steps_lost,
-    AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions,
-    EditResult, EditStatus, NamesAround, NewIds, Opening, OthersChange, Permissions, Problem,
-    SheetArea, StepAfter, Undo, UndoList, UndoOptions, UndoStep, Version,
+    apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, places_after,
+    steps_lost, AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit,
+    EditOptions, EditResult, EditStatus, NamesAround, NewIds, Opening, OthersChange, Permissions,
+    Problem, RecordError, SheetArea, StepAfter, Undo, UndoList, UndoOptions, UndoStep, Version,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -93,7 +93,7 @@ impl Workbook {
             return EditResult::unchanged(self.version);
         }
         let completed = options.completes.map(|first| self.steps.place_of(first));
-        let names_before = self.store.bound().document().objects().saved_names();
+        let names_before = self.store.bound().document().all_names();
 
         let (mut result, made) = self.open(
             |new_ids| WholeEdit::New(new_ids),
@@ -107,9 +107,10 @@ impl Workbook {
         {
             see(&changes.undo);
             result.moves = changes.undo.moves_made();
+            result.tabs_before = Some(names_before.tabs.clone());
             let step = UndoStep::new(changes.undo, version).between(NamesAround {
                 before: names_before,
-                after: self.store.bound().document().objects().saved_names(),
+                after: self.store.bound().document().all_names(),
             });
             let finished = match (undo_list, completed) {
                 (UndoList::Added, None) => Finished::NewStep(step),
@@ -173,7 +174,7 @@ impl Workbook {
         let Some(step) = self.steps.take(direction) else {
             return EditResult::unchanged(self.version);
         };
-        let names_before = self.store.bound().document().objects().saved_names();
+        let names_before = self.store.bound().document().all_names();
         let version_before = self.version;
 
         let ((mut result, after), made) = self.open(
@@ -217,13 +218,14 @@ impl Workbook {
         }
         if let Some(MadeEdit { changes, .. }) = changed {
             result.moves = changes.undo.moves_made();
+            result.tabs_before = Some(names_before.tabs.clone());
             let (back, step_back) = match direction {
                 Direction::Undo => (Direction::Redo, step.redo(changes.undo)),
                 Direction::Redo => (Direction::Undo, UndoStep::new(changes.undo, step.version())),
             };
             let names = NamesAround {
                 before: names_before,
-                after: self.store.bound().document().objects().saved_names(),
+                after: self.store.bound().document().all_names(),
             };
             self.steps.put(back, step_back.between(names));
         }
@@ -239,8 +241,18 @@ impl Workbook {
     /// they can't be read, it has a `placesError` in their place. Ask before the next edit.
     #[must_use]
     pub fn result_to_json(&self, result: &EditResult, places: Option<&str>) -> String {
-        let now = places.and_then(|own| self.store.shown().places_after(own, &result.moves));
+        let now = places.and_then(|own| self.places_after(own, result));
         result.to_json(now.as_ref())
+    }
+
+    fn places_after(
+        &self,
+        places: &str,
+        result: &EditResult,
+    ) -> Option<Result<String, RecordError>> {
+        let now = self.store.shown().document().tabs();
+        let before = result.tabs_before.as_ref().unwrap_or(now);
+        places_after(places, &result.moves, before, now)
     }
 
     /// Makes what the server has confirmed, all of it or nothing. No lock stops it, and it
@@ -258,7 +270,7 @@ impl Workbook {
         &mut self,
         changes: Vec<Change>,
     ) -> Result<Option<Problem>, ChangeRefusal> {
-        let theirs: Vec<_> = changes.iter().flat_map(OthersChange::of).collect();
+        let theirs = OthersChange::of_all(&changes, self.store.shown().document_tabs());
 
         let mut steps = self.store.bound().changes_in_steps(WholeEdit::MadeBefore);
         steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;

@@ -203,6 +203,10 @@ impl Planner<'_> {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one short arm for each kind of edit, best read as one list"
+    )]
     fn add(&mut self, edit: Edit) -> Result<(), Refusal> {
         match edit {
             Edit::WriteCells {
@@ -217,6 +221,24 @@ impl Planner<'_> {
             Edit::SetCellStyle { target, style } => {
                 let is_all_there = self.add_style(&target, Some(&style))?;
                 self.report_unchanged(&target, is_all_there);
+                Ok(())
+            }
+            Edit::SetRowLayout { target, patch } => self.add_row_layout(&target, patch),
+            Edit::SetColumnLayout {
+                target,
+                name,
+                width,
+                patch,
+            } => self.add_column_layout(&target, name, width, patch),
+            Edit::AddSheet(new) => self.add_sheet(&new),
+            Edit::RemoveSheet { sheet_name } => self.remove_sheet(&sheet_name),
+            Edit::UpdateSheetSettings {
+                sheet_name,
+                name,
+                settings,
+            } => self.update_sheet(&sheet_name, name.as_deref(), settings),
+            Edit::UpdateWorkbookSettings(settings) => {
+                self.update_workbook(settings);
                 Ok(())
             }
             Edit::CopyCells {
@@ -271,7 +293,6 @@ impl Planner<'_> {
                 };
                 self.with_options(&options).set_query_result(&result)
             }
-            Edit::NotSupported(action) => Err(not_possible(action)),
         }
     }
 

@@ -112,7 +112,7 @@ impl<'a> FromExcel<'a> {
             let changes = ObjectChanges::new(vec![change]).unwrap_or_default();
             let document = &mut self.read.document;
             document
-                .change_tabs_and_objects(Vec::new(), changes, MadeBy::ThisPerson)
+                .change_made_by(changes.into(), MadeBy::ThisPerson)
                 .map_err(|refusal| reason(&refusal).to_owned())
         });
         if let Err(why) = &put {

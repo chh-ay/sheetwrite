@@ -14,7 +14,7 @@ use sheetwrite_document::{
 };
 use sheetwrite_engine::Workbook;
 use sheetwrite_xlsx::{
-    DefinedName, Error, ErrorKind, Excess, Limits, PivotAreas, PlacedBlock, RowSettings,
+    DefinedName, Error, ErrorKind, Excess, FileTable, Limits, PivotAreas, PlacedBlock, RowSettings,
     Visibility, WorkbookReader,
 };
 
@@ -208,7 +208,6 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
     let mut problems: Vec<Problem> = workbook.problems().cloned().collect();
     problems.extend(names_and_links_not_read(&workbook));
     let own_names = names_defined_by(&workbook);
-    let table_sheets: Vec<usize> = workbook.tables().iter().map(|table| table.sheet).collect();
 
     let listed = workbook.sheets().to_vec();
     let mut sheets = Vec::with_capacity(listed.len());
@@ -243,19 +242,17 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
             read.find_filled_areas(&formulas.old_arrays);
             read.problems = cells.problems().to_vec();
             read.protection = cells.protection().cloned();
-            let columns = cells.columns().iter();
-            read.column_formats = columns.map(|run| (run.columns, run.style)).collect();
+            read.column_formats = cells.column_formats().collect();
             let rows = cells.rows().iter();
             let row_formats = rows.filter_map(|run| Some((run.rows, run.style?)));
             read.row_formats = row_formats.collect();
             read.problems.extend(hidden_rows(cells.rows()));
         }
 
-        let on_sheet = table_sheets.iter().filter(|place| **place == index);
         read.problems.extend(not_calculated(
             ProblemCode::CalculationContentNotRead,
             "Tables can't be read here.",
-            on_sheet.count(),
+            tables_on(&workbook, index).count(),
         ));
         read.measure();
         read.used_area_in_file = read.used_area;
@@ -327,10 +324,17 @@ fn is_excels_own(defined: &DefinedName) -> bool {
     defined.name.to_ascii_lowercase().starts_with("_xlnm.")
 }
 
-fn table_headers_on<F: Read + Seek>(workbook: &WorkbookReader<F>, sheet_index: usize) -> Vec<Area> {
+fn tables_on<F: Read + Seek>(
+    workbook: &WorkbookReader<F>,
+    sheet_index: usize,
+) -> impl Iterator<Item = &FileTable> {
     let tables = workbook.tables().iter();
-    tables
-        .filter(|table| table.sheet == sheet_index && !table.table.hides_header)
+    tables.filter(move |table| table.sheet == sheet_index)
+}
+
+fn table_headers_on<F: Read + Seek>(workbook: &WorkbookReader<F>, sheet_index: usize) -> Vec<Area> {
+    tables_on(workbook, sheet_index)
+        .filter(|table| !table.table.hides_header)
         .map(|table| {
             let (first, last) = (table.area().first(), table.area().last());
             let end = CellPos {
@@ -361,7 +365,7 @@ fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<N
 }
 
 fn hidden_rows(runs: &[RowSettings]) -> Option<Problem> {
-    let hidden = runs.iter().filter(|run| run.hides_cells());
+    let hidden = runs.iter().filter(|run| run.is_hidden);
     let count: u32 = hidden.map(|run| run.rows.count()).sum();
 
     not_calculated(

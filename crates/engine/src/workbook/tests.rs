@@ -5,6 +5,7 @@ mod locked_by_status;
 mod moved_places;
 mod opened_formulas;
 mod opened_locks;
+mod others_document;
 mod undo;
 mod undone_objects;
 mod version;
@@ -14,11 +15,9 @@ use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     edits_from_json, CellChange, Change, DocumentChanges, EditOptions, EditResult, EditStatus,
     MoveChange, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
-    OnRefusedCell, Opening, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId,
-    UndoOptions,
+    OnRefusedCell, Opening, ProblemCode, ScatteredCells, SettingsChange, SheetId, UndoOptions,
 };
 
-use super::steps::Finished;
 use super::Workbook;
 use crate::store::edits::made_changes::tests::{at, block, cells, Content};
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
@@ -430,21 +429,6 @@ fn a_sort_that_lost_a_row_stays_and_so_does_what_it_moved() {
     workbook.undo(&UndoOptions::default());
 
     assert_eq!(shown(&workbook), ["5", "", "", ""]);
-}
-
-/// No step knows what to do about other tabs yet, so none is left on wrong cells.
-#[test]
-fn steps_that_cannot_be_fitted_go() {
-    let mut workbook = empty();
-    write(&mut workbook, "Data!A1", "[[1]]");
-
-    let theirs = Finished::WithoutStep(vec![OthersChange::TabsOrSettings]);
-    let formulas = workbook.store.shown().object_formulas();
-    assert!(workbook.steps.take_in(theirs, &formulas).is_some());
-
-    let undone = workbook.undo(&UndoOptions::default());
-    assert_eq!(undone.status, EditStatus::Unchanged);
-    assert_eq!(shown(&workbook), ["1", "", "", ""]);
 }
 
 /// A redo first takes away what the undo brought back, here the table's column.
