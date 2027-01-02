@@ -7,9 +7,31 @@ import {
 import { MODEL_SAVE_FAMILIES, slopModelTableIds } from "./new-excel-model.js";
 import type { SnapshotValidationOptions } from "./snapshot-limits.js";
 import { storeEngine } from "./store/engine-registry.js";
-import type { WorkbookSnapshot } from "./types/document.js";
+import type { DocumentOp, WorkbookSnapshot } from "./types/document.js";
 import { loadXlsxExport } from "./xlsx-export-modules.js";
 import { XlsxStoreCells } from "./xlsx-store-cells.js";
+
+/** `snapshot` after somebody has removed these tables, also for formulas and pivots that read them. */
+export async function snapshotWithoutTables(
+  snapshot: WorkbookSnapshot,
+  tables: readonly { readonly sheet: string; readonly tableId: string }[],
+  limits: SnapshotValidationOptions["resourceLimits"],
+): Promise<WorkbookSnapshot> {
+  // As below: the store is large, and a page that never saves a file doesn't load it here.
+  const { SheetwriteStore } = await import("./store.js");
+  const store = buildOnLentEngine(availableEngine(), () =>
+    SheetwriteStore.fromSnapshot(snapshot, { snapshotResourceLimits: limits }),
+  );
+  try {
+    await requestedFamiliesLoaded();
+    const patches = tables.map((table): DocumentOp => ({ op: "removeTable", ...table }));
+    const { status } = store.applyTransaction({ patches });
+    if (status !== "applied") throw new Error("an XLSX export couldn't leave out a table");
+    return store.exportSnapshot();
+  } finally {
+    store.dispose();
+  }
+}
 
 /** The cells of `snapshot`, which fits `limits`, with the results of its formulas. */
 export async function cellsOfSnapshot(

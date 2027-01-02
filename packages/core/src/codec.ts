@@ -146,7 +146,7 @@ export {
   type XlsxSheetParts,
   type XlsxWorkbookParts,
 } from "./xlsx-file.js";
-export { cellsOfSnapshot } from "./xlsx-snapshot-cells.js";
+export { cellsOfSnapshot, snapshotWithoutTables } from "./xlsx-snapshot-cells.js";
 export type { ExcelModelPlan, ExcelModelQuery, NewExcelModel } from "./new-excel-model.js";
 export { XlsxStoreCells } from "./xlsx-store-cells.js";
 export { isDamagedModel, OpenExcelModel } from "./open-excel-model.js";

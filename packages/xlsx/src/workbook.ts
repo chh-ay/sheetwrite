@@ -26,6 +26,7 @@ import {
   type XlsxCodecContext,
   xlsxFailure,
 } from "./resources.js";
+import { withRowsInTables } from "./tables-without-rows.js";
 import {
   checkedSnapshot,
   joined,
@@ -135,14 +136,17 @@ async function* workbook_bytes(
   let copy: XlsxStoreCells | undefined;
   try {
     const context = createCodecContext("export", options);
-    const snapshot = checkedSnapshot(input, context);
+    const checked = checkedSnapshot(input, context);
+    const { snapshot, hasLostTables: has_lost_tables } = await withRowsInTables(checked, context);
     const hook = await write_hook(snapshot, context, export_context.sourceTracked === true);
-    if (export_context.cells === undefined) {
+    // The formulas in the store's cells still name the tables that the file leaves out.
+    const own_cells = has_lost_tables ? undefined : export_context.cells;
+    if (own_cells === undefined) {
       copy = await cellsOfSnapshot(snapshot, engineSnapshotLimits(context));
     } else {
-      tell_of_two_cores(export_context.cells);
+      tell_of_two_cores(own_cells);
     }
-    const cells = export_context.cells ?? copy;
+    const cells = own_cells ?? copy;
     yield* streamWorkbook(snapshot, context, hook, export_context, cells);
   } finally {
     copy?.dispose();
