@@ -499,6 +499,32 @@ fn after_my_undos(mine: &[&str], theirs: &str) -> [Vec<f64>; 2] {
     [before, numbers(&workbook)]
 }
 
+#[test]
+fn a_deleted_line_comes_back_after_typing_into_the_last_cell() {
+    for (line, (row, column), last) in [
+        ("C:C", (0, 2), "Data!XFD1"),
+        ("3:3", (2, 0), "Data!A1048576"),
+    ] {
+        let mut workbook = empty();
+        write(&mut workbook, "Data!A1:C3", "[[1,2,7],[4,5,6],[7,8,9]]");
+        let delete = format!(r#"{{"action":"deleteCells","target":"Data!{line}"}}"#);
+        make(&mut workbook, &delete);
+        write(&mut workbook, last, "[[5]]");
+
+        for _ in 0..2 {
+            workbook.undo(&UndoOptions::default());
+            let undone = workbook.undo(&UndoOptions::default());
+            assert_eq!(undone.status, EditStatus::Changed, "{line} {undone:?}");
+            let back = workbook.store().get_cell(0, row, column).num();
+            assert_eq!(back.to_bits(), 7_f64.to_bits(), "{line}");
+
+            workbook.redo(&UndoOptions::default());
+            let redone = workbook.redo(&UndoOptions::default());
+            assert_eq!(redone.status, EditStatus::Changed, "{line} {redone:?}");
+        }
+    }
+}
+
 /// What somebody did across the gap that my deletion left can't be about cells that weren't
 /// there.
 #[test]

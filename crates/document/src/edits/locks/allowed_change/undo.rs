@@ -1,8 +1,8 @@
 //! What locks and pivots say about taking a part of an edit back.
 
-use sheetwrite_base::{Area, Cut, Shift};
+use sheetwrite_base::{Area, Cut, LineShift, Shift};
 
-use super::moves::{refused_cut, refused_pivots, refused_shift, refused_sort};
+use super::moves::{lines_past_the_end, refused_cut, refused_pivots, refused_shift, refused_sort};
 use super::undone_objects::undone_objects;
 use crate::area_index::AreaIndex;
 use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
@@ -44,6 +44,31 @@ impl AllowedUndo {
     #[must_use]
     pub fn into_part(self) -> EditPart {
         self.0
+    }
+
+    /// The sheet can have grown to Excel's last line since. Then its last lines fall off before
+    /// this part inserts some. They are blank, or the part wouldn't be allowed.
+    pub(in crate::edits) fn room_at_the_end(
+        &self,
+        workbook: &impl UndoableWorkbook,
+    ) -> Result<Option<Self>, ChangeRefusal> {
+        let Some(MoveChange::Shift {
+            sheet,
+            shift: Shift::Lines(lines),
+        }) = self.0.moved()
+        else {
+            return Ok(None);
+        };
+        let stored = sheet_with_id(sheet, workbook)?.stored;
+        let fallen_off = lines_past_the_end(stored, *lines).map(|last| MovePart {
+            before: Vec::new(),
+            moved: MoveChange::Shift {
+                sheet: sheet.clone(),
+                shift: Shift::Lines(LineShift::Remove(last)),
+            },
+            after: Vec::new(),
+        });
+        Ok(fallen_off.map(|own| Self(EditPart::Move(own))))
     }
 
     /// Without the cells that somebody has closed since the edit. The workbook has to be in
