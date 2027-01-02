@@ -37,9 +37,9 @@ fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
     }
 }
 
-type TypedCell = (usize, usize, &'static str);
+pub(super) type TypedCell = (usize, usize, &'static str);
 
-fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
+pub(super) fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
     for &(row, column, formula) in typed {
         store.set_formula(sheet, row, column, formula, 0);
     }
@@ -47,7 +47,7 @@ fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
 }
 
 /// Enters `typed` as edits of `count` cells each.
-fn enter_in_edits(store: &mut CellStore, sheet: u32, typed: &[TypedCell], count: usize) {
+pub(super) fn enter_in_edits(store: &mut CellStore, sheet: u32, typed: &[TypedCell], count: usize) {
     for cells in typed.chunks(count) {
         enter(store, sheet, cells);
     }
@@ -368,9 +368,9 @@ fn a_total_over_a_loop_runs_the_loop_once_for_each_round() {
 
 /// All that a sheet shows, and the cells of each loop.
 #[derive(Debug, PartialEq)]
-struct Shown {
-    values: Vec<String>,
-    loops: Vec<u32>,
+pub(super) struct Shown {
+    pub(super) values: Vec<String>,
+    pub(super) loops: Vec<u32>,
 }
 
 /// What a sheet shows after `typed` was entered `count` cells at a time.
@@ -765,7 +765,7 @@ fn a_formula_beside_a_loop_is_not_taken_for_a_member() {
 }
 
 /// All orders of `items`.
-fn orders<T: Copy>(items: &[T]) -> Vec<Vec<T>> {
+pub(super) fn orders<T: Copy>(items: &[T]) -> Vec<Vec<T>> {
     let Some((&last, others)) = items.split_last() else {
         return vec![Vec::new()];
     };
@@ -845,129 +845,6 @@ fn a_late_spill_reaches_a_loop_in_every_order_of_typing() {
     }
 }
 
-/// Two spills whose sizes depend on each other close a ring with their first sizes. It
-/// is a loop only if it is still closed once the sizes no longer change.
-#[test]
-fn a_ring_through_sizes_is_a_loop_only_if_it_stays_closed() {
-    type Case = (
-        [TypedCell; 2],
-        &'static [(usize, usize, &'static str)],
-        &'static [u32],
-    );
-    let cases: [Case; 3] = [
-        // D3 is filled only until H1 fills H5 and H6.
-        (
-            [
-                (0, 3, "=SEQUENCE(1+COUNTBLANK(H5:H6))"),
-                (0, 7, "=SEQUENCE(6+COUNT(D3))"),
-            ],
-            &[(0, 3, "1"), (1, 3, ""), (5, 7, "6"), (6, 7, "")],
-            &[],
-        ),
-        (
-            [
-                (0, 1, "=SEQUENCE(IF(E3=\"\",3,1))"),
-                (0, 4, "=SEQUENCE(4+N(OFFSET(B1,2,0)))"),
-            ],
-            &[(0, 1, "1"), (1, 1, ""), (3, 4, "4"), (4, 4, "")],
-            &[],
-        ),
-        // D2 is filled while H5 is empty, and H5 while D2 is filled.
-        (
-            [
-                (0, 3, "=SEQUENCE(1+COUNTBLANK(H5))"),
-                (0, 7, "=SEQUENCE(4+COUNT(D2))"),
-            ],
-            &[(0, 3, "0"), (1, 3, ""), (0, 7, "0"), (1, 7, "")],
-            &[2, 0, 0, 3, 0, 0, 7],
-        ),
-    ];
-    for (formulas, expected, listed) in cases {
-        for (typed, step) in orders(&formulas)
-            .into_iter()
-            .flat_map(|typed| [(typed.clone(), 1), (typed, 2)])
-        {
-            let mut store = CellStore::new();
-            let sheet = store.add_sheet(8, 10);
-            for cells in typed.chunks(step) {
-                enter(&mut store, sheet, cells);
-            }
-            for &(row, column, value) in expected {
-                let cell = shown(&store, sheet, row, column);
-                assert_eq!(cell, value, "{row}, {column}, {step} at a time: {typed:?}");
-            }
-            assert_eq!(store.circular_references(), listed, "{typed:?}");
-        }
-    }
-}
-
-/// What D1 and H1 and the cells below them show, and the cells of each loop.
-fn rings_shown(store: &mut CellStore, sheet: u32) -> Shown {
-    let cells = (0..60).flat_map(|row| [(row, 3), (row, 7)]);
-    let values = cells.map(|(row, column)| shown(store, sheet, row, column));
-    Shown {
-        values: values.collect(),
-        loops: store.circular_references(),
-    }
-}
-
-/// A ring can have more than one state of rest, and can need more rounds than it gets.
-/// An edited sheet shows what the same sheet shows when it's entered at once.
-#[test]
-fn an_edited_ring_rests_where_a_new_one_does() {
-    // With 1 in A1, both have 3 rows and would keep them.
-    let with_two_rests = [
-        (0, 3, "=SEQUENCE(IF(A1=1,3,IF(H3<>\"\",3,1)))"),
-        (0, 7, "=SEQUENCE(IF(D3=\"\",1,3))"),
-    ];
-    // D1 loses a row in each round, as many as A1 says.
-    let with_a_late_rest = [
-        (0, 3, "=SEQUENCE(1+MAX(0,MIN(A1,48-COUNT(H2:H60))))"),
-        (0, 7, "=SEQUENCE(50-COUNT(D2:D40))"),
-    ];
-    let entered = |formulas: &[TypedCell], step: usize, first: u32| {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(8, 60);
-        store.set_number(sheet, 0, 0, f64::from(first), 0);
-        for cells in formulas.chunks(step) {
-            enter(&mut store, sheet, cells);
-        }
-        (store, sheet)
-    };
-
-    let mut are_loops = Vec::new();
-    for formulas in [with_two_rests, with_a_late_rest] {
-        for last in 0..15 {
-            let (mut new, sheet) = entered(&formulas, 2, last);
-            let expected = rings_shown(&mut new, sheet);
-            are_loops.push(!expected.loops.is_empty());
-            for (typed, first) in orders(&formulas)
-                .into_iter()
-                .flat_map(|typed| [0, 1, 5, 14].map(|first| (typed.clone(), first)))
-            {
-                let (mut store, edited) = entered(&typed, 1, first);
-                store.set_number(edited, 0, 0, f64::from(last), 0);
-                store.commit_sources();
-                let after_number = rings_shown(&mut store, edited);
-                assert_eq!(
-                    after_number, expected,
-                    "A1 from {first} to {last}: {typed:?}"
-                );
-
-                let (row, column, _) = typed[0];
-                store.set_number(edited, row, column, 2.0, 0);
-                store.commit_sources();
-                enter(&mut store, edited, &typed[..1]);
-                let typed_again = rings_shown(&mut store, edited);
-                assert_eq!(typed_again, expected, "{last}, typed again: {typed:?}");
-            }
-        }
-    }
-    let late = &are_loops[15..];
-    assert!(!late[1] && late[14], "the limit lies between: {late:?}");
-    assert_eq!(are_loops[..15], [false; 15]);
-}
-
 /// C4 and E6 iterate and read all other formulas. E9 reads C6 before C6 has
 /// joined that loop, and the text in F7 reaches C6 only later.
 #[test]
@@ -1012,158 +889,6 @@ fn a_loop_through_a_branch_not_taken_is_no_loop() {
         store.commit_sources();
         let shown = [0, 1, 2].map(|column| number(&store, sheet, 0, column));
         assert_eq!(shown, [5.0, 1.0, 6.0], "iterates {iterates}");
-    }
-}
-
-/// A spill may name one of its own cells where its run doesn't read it.
-#[test]
-fn a_spill_that_names_its_own_cell_in_an_unused_branch_fills_its_cells() {
-    for (formula, expected) in [
-        ("=SEQUENCE(IF(D1,2,A1))", ["1", "2"]),
-        ("=SEQUENCE(2,1,IF(D1,2,A1),0)", ["2", "2"]),
-        ("=SEQUENCE(2,1,IF(D1,2,A2),0)", ["2", "2"]),
-        ("=SEQUENCE(2,1,SUM(IF(D1,4,A1:A2))+2,1)", ["6", "7"]),
-    ] {
-        for iterates in [false, true] {
-            let mut store = CellStore::new();
-            let sheet = store.add_sheet(4, 5);
-            store.set_iterative_calculation(iterates, 100, 0.001);
-            store.set_formula(sheet, 0, 0, formula, 0);
-            let mut loops = Vec::new();
-            for branch in [1.0, 0.0, 1.0] {
-                store.set_number(sheet, 0, 3, branch, 0);
-                store.commit_sources();
-                loops.push(store.circular_references());
-            }
-            let values = [0, 1].map(|row| shown(&store, sheet, row, 0));
-            assert_eq!(values, expected, "{formula}, {iterates}");
-            let itself = [1, sheet, 0, 0];
-            assert_eq!(loops, [&[][..], &itself, &[]], "{formula}, {iterates}");
-        }
-    }
-}
-
-/// OFFSET and INDIRECT can lead a spill to cells that it fills itself. It reads them as
-/// empty, fills them, and is a loop. The first four are Excel's results.
-#[test]
-fn a_spill_led_to_its_own_cells_fills_them_and_is_a_loop() {
-    type Case = (
-        &'static [TypedCell],
-        (usize, usize),
-        &'static [&'static str],
-    );
-    let cases: [Case; 6] = [
-        (
-            &[(7, 5, "=7"), (3, 5, "=OFFSET(F6,0,0,3,1)")],
-            (3, 5),
-            &["0", "0", "7"],
-        ),
-        (
-            &[(7, 6, "=7"), (3, 6, "=OFFSET(G4,1,0,4)")],
-            (3, 6),
-            &["0", "0", "0", "7"],
-        ),
-        (
-            &[(8, 2, "=1"), (6, 2, "=C9+0"), (4, 2, "=OFFSET(C6,0,0,2,1)")],
-            (4, 2),
-            &["0", "1"],
-        ),
-        (
-            &[(7, 5, "=7"), (3, 5, "=INDIRECT(\"F6:F8\")")],
-            (3, 5),
-            &["0", "0", "7"],
-        ),
-        (
-            &[
-                (
-                    4,
-                    2,
-                    "=OFFSET(C6,0,MOD(ABS(N(A7)),4),MOD(ABS(N(D9)),3)+1,1)",
-                ),
-                (6, 2, "=INDIRECT(\"C9\")+1"),
-                (8, 3, "=IF(N(A6)>2,SUM(A6:A5),1)"),
-            ],
-            (4, 2),
-            &["0", "1"],
-        ),
-        (
-            &[
-                (3, 5, "=OFFSET(F6,0,0,MOD(ABS(N(D8)),3)+1,1)"),
-                (6, 3, "=SEQUENCE(IF(ISERROR(E7),1,2))"),
-                (7, 5, "=SEQUENCE(MOD(ABS(N(A1)),3)+1)+N(E1)"),
-            ],
-            (3, 5),
-            &["0", "0", "1"],
-        ),
-    ];
-    for (typed, (row, column), filled) in cases {
-        for typed in orders(typed) {
-            for (count, iterates) in [(1, false), (3, false), (1, true), (3, true)] {
-                let mut store = CellStore::new();
-                let sheet = store.add_sheet(8, 14);
-                store.set_iterative_calculation(iterates, 100, 0.001);
-                enter_in_edits(&mut store, sheet, &typed, count);
-
-                let values: Vec<String> = (0..filled.len())
-                    .map(|below| shown(&store, sheet, row + below, column))
-                    .collect();
-                assert_eq!(values, filled, "{typed:?}, iterates {iterates}");
-                let itself = [1, sheet, row as u32, column as u32];
-                // As in Excel, one that iterates is no circular reference.
-                let listed = usize::from(!iterates) * itself.len();
-                assert_eq!(
-                    store.circular_references(),
-                    itself[..listed],
-                    "{typed:?}, iterates {iterates}"
-                );
-            }
-        }
-    }
-}
-
-/// Such a loop comes and goes with the cells that the spill fills.
-#[test]
-fn a_spill_is_a_loop_only_while_it_fills_a_cell_that_it_reads() {
-    const SPILL: TypedCell = (3, 5, "=OFFSET(F6,0,0,D1,1)");
-    let column_f = |store: &CellStore, sheet| {
-        let values = (3..8).map(|row| shown(store, sheet, row, 5));
-        values.collect::<Vec<_>>()
-    };
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(8, 14);
-    let itself = [1, sheet, 3, 5];
-    let steps: [(TypedCell, [&str; 5], bool); 8] = [
-        ((7, 5, "=7"), ["", "", "", "", "7"], false),
-        ((0, 3, "=3"), ["", "", "", "", "7"], false),
-        (SPILL, ["0", "0", "7", "", "7"], true),
-        ((7, 5, "=9"), ["0", "0", "9", "", "9"], true),
-        // Two cells end above F6.
-        ((0, 3, "=2"), ["0", "0", "", "", "9"], false),
-        ((0, 3, "=3"), ["0", "0", "9", "", "9"], true),
-        ((4, 5, "=1"), ["#SPILL!", "1", "", "", "9"], false),
-        ((3, 5, "=5"), ["5", "1", "", "", "9"], false),
-    ];
-    let mut contents = std::collections::BTreeMap::new();
-    for ((row, column, text), expected, is_loop) in steps {
-        enter(&mut store, sheet, &[(row, column, text)]);
-        contents.insert((row, column), text);
-        let mut new = CellStore::new();
-        assert_eq!(new.add_sheet(8, 14), sheet);
-        let cells = contents.iter();
-        let typed: Vec<TypedCell> = cells
-            .map(|(&(row, column), &text)| (row, column, text))
-            .collect();
-        enter(&mut new, sheet, &typed);
-
-        for kept_or_new in [&mut store, &mut new] {
-            assert_eq!(column_f(kept_or_new, sheet), expected, "{typed:?}");
-            let listed = usize::from(is_loop) * itself.len();
-            assert_eq!(
-                kept_or_new.circular_references(),
-                itself[..listed],
-                "{typed:?}"
-            );
-        }
     }
 }
 
