@@ -89,6 +89,16 @@ impl Workbook {
         store.input_text(sheet_id, cell, numbers.locales(), &read_typing)
     }
 
+    /// Where the data of a sheet ends, for Ctrl+End: the last row and the last column with a
+    /// value, each for itself. A1 for a sheet without values.
+    ///
+    /// # Errors
+    ///
+    /// A sheet that doesn't exist.
+    pub fn last_filled_cell(&mut self, sheet_id: &SheetId) -> Result<CellPos, Problem> {
+        self.store.bound().last_filled_cell(sheet_id)
+    }
+
     /// Ends the editing and keeps the calculated cells.
     #[must_use]
     pub fn into_store(self) -> CellStore {

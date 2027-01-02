@@ -91,6 +91,18 @@ impl CellStore {
         text.map_err(|problem| javascript_error(problem.message))
     }
 
+    /// Where the data of a sheet ends, for Ctrl+End: the last row and the last column with a
+    /// value, counted from 0. A format alone doesn't count, and a sheet without values gives
+    /// `[0, 0]`.
+    #[wasm_bindgen(js_name = lastFilledCell)]
+    pub fn last_filled_cell(&mut self, sheet_id: &str) -> Result<Vec<u32>, JsError> {
+        let sheet =
+            SheetId::new(sheet_id).ok_or_else(|| javascript_error("malformed id of a sheet"))?;
+        let found = self.0.for_change().last_filled_cell(&sheet);
+        let cell = found.map_err(|problem| javascript_error(problem.message))?;
+        Ok(vec![cell.row.index(), cell.col.index()])
+    }
+
     /// The number locales of its columns, for showing and reading numbers. They replace those
     /// passed before; `packed` is a table as `NumberFormatter.setLocales` takes it. Throws when
     /// the table is not whole.

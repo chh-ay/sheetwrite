@@ -57,6 +57,7 @@ edit({ action: "enterText", target: "Data!B10", text: "'007" });
 const places = [[0, 2], [1, 2], [2, 2], [0, 3], [1, 3], [2, 3], [8, 1], [9, 1]] as const;
 const editor_texts = places.map(([row, column]) => store.inputText("s", row, column));
 steps.length = 0;
+const last_filled = [...store.lastFilledCell("s")];
 store.setLocales([]);
 let refused_table = "";
 try {
@@ -78,6 +79,5 @@ tell(store.redo(undo_options));
 const loaded = (["objects", "lambda", "pivot"] as const).filter((name) =>
   families.isResident(name),
 );
-console.log(
-  JSON.stringify({ paste: written.status, pasted, editor_texts, refused_table, steps, loaded }),
-);
+const texts = { editor_texts, last_filled, refused_table };
+console.log(JSON.stringify({ paste: written.status, pasted, ...texts, steps, loaded }));

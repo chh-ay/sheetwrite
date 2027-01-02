@@ -65,6 +65,15 @@ fn the_text_of_a_late_row_is_not_taken_for_a_blank_one() {
 }
 
 #[test]
+fn rows_that_are_not_loaded_can_hold_the_last_value() {
+    let mut workbook = half_loaded();
+    let sheet_id = SheetId::new("s1").unwrap();
+    workbook.store_for_old_calls().clear_cell(0, 3, 3, 0);
+    let last = workbook.last_filled_cell(&sheet_id).unwrap();
+    assert_eq!((last.row.index(), last.col.index()), (7, 3));
+}
+
+#[test]
 fn what_changes_nothing_leaves_the_version() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A1", "[[1]]");
