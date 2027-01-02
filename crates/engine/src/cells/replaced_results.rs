@@ -24,6 +24,10 @@ impl CellStorage {
         self.replaced_results = Some(Box::default());
     }
 
+    pub(crate) const fn notes_replaced_results(&self) -> bool {
+        self.replaced_results.is_some()
+    }
+
     /// Notes the result that a cell shows now, unless nobody asked for it. A write of
     /// a source drops a result without this, so its caller notes it first.
     #[inline]

@@ -17,6 +17,7 @@ use crate::formula_rewrite::{write_references, write_references_as, Spelling};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
 use rustc_hash::FxBuildHasher;
+use sheetwrite_base::{CellPos, Col, Row};
 use std::borrow::Cow;
 use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
@@ -42,6 +43,13 @@ pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * crate::calc::SHEET_ROWS as u64;
 pub(crate) const MAX_FUNCTION_ARGS: usize = 255;
 
 pub type CellKey = (u32, u32);
+
+pub(crate) fn cell_position((row, column): CellKey) -> Option<CellPos> {
+    Some(CellPos {
+        row: Row::new(row)?,
+        col: Col::new(column)?,
+    })
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct AbsCellKey {
@@ -429,19 +437,7 @@ fn ast_is_volatile(ast: &Ast) -> bool {
 }
 
 const fn calls_volatile(ast: &Ast) -> bool {
-    matches!(
-        ast,
-        Ast::Func(
-            Func::Today
-                | Func::Now
-                | Func::Offset
-                | Func::Indirect
-                | Func::Sheet
-                | Func::Sheets
-                | Func::Info,
-            ..
-        )
-    ) || matches!(ast, Ast::Func(func, ..) if func.draws_random())
+    matches!(ast, Ast::Func(func, ..) if func.changes_by_itself())
 }
 
 /// [`ast_is_volatile`] of a formula that may use a defined name: a name's
