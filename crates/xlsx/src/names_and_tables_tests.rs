@@ -206,6 +206,31 @@ fn reads_a_table() {
     assert_eq!(problems(&workbook), [ProblemCode::UnknownTotal]);
 }
 
+/// The format allows it there, too; Excel writes it beside the filter.
+#[test]
+fn reads_the_sort_inside_the_filter_of_a_table() {
+    let workbook = Parts {
+        table: "id=\"1\" displayName=\"Sales\" ref=\"B2:C9\">\
+                <autoFilter ref=\"B2:C9\"><sortState ref=\"B3:C9\">\
+                <sortCondition ref=\"C3:C9\" descending=\"1\"/></sortState></autoFilter>\
+                <tableColumns count=\"2\"><tableColumn id=\"1\" name=\"Item\"/>\
+                <tableColumn id=\"2\" name=\"Net\"/></tableColumns>",
+        ..Parts::default()
+    }
+    .open()
+    .unwrap();
+
+    let [found] = workbook.tables() else {
+        panic!("one table is in the file")
+    };
+    let keys = found.table.sort_keys.as_ref().unwrap().as_slice();
+    let shown: Vec<_> = keys
+        .iter()
+        .map(|key| (key.column_id.as_str(), key.is_descending))
+        .collect();
+    assert_eq!(shown, [("xlsx-table-1-column-2", true)]);
+}
+
 /// XML spells a truth value in two ways, and programs other than Excel use the words.
 #[test]
 fn a_table_says_in_any_spelling_whether_it_ever_had_totals() {

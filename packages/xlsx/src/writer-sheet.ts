@@ -284,7 +284,7 @@ function append_sheet_views(xml: XmlBuffer, sheet: SheetSnapshot, styles: Styles
   }
 }
 
-/** A kept `sortState` of the sheet or of its AutoFilter, unless its cells are no longer there. */
+/** A kept `sortState` of the sheet or of its AutoFilter, while it fits the sheet. */
 function kept_sort_xml(
   sort: WorkbookTableXmlElement | undefined,
   sheet: SheetSnapshot,
@@ -300,7 +300,7 @@ function kept_sort_xml(
 
   emitWarning(context, {
     code: "unsupported-feature",
-    message: "The imported worksheet sortState refers to cells outside the sheet and was dropped",
+    message: "The imported worksheet sortState no longer fits the sheet and was dropped",
     sheet: sheet.name,
   });
   return "";
@@ -317,7 +317,9 @@ function append_sheet_formats(
   const max_row = Math.max(1, sheet.rowCount);
   const max_col = Math.max(0, sheet.columns.length - 1);
   if (sheet.autoFilter) {
-    const sort = kept_sort_xml(sheet.autoFilter.sortState, sheet, styles, context);
+    // A view sort replaces a kept sort, whether that is in the filter or beside it.
+    const kept = sheet.sortKeys?.length ? undefined : sheet.autoFilter.sortState;
+    const sort = kept_sort_xml(kept, sheet, styles, context);
     xml.append(autoFilterXml(sheet, sheet.autoFilter, sort));
   }
   if (sheet.sortKeys?.length && sheet.rowCount > 0) {

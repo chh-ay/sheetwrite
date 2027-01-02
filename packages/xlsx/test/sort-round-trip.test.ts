@@ -211,6 +211,45 @@ describe("sort and XLSX round trips", () => {
     );
   });
 
+  it("leaves a kept sort out, with a warning, when a key isn't in the cells that it sorts", async () => {
+    const column_keys = FILTER_SORT;
+    const row_keys = column_keys.replace("caseSensitive", "columnSort").replace("B2:B4", "A3:B3");
+    for (const [sort, is_kept] of [
+      // Excel's own keys may begin with the header.
+      [column_keys.replace("B2:B4", "B1:B4"), true],
+      [column_keys.replace("A2:B4", "A2:A4"), false],
+      [row_keys, true],
+      [row_keys.replace("A3:B3", "A1:B1"), false],
+    ] as const) {
+      const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(
+        await file_sorted_by_its_filter(sort),
+      );
+      const { warnings, onWarning: on_warning } = collectWarnings();
+      const bytes = await sheetwriteWorkbookBackend.toXlsxWorkbook(imported, {
+        onWarning: on_warning,
+      });
+      const xml = strFromU8(unzipSync(bytes)["xl/worksheets/sheet1.xml"] ?? new Uint8Array());
+
+      expect(xml.includes("<sortState"), sort).toBe(is_kept);
+      const about_sorts = warnings.filter(({ message }) => message.includes("sortState"));
+      expect(about_sorts, sort).toHaveLength(is_kept ? 0 : 1);
+    }
+  });
+
+  it("replaces the sort inside a filter with a view sort, without a warning", async () => {
+    const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(
+      await file_sorted_by_its_filter(),
+    );
+    const store = SheetwriteStore.fromSnapshot(imported);
+    store.setViewSort(imported.workbook.activeSheet, [{ col: 0, ascending: true }]);
+    const { xml } = await worksheet_xml(store.exportSnapshot());
+
+    expect(xml).toContain(
+      '<autoFilter ref="A1:B4"/><sortState ref="A1:B4"><sortCondition ref="A1:A4"/></sortState>',
+    );
+    store.dispose();
+  });
+
   it("warns when a key of a filter's sort can't be read", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const color_without_style = FILTER_SORT.replace("descending", 'sortBy="cellColor" descending');

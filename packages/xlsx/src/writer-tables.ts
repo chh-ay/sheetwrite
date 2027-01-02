@@ -7,7 +7,7 @@ import type {
 import { cellA1, labelToCol } from "@sheetwrite/core/codec";
 import { formulaContainsExternalReference } from "@sheetwrite/core/external-links";
 
-import { areaA1 } from "./cell-reference.js";
+import { areaA1, type CellRect, parseCellRect } from "./cell-reference.js";
 import { MAIN_NS } from "./format.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import { StylesRegistry } from "./styles.js";
@@ -45,25 +45,28 @@ export function appendTableRule(
 
 type WrittenTable = NonNullable<SheetSnapshot["tables"]>[number];
 
-/** A1 references such as `A2:C9` or `B2`; `$` markers are accepted. */
-const A1_REFERENCE = /^\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?$/u;
-
-/** Whether every `ref` in a kept worksheet `sortState` lies inside the sheet. */
-export function sortStateFits(rule: WorkbookTableXmlElement, rows: number, cols: number): boolean {
-  const reference = rule.attributes.ref;
-  if (reference !== undefined) {
-    const match = A1_REFERENCE.exec(reference);
-    if (!match) return false;
-
-    const [, start_col = "", start_row, end_col = start_col, end_row = start_row] = match;
-    const last_col = Math.max(
-      labelToCol(start_col.toUpperCase()),
-      labelToCol(end_col.toUpperCase()),
-    );
-    const last_row = Math.max(Number(start_row), Number(end_row));
-    if (last_col >= cols || last_row > rows) return false;
-  }
-  return rule.children.every((child) => sortStateFits(child, rows, cols));
+/**
+ * Whether a kept worksheet `sortState` still says how its cells are sorted: it
+ * lies inside the sheet, and each key is one of its columns, or one of its rows
+ * when it sorts columns. Excel's own keys may begin above the sorted rows.
+ */
+export function sortStateFits(sort: WorkbookTableXmlElement, rows: number, cols: number): boolean {
+  const cells_of = ({ attributes }: WorkbookTableXmlElement): CellRect | undefined => {
+    const cells = parseCellRect(attributes.ref ?? "");
+    return cells && cells.r1 < rows && cells.c1 < cols ? cells : undefined;
+  };
+  const area = cells_of(sort);
+  const sorts_columns = ["1", "true"].includes(sort.attributes.columnSort ?? "");
+  return (
+    area !== undefined &&
+    sort.children.every((key) => {
+      const cells = cells_of(key);
+      if (!cells) return false;
+      return sorts_columns
+        ? area.r0 <= cells.r0 && cells.r1 <= area.r1
+        : area.c0 <= cells.c0 && cells.c1 <= area.c1;
+    })
+  );
 }
 
 /**
