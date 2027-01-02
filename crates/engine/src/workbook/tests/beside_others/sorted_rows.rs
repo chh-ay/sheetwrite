@@ -1,0 +1,59 @@
+//! Somebody sorts rows while a column of them is deleted.
+
+use super::*;
+
+/// In each of rows 2 to 4, A and D hold the row's letter, C its number, and B a formula that
+/// reads C and that no other row has.
+fn with_records() -> Workbook {
+    let mut workbook = empty();
+    write(
+        &mut workbook,
+        "Data!A2:D4",
+        r#"[["x",{"formula":"=C2+100"},1,"x"],["y",{"formula":"=C3+200"},2,"y"],["z",{"formula":"=C4+300"},3,"z"]]"#,
+    );
+    workbook
+}
+
+fn records(workbook: &Workbook) -> [String; 3] {
+    [1, 2, 3].map(|row| {
+        let store = workbook.store();
+        let text = |column| store.get_cell(0, row, column).string().unwrap_or_default();
+        let number = |column| store.get_cell(0, row, column).num();
+        format!("{} {} {} {}", text(0), number(1), number(2), text(3))
+    })
+}
+
+/// Rows 2 to 4 of these columns, from the last one to the first.
+fn turn_rows_as_other(workbook: &mut Workbook, last_column: usize) {
+    let cells = SheetArea {
+        sheet_id: SheetId::new("s1").unwrap(),
+        area: Area::new(at(1, 0), at(3, last_column)),
+    };
+    let order = RowOrder::from_permutation(vec![2, 1, 0]).unwrap();
+    let sort = MoveChange::Permute(RowSort::new(&cells, order).unwrap());
+    workbook.make_confirmed(vec![Change::Move(sort)]).unwrap();
+}
+
+#[test]
+fn a_column_comes_back_between_sorted_ones_beside_its_own_rows() {
+    let mut workbook = with_records();
+    let before = records(&workbook);
+    assert_eq!(before, ["x 101 1 x", "y 202 2 y", "z 303 3 z"]);
+    let delete = r#"{"action":"deleteCells","target":"Data!B:B"}"#;
+    make(&mut workbook, delete);
+    turn_rows_as_other(&mut workbook, 2);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(records(&workbook), ["z 303 3 z", "y 202 2 y", "x 101 1 x"]);
+    assert_eq!(formula(&workbook, 1, 1), "=C2+300");
+    assert!(undone.problems.is_empty(), "{:?}", undone.problems);
+
+    // His undo of the sort takes the column along, too.
+    turn_rows_as_other(&mut workbook, 3);
+    assert_eq!(records(&workbook), before);
+    workbook.redo(&UndoOptions::default());
+    workbook.undo(&UndoOptions::default());
+    assert_eq!(records(&workbook), before);
+}

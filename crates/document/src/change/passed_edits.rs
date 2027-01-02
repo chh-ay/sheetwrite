@@ -1,14 +1,17 @@
 //! An edit that waits goes past changes that were accepted before it, and they go past
 //! it, so that they fit the edit that waits after it.
 
+use std::borrow::Cow;
+
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_base::{CellPos, LineShift, Shift};
+use sheetwrite_base::{CellPos, Col, LineShift, Row, Shift};
 
 use super::after_earlier_lines::{objects_after, AfterEarlier, EarlierLines};
 use super::earlier_move::formula_taken_along;
 use super::line_gap::LineGap;
 use super::line_order::{InsertedBy, LineOrder};
-use super::{CellChange, Change, MoveChange, ScatteredCells};
+use super::row_sort::RowSort;
+use super::{BlockCells, CellChange, Change, MoveChange, ScatteredCells};
 use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellOffset};
 use crate::formula::FormulaReferences;
@@ -307,6 +310,57 @@ fn meets(mine: &MoveChange, theirs: &MoveChange) -> bool {
     })
 }
 
+/// Cells that come back with lines of mine, where somebody has sorted the rows around them
+/// meanwhile: each goes to where its row is now. `None` when the sort reaches none of them.
+pub(crate) fn brought_back_after(
+    cells: &CellChange,
+    sort: &RowSort,
+    formulas: &dyn FormulaReferences,
+) -> Result<Option<Vec<CellChange>>, BlockError> {
+    let sorted = sort.areas();
+    let mut written = cells.written_areas().into_iter();
+    let is_met = written.any(|own| sorted.iter().any(|area| area.intersects(own)));
+    if !is_met || cells.sheet_id() != sort.sheet_id() {
+        return Ok(None);
+    }
+
+    let (sheet, scattered) = match cells {
+        CellChange::Block { sheet, cells } => (sheet, Cow::Owned(one_by_one(cells)?)),
+        CellChange::ScatteredCells { sheet, cells } => (sheet, Cow::Borrowed(cells)),
+        // Those follow by themselves, and the others bring nothing back.
+        CellChange::FollowedFormulas { .. }
+        | CellChange::ClearCells(_)
+        | CellChange::Styles { .. } => return Ok(None),
+    };
+    let moved = MoveChange::Permute(sort.clone());
+    let after = scattered_after(sheet, &scattered, &moved, formulas)?.into_iter();
+    let changes = after.map(|(sheet, cells)| CellChange::ScatteredCells { sheet, cells });
+    Ok(Some(changes.collect()))
+}
+
+/// Down one column after the other.
+fn one_by_one(cells: &BlockCells) -> Result<ScatteredCells, BlockError> {
+    let size = cells.block().size();
+    let columns = 0..size.columns.get();
+    let offsets: Vec<_> = columns
+        .flat_map(|column| (0..size.rows.get()).map(move |row| CellOffset { row, column }))
+        .collect();
+    let first = cells.area().first();
+    let places = offsets.iter().map(|own| {
+        let row = Row::new(first.row.index() + own.row)?;
+        let col = Col::new(first.col.index() + own.column)?;
+        Some(CellPos { row, col })
+    });
+    let places = places.collect::<Option<Vec<_>>>();
+    let count = u32_from_usize(offsets.len());
+    let in_one_column = BlockSize::new(count, 1).ok_or(BlockError::TooLarge)?;
+    let mut same = |_: usize, text: &str| text.to_owned();
+    let block = cells.block().selected(in_one_column, &offsets, &mut same)?;
+    places
+        .and_then(|own| ScatteredCells::new(own, block))
+        .ok_or(BlockError::OutsideBlock)
+}
+
 /// Formulas that only followed my move go along with their cells when somebody moves those.
 fn repairs_after(
     sheet: &SheetId,
@@ -314,14 +368,25 @@ fn repairs_after(
     moved: &MoveChange,
     formulas: &dyn FormulaReferences,
 ) -> Result<Vec<Change>, BlockError> {
-    // On the same sheet, and where a cut goes to another one.
-    let mut by_sheet: Vec<(SheetId, Vec<RepairedCell>)> = Vec::new();
+    let after = scattered_after(sheet, cells, moved, formulas)?.into_iter();
+    let changes = after.map(|(sheet, cells)| CellChange::FollowedFormulas { sheet, cells }.into());
+    Ok(changes.collect())
+}
+
+/// The cells where the move takes them: on the same sheet, and where a cut goes to another one.
+fn scattered_after(
+    sheet: &SheetId,
+    cells: &ScatteredCells,
+    moved: &MoveChange,
+    formulas: &dyn FormulaReferences,
+) -> Result<Vec<(SheetId, ScatteredCells)>, BlockError> {
+    let mut by_sheet: Vec<(SheetId, Vec<MovedCell>)> = Vec::new();
     let after = moved.cells_after(sheet, cells.places());
     for (row, (&from, after)) in (0..).zip(cells.places().iter().zip(after)) {
         let Some((on, to)) = after else {
             continue;
         };
-        let own = RepairedCell { row, from, to };
+        let own = MovedCell { row, from, to };
         match by_sheet.iter_mut().find(|(other, _)| *other == on) {
             Some((_, others)) => others.push(own),
             None => by_sheet.push((on, vec![own])),
@@ -329,16 +394,16 @@ fn repairs_after(
     }
 
     let moved_cells = moved.as_moved_cells();
-    let changes = by_sheet.into_iter().map(|(on, repaired)| {
-        let count = u32_from_usize(repaired.len());
+    let changes = by_sheet.into_iter().map(|(on, all)| {
+        let count = u32_from_usize(all.len());
         let size = BlockSize::new(count, 1).ok_or(BlockError::TooLarge)?;
-        let in_column = |own: &RepairedCell| CellOffset {
+        let in_column = |own: &MovedCell| CellOffset {
             row: own.row,
             column: 0,
         };
-        let offsets: Vec<_> = repaired.iter().map(in_column).collect();
+        let offsets: Vec<_> = all.iter().map(in_column).collect();
         let mut text_after = |number: usize, text: &str| {
-            let RepairedCell { from, to, .. } = repaired[number];
+            let MovedCell { from, to, .. } = all[number];
             match &moved_cells {
                 Some(own) => formula_taken_along(own, text, [sheet, &on], formulas),
                 None if from == to => text.to_owned(),
@@ -346,19 +411,15 @@ fn repairs_after(
             }
         };
         let block = cells.block().selected(size, &offsets, &mut text_after)?;
-        let places = repaired.iter().map(|own| own.to).collect();
+        let places = all.iter().map(|own| own.to).collect();
         let left = ScatteredCells::new(places, block).ok_or(BlockError::OutsideBlock)?;
-        Ok(CellChange::FollowedFormulas {
-            sheet: on,
-            cells: left,
-        }
-        .into())
+        Ok((on, left))
     });
     changes.collect()
 }
 
-/// A formula in row `row` of its block.
-struct RepairedCell {
+/// A cell in row `row` of its block.
+struct MovedCell {
     row: u32,
     from: CellPos,
     to: CellPos,

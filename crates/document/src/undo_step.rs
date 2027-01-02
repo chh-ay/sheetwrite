@@ -6,7 +6,7 @@ pub(crate) mod saved_names;
 pub(crate) mod undo;
 pub(crate) mod when_made;
 
-use std::borrow::Borrow;
+use std::borrow::{Borrow, Cow};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -19,7 +19,9 @@ use crate::area_index::AreaIndex;
 use crate::block_area::cells_of_lines;
 use crate::cell_block::builder::{BlockError, BlockParts};
 use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
-use crate::change::passed_edits::{lines_of, moves_cells_out_of_lines, Passing};
+use crate::change::passed_edits::{
+    brought_back_after, lines_of, moves_cells_out_of_lines, Passing,
+};
 use crate::change::{on_sheet, CellChange, Change, ChangeRefusal, MoveChange};
 use crate::document::moved_formulas::pieces_after_move;
 use crate::document::DocumentChanges;
@@ -1288,7 +1290,8 @@ fn part_after(
         return Ok(parts);
     }
 
-    let after = in_place_after(&moving.after, passing, has_gone, formulas)?;
+    let behind = behind_sorts(&moving.after, &passing.earlier, formulas)?;
+    let after = in_place_after(&behind, passing, has_gone, formulas)?;
     if let Some(EditPart::Move(first)) = parts.first_mut().map(|own| &mut own.part) {
         first.before = before;
     }
@@ -1296,6 +1299,33 @@ fn part_after(
         last.after = after;
     }
     Ok(parts)
+}
+
+/// What a move brings back, once others have sorted rows that it comes back into: each cell is
+/// beside its own row again.
+fn behind_sorts<'c>(
+    brought_back: &'c [InPlaceChange],
+    earlier: &[Change],
+    formulas: &dyn FormulaReferences,
+) -> Result<Cow<'c, [InPlaceChange]>, BlockError> {
+    let mut now = Cow::Borrowed(brought_back);
+    for change in earlier {
+        let Change::Move(MoveChange::Permute(sort)) = change else {
+            continue;
+        };
+        let mut after = Vec::with_capacity(now.len());
+        for own in now.iter() {
+            let moved = own
+                .as_cells()
+                .map(|cells| brought_back_after(cells, sort, formulas));
+            match moved.transpose()?.flatten() {
+                Some(cells) => after.extend(cells.into_iter().map(InPlaceChange::from)),
+                None => after.push(own.clone()),
+            }
+        }
+        now = Cow::Owned(after);
+    }
+    Ok(now)
 }
 
 /// The objects after everything that `passing` has before the part, without those that it
