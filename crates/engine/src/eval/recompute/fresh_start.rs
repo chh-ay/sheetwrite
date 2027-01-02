@@ -15,7 +15,7 @@
 //! asked again runs within the run, before that is decided. [`super::waits`] says why
 //! each run ends, and its counts start anew with it.
 
-use super::spill_order::{cells_in, spill_cells};
+use super::spill_order::spill_cells;
 use crate::eval::*;
 use crate::formula_slots::FormulaMap;
 use crate::sorting::sort_by_key96;
@@ -203,16 +203,21 @@ impl CellStore {
             attempt,
             spill_pass.waits.wanted(id),
             self.fillable_cells(id),
+            self.reachable_cells(id, &mut spill_pass.spills),
         ];
-        let cells = areas.map(|area| cells_in(area.as_slice())).concat();
-        let mut readers = self.readers_of(&cells, spill_pass);
-        let within_reach = self.readers_within_reach(id, spill_pass);
-        if !within_reach.is_empty() {
-            readers.extend(within_reach);
-            sort_by_key96(&mut readers, |&reader| self.key_of(reader));
-            readers.dedup();
+        let mut different: Vec<CellRange> = Vec::new();
+        for area in areas.into_iter().flatten() {
+            if !different.contains(&area) {
+                different.push(area);
+            }
         }
-        readers
+        self.readers_of(&different, spill_pass)
+    }
+
+    /// What reads a cell that the spill `id` could fill, as [`Self::reachable_cells`].
+    fn readers_within_reach(&self, id: FormulaId, spill_pass: &mut SpillPass) -> Vec<FormulaId> {
+        let reach = self.reachable_cells(id, &mut spill_pass.spills);
+        self.readers_of(reach.as_slice(), spill_pass)
     }
 
     /// Whether the cells that a spill fills or wants lead back to it, by what the
@@ -242,7 +247,7 @@ impl CellStore {
         let mut choosers_of = |id: FormulaId| {
             let own = self.formula_slots.location(id).map(CellRange::of_cell);
             let area = self.held_cells(id).or(own);
-            let mut readers = spill_pass.choosers_of_area(area);
+            let mut readers = spill_pass.choosers_of(area.as_slice());
             readers.extend(self.readers_within_reach(id, spill_pass));
             readers
         };
