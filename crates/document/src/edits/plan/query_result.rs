@@ -236,7 +236,10 @@ impl Planner<'_> {
                 let whole = A1Reference::new(Some(&sheet.name), table.area);
                 return Err(Box::new(problem.at(whole)));
             }
-            Some((sheet, table)) => self.fit_table(&sheet, &table, &refreshed)?,
+            Some((own_sheet, found)) => {
+                let (sheet, table) = self.with_data_row(own_sheet, found)?;
+                self.fit_table(&sheet, &table, &refreshed)?
+            }
             None => self.add_output_table(&refreshed)?,
         };
         if self.list.is_refused {
@@ -398,6 +401,28 @@ impl Planner<'_> {
             self.write_headers(sheet, &after, columns)?;
         }
         Ok(())
+    }
+
+    /// Somebody else can have deleted the table's last row, and the result needs a place.
+    fn with_data_row(
+        &mut self,
+        sheet: EditedSheet,
+        table: Table,
+    ) -> Result<(EditedSheet, Table), Refusal> {
+        if table.cells().data_rows().is_some() {
+            return Ok((sheet, table));
+        }
+
+        let header = table.area.first().row.index();
+        let row = Lines::new(Axis::Row, header + 1, 1)
+            .ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
+        let new = A1Reference::new(Some(&sheet.name), table.area.with_lines(row));
+        self.insert_or_delete(&new, LinesEdit::insert(Some(InsertShift::Down)))?;
+        if self.list.is_refused {
+            return Ok((sheet, table));
+        }
+
+        self.planned_table(&table)
     }
 
     /// The table after all that is planned so far.

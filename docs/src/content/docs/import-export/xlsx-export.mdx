@@ -46,7 +46,7 @@ To save every sheet of a grid, with formulas and without an added header row, us
 import { downloadBytes, toXlsxWorkbook, type XlsxWorkbookWarning } from "@sheetwrite/core";
 
 const warnings: XlsxWorkbookWarning[] = [];
-const bytes = await toXlsxWorkbook(grid.exportSnapshot(), {
+const bytes = await toXlsxWorkbook(grid, {
   maxCells: 250_000,
   onWarning: (warning) => {
     warnings.push(warning);
@@ -70,7 +70,9 @@ if (await grid.confirmXlsxExport(warnings)) {
 
 ## Workbook interchange
 
-`toXlsxWorkbook(snapshot, options?)` returns `Promise<Uint8Array>` from the same `WorkbookSnapshot` you save with. It does not add a header row.
+`toXlsxWorkbook(grid, options?)` returns `Promise<Uint8Array>`. It does not add a header row.
+
+It also takes a `WorkbookSnapshot`, for a place without a grid, such as Node. If you have a grid, pass the grid: the file from a snapshot can lack charts that came from an opened Excel file, and saving takes longer.
 
 Formulas in cells and in names are written in Excel's file spelling. For example,
 `=LET(x,1,x+1)` is written as `_xlfn.LET(_xlpm.x,1,_xlpm.x+1)`, and import turns it

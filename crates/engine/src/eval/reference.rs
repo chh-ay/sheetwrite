@@ -331,7 +331,9 @@ impl CellStore {
             _ => return Err(FormulaError::Ref),
         };
 
-        if range.row_end as usize >= SPILL_MAX_ROWS || range.col_end as usize >= SPILL_MAX_COLS {
+        let is_past_rows = range.row_end as usize >= SPILL_MAX_ROWS;
+        let is_named = func == Func::Indirect && range.is_row_of_emptied_table();
+        if (is_past_rows && !is_named) || range.col_end as usize >= SPILL_MAX_COLS {
             return Err(FormulaError::Ref);
         }
 
@@ -566,9 +568,10 @@ impl CellStore {
 
         let at = EvalAt::new(sheet, depth + 1);
         let base = self.eval_argument(&arguments[0], at, pass);
-        let Reference::Range(source) = base.into_reference()? else {
+        let Reference::Range(named) = base.into_reference()? else {
             return Err(FormulaError::Value);
         };
+        let source = named.in_place()?;
         let mut number = |index: usize| match arguments.get(index) {
             None | Some(Ast::Missing) => Ok(None),
             Some(expression) => {
