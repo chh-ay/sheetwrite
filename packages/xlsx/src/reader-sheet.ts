@@ -295,6 +295,9 @@ export function parseSheet(
     reference.relationship.target,
   );
   const sort_state = parseSortState(root, styles, context, reference.name);
+  const filter_element = xmlChild(root, "autoFilter");
+  const filter_sort =
+    filter_element && parseSortState(filter_element, styles, context, reference.name);
 
   const relationships = packageFile.relationships(reference.relationship.target);
   const hyperlink_collection = xmlChild(root, "hyperlinks");
@@ -410,7 +413,9 @@ export function parseSheet(
     validations,
     conditionalFormats: conditional_formats,
     ...(sort_state ? { sortState: sort_state } : {}),
-    ...(auto_filter ? { autoFilter: auto_filter } : {}),
+    ...(auto_filter
+      ? { autoFilter: { ...auto_filter, ...(filter_sort ? { sortState: filter_sort } : {}) } }
+      : {}),
     notes: comments.comments,
     hyperlinks,
     hasUnsupportedValidation: Boolean(validation_collection && validations.length === 0),

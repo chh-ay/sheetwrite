@@ -493,7 +493,7 @@ export function rebaseSheetAutoFilter(
     axis === "row" && remap(auto_filter.range.start.row) === null
       ? null
       : rebaseRangeSpan(auto_filter.range, axis, remap);
-  if (range) sheet.autoFilter = { range };
+  if (range) sheet.autoFilter = { ...auto_filter, range };
   else delete sheet.autoFilter;
 }
 
