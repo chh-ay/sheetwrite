@@ -158,13 +158,17 @@ export class Editor {
     const { sheetId } = this.#state.current;
     const opening = {};
     this.#opening = opening;
+    // An input method or a dictation types without a key that the keyboard could stop.
+    this.#field.readOnly = true;
     const open = async (): Promise<void> => {
-      const text = await this.#workbook.inputText(sheetId, selection.activeCell);
-      if (this.#opening !== opening) return;
-      this.stopOpening();
-      if (text === null) return;
-      this.#fill(text);
-      this.#open(text, { keepsArrows: true, openedWith: text });
+      try {
+        const text = await this.#workbook.inputText(sheetId, selection.activeCell);
+        if (this.#opening !== opening || text === null) return;
+        this.#fill(text);
+        this.#open(text, { keepsArrows: true, openedWith: text });
+      } finally {
+        if (this.#opening === opening) this.stopOpening();
+      }
     };
     this.inOrder(
       () => void open(),
@@ -172,13 +176,14 @@ export class Editor {
     );
   }
 
-  /** Until the text is there, a key would replace it, so the keyboard takes none but Escape. */
+  /** Until the text is there, whatever is typed would replace it, so only Escape is taken. */
   get isOpening(): boolean {
     return this.#opening !== null;
   }
 
   stopOpening(): void {
     this.#opening = null;
+    this.#field.readOnly = false;
   }
 
   #open(text: string, how: Pick<Draft, "keepsArrows" | "openedWith"> = {}): void {

@@ -1452,13 +1452,15 @@ test("F2 and a double click open a cell with its text, and arrows move the caret
 test("no key overtakes the text that F2 has asked for", async ({ page }) => {
   await openStory(page);
   const field = page.locator(`${first} textarea`);
-  for (const key of ["9", "Backspace", "ArrowLeft"]) {
+  for (const key of ["9", "Backspace", "ArrowLeft", "text without a key"]) {
     await pressCell(page, "D5");
     await page.evaluate(() => firstLook!.workbook.holdAnswers());
     await page.keyboard.type("=1+1");
     await page.keyboard.press("Enter");
     await page.keyboard.press("F2");
-    await page.keyboard.press(key);
+    if (key.includes(" ")) await page.keyboard.insertText(key);
+    else await page.keyboard.press(key);
+    await expect(field).toHaveValue("");
     await page.keyboard.press("Enter");
     await page.evaluate(() => firstLook!.workbook.releaseAnswers());
     await expect(field).toHaveValue("603");
