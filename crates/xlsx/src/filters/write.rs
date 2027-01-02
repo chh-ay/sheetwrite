@@ -1,8 +1,8 @@
 use sheetwrite_base::Area;
 use sheetwrite_document::{
-    Comparison, ComparisonJoin, ComparisonOperator, Comparisons, CustomList, DatePeriod, Day, Fill,
-    FilterColor, FilterCondition, Font, Hour, ListEntry, ListedValues, Month, Operand, Sixtieth,
-    SortBy, Style,
+    Color, Comparison, ComparisonJoin, ComparisonOperator, Comparisons, CustomList, DatePeriod,
+    Day, Fill, FilterColor, FilterCondition, Font, Hour, ListEntry, ListedValues, Month, Operand,
+    Sixtieth, SortBy, Style,
 };
 
 use crate::escaped_text::CellText;
@@ -98,10 +98,11 @@ fn filled_with(wanted: &FilterColor) -> Style {
     }
 }
 
+/// For a sort by the color of letters. A filter by it has the color in a fill.
 fn written_in(wanted: &FilterColor) -> Style {
     Style {
         font: Font {
-            color: wanted.color,
+            color: Some(wanted.color.unwrap_or(Color::Automatic)),
             ..Font::default()
         },
         ..Style::default()
@@ -131,7 +132,10 @@ fn write_condition(
             column.child("colorFilter").attribute("dxfId", place);
         }
         FilterCondition::FontColor(color) => {
-            let place = formats.place_of_change(&written_in(color));
+            let letters = FilterColor {
+                color: Some(color.color.unwrap_or(Color::Automatic)),
+            };
+            let place = formats.place_of_change(&filled_with(&letters));
             column
                 .child("colorFilter")
                 .attribute("dxfId", place)

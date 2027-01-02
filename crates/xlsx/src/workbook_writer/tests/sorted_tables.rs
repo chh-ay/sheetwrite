@@ -104,6 +104,51 @@ fn a_sort_has_the_cells_that_it_ordered() {
     assert_eq!(open(file).tables(), [sales]);
 }
 
+/// Our own reader can't show a mistake that the writer makes, too.
+#[test]
+fn a_wanted_color_is_written_where_excel_writes_it() {
+    let filter = |wanted: &str| {
+        format!(
+            r#""filter":{{"columns":[{{"columnId":"xlsx-table-1-column-1","condition":{wanted}}}]}}"#
+        )
+    };
+    let sort = |wanted: &str| {
+        format!(r#""sortKeys":[{{"columnId":"xlsx-table-1-column-1","by":{wanted}}}]"#)
+    };
+    let red_fill = "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFF0000\"/>\
+                    <bgColor rgb=\"FFFF0000\"/></patternFill></fill>";
+
+    for (settings, expected) in [
+        (filter(r##"{"fillColor":{"color":"#ff0000"}}"##), red_fill),
+        (filter(r##"{"fontColor":{"color":"#ff0000"}}"##), red_fill),
+        (sort(r##"{"fillColor":{"color":"#ff0000"}}"##), red_fill),
+        (
+            sort(r##"{"fontColor":{"color":"#ff0000"}}"##),
+            "<font><color rgb=\"FFFF0000\"/></font>",
+        ),
+        (
+            filter(r#"{"fillColor":{}}"#),
+            "<fill><patternFill patternType=\"none\"/></fill>",
+        ),
+        (
+            filter(r#"{"fontColor":{}}"#),
+            "<fill><patternFill patternType=\"solid\"><fgColor auto=\"1\"/>\
+             <bgColor auto=\"1\"/></patternFill></fill>",
+        ),
+    ] {
+        let fields = format!(r#""name":"Sales","area":"A1:A4",{settings}"#);
+
+        let (file, _) = written(&table(&fields, &["a"]));
+
+        let styles = part(&file, "xl/styles.xml");
+        assert_eq!(
+            inside(&styles, "dxfs"),
+            format!("<dxfs count=\"1\"><dxf>{expected}</dxf></dxfs>"),
+            "{settings}"
+        );
+    }
+}
+
 #[test]
 fn the_totals_row_is_neither_filtered_nor_sorted() {
     let sales = table(

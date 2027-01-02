@@ -110,12 +110,7 @@ fn check_tables(workbook: &NewWorkbook) -> Result<()> {
             return Err(refused(SheetFault::Table, subject));
         }
 
-        // Its rows are hidden by a condition that couldn't be read.
-        let mut conditions = own
-            .filter
-            .iter()
-            .flat_map(|filter| filter.columns.as_slice());
-        if table.is_filtered && conditions.all(|column| column.condition.is_none()) {
+        if table.has_lost_condition {
             let subject = format!("the filter of the table \"{}\"", own.name.as_str());
             return Err(refused(SheetFault::UnwrittenTable, subject));
         }
