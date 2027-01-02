@@ -8,6 +8,7 @@ use crate::eval::clipped_range::ClippedRange;
 use crate::eval::expand_let_ast;
 use crate::eval::lift::lifts;
 use crate::eval::matrix::{optional_ast, range_from_ast, SPILL_MAX_COLS, SPILL_MAX_ROWS};
+use crate::eval::reference_list::{has_several_positions, may_be_reference_list};
 use crate::eval::shape::{Extent, SizeBound};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -215,10 +216,19 @@ impl CellStore {
                 WrittenCount::Omitted => omitted,
                 WrittenCount::Computed => limit,
             };
-        Extent {
+        let one = Extent {
             rows: most(rows, source.rows, SPILL_MAX_ROWS),
             columns: most(columns, source.columns, SPILL_MAX_COLS),
-        }
+        };
+        // A list of references as the source, and an array of positions, which stand
+        // before the size, give one reference for each entry.
+        let shapes = Shapes::top(self.name_scope(sheet));
+        let list = arguments
+            .first()
+            .filter(|source| rows > 0 && may_be_reference_list(source, shapes));
+        let positions = arguments.iter().take(rows).skip(1);
+        let listed = list.into_iter().chain(positions).map(of);
+        covering(std::iter::once(one).chain(listed))
     }
 
     pub(in crate::eval) fn argument_bound(&self, argument: &Ast, sheet: SheetHandle) -> SizeBound {
@@ -347,6 +357,12 @@ impl CellStore {
         };
 
         match func {
+            // As many entries as there are positions, whatever its source holds.
+            Func::Take | Func::Drop | Func::TrimRange
+                if has_several_positions(func, arguments, Shapes::top(self.name_scope(sheet))) =>
+            {
+                SizeBound::UNKNOWN
+            }
             Func::AnchorArray => self.size_bound(&self.spill_reference(arguments, sheet), sheet),
             Func::Sort => self.argument_bound(source, sheet),
             Func::Filter | Func::Unique | Func::TrimRange => {

@@ -773,6 +773,7 @@ impl CellStore {
                 return self.argument_matrix(cells, at, pass);
             }
             computed @ (Argument::Reference(Reference::Union(_))
+            | Argument::References(_)
             | Argument::Array(_)
             | Argument::Value(_)) => computed,
         };
@@ -785,7 +786,7 @@ impl CellStore {
             let fallback = optional_ast(arguments, 3).ok_or(FormulaError::Na)?;
             return match self.eval_argument(fallback, at.deeper(), pass) {
                 Argument::Value(value) => Ok(EvalMatrix::one_value(value)),
-                cells @ (Argument::Reference(_) | Argument::Array(_)) => {
+                cells @ (Argument::Reference(_) | Argument::References(_) | Argument::Array(_)) => {
                     self.argument_matrix(cells, at, pass)
                 }
             };
@@ -822,6 +823,7 @@ impl CellStore {
                 Ok(cells.as_one_value(is_single_cell(range)))
             }
             Argument::Reference(Reference::Union(_)) => Err(FormulaError::Value),
+            Argument::References(list) => Ok(list.values()),
             Argument::Array(matrix) => Ok(matrix),
             Argument::Value(Value::Error(error)) => Err(error),
             Argument::Value(value) => Ok(EvalMatrix::one_value(value)),

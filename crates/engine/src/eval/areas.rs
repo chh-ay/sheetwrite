@@ -160,6 +160,7 @@ impl CellStore {
         let evaluated = self.eval_argument(operand, EvalAt::new(sheet, depth + 1), pass);
         match evaluated.intersected() {
             Argument::Reference(reference) => self.eval_one_cell(&reference, depth + 1, pass),
+            Argument::References(list) => list.values().into_first(),
             Argument::Array(matrix) => matrix.into_first(),
             Argument::Value(value) => value,
         }

@@ -48,12 +48,10 @@ family_functions! {
 /// lists.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::COVAR
-        | Function::MODE
-        | Function::STDEV
-        | Function::STDEVP
-        | Function::VAR
-        | Function::VARP => ValueArgs::NONE,
+        Function::COVAR | Function::MODE => ValueArgs::NONE,
+        Function::STDEV | Function::STDEVP | Function::VAR | Function::VARP => {
+            ValueArgs::NONE.reading_first_cells()
+        }
         Function::BETADIST
         | Function::BETAINV
         | Function::BINOMDIST

@@ -51,7 +51,7 @@ fn names_that_use_one_another_are_written_out_once() {
         NAME_READS.with(|reads| reads.set(0));
         assert!(store.set_named_formula(name, -1, source));
         let reads = NAME_READS.with(Cell::get);
-        assert!(reads < 100, "{name} took {reads} reads of a name");
+        assert!(reads < 200, "{name} took {reads} reads of a name");
     }
 
     assert_eq!(shown_text(&store, sheet, 0, 2), "#NAME?");

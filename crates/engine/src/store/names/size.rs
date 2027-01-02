@@ -25,6 +25,7 @@ pub(super) fn measure(table: &mut NameTable, positions: &[FormulaPosition]) {
             formula.expression = Ast::Array(Box::new(ArrayLiteral {
                 columns: 1,
                 values: Rc::from([Value::Error(FormulaError::Num)]),
+                references: None,
             }));
         }
     }

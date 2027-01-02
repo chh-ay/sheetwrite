@@ -321,7 +321,8 @@ impl CellStore {
             [value] => match self.eval_argument(value, EvalAt::new(sheet, depth + 1), pass) {
                 Argument::Reference(_) => 1,
                 Argument::Value(Value::Error(error)) => return Err(error),
-                Argument::Array(_)
+                Argument::References(_)
+                | Argument::Array(_)
                 | Argument::Value(
                     Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank,
                 ) => return Err(FormulaError::Na),
@@ -610,7 +611,7 @@ impl CellStore {
         }
 
         let value = match self.eval_argument(argument, at.deeper(), pass) {
-            Argument::Array(_) => return 64.0,
+            Argument::Array(_) | Argument::References(_) => return 64.0,
             Argument::Reference(Reference::Range(range)) if !is_single_cell(range) => return 64.0,
             Argument::Reference(_) => self.eval_ast(argument, at.sheet, pass, at.depth + 1),
             Argument::Value(value) => value,

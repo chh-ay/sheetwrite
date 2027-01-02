@@ -4,7 +4,7 @@ use super::super::lift::ValueArgs;
 use super::super::math::excel_power_of;
 use super::super::value::aggregate_number;
 use super::arguments::{integer_arg, number_arg};
-use super::whole_steps;
+use super::{check_lone_errors, whole_steps};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -410,6 +410,7 @@ const fn list_number(entry: &FuncValue) -> FormulaResult<f64> {
 
 fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult<f64> {
     require_arity(arguments, if is_internal { 2 } else { 3 }, 3)?;
+    check_lone_errors(arguments)?;
     let cash_index = if is_internal { 0 } else { 1 };
     let cash_flows = arguments.arg(cash_index).unwrap_or_default();
     let dates = arguments.arg(cash_index + 1).unwrap_or_default();

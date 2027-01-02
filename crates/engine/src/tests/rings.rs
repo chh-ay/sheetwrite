@@ -150,7 +150,7 @@ fn a_ring_through_sizes_is_a_loop_only_if_it_stays_closed() {
         &'static [(usize, usize, &'static str)],
         &'static [u32],
     );
-    let cases: [Case; 3] = [
+    let cases: [Case; 4] = [
         // D3 is filled only until H1 fills H5 and H6.
         (
             [
@@ -166,6 +166,19 @@ fn a_ring_through_sizes_is_a_loop_only_if_it_stays_closed() {
                 (0, 4, "=SEQUENCE(4+N(OFFSET(B1,2,0)))"),
             ],
             &[(0, 1, "1"), (1, 1, ""), (3, 4, "4"), (4, 4, "")],
+            &[],
+        ),
+        // The same with one total for each reference of a list.
+        (
+            [
+                (
+                    0,
+                    1,
+                    "=SUBTOTAL(9,OFFSET(A1,SEQUENCE(IF(E3=\"\",3,1))-1,0))",
+                ),
+                (0, 4, "=SEQUENCE(4+N(OFFSET(B1,2,0)))"),
+            ],
+            &[(0, 1, "0"), (1, 1, ""), (3, 4, "4"), (4, 4, "")],
             &[],
         ),
         // D2 is filled while H5 is empty, and H5 while D2 is filled.
@@ -193,6 +206,57 @@ fn a_ring_through_sizes_is_a_loop_only_if_it_stays_closed() {
                 assert_eq!(cell, value, "{row}, {column}, {step} at a time: {typed:?}");
             }
             assert_eq!(store.circular_references(), listed, "{typed:?}");
+        }
+    }
+}
+
+/// A call fills one cell for each reference of a list, which the arguments that take
+/// one value don't tell. Each formula here reads a cell that only the list fills.
+#[test]
+fn a_list_of_references_fills_its_cells_before_they_are_read() {
+    let cases: [[TypedCell; 3]; 3] = [
+        [
+            (0, 3, "=SUBTOTAL(9,OFFSET(A1,{0;1;2},0))"),
+            (0, 5, "=SEQUENCE(D3)"),
+            (0, 7, "=SUM(F1:F9)"),
+        ],
+        [
+            (0, 3, "=SUBTOTAL(9,TAKE(A3:B3,{1;1;1},1))"),
+            (0, 5, "=SEQUENCE(D3)"),
+            (0, 7, "=SUM(F1:F9)"),
+        ],
+        // The list's own positions come from another spill.
+        [
+            (0, 7, "=SUM(D1#)*6/12"),
+            (0, 3, "=COUNTIF(OFFSET(A1,F1#-1,0),\">0\")+3"),
+            (0, 5, "=SEQUENCE(3)"),
+        ],
+    ];
+    for formulas in cases {
+        for (typed, step) in orders(&formulas)
+            .into_iter()
+            .flat_map(|typed| [(typed.clone(), 1), (typed, 3)])
+        {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(8, 10);
+            for (row, number) in [1.0, 2.0, 3.0].into_iter().enumerate() {
+                store.set_number(sheet, row, 0, number, 0);
+            }
+            for cells in typed.chunks(step) {
+                enter(&mut store, sheet, cells);
+            }
+            assert_eq!(
+                shown(&store, sheet, 0, 7),
+                "6",
+                "{step} at a time: {typed:?}"
+            );
+
+            store.set_number(sheet, 2, 0, 0.0, 0);
+            store.commit_sources();
+            store.set_number(sheet, 2, 0, 3.0, 0);
+            store.commit_sources();
+            assert_eq!(shown(&store, sheet, 0, 7), "6", "changed twice: {typed:?}");
+            assert!(store.circular_references().is_empty(), "{typed:?}");
         }
     }
 }

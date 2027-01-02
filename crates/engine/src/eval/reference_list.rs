@@ -1,0 +1,385 @@
+//! A list of references, which `OFFSET(A1,{0;1},0)` gives: an array whose entries
+//! are references. SUBTOTAL of it is one total for each entry, and as values each
+//! entry is `#VALUE!`.
+
+use std::rc::Rc;
+
+use crate::calc::{value_args, ArrayLiteral, Ast, Func, ReferenceEntries, Shape, LAMBDA_CALL};
+use crate::convert::{f64_from_usize, u32_from_usize, usize_from_f64, usize_from_u32};
+use crate::store::CellStore;
+use crate::types::{CellRange, FormulaError, FormulaResult, Value};
+
+use super::argument::{can_be_reference, Argument, Reference};
+use super::array::{ast_produces_array, node_shape, Shapes};
+use super::lift::{common_shape, element_args, LiftedOperand};
+use super::matrix::{EvalMatrix, SPILL_MAX_CELLS};
+use super::reference::reference_ast;
+use super::shape::Extent;
+use super::{EvalAt, EvalPass};
+
+/// An entry that names no cells is its error.
+#[derive(Clone)]
+pub(crate) struct ReferenceList {
+    size: Extent,
+    entries: ReferenceEntries,
+}
+
+impl ReferenceList {
+    /// A reference where a list could have been.
+    pub(super) fn one(range: CellRange) -> Self {
+        Self {
+            size: Extent::CELL,
+            entries: Rc::from([Ok(range)]),
+        }
+    }
+
+    /// A list of `size` without any cells.
+    pub(super) fn failed(size: Extent, error: FormulaError) -> Self {
+        Self {
+            size,
+            entries: std::iter::repeat_n(Err(error), size.cells()).collect(),
+        }
+    }
+
+    pub(super) fn written_in(literal: &ArrayLiteral) -> Option<Self> {
+        literal.references.as_ref().map(|entries| Self {
+            size: Extent {
+                rows: literal.rows(),
+                columns: literal.columns(),
+            },
+            entries: Rc::clone(entries),
+        })
+    }
+
+    pub(super) const fn size(&self) -> Extent {
+        self.size
+    }
+
+    pub(super) fn entries(&self) -> &[FormulaResult<CellRange>] {
+        &self.entries
+    }
+
+    fn map(&self, mut value: impl FnMut(CellRange) -> Value) -> EvalMatrix {
+        let values = self
+            .entries
+            .iter()
+            .map(|entry| entry.map_or_else(Value::Error, &mut value))
+            .collect();
+        EvalMatrix::new(self.size.rows, self.size.columns, values)
+    }
+
+    pub(super) fn first(&self) -> FormulaResult<CellRange> {
+        self.entries[0]
+    }
+
+    pub(super) fn values(&self) -> EvalMatrix {
+        self.map(|_| Value::Error(FormulaError::Value))
+    }
+
+    /// The place of each entry in the list, in the list's shape.
+    pub(super) fn places(&self) -> EvalMatrix {
+        let places = (0..self.entries.len())
+            .map(|place| Value::Number(f64_from_usize(place)))
+            .collect();
+        EvalMatrix::new(self.size.rows, self.size.columns, places)
+    }
+
+    /// The entry at `place`, one of [`Self::places`]. Outside a list that is shorter
+    /// than another argument, the place is an error.
+    fn entry(&self, place: &Value) -> FormulaResult<CellRange> {
+        match place {
+            Value::Number(number) => self.entries[usize_from_f64(*number)],
+            Value::Error(error) => Err(*error),
+            Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
+        }
+    }
+
+    /// The argument that stands for the entry at `place`.
+    pub(super) fn entry_node(&self, place: &Value) -> Ast {
+        self.entry(place).map_or_else(Ast::Error, reference_ast)
+    }
+
+    /// The entries of one row or column, which BYROW and BYCOL pass on.
+    pub(super) fn line(&self, index: usize, by_row: bool) -> Self {
+        let Extent { rows, columns } = self.size;
+        let (size, first, step) = if by_row {
+            (Extent { rows: 1, columns }, index * columns, 1)
+        } else {
+            (Extent { rows, columns: 1 }, index, columns)
+        };
+        let line = self.entries.iter().skip(first).step_by(step);
+
+        Self {
+            size,
+            entries: line.take(size.cells()).copied().collect(),
+        }
+    }
+
+    /// What INDEX or TAKE picks, from what the same call gives for [`Self::places`].
+    /// `INDEX(list,2,1)` is a reference, and `INDEX(list,2)` a list of one, `as_list`.
+    pub(super) fn chosen(&self, picked: Argument, as_list: bool) -> Argument {
+        match picked {
+            Argument::Array(places) => Argument::References(Self {
+                size: places.cells().size(),
+                entries: places
+                    .written_out()
+                    .iter()
+                    .map(|place| self.entry(place))
+                    .collect(),
+            }),
+            Argument::Value(place) => match self.entry(&place) {
+                Ok(range) if as_list => Argument::References(Self::one(range)),
+                Ok(range) => Argument::Reference(Reference::Range(range)),
+                Err(error) => Argument::error(error),
+            },
+            other @ (Argument::Reference(_) | Argument::References(_)) => other,
+        }
+    }
+
+    pub(super) fn into_node(self) -> Ast {
+        Ast::Array(Box::new(ArrayLiteral {
+            columns: u32_from_usize(self.size.columns),
+            values: self.values().written_out().into(),
+            references: Some(self.entries),
+        }))
+    }
+}
+
+/// A call that gives references, by its arguments.
+struct ListingCall<'a> {
+    /// `None` for INDIRECT, whose text names the cells.
+    source: Option<&'a Ast>,
+    /// An array in one of these makes a list.
+    positions: &'a [Ast],
+}
+
+/// `None` when `func` gives no reference of its own.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other function returns values, or one of its arguments whole"
+)]
+fn listing_call(func: Func, arguments: &[Ast]) -> Option<ListingCall<'_>> {
+    match func {
+        Func::Indirect => Some(ListingCall {
+            source: None,
+            positions: arguments,
+        }),
+        Func::Offset | Func::Take | Func::Drop | Func::TrimRange => {
+            let (source, positions) = arguments.split_first()?;
+            Some(ListingCall {
+                source: Some(source),
+                positions,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The arguments of INDEX and XLOOKUP of which an array gives several values, though
+/// one position gives a reference.
+const fn value_positions(func: Func, arguments: &[Ast]) -> &[Ast] {
+    match (func, arguments) {
+        (Func::Index, [_, positions @ ..]) => positions,
+        (Func::XLookup, [key, ..]) => std::slice::from_ref(key),
+        _ => &[],
+    }
+}
+
+/// Whether a call of `func` works out one reference for each entry of an array.
+pub(super) fn lists_references(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    has_several_positions(func, arguments, shapes)
+        && listing_call(func, arguments)
+            .and_then(|call| call.source)
+            .is_none_or(|start| can_be_reference(start, shapes.names()))
+}
+
+/// What INDEX picks from, when that may be a list of references.
+pub(super) fn picked_from<'a>(
+    func: Func,
+    arguments: &'a [Ast],
+    shapes: Shapes<'_>,
+) -> Option<&'a Ast> {
+    let source = arguments.first().filter(|_| func == Func::Index)?;
+    may_be_reference_list(source, shapes).then_some(source)
+}
+
+/// Whether a call of `func` is INDEX of one entry of what may be a list of references.
+pub(super) fn picks_reference(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    picked_from(func, arguments, shapes)
+        .is_some_and(|source| can_be_reference(source, shapes.names()))
+        && !value_positions(func, arguments)
+            .iter()
+            .any(|position| ast_produces_array(position, shapes))
+}
+
+/// Whether a call of `func` gives something for each entry of an array: references,
+/// or the parts of an array, `TAKE({4,7;6,9},{1;2})`.
+pub(super) fn has_several_positions(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    listing_call(func, arguments).is_some_and(|ListingCall { source, positions }| {
+        source.is_some_and(|start| may_be_reference_list(start, shapes))
+            || positions
+                .iter()
+                .any(|position| ast_produces_array(position, shapes))
+    })
+}
+
+/// Whether `ast` may stand for a list of references, or for values in the place of
+/// one, which a function that takes references refuses one by one:
+/// `COUNTIF(INDEX(A1:A4,{4;1}),4)` is `#VALUE!` twice. `false` is certain.
+pub(super) fn may_be_reference_list(ast: &Ast, shapes: Shapes<'_>) -> bool {
+    list_shape(ast, Some(shapes)) == Shape::Array
+}
+
+/// [`may_be_reference_list`] as far as the tree decides it: [`Shape::Array`] for a
+/// list, and [`Shape::Scalar`] for what is never one.
+pub(super) fn reference_list_shape(ast: &Ast) -> Shape {
+    list_shape(ast, None)
+}
+
+/// Without `shapes`, what a name or a parameter stands for is [`Shape::Dynamic`].
+fn list_shape(ast: &Ast, shapes: Option<Shapes<'_>>) -> Shape {
+    let of = |part: &Ast| list_shape(part, shapes);
+    let array_if = |is_array| {
+        if is_array {
+            Shape::Array
+        } else {
+            Shape::Scalar
+        }
+    };
+    let position_shape = |position: &Ast| {
+        shapes.map_or_else(
+            || node_shape(position),
+            |known| array_if(ast_produces_array(position, known)),
+        )
+    };
+
+    match (ast, shapes) {
+        (Ast::Array(constant), _) => array_if(constant.references.is_some()),
+        (Ast::LetSlot { expression, .. }, _) => of(expression),
+        (
+            Ast::Name(_)
+            | Ast::DefinedName(..)
+            | Ast::LetName { .. }
+            | Ast::Parameter { .. }
+            | Ast::UnknownFunc(_),
+            None,
+        ) => Shape::Dynamic,
+        (Ast::Parameter { depth, index, .. }, Some(known)) => {
+            array_if(known.parameter_is_reference_list(*depth, *index))
+        }
+        (Ast::DefinedName(used, _), Some(known)) => known
+            .names()
+            .read(*used)
+            .with_formula(of)
+            .unwrap_or(Shape::Scalar),
+        (Ast::UnknownFunc(call), Some(_)) if call.name == LAMBDA_CALL => {
+            Shape::any(call.args.iter().map(of))
+        }
+        (
+            Ast::Func(Func::Let | Func::If | Func::Ifs | Func::Switch | Func::Choose, arguments, _),
+            _,
+        ) => Shape::any(arguments.iter().map(of)),
+        (Ast::Func(func, arguments, _), _) => {
+            let (source, positions) = match listing_call(*func, arguments) {
+                Some(ListingCall { source, positions }) => (source, positions),
+                None => (
+                    arguments.first().filter(|_| *func == Func::Index),
+                    value_positions(*func, arguments),
+                ),
+            };
+            let parts = source.map(of).into_iter();
+            Shape::any(parts.chain(positions.iter().map(position_shape)))
+        }
+        _ => Shape::Scalar,
+    }
+}
+
+impl CellStore {
+    /// What a call that [lists references](lists_references) gives: a list, or one
+    /// reference when no position turns out to be an array.
+    pub(super) fn listed_references(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Argument {
+        self.reference_entries(func, arguments, at, pass)
+            .unwrap_or_else(Argument::error)
+    }
+
+    fn reference_entries(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Argument> {
+        let (operands, _) = self.lifted_operands(func, arguments, at, pass)?;
+        let (rows, columns) = common_shape(&operands);
+        let size = Extent { rows, columns };
+        if size.cells() > SPILL_MAX_CELLS {
+            return Err(FormulaError::Num);
+        }
+
+        let mut element = element_args(arguments, &operands);
+        let mut entry = |row, column| {
+            let places = element.iter_mut().zip(&operands);
+            for (argument, held) in places.filter_map(|(place, held)| Some((place, held.as_ref()?)))
+            {
+                *argument = held.node_at(row, column);
+            }
+            let one = Ast::call(func, element.clone());
+            self.eval_argument(&one, at.deeper(), pass)
+        };
+        if operands.iter().flatten().all(LiftedOperand::is_one_value) {
+            return Ok(entry(0, 0));
+        }
+
+        let mut range = |row, column| match entry(row, column).into_reference()? {
+            Reference::Range(range) => Ok(range),
+            Reference::Union(_) => Err(FormulaError::Value),
+        };
+        let entries = (0..rows)
+            .flat_map(|row| (0..columns).map(move |column| (row, column)))
+            .map(|(row, column)| range(row, column))
+            .collect();
+
+        Ok(Argument::References(ReferenceList { size, entries }))
+    }
+
+    /// The first cell of each reference.
+    pub(super) fn first_cells(
+        &self,
+        list: &ReferenceList,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> EvalMatrix {
+        list.map(|range| {
+            self.eval_at(
+                EvalAt::new(range.sheet, at.depth + 1),
+                usize_from_u32(range.row_start),
+                usize_from_u32(range.col_start),
+                pass,
+            )
+        })
+    }
+
+    /// The cell of each reference, `#VALUE!` for one to several cells.
+    pub(super) fn lone_cells(
+        &self,
+        list: &ReferenceList,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> EvalMatrix {
+        list.map(|range| self.eval_one_cell(&Reference::Range(range), at.depth + 1, pass))
+    }
+}
+
+/// Whether an argument of `func` that takes references may be a list of them.
+pub(super) fn takes_reference_list(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    let lifted = value_args(func);
+    arguments.iter().enumerate().any(|(index, argument)| {
+        lifted.takes_reference(index) && may_be_reference_list(argument, shapes)
+    })
+}

@@ -13,6 +13,8 @@ use std::rc::Rc;
 use super::super::argument::{Argument, ArgumentList, Reference, ValueSource};
 use super::super::array::ast_produces_array;
 use super::super::matrix::{EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::reference::is_single_cell;
+use super::super::reference_list::{may_be_reference_list, ReferenceList};
 use super::super::shape::{Extent, SizeBound};
 use super::super::value::number_from_value;
 use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
@@ -92,6 +94,7 @@ pub(crate) enum Slot {
         matrix: Rc<EvalMatrix>,
         source: Source,
     },
+    References(ReferenceList),
     /// The definition is shared with the tree that wrote it, so a closure costs one handle.
     Closure {
         definition: Rc<LambdaDefinition>,
@@ -122,7 +125,7 @@ impl Slot {
 
     const fn is_array(&self) -> bool {
         match self {
-            Self::OneCell(..) | Self::Array { .. } => true,
+            Self::OneCell(..) | Self::Array { .. } | Self::References(_) => true,
             Self::Value(..) | Self::Missing | Self::Closure { .. } => false,
         }
     }
@@ -348,6 +351,7 @@ pub(crate) struct ShapeScope<'a> {
 enum Kind<'a> {
     Scalar,
     Array,
+    References,
     Closure(&'a LambdaDefinition, Shapes<'a>),
 }
 
@@ -388,7 +392,9 @@ impl<'a> Shapes<'a> {
             definition, link, ..
         } = slot
         else {
-            return Some(if slot.is_array() {
+            return Some(if matches!(slot, Slot::References(_)) {
+                Kind::References
+            } else if slot.is_array() {
                 Kind::Array
             } else {
                 Kind::Scalar
@@ -414,12 +420,16 @@ impl<'a> Shapes<'a> {
         )
     }
 
+    pub(in crate::eval) fn parameter_is_reference_list(self, depth: u16, index: u16) -> bool {
+        matches!(self.kind(depth, index), Some(Kind::References))
+    }
+
     /// Returns the shapes that the LAMBDA was created in, too.
     fn callee(self, function: &'a Ast) -> Option<(&'a LambdaDefinition, Self)> {
         if let Ast::Parameter { depth, index, .. } = function {
             match self.kind(*depth, *index)? {
                 Kind::Closure(definition, created) => Some((definition, created)),
-                Kind::Scalar | Kind::Array => None,
+                Kind::Scalar | Kind::Array | Kind::References => None,
             }
         } else {
             definition(function, self.names)
@@ -437,7 +447,9 @@ impl<'a> Shapes<'a> {
         if let Ok(shared) = definition(argument, self.names) {
             return Kind::Closure(shared, self);
         }
-        if ast_produces_array(argument, self) {
+        if may_be_reference_list(argument, self) {
+            Kind::References
+        } else if ast_produces_array(argument, self) {
             Kind::Array
         } else {
             Kind::Scalar
@@ -467,12 +479,15 @@ pub(crate) fn parameter_count(
 pub(in crate::eval) fn parameter_reference(
     frame: Option<&CallFrame>,
     argument: &Ast,
-) -> Option<CellRange> {
+) -> Option<Argument> {
     let Ast::Parameter { depth, index, .. } = argument else {
         return None;
     };
     match frame?.slot(*depth, *index)? {
-        Slot::Value(_, source) | Slot::OneCell(_, source) | Slot::Array { source, .. } => *source,
+        Slot::Value(_, source) | Slot::OneCell(_, source) | Slot::Array { source, .. } => {
+            source.map(|range| Argument::Reference(Reference::Range(range)))
+        }
+        Slot::References(list) => Some(Argument::References(list.clone())),
         Slot::Closure { .. } | Slot::Missing => None,
     }
 }
@@ -481,6 +496,7 @@ pub(crate) fn parameter_value(frame: Option<&CallFrame>, depth: u16, index: u16)
     match frame.and_then(|active| active.slot(depth, index)) {
         Some(Slot::Value(value, _) | Slot::OneCell(value, _)) => value.clone(),
         Some(Slot::Array { matrix, .. }) => matrix.value(0, 0),
+        Some(Slot::References(list)) => list.values().into_first(),
         Some(Slot::Missing) => Value::Blank,
         // A LAMBDA is not a value, as `=LAMBDA(x,x)` is not.
         Some(Slot::Closure { .. }) => Value::Error(CalcReason::Lambda.error()),
@@ -522,7 +538,7 @@ pub(in crate::eval) fn push_parameter(
             matrix,
             source: None,
         } => Some(list.push_matrix(matrix)),
-        Slot::Value(..) | Slot::Missing | Slot::Closure { .. } => None,
+        Slot::Value(..) | Slot::References(_) | Slot::Missing | Slot::Closure { .. } => None,
     }
 }
 
@@ -727,25 +743,38 @@ impl Drop for OpenCall<'_, '_, '_> {
 struct HelperSource {
     matrix: EvalMatrix,
     range: Source,
+    list: Option<ReferenceList>,
 }
 
-impl HelperSource {
+/// What MAP, REDUCE and SCAN pass on one by one.
+struct Elements {
+    source: HelperSource,
+    /// The cells of each entry of a list of references.
+    listed: Option<Vec<Slot>>,
+}
+
+impl Elements {
     fn element(&self, index: usize) -> Slot {
-        let source = self.range.map(|range| {
-            let row = range.row_start + u32_from_usize(index.div_euclid(self.matrix.columns));
-            let column = range.col_start + u32_from_usize(index.rem_euclid(self.matrix.columns));
-            CellRange::new(range.sheet, row, column, row, column)
+        if let Some(listed) = &self.listed {
+            return listed[index].clone();
+        }
+
+        let HelperSource { matrix, range, .. } = &self.source;
+        let cell = range.map(|cells| {
+            let row = cells.row_start + u32_from_usize(index.div_euclid(matrix.columns));
+            let column = cells.col_start + u32_from_usize(index.rem_euclid(matrix.columns));
+            CellRange::new(cells.sheet, row, column, row, column)
         });
 
-        Slot::element(self.matrix.value_at(index), source)
+        Slot::element(matrix.value_at(index), cell)
     }
 
     const fn holds(&self, row: usize, column: usize) -> bool {
-        row < self.matrix.rows && column < self.matrix.columns
+        row < self.source.matrix.rows && column < self.source.matrix.columns
     }
 
     fn element_at(&self, row: usize, column: usize) -> Slot {
-        self.element(row * self.matrix.columns + column)
+        self.element(row * self.source.matrix.columns + column)
     }
 }
 
@@ -836,6 +865,7 @@ impl<'a, 'p> Context<'a, 'p> {
         let one_value = |value| HelperSource {
             matrix: EvalMatrix::new(1, 1, vec![value]),
             range: None,
+            list: None,
         };
 
         match evaluated {
@@ -849,15 +879,49 @@ impl<'a, 'p> Context<'a, 'p> {
                         .store
                         .eval_range_matrix(range, self.pass, self.depth + 1)?,
                     range: Some(range),
+                    list: None,
                 })
             }
+            Argument::References(list) => Ok(HelperSource {
+                matrix: list.values(),
+                range: None,
+                list: Some(list),
+            }),
             Argument::Array(matrix) => Ok(HelperSource {
                 matrix,
                 range: None,
+                list: None,
             }),
             Argument::Value(Value::Error(error)) => Err(error),
             Argument::Value(value) => Ok(one_value(value)),
         }
+    }
+
+    fn elements(&mut self, expression: &Ast) -> Result<Elements, FormulaError> {
+        let source = self.source(expression)?;
+        let entries = source.list.as_ref().map(|list| {
+            let slots = list.entries().iter().map(|entry| match entry {
+                Ok(range) => self.passed_range(*range, !is_single_cell(*range)),
+                Err(error) => Ok(Slot::element(Value::Error(*error), None)),
+            });
+            slots.collect::<FormulaResult<_>>()
+        });
+        let listed = entries.transpose()?;
+
+        Ok(Elements { source, listed })
+    }
+
+    /// A reference as an argument: its cells, or its one cell.
+    fn passed_range(&mut self, source: CellRange, is_array: bool) -> FormulaResult<Slot> {
+        if is_array {
+            let depth = self.depth + 1;
+            let cells = self.store.eval_range_matrix(source, self.pass, depth)?;
+            return Ok(Slot::array(cells, Some(source)));
+        }
+
+        let cell = Reference::Range(source);
+        let value = self.store.eval_one_cell(&cell, self.depth + 2, self.pass);
+        Ok(Slot::element(value, Some(source)))
     }
 
     fn dimension(&mut self, expression: &Ast) -> Result<usize, FormulaError> {
@@ -924,23 +988,9 @@ impl<'a, 'p> Context<'a, 'p> {
         let is_array = ast_produces_array(argument, self.shapes());
         let at = EvalAt::new(self.sheet, self.depth + 1);
         Ok(match self.store.eval_argument(argument, at, self.pass) {
-            Argument::Reference(reference) => {
-                let source = match reference {
-                    Reference::Range(range) => range,
-                    Reference::Union(_) => return Err(FormulaError::Value),
-                };
-
-                if is_array {
-                    let depth = self.depth + 1;
-                    let cells = self.store.eval_range_matrix(source, self.pass, depth)?;
-                    Slot::array(cells, Some(source))
-                } else {
-                    let value = self
-                        .store
-                        .eval_one_cell(&reference, self.depth + 2, self.pass);
-                    Slot::element(value, Some(source))
-                }
-            }
+            Argument::Reference(Reference::Range(range)) => self.passed_range(range, is_array)?,
+            Argument::Reference(Reference::Union(_)) => return Err(FormulaError::Value),
+            Argument::References(list) => Slot::References(list),
             Argument::Array(matrix) => Slot::array(matrix, None),
             // The body was shaped for an array here.
             Argument::Value(value) if is_array => Slot::OneCell(value, None),
@@ -1239,16 +1289,16 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
 
     let arrays = sources
         .iter()
-        .map(|source| context.source(source))
+        .map(|source| context.elements(source))
         .collect::<Result<Vec<_>, _>>()?;
-    let extents = arrays.iter().map(|array| &array.matrix);
+    let extents = arrays.iter().map(|array| &array.source.matrix);
     let rows = extents.clone().map(|matrix| matrix.rows).max().unwrap_or(0);
     let columns = extents.map(|matrix| matrix.columns).max().unwrap_or(0);
     let cells = check_size(Extent { rows, columns })?;
 
-    let is_lone_value = |(source, array): (&Ast, &HelperSource)| {
+    let is_lone_value = |(source, array): (&Ast, &Elements)| {
         !ast_produces_array(source, context.shapes())
-            && (is_calculated_value(source) || (cells > 1 && array.range.is_none()))
+            && (is_calculated_value(source) || (cells > 1 && array.source.range.is_none()))
     };
     if sources.iter().zip(&arrays).skip(1).any(is_lone_value) {
         return Err(FormulaError::Value);
@@ -1297,6 +1347,7 @@ fn by_line(
     let HelperSource {
         matrix: array,
         range,
+        list,
     } = context.source(&arguments[0])?;
     let count = if by_row { array.rows } else { array.columns };
     let callee = context.callee(&arguments[1])?;
@@ -1322,6 +1373,12 @@ fn by_line(
     let mut line = line_at(0);
     let mut call = context.open(callee, 1)?;
     for index in 0..count {
+        if let Some(passed) = &list {
+            let entries = passed.line(index, by_row);
+            values.push(call.value([Slot::References(entries)])?);
+            continue;
+        }
+
         // A line that the last call didn't keep takes the next values.
         match Rc::get_mut(&mut line).and_then(EvalMatrix::short_values_mut) {
             _ if index == 0 => {}
@@ -1352,7 +1409,9 @@ impl Context<'_, '_> {
         match self.store.eval_argument(expression, at, self.pass) {
             Argument::Value(value) => value,
             Argument::Array(matrix) if matrix.is_one_value() => matrix.into_first(),
-            Argument::Array(_) | Argument::Reference(_) => Value::Error(FormulaError::Value),
+            Argument::Array(_) | Argument::Reference(_) | Argument::References(_) => {
+                Value::Error(FormulaError::Value)
+            }
         }
     }
 }

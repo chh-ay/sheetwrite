@@ -236,7 +236,9 @@ fn write_sheet_span(span: &SheetSpanRef, names: &WrittenNames<'_>, out: &mut Str
 /// and `;` between rows.
 #[inline]
 fn write_array_literal(array: &ArrayLiteral, out: &mut String) {
-    let ArrayLiteral { columns, values } = array;
+    let ArrayLiteral {
+        columns, values, ..
+    } = array;
 
     out.push('{');
     for (index, value) in values.iter().enumerate() {

@@ -20,6 +20,7 @@ mod finance_tests;
 mod lifting_tests;
 mod math_tests;
 mod near_zero_tests;
+mod reference_list_tests;
 mod row_column_tests;
 mod statistics_tests;
 mod text_date_tests;

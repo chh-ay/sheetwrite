@@ -2,6 +2,7 @@ use super::super::array::{ast_produces_array, Shapes};
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::reference_list::lists_references;
 use super::super::shape::{Extent, SizeBound};
 use super::super::value::{aggregate_number, bool_from_value};
 use super::super::{statistics, EvalAt, EvalPass};
@@ -36,7 +37,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::PERCENTILE | Function::QUARTILE => ValueArgs::at(&[1]),
         Function::PERCENTRANK => ValueArgs::at(&[1, 2]),
-        Function::RANK => ValueArgs::at(&[0, 2]),
+        Function::RANK => ValueArgs::at(&[0, 2]).references_elsewhere(),
         Function::PROB => ValueArgs::at(&[2, 3]),
         Function::FREQUENCY
         | Function::GROWTH
@@ -213,19 +214,6 @@ fn validate_frequency_resources(data_cells: usize, bin_cells: usize) -> Result<(
     Ok(())
 }
 
-/// `OFFSET(A1,{0;1},0)`: one reference for each element, not one array.
-fn gives_several_references(ast: &Ast, shapes: Shapes<'_>) -> bool {
-    let Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) = ast else {
-        return false;
-    };
-
-    let base_arguments = usize::from(*func == Func::Offset);
-    arguments
-        .iter()
-        .skip(base_arguments)
-        .any(|selector| ast_produces_array(selector, shapes))
-}
-
 struct Evaluation<'a, 'p> {
     store: &'a CellStore,
     sheet: SheetHandle,
@@ -239,7 +227,8 @@ impl Evaluation<'_, '_> {
 
     fn matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
         let shapes = self.pass.shapes(self.store.name_scope(self.sheet));
-        if gives_several_references(ast, shapes) {
+        if matches!(ast, Ast::Func(func, arguments, _) if lists_references(*func, arguments, shapes))
+        {
             return Err(FormulaError::Value);
         }
 

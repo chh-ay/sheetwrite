@@ -341,6 +341,7 @@ impl OwnCell<'_> {
                 Ast::Array(Box::new(ArrayLiteral {
                     columns: 1,
                     values: Rc::from([Value::Blank]),
+                    references: None,
                 }))
             }
         };

@@ -30,7 +30,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::GROUPBY => ValueArgs::at(&[3, 4, 7]),
         Function::PIVOTBY => ValueArgs::at(&[4, 5, 7]),
-        Function::PERCENTOF => ValueArgs::NONE,
+        Function::PERCENTOF => ValueArgs::NONE.reading_first_cells(),
     }
 }
 

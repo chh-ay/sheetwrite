@@ -19,6 +19,7 @@ use super::argument::{can_be_reference, Argument, Reference};
 use super::array::ArrayResult;
 use super::matrix::{range_from_ast, EvalMatrix};
 use super::reference::ast_contains_runtime_ref;
+use super::reference_list::ReferenceList;
 use super::{ast_produces_array, expand_let_ast, valid_let_name, EvalAt, EvalPass};
 
 /// Each outermost LET numbers its slots from zero in tree order, nested LETs included.
@@ -397,6 +398,7 @@ pub(crate) struct KeptBinding {
 enum Kept {
     /// The name gives cells, such as `IF(A1>0,B1,C1)`; every use reads them.
     Cells(Reference),
+    References(ReferenceList),
     /// The forms of the result that uses asked for so far.
     Result {
         scalar: Option<EvalResult>,
@@ -417,21 +419,23 @@ impl KeptBinding {
     fn scalar(&self) -> Option<EvalResult> {
         match &self.kept {
             Kept::Result { scalar, .. } => scalar.clone(),
-            Kept::Cells(_) => None,
+            Kept::Cells(_) | Kept::References(_) => None,
         }
     }
 
     fn array(&self) -> Option<SharedArray> {
         match &self.kept {
             Kept::Result { array, .. } => array.clone(),
-            Kept::Cells(_) => None,
+            Kept::Cells(_) | Kept::References(_) => None,
         }
     }
 
     /// What [`CellStore::eval_let_argument`] kept.
     fn argument(&self) -> Option<Argument> {
-        if let Kept::Cells(reference) = &self.kept {
-            return Some(Argument::Reference(reference.clone()));
+        match &self.kept {
+            Kept::Cells(reference) => return Some(Argument::Reference(reference.clone())),
+            Kept::References(list) => return Some(Argument::References(list.clone())),
+            Kept::Result { .. } => {}
         }
 
         Some(match self.array()? {
@@ -739,6 +743,10 @@ impl CellStore {
                 kept.kept = Kept::Cells(reference.clone());
                 Argument::Reference(reference)
             }
+            Argument::References(list) => {
+                kept.kept = Kept::References(list.clone());
+                Argument::References(list)
+            }
             Argument::Array(array) => {
                 let shared = Rc::new(array);
                 kept.keep_array(Ok(Rc::clone(&shared)));
@@ -787,9 +795,9 @@ impl CellStore {
             let at = EvalAt::new(sheet, depth);
             return Some(match self.eval_let_argument(name, at, pass) {
                 Argument::Value(value) => shared_value(value),
-                several @ (Argument::Array(_) | Argument::Reference(_)) => {
-                    self.argument_matrix(several, at, pass).map(Rc::new)
-                }
+                several @ (Argument::Array(_)
+                | Argument::Reference(_)
+                | Argument::References(_)) => self.argument_matrix(several, at, pass).map(Rc::new),
             });
         }
 

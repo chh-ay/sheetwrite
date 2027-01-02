@@ -374,6 +374,30 @@ fn regression_matches_excel_to_the_last_digit() {
     );
 }
 
+/// The same order as for the regression functions below.
+#[test]
+fn paired_lists_check_values_then_sizes_then_entries() {
+    assert_results(&[
+        ("=CHISQ.TEST(#NUM!,{1;2;3})", "#NUM!"),
+        ("=CHISQ.TEST({1;2;3},#NUM!)", "#NUM!"),
+        ("=CHISQ.TEST({#VALUE!;1},{1;2;3})", "#N/A"),
+        ("=CHISQ.TEST({1;2;3},{1;#VALUE!})", "#N/A"),
+        ("=CHISQ.TEST({#VALUE!;1;2},{1,2,3})", "#VALUE!"),
+        ("=CHISQ.TEST({1;#NUM!;3},{#DIV/0!;2;3})", "#NUM!"),
+        ("=T.TEST({1;2;3},#NUM!,1/0,1)", "#NUM!"),
+        ("=T.TEST({#VALUE!;1},{1;2;3},1/0,1)", "#DIV/0!"),
+        ("=T.TEST({#VALUE!;1},{1;2;3},2,1)", "#N/A"),
+        ("=T.TEST({#VALUE!;1},{1;2;3},2,2)", "#VALUE!"),
+        ("=T.TEST({1;#NUM!;3},{#DIV/0!;2;3},2,1)", "#DIV/0!"),
+        ("=T.TEST({1;#NUM!;3},{#DIV/0!;2;3},2,3)", "#NUM!"),
+        ("=XIRR(#NUM!,{1;2;3})", "#NUM!"),
+        ("=XIRR({#VALUE!;1},{1;2;3})", "#NUM!"),
+        ("=XIRR({1;#NUM!;3},{#DIV/0!;2;3})", "#DIV/0!"),
+        ("=XNPV(0.1,{1;2;3},{1;#VALUE!})", "#NUM!"),
+        ("=XNPV(0.1,{#VALUE!;1;2},{1,2,3})", "#VALUE!"),
+    ]);
+}
+
 /// Which error Excel shows: an argument of one value first, then different
 /// sizes, then an error in the cells. An omitted x is 0.
 #[test]
