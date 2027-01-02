@@ -52,11 +52,11 @@ pub(crate) const UNKNOWN_SETTING: Loss<'static> = (
 );
 pub(crate) const FILTER_SETTING: Loss<'static> = (
     ProblemCode::ContentNotRead,
-    "A filter of a table can't be read here. Its column was left without one.",
+    "A filter can't be read here. Its column was left without one.",
 );
 pub(crate) const SORT_SETTING: Loss<'static> = (
     ProblemCode::ContentNotRead,
-    "How a table was sorted can't be read here. Its rows were kept in their order.",
+    "How rows were sorted can't be read here. They were kept in their order.",
 );
 pub(crate) const SHARED_TABLE: Loss<'static> = (
     ProblemCode::TableNotLoaded,

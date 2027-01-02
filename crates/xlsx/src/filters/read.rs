@@ -1,4 +1,4 @@
-use sheetwrite_base::Col;
+use sheetwrite_base::{Area, Col};
 use sheetwrite_document::{
     Comparison, ComparisonJoin, ComparisonOperator, Comparisons, CustomList, DatePeriod,
     DatePeriods, Day, DynamicFilter, FileProblems, Fill, FilterColor, FilterCondition,
@@ -23,7 +23,22 @@ pub(crate) struct FileFilter {
     /// Whether it hides rows, also by a condition that can't be read here.
     pub(crate) is_active: bool,
     /// The sort that was made with the filter's buttons.
-    pub(crate) sorted: Vec<SortedColumn>,
+    pub(crate) sort: Option<FileSort>,
+}
+
+pub(crate) struct FileSort {
+    pub(crate) area: Option<Area>,
+    /// None when one of them can't be read: the others alone would claim an order that the rows
+    /// don't have.
+    pub(crate) keys: Vec<SortedColumn>,
+}
+
+/// What the start tag of a sort says.
+#[derive(Clone, Copy)]
+pub(crate) struct SortTag {
+    area: Option<Area>,
+    is_case_sensitive: bool,
+    sorts_columns: bool,
 }
 
 pub(crate) struct FilteredColumn {
@@ -71,8 +86,8 @@ pub(crate) fn read_filter(
                 });
             }
             Token::Start(tag) if tag.local_name() == b"sortState" => {
-                let is_case_sensitive = has_flag(tag, b"caseSensitive");
-                filter.sorted = read_sort(xml, is_case_sensitive, changes, problems)?;
+                let sort = SortTag::parse(tag);
+                filter.sort = Some(read_sort(xml, sort, changes, problems)?);
             }
             Token::Start(_) => xml.skip_element()?,
             Token::End | Token::Finish => return Ok(filter),
@@ -81,19 +96,33 @@ pub(crate) fn read_filter(
     }
 }
 
-/// Reads the open `<sortState>` up to its end tag. When one of its keys can't be read, that is
-/// reported and there are none: the others alone would claim an order that the rows don't have.
+impl SortTag {
+    pub(crate) fn parse(tag: StartTag<'_>) -> Self {
+        Self {
+            area: written_area(tag),
+            is_case_sensitive: has_flag(tag, b"caseSensitive"),
+            sorts_columns: has_flag(tag, b"columnSort"),
+        }
+    }
+}
+
+/// The cells of a filter or a sort.
+pub(crate) fn written_area(tag: StartTag<'_>) -> Option<Area> {
+    parse_area(tag.attribute(b"ref")?.bytes())
+}
+
+/// Reads the open `<sortState>` up to its end tag, and reports keys that can't be read.
 pub(crate) fn read_sort(
     xml: &mut XmlReader<impl Input>,
-    is_case_sensitive: bool,
+    sort: SortTag,
     changes: &[Style],
     problems: &mut FileProblems,
-) -> Result<Vec<SortedColumn>> {
-    let mut keys = Some(Vec::new());
+) -> Result<FileSort> {
+    let mut keys = (!sort.sorts_columns).then(Vec::new);
     loop {
         match xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"sortCondition" => {
-                let key = SortedColumn::parse(tag, is_case_sensitive, changes);
+                let key = SortedColumn::parse(tag, sort.is_case_sensitive, changes);
                 push_or_forget(&mut keys, key);
                 xml.skip_element()?;
             }
@@ -106,12 +135,15 @@ pub(crate) fn read_sort(
     if keys.is_none() {
         problems.report(SORT_SETTING, None);
     }
-    Ok(keys.unwrap_or_default())
+    Ok(FileSort {
+        area: sort.area,
+        keys: keys.unwrap_or_default(),
+    })
 }
 
 impl SortedColumn {
     fn parse(tag: StartTag<'_>, is_case_sensitive: bool, changes: &[Style]) -> Option<Self> {
-        let area = parse_area(tag.attribute(b"ref")?.bytes())?;
+        let area = written_area(tag)?;
         let by = match tag.attribute(b"sortBy").map(|word| word.bytes()) {
             None | Some(b"value") => SortBy::Value(ValueOrder {
                 custom_list: match text(tag, b"customList") {
@@ -168,7 +200,13 @@ fn read_condition(xml: &mut XmlReader<impl Input>, changes: &[Style]) -> Result<
                 found = parse_condition(tag, changes).into();
                 xml.skip_element()?;
             }
-            Token::Start(_) => xml.skip_element()?,
+            // Newer versions of Excel have conditions of their own here, such as one by date.
+            Token::Start(_) => {
+                if found == Found::Nothing {
+                    found = Found::Unreadable;
+                }
+                xml.skip_element()?;
+            }
             Token::End | Token::Finish => return Ok(found),
             Token::Text(_) => {}
         }

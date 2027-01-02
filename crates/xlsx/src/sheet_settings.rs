@@ -1,6 +1,7 @@
 //! What a sheet has once, besides its cells: how it is shown, printed and protected, and what its
 //! rows and columns usually have.
 
+mod filter;
 mod page_names;
 mod print;
 mod protection;

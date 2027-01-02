@@ -11,9 +11,14 @@ use crate::xml::writer::{Element, OpenTag};
 
 pub(crate) struct NewFilterColumn<'d> {
     /// Counted from the first column of the filter's area.
-    pub(crate) place: usize,
+    pub(crate) place: u32,
     pub(crate) condition: Option<&'d FilterCondition>,
     pub(crate) hides_button: bool,
+}
+
+pub(crate) struct NewSort<'d> {
+    pub(crate) area: Area,
+    pub(crate) keys: Vec<NewSortKey<'d>>,
 }
 
 pub(crate) struct NewSortKey<'d> {
@@ -23,11 +28,13 @@ pub(crate) struct NewSortKey<'d> {
     pub(crate) is_descending: bool,
 }
 
-/// `area` begins with the row of the buttons, and `columns` go from left to right.
+/// `area` begins with the row of the buttons, and `columns` go from left to right. Excel writes
+/// the sort of a sheet inside its filter, and that of a table beside it.
 pub(crate) fn write_filter(
     tag: OpenTag<'_>,
     area: Area,
     columns: &[NewFilterColumn<'_>],
+    sort: Option<&NewSort<'_>>,
     formats: &mut NewFormats,
 ) {
     let mut filter = tag.attribute("ref", area).content();
@@ -41,12 +48,14 @@ pub(crate) fn write_filter(
             write_condition(&mut element, condition, formats);
         }
     }
+    if let Some(own) = sort {
+        write_sort(filter.child("sortState"), own, formats);
+    }
 }
 
 pub(crate) fn write_sort(
     tag: OpenTag<'_>,
-    area: Area,
-    keys: &[NewSortKey<'_>],
+    NewSort { area, keys }: &NewSort<'_>,
     formats: &mut NewFormats,
 ) {
     let mut orders = keys.iter().filter_map(|key| match key.by {
@@ -57,7 +66,7 @@ pub(crate) fn write_sort(
 
     let mut sort = tag
         .optional_attribute("caseSensitive", is_case_sensitive.then_some(true))
-        .attribute("ref", area)
+        .attribute("ref", *area)
         .content();
     for key in keys {
         let condition = sort

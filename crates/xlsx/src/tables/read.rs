@@ -13,7 +13,7 @@ use crate::defined_names::DefinedName;
 use crate::error::{PackageFault, Result, XmlFault};
 use crate::escaped_text::decode_escapes;
 use crate::file_words::FileWord;
-use crate::filters::{read_filter, read_sort, FileFilter, SortedColumn};
+use crate::filters::{read_filter, read_sort, FileFilter, SortTag, SortedColumn};
 use crate::input::Input;
 use crate::number::parse_index;
 use crate::problem::{TABLE_SETTING, UNKNOWN_TOTAL};
@@ -104,12 +104,12 @@ impl Parsed {
                 Token::Start(tag) if tag.local_name() == b"tableColumns" => {}
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {
                     let mut filter = read_filter(xml, changes, problems)?;
-                    self.sorted.append(&mut filter.sorted);
+                    self.sorted = filter.sort.take().map_or_else(Vec::new, |sort| sort.keys);
                     self.filter = Some(filter);
                 }
                 Token::Start(tag) if tag.local_name() == b"sortState" => {
-                    let is_case_sensitive = has_flag(tag, b"caseSensitive");
-                    self.sorted = read_sort(xml, is_case_sensitive, changes, problems)?;
+                    let sort = SortTag::parse(tag);
+                    self.sorted = read_sort(xml, sort, changes, problems)?.keys;
                 }
                 Token::Start(tag) if tag.local_name() == b"tableStyleInfo" => {
                     self.style = Some(style(tag));

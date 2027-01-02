@@ -4,6 +4,7 @@ use sheetwrite_document::{
     SheetView, WidthInDigits, ZoomPercent,
 };
 
+use super::filter::write_filter_and_sort;
 use super::print::{fits_pages, write_print_settings};
 use super::protection::write_sheet_protection;
 use crate::columns::USUAL_WIDTH;
@@ -71,11 +72,16 @@ pub(crate) fn write_before_rows(
     );
 }
 
-/// `<sheetProtection>`, right after the rows.
-pub(crate) fn write_after_rows(sheet: &mut Element<'_>, settings: &SheetSettings) {
+/// From `<sheetProtection>` to `<sortState>`, right after the rows.
+pub(crate) fn write_after_rows(
+    sheet: &mut Element<'_>,
+    settings: &SheetSettings,
+    formats: &mut NewFormats,
+) {
     if let Some(protection) = &settings.protection {
         write_sheet_protection(sheet, protection);
     }
+    write_filter_and_sort(sheet, settings, formats);
 }
 
 /// From `<printOptions>` to `<colBreaks>`.

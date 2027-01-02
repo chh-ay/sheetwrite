@@ -297,7 +297,7 @@ impl<W: Write> SheetWriter<W> {
         }
         self.cells.resume(&mut self.xml).end();
         let mut worksheet = self.worksheet.resume(&mut self.xml);
-        write_after_rows(&mut worksheet, &self.settings);
+        write_after_rows(&mut worksheet, &self.settings, &mut self.workbook.formats);
         worksheet.piece(&self.ids.put_into(&self.after_cells)?);
         write_print(&mut worksheet, &self.settings);
 

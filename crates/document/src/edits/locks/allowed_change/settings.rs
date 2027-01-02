@@ -183,6 +183,7 @@ fn restyled_lines(change: &SettingsChange) -> Vec<(Lines, FormatWish<'_>)> {
         | SettingsChange::View(_)
         | SettingsChange::Frozen(_)
         | SettingsChange::Filter(_)
+        | SettingsChange::Sort(_)
         | SettingsChange::PageSetup(_)
         | SettingsChange::Protection(_) => Vec::new(),
     }
@@ -218,6 +219,7 @@ fn actions_of(change: &SettingsChange) -> Vec<SheetAction> {
             vec![SheetAction::FormatRows, SheetAction::FormatColumns]
         }
         SettingsChange::Filter(_) => vec![SheetAction::Filter],
+        SettingsChange::Sort(_) => vec![SheetAction::Sort],
         // Only programs see it.
         SettingsChange::ColumnNames(_)
         // Excel allows the next three on every protected sheet. Whoever may open the

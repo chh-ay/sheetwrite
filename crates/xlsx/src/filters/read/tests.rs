@@ -108,6 +108,7 @@ fn a_condition_that_cannot_be_read_whole_is_left_out_and_reported() {
         r#"<colorFilter dxfId="9"/>"#,
         r#"<customFilters><customFilter operator="like" val="1"/></customFilters>"#,
         "<customFilters/>",
+        r#"<extLst><ext uri="{1AD28BCE-077C-4C59-8B6E-1921CE8616D4}"/></extLst>"#,
         r#"<filters><filter val="1"/><dateGroupItem year="2024" dateTimeGrouping="day"/></filters>"#,
     ] {
         let next = r#"<filterColumn colId="2" hiddenButton="1"/>"#;
@@ -129,7 +130,7 @@ fn sorted(conditions: &str) -> (Vec<SortedColumn>, Vec<ProblemCode>) {
         r#"<sortState caseSensitive="1">{conditions}</sortState>"#
     ));
     assert!(!filter.is_active, "a sort hides no rows");
-    (filter.sorted, problems)
+    (filter.sort.unwrap().keys, problems)
 }
 
 #[test]

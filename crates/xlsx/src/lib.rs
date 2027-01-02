@@ -3,7 +3,6 @@
 //! [`WorkbookReader`] reads the sheets and their cells. Below it is the container: a ZIP archive of
 //! parts, the relationships between the parts, and the XML inside them.
 
-mod active_filter;
 mod address;
 mod columns;
 mod data_model;

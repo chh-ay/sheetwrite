@@ -9,7 +9,7 @@ use super::{FileTable, ObjectFormula};
 use crate::error::{Error, Result, SheetFault};
 use crate::escaped_text::CellText;
 use crate::file_words::FileWord;
-use crate::filters::{write_filter, write_sort, NewFilterColumn, NewSortKey};
+use crate::filters::{write_filter, write_sort, NewFilterColumn, NewSort, NewSortKey};
 use crate::formats::NewFormats;
 use crate::sheet::{WrittenCell, WrittenFormula, WrittenValue};
 use crate::spreadsheet::spreadsheet_part;
@@ -157,44 +157,44 @@ fn write_filter_and_sort(root: &mut Element<'_>, table: &Table, formats: &mut Ne
     let Some(with_cells) = table.columns_with_cells() else {
         return;
     };
-    let columns: Vec<_> = with_cells.collect();
-    let (Some((_, first)), Some((_, last))) = (columns.first(), columns.last()) else {
+    let columns: Vec<_> = (0..).zip(with_cells).collect();
+    let (Some((_, (_, first))), Some((_, (_, last)))) = (columns.first(), columns.last()) else {
         return;
     };
     let data = Area::new(first.first(), last.last());
 
     if let Some(filter) = &table.filter {
         let own = filter.columns.as_slice();
-        let in_order = columns
-            .iter()
-            .enumerate()
-            .filter_map(|(place, (column, _))| {
-                let filtered = own.iter().find(|one| one.column_id == column.id)?;
-                Some(NewFilterColumn {
-                    place,
-                    condition: filtered.condition.as_ref(),
-                    hides_button: filtered.hides_button,
-                })
-            });
+        let in_order = columns.iter().filter_map(|(place, (column, _))| {
+            let filtered = own.iter().find(|one| one.column_id == column.id)?;
+            Some(NewFilterColumn {
+                place: *place,
+                condition: filtered.condition.as_ref(),
+                hides_button: filtered.hides_button,
+            })
+        });
         let filtered: Vec<_> = in_order.collect();
         let with_buttons = Area::new(table.area.first(), data.last());
-        write_filter(root.child("autoFilter"), with_buttons, &filtered, formats);
+        let tag = root.child("autoFilter");
+        write_filter(tag, with_buttons, &filtered, None, formats);
     }
 
     let keys = table.sort_keys.iter().flat_map(|keys| keys.as_slice());
     let found_keys = keys.filter_map(|key| {
-        let (_, cells) = columns
-            .iter()
-            .find(|(column, _)| column.id == key.column_id)?;
+        let mut all = columns.iter().map(|(_, its)| its);
+        let (_, cells) = all.find(|(column, _)| column.id == key.column_id)?;
         Some(NewSortKey {
             cells: *cells,
             by: &key.by,
             is_descending: key.is_descending,
         })
     });
-    let sorted: Vec<_> = found_keys.collect();
-    if !sorted.is_empty() {
-        write_sort(root.child("sortState"), data, &sorted, formats);
+    let sort = NewSort {
+        area: data,
+        keys: found_keys.collect(),
+    };
+    if !sort.keys.is_empty() {
+        write_sort(root.child("sortState"), &sort, formats);
     }
 }
 

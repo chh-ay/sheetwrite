@@ -30,7 +30,7 @@ fn nothing_is_changed_beyond_the_open_cells() {
     }
 }
 
-/// Recorded in Excel, but for the last three: a sheet that is protected as a whole, once for
+/// Recorded in Excel, but for the last four: a sheet that is protected as a whole, once for
 /// each permission that it gives.
 #[test]
 fn a_protected_sheet_says_which_settings_can_change() {
@@ -45,8 +45,9 @@ fn a_protected_sheet_says_which_settings_can_change() {
     let rows = r#"{"allowsFormattingRows":true}"#;
     let columns = r#"{"allowsFormattingColumns":true}"#;
     let filters = r#"{"allowsFiltering":true}"#;
+    let sorts = r#"{"allowsSorting":true}"#;
 
-    let all = [nothing, cells, rows, columns, filters];
+    let all = [nothing, cells, rows, columns, filters, sorts];
     for (change, allowed_with) in [
         (of_rows(r#"{"isHidden":true}"#), vec![rows]),
         (of_rows(r#"{"hasCollapsedGroup":true}"#), vec![rows]),
@@ -61,6 +62,7 @@ fn a_protected_sheet_says_which_settings_can_change() {
             vec![cells],
         ),
         (r#"{"filter":null}"#.to_owned(), vec![filters]),
+        (r#"{"sort":null}"#.to_owned(), vec![sorts]),
     ] {
         for protection in all {
             let model = Model {

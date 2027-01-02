@@ -189,7 +189,7 @@ fn names_what_it_cannot_read() {
     }
 }
 
-const EVERYTHING: &str = r#"{
+const EVERYTHING: &str = r##"{
     "rows":[{"firstIndex":1,"lastIndex":2,"settings":{"height":{"points":30.5,"source":"set"},"groupDepth":2}},
         {"firstIndex":3,"lastIndex":3,"settings":{"height":{"points":18,"source":"fitsText"},"isHidden":true,"hasCollapsedGroup":true}},
         {"firstIndex":6,"lastIndex":8,"settings":{"format":{"font":{"italic":true}}}}],
@@ -200,6 +200,12 @@ const EVERYTHING: &str = r#"{
     "view":{"layout":"pageBreaks","zoomPercent":85,"isRightToLeft":true,"hidesGridLines":true,
         "gridLineColor":10,"hidesHeadings":true,"hidesZeros":true,"hidesOutlineButtons":true,"showsFormulas":true},
     "frozen":{"rowCount":2,"columnCount":1},
+    "filter":{"area":"B2:E9","columns":[{"column":"C","condition":{"top":{"count":3}}},
+        {"column":"D","condition":{"fillColor":{"color":"#ff0000"}},"hidesButton":true},
+        {"column":"E","hidesButton":true}]},
+    "sort":{"area":"B3:E9","keys":[{"column":"D","by":{"value":{"isCaseSensitive":true}},"isDescending":true},
+        {"column":"B","by":{"fontColor":{"color":"#00ff00"}}},
+        {"column":"B","by":{"value":{"customList":["low","high"],"isCaseSensitive":true}}}]},
     "pageSetup":{"areas":["A1:C9","E:F"],"titleRows":{"firstIndex":0,"lastIndex":1},
         "titleColumns":{"firstIndex":1,"lastIndex":2},"rowBreaks":[30,40],"columnBreaks":[3],"paper":9,
         "orientation":"landscape","size":{"fitPages":{"wide":2}},
@@ -211,7 +217,7 @@ const EVERYTHING: &str = r#"{
             "firstPage":{"header":"one"},"keepsItsSize":true,"ignoresPageMargins":true}},
     "protection":{"password":{"hash":{"algorithm":"SHA-512","salt":"c2FsdA==","hash":"aGFzaA==",
         "roundCount":100000}},"allowsFormattingCells":true,"allowsSorting":true,"allowsPivots":true,
-        "allowsEditingObjects":true,"refusesSelectingLockedCells":true,"refusesSelectingUnlockedCells":true}}"#;
+        "allowsEditingObjects":true,"refusesSelectingLockedCells":true,"refusesSelectingUnlockedCells":true}}"##;
 
 fn written_and_read(settings: &SheetSettings, of_workbook: &WorkbookSettings) -> Read {
     let sheet = NewSheet {
@@ -271,12 +277,13 @@ fn what_is_written_is_read_again() {
         line_defaults,
         view,
         frozen,
-        // Written with the filters, by its own subject.
-        filter: _,
+        filter,
+        sort,
         page_setup,
         protection,
     } = &everything;
     assert!(!rows.is_empty() && !columns.is_empty() && protection.is_some());
+    assert!(filter.is_some() && sort.is_some());
     let plain = SheetSettings::default();
     assert_ne!(*line_defaults, plain.line_defaults);
     assert_ne!(*view, plain.view);
@@ -284,6 +291,7 @@ fn what_is_written_is_read_again() {
     assert_ne!(*page_setup, plain.page_setup);
 
     let other_choices = r#"{"view":{"layout":"pages"},"frozen":{"rowCount":1},
+        "sort":{"area":"A2:B9","keys":[{"column":"B","by":{"value":{}}}]},
         "pageSetup":{"titleRows":{"firstIndex":4,"lastIndex":4},"orientation":"portrait",
             "size":{"percent":70},"notes":"atTheEnd","errors":"blank"},
         "protection":{"password":{"legacyHash":26},"allowsEditingScenarios":true}}"#;
@@ -302,6 +310,79 @@ fn what_is_written_is_read_again() {
         assert_eq!(to_json(&read.settings), to_json(&expected));
         assert_eq!(read.of_workbook, of_workbook);
         assert_eq!(read.tab_color, "\"#ff0000\"");
+    }
+}
+
+/// Excel finds the area of a sheet's filter under this name.
+#[test]
+fn a_filter_has_its_sort_inside_and_its_hidden_name() {
+    let sheet = NewSheet {
+        name: "It's, all".to_owned(),
+        settings: from_json(EVERYTHING).unwrap(),
+        ..NewSheet::default()
+    };
+    let workbook = NewWorkbook {
+        sheets: vec![sheet],
+        ..NewWorkbook::default()
+    };
+    let writer = workbook.write_to(Vec::new()).unwrap();
+    let file = writer.start_sheet().unwrap().finish().unwrap().finish();
+    let bytes = file.unwrap();
+
+    let written = part(&bytes, "xl/worksheets/sheet1.xml");
+    let filter = inside(&written, "autoFilter");
+    assert!(
+        filter.contains("<sortState caseSensitive=\"1\" ref=\"B3:E9\">"),
+        "{filter}"
+    );
+    let names = part(&bytes, "xl/workbook.xml");
+    let name = "<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"0\" hidden=\"1\">\
+        'It''s, all'!$B$2:$E$9</definedName>";
+    assert!(names.contains(name), "{names}");
+}
+
+#[test]
+fn a_sheet_has_one_sort_and_says_when_it_cannot_be_read() {
+    let sort = |attributes: &str, key: &str| {
+        format!("<sortState {attributes}><sortCondition ref=\"{key}\"/></sortState>")
+    };
+    let filter = |content: &str| format!("<autoFilter ref=\"A1:C9\">{content}</autoFilter>");
+    let by_b = sort("ref=\"A2:C9\"", "B2:B9");
+    let by_c = sort("ref=\"A2:C9\"", "C2:C9");
+
+    for (written, expected, lost) in [
+        (by_b.clone(), Some("B"), 0),
+        (filter(&by_b), Some("B"), 0),
+        (format!("{}{by_b}", filter("")), Some("B"), 0),
+        // The one in the filter counts.
+        (format!("{}{by_c}", filter(&by_b)), Some("B"), 1),
+        // Excel's own keys may begin above the sorted rows.
+        (sort("ref=\"A2:C9\"", "B1:B9"), Some("B"), 0),
+        (sort("ref=\"A2:C9\"", "D2:D9"), None, 1),
+        (sort("", "B2:B9"), None, 1),
+        (sort("ref=\"A2:C9\" columnSort=\"1\"", "A3:C3"), None, 1),
+        ("<sortState ref=\"A2:C9\"/>".to_owned(), None, 0),
+    ] {
+        let found = read("", "", &written);
+        let keys = found
+            .settings
+            .sort
+            .iter()
+            .flat_map(|own| own.keys().as_slice());
+        let columns: Vec<_> = keys.map(|key| to_json(&key.column)).collect();
+        let wanted: Vec<_> = expected
+            .iter()
+            .map(|column| format!("\"{column}\""))
+            .collect();
+        assert_eq!(columns, wanted, "{written}");
+        assert_eq!(
+            found.messages.len(),
+            lost,
+            "{written}: {:?}",
+            found.messages
+        );
+        let has_filter = written.contains("autoFilter");
+        assert_eq!(found.settings.filter.is_some(), has_filter, "{written}");
     }
 }
 

@@ -3,7 +3,7 @@ use sheetwrite_base::a1_notation::{
 };
 use sheetwrite_base::{Area, Axis, Lines};
 use sheetwrite_document::{
-    Areas, FileProblems, Loss, PageSetup, ProblemCode, TitleColumns, TitleRows,
+    Areas, FileProblems, Loss, PageSetup, ProblemCode, SheetSettings, TitleColumns, TitleRows,
 };
 
 use super::FoundSettings;
@@ -11,6 +11,7 @@ use crate::defined_names::DefinedName;
 
 const PRINT_AREA: &str = "_xlnm.Print_Area";
 const PRINT_TITLES: &str = "_xlnm.Print_Titles";
+const FILTER_AREA: &str = "_xlnm._FilterDatabase";
 
 const UNKNOWN_PAGE_NAME: Loss<'static> = (
     ProblemCode::ContentNotRead,
@@ -129,8 +130,13 @@ fn fixed_lines(lines: Lines) -> String {
     text
 }
 
-/// The names that a file needs for what the sheet at `place` prints.
-pub(crate) fn page_names(setup: &PageSetup, sheet_name: &str, place: usize) -> Vec<DefinedName> {
+/// The names that a file needs for the filter of the sheet at `place`, and for what it prints.
+pub(crate) fn page_names(
+    settings: &SheetSettings,
+    sheet_name: &str,
+    place: usize,
+) -> Vec<DefinedName> {
+    let setup = &settings.page_setup;
     let mut prefix = String::new();
     let is_quoted = sheet_name_needs_quotes(sheet_name);
     write_sheet_name(sheet_name, is_quoted, &mut prefix);
@@ -145,7 +151,8 @@ pub(crate) fn page_names(setup: &PageSetup, sheet_name: &str, place: usize) -> V
             name: name.to_owned(),
             sheet: Some(place),
             formula: with_sheet.join(","),
-            is_hidden: false,
+            // Excel shows the other two in its list of names.
+            is_hidden: name == FILTER_AREA,
             comment: None,
         })
     };
@@ -157,7 +164,9 @@ pub(crate) fn page_names(setup: &PageSetup, sheet_name: &str, place: usize) -> V
         setup.title_rows.map(TitleRows::lines),
     ];
     let repeated: Vec<_> = titles.into_iter().flatten().map(fixed_lines).collect();
+    let filtered = settings.filter.as_ref().map(|own| fixed_area(own.area()));
     [
+        name_of(FILTER_AREA, filtered.as_slice()),
         name_of(PRINT_AREA, &printed),
         name_of(PRINT_TITLES, &repeated),
     ]

@@ -71,7 +71,7 @@ impl NewWorkbook {
     /// anything goes to `output`.
     pub fn write_to<W: Write>(mut self, output: W) -> Result<WorkbookWriter<W>> {
         for (place, sheet) in self.sheets.iter().enumerate() {
-            let own = page_names(&sheet.settings.page_setup, &sheet.name, place);
+            let own = page_names(&sheet.settings, &sheet.name, place);
             self.names.extend(own);
         }
         check_workbook(&self)?;

@@ -11,6 +11,8 @@ fn a_change_of_settings_is_one_named_setting() {
         r#"{"frozen":{"rowCount":2}}"#,
         r#"{"frozen":{}}"#,
         r#"{"filter":null}"#,
+        r#"{"sort":null}"#,
+        r#"{"sort":{"area":"A2:B9","keys":[{"column":"B","by":{"value":{}}}]}}"#,
         r#"{"pageSetup":{"areas":["A2:B5"]}}"#,
         r#"{"protection":null}"#,
     ] {
