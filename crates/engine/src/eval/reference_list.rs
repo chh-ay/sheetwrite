@@ -237,10 +237,6 @@ pub(super) fn reference_list_shape(ast: &Ast) -> Shape {
 }
 
 /// Without `shapes`, what a name or a parameter stands for is [`Shape::Dynamic`].
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other node is one reference, or gives values"
-)]
 fn list_shape(ast: &Ast, shapes: Option<Shapes<'_>>) -> Shape {
     let of = |part: &Ast| list_shape(part, shapes);
     let array_if = |is_array| {
