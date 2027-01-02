@@ -15,6 +15,7 @@ import type {
   Sheet,
   Workbook,
 } from "../types/document.js";
+import type { WorkbookTableXmlElement } from "../types/table.js";
 import { mapValidationFormulas } from "../validation-rule.js";
 import {
   moveRemap,
@@ -132,13 +133,35 @@ function name_after(
   return range === name.range ? name : { ...name, range };
 }
 
+/** A kept sort whose cells an edit took reads `#REF!`, and export leaves it out with a warning. */
+function sort_after_lines(
+  rule: WorkbookTableXmlElement,
+  { axis, formulas }: LineEdit,
+): WorkbookTableXmlElement {
+  const follow = (element: WorkbookTableXmlElement): WorkbookTableXmlElement => {
+    const { ref } = element.attributes;
+    const moved = ref && { ref: remapFormulaA1Refs(`=${ref}`, axis, formulas).slice(1) };
+    return {
+      ...element,
+      attributes: { ...element.attributes, ...moved },
+      children: element.children.map(follow),
+    };
+  };
+  return follow(rule);
+}
+
 /** A move leaves the AutoFilter's header where it is. */
 function follow_sheet_settings(sheet: Sheet, edit: LineEdit): void {
   const { axis, remap } = edit;
 
+  const sort_state = sheet.autoFilter?.sortState;
+  if (sheet.autoFilter && sort_state) {
+    sheet.autoFilter = { ...sheet.autoFilter, sortState: sort_after_lines(sort_state, edit) };
+  }
+
   if (edit.formulas.kind === "move") {
     const filtered = sheet.autoFilter && range_after_lines(sheet.autoFilter.range, edit);
-    if (filtered) sheet.autoFilter = { range: filtered };
+    if (filtered) sheet.autoFilter = { ...sheet.autoFilter, range: filtered };
     return;
   }
 

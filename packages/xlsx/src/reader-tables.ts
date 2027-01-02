@@ -30,16 +30,17 @@ import {
 } from "./xml.js";
 
 /**
- * The worksheet `sortState`. Excel writes it after a sort whose cells it
- * already moved, so it is kept for export and not applied as a view sort.
+ * The `sortState` of a worksheet or of its `autoFilter`. Excel writes it after
+ * a sort whose cells it already moved, so it is kept for export and not
+ * applied as a view sort.
  */
 export function parseSortState(
-  root: XmlElement,
+  owner: XmlElement,
   styles: ParsedStyles,
   context: XlsxCodecContext,
   sheetName: string,
 ): WorkbookTableXmlElement | undefined {
-  const element = xmlChild(root, "sortState");
+  const element = xmlChild(owner, "sortState");
   if (!element) return undefined;
 
   const rule = table_rule_metadata(element, styles, { remaining: MAX_TABLE_RULE_NODES });

@@ -196,6 +196,12 @@ export interface AutoFilter {
    * header: it shows the buttons and is never filtered.
    */
   range: Range;
+  /**
+   * The `sortState` inside the `autoFilter` of an imported XLSX file, where
+   * Excel keeps a sort made with the filter's buttons. Like `Sheet.sortState`,
+   * it is kept for export and not applied.
+   */
+  sortState?: WorkbookTableXmlElement;
 }
 
 /** A collapsible row group, as Excel's Data › Group makes (data-row range, end-inclusive). */

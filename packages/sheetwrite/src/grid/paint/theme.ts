@@ -90,14 +90,11 @@ export function readTheme(element: HTMLElement, pixelRatio: number): Theme {
 /** Looks by their JSON, prepared for the canvas. */
 export class Looks {
   readonly #prepared = new Map<string, Look>();
-  readonly #pixelRatio: number;
 
   constructor(
     readonly theme: Theme,
-    pixelRatio: number,
-  ) {
-    this.#pixelRatio = pixelRatio;
-  }
+    readonly pixelRatio: number,
+  ) {}
 
   /** A number format may have a color for its section, such as red for negative numbers. */
   of(json: string, sectionColor = 0): Look {
@@ -114,7 +111,7 @@ export class Looks {
 
   #prepare(style: PaintedStyle): Look {
     const { theme } = this;
-    const fontSize = style.fontSize ? style.fontSize * this.#pixelRatio : theme.fontSize;
+    const fontSize = style.fontSize ? style.fontSize * this.pixelRatio : theme.fontSize;
     const family = style.fontFamily
       ? `${JSON.stringify(style.fontFamily)}, ${theme.fontFamily}`
       : theme.fontFamily;

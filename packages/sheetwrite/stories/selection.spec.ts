@@ -8,6 +8,7 @@ import {
   nextFrame,
   NUMBER_WIDTH,
   openStory,
+  pictureOf,
   ROW_HEIGHT,
   textAt,
   TITLE_HEIGHT,
@@ -267,6 +268,133 @@ test("with merged cells, drags take them whole and Enter meets them once", async
   expect(seen.join()).toBe("B3,B4,B5,B6,C2,C3,C6,D2,D6,E2,E3,E4,E5,E6,B2,B3");
 });
 
+/** A1:T2000 is filled. Row 9 gets a gap in D9:F9 and column E one in E7, and B3 is locked. */
+const farKeys: readonly [string, readonly string[], readonly [string, string]][] = [
+  ["D5", ["Mod+ArrowDown"], ["D8", "D8"]],
+  ["D5", ["Mod+ArrowDown", "Mod+ArrowDown"], ["D10", "D10"]],
+  ["D5", ["Mod+ArrowRight", "Mod+ArrowRight"], ["CV5", "CV5"]],
+  ["D5", ["End", "ArrowDown", "ArrowDown"], ["D9", "D9"]],
+  ["D5", ["Mod+Shift+ArrowDown"], ["D5:D8", "D5"]],
+  ["D5", ["Mod+Shift+ArrowDown", "Mod+Shift+ArrowLeft"], ["A5:D8", "D5"]],
+  ["D5", ["Shift+ArrowDown", "Mod+Shift+ArrowUp"], ["D1:D5", "D5"]],
+  ["D5", ["Shift+ArrowRight", "Mod+Shift+ArrowDown"], ["D5:E8", "D5"]],
+  ["E5", ["Shift+ArrowLeft", "Mod+Shift+ArrowDown"], ["D5:E6", "E5"]],
+  ["D5", ["Shift+ArrowDown", "Shift+ArrowDown", "Mod+Shift+ArrowRight"], ["D5:T7", "D5"]],
+  ["D5", ["Home"], ["A5", "A5"]],
+  ["D5", ["Shift+Home"], ["A5:D5", "D5"]],
+  ["D5", ["Mod+Home"], ["A1", "A1"]],
+  ["D5", ["Mod+Shift+Home"], ["A1:D5", "D5"]],
+  ["D5", ["PageDown", "PageUp"], ["D5", "D5"]],
+  ["D5", ["PageUp"], ["D1", "D1"]],
+];
+
+test("the far keys go where Excel's do, also with Shift", async ({ page }) => {
+  await openStory(page);
+  await page.evaluate(() =>
+    firstLook!.workbook.edit([{ action: "clearCells", target: "Data!D9:F9,E7" }]),
+  );
+  for (const [from, keys, expected] of farKeys) {
+    await page.evaluate(() => firstLook!.first.run("selectAll"));
+    await page.keyboard.press("ControlOrMeta+Home");
+    await nextFrame(page);
+    await pressCell(page, from);
+    for (const key of keys) await page.keyboard.press(key.replace("Mod", "ControlOrMeta"));
+    expect([keys, await selected(page)]).toEqual([keys, expected]);
+  }
+});
+
+test("a far key enters the typed text first, and Home stops at the frozen columns", async ({
+  page,
+}) => {
+  await openStory(page, "?frozen");
+  await pressCell(page, "D5");
+  await page.keyboard.type("typed");
+  await page.keyboard.press("PageDown");
+  await expect.poll(() => cellText(page, "D5")).toBe("typed");
+  await page.keyboard.press("Home");
+  expect((await selected(page))[1]).toMatch(/^B\d+$/);
+  await page.keyboard.press("ControlOrMeta+Home");
+  expect(await selected(page)).toEqual(["B3", "B3"]);
+});
+
+test("Page Down moves the view with the active cell, which keeps its place", async ({ page }) => {
+  await openStory(page, "?frozen");
+  const field = page.locator(first).getByRole("textbox");
+  await pressCell(page, "D9");
+  await nextFrame(page);
+  const before = await field.boundingBox();
+  const rowAfter = async (key: string): Promise<number> => {
+    await page.keyboard.press(key);
+    await nextFrame(page);
+    return Number((await selected(page))[1].slice(1));
+  };
+  const rows = (await rowAfter("PageDown")) - 9;
+  expect(rows).toBeGreaterThan(5);
+  expect(await field.boundingBox()).toEqual(before);
+  expect(await rowAfter("PageDown")).toBe(9 + 2 * rows);
+  expect(await field.boundingBox()).toEqual(before);
+  expect(await rowAfter("PageUp")).toBe(9 + rows);
+  expect(await field.boundingBox()).toEqual(before);
+});
+
+test("the grid follows each change of the screen's pixels", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium lets a test change the screen");
+  await openStory(page);
+  const session = await page.context().newCDPSession(page);
+  const canvas = page.locator(`${first} canvas`).first();
+  const ratio = () =>
+    canvas.evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.clientWidth);
+  const screen = { width: 1280, height: 720, deviceScaleFactor: 2, mobile: false };
+  await session.send("Emulation.setDeviceMetricsOverride", screen);
+  await expect.poll(ratio).toBeCloseTo(2, 2);
+  await session.send("Emulation.clearDeviceMetricsOverride");
+  await expect.poll(ratio).toBeCloseTo(1, 2);
+});
+
+test("the grid follows the size of its place, and keeps its picture without an engine", async ({
+  page,
+}) => {
+  await openStory(page);
+  const canvas = page.locator(`${first} canvas`).first();
+  const resize = async (width: number, height: number) => {
+    await page.evaluate(
+      ([width, height]) => {
+        const host = document.querySelector<HTMLElement>("#first")!;
+        host.style.width = `${width}px`;
+        host.style.height = `${height}px`;
+      },
+      [width, height],
+    );
+    await nextFrame(page);
+    await nextFrame(page);
+  };
+  for (const [width, height] of [
+    [700, 500],
+    [320, 180],
+  ] as const) {
+    await resize(width, height);
+    const box = (await canvas.boundingBox())!;
+    expect([box.width, box.height]).toEqual([width, height]);
+    const followed = await pictureOf(page, first);
+    await page.evaluate(async () => {
+      await firstLook!.first.show(firstLook!.other);
+      await firstLook!.first.show(firstLook!.workbook);
+    });
+    await nextFrame(page);
+    expect(await pictureOf(page, first)).toBe(followed);
+  }
+
+  await pressCell(page, "A5");
+  await page.evaluate(() => {
+    firstLook!.workbook.holdEngine();
+    firstLook!.workbook.stopEngine();
+  });
+  await resize(600, 400);
+  expect((await canvas.boundingBox())!.width).toBe(320);
+  await page.evaluate(() => firstLook!.workbook.releaseEngine());
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBe(600);
+});
+
 test("Alt+Enter writes a new line, and the field grows over the next cells", async ({ page }) => {
   await openStory(page);
   await pressCell(page, "D5");
@@ -290,6 +418,26 @@ test("Alt+Enter writes a new line, and the field grows over the next cells", asy
   expect((await field.boundingBox())!.width).toBe(small.width);
 });
 
+test("a long open text goes on in the next line at the grid's right edge", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "F3");
+  const grid = (await page.locator(first).boundingBox())!;
+  const field = page.locator(`${first} textarea`);
+  const left = (await field.boundingBox())!.x;
+  const sizes: number[] = [];
+  for (let turn = 0; turn < 3; turn += 1) {
+    await field.pressSequentially("many words that need more room ".repeat(12));
+    await nextFrame(page);
+    const box = (await field.boundingBox())!;
+    expect(box.x).toBe(left);
+    expect(box.x + box.width).toBeLessThanOrEqual(grid.x + grid.width);
+    expect(await field.evaluate((area) => area.scrollWidth <= area.clientWidth)).toBe(true);
+    sizes.push(box.height);
+  }
+  expect(sizes).toEqual(sizes.toSorted((a, b) => a - b));
+  expect(sizes[2]).toBeGreaterThan(sizes[0]!);
+});
+
 test("Ctrl+Z in an open text never goes into another field of the page", async ({ page }) => {
   await openStory(page);
   const other = page.getByLabel("Text to copy");
@@ -306,13 +454,7 @@ test("Ctrl+Z in an open text never goes into another field of the page", async (
   await expect(other).toHaveValue("mine");
 });
 
-const ONE_STEP = "Playwright's WebKit undoes all typing of the page in one step";
-
-test("redo in an open text never goes into another field of the page", async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName === "webkit", ONE_STEP);
+test("redo in an open text never goes into another field of the page", async ({ page }) => {
   await openStory(page);
   const other = page.getByLabel("Text to copy");
   await other.fill("");
@@ -336,7 +478,10 @@ test("Ctrl+Z brings back a text that was deleted in the open field", async ({
   page,
   browserName,
 }) => {
-  test.skip(browserName === "webkit", ONE_STEP);
+  test.skip(
+    browserName === "webkit",
+    "Playwright's WebKit undoes all typing of the page in one step",
+  );
   await openStory(page);
   await pressCell(page, "D5");
   const field = page.locator(`${first} textarea`);

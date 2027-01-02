@@ -1,5 +1,11 @@
 import type { Edit } from "#workbook/edit";
-import { Engine, type GridReader, type NumbersToShorten } from "#workbook/engine";
+import {
+  type CellPlace,
+  type Direction,
+  Engine,
+  type GridReader,
+  type NumbersToShorten,
+} from "#workbook/engine";
 import type { Sheet } from "#workbook/sheet";
 import type { EditOptions, EditResult, Problem } from "#workbook/types";
 
@@ -235,6 +241,11 @@ export class Workbook {
   /** The edges of the filled block around a cell: first row and column, last row and column. */
   currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
     return this.#ask((engine) => engine.currentRegion(sheetId, row, column)) ?? [];
+  }
+
+  /** The row, or the column, where the data ends or goes on. `null` while the engine has stopped. */
+  dataEdge(sheetId: string, from: CellPlace, direction: Direction): number | null {
+    return this.#ask((engine) => engine.dataEdge(sheetId, from, direction));
   }
 
   openReader(): WorkbookReader {
