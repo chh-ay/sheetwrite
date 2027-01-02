@@ -38,7 +38,7 @@ pub(super) fn reduce(
     let [initial, source, function] = arguments else {
         return Err(FormulaError::Value);
     };
-    let array = context.source(source)?;
+    let array = context.elements(source)?;
     let mut accumulator = if matches!(initial, Ast::Missing) {
         Slot::element(Value::Blank, None)
     } else {
@@ -49,7 +49,7 @@ pub(super) fn reduce(
         return Err(FormulaError::Value);
     }
     let mut call = context.open(callee, 2)?;
-    for index in 0..array.matrix.cell_count() {
+    for index in 0..array.source.matrix.cell_count() {
         accumulator = call.accumulated([accumulator, array.element(index)])?;
     }
     match accumulator {
@@ -69,10 +69,10 @@ pub(super) fn scan(
     let [initial, source, function] = arguments else {
         return Err(FormulaError::Value);
     };
-    let array = context.source(source)?;
+    let array = context.elements(source)?;
     let mut accumulator = context.scalar(initial);
     let callee = context.callee(function)?;
-    let count = array.matrix.cell_count();
+    let count = array.source.matrix.cell_count();
     let mut results = Vec::with_capacity(count);
     let mut call = context.open(callee, 2)?;
     for index in 0..count {
@@ -80,8 +80,8 @@ pub(super) fn scan(
         results.push(accumulator.clone());
     }
     Ok(EvalMatrix::new(
-        array.matrix.rows,
-        array.matrix.columns,
+        array.source.matrix.rows,
+        array.source.matrix.columns,
         results,
     ))
 }

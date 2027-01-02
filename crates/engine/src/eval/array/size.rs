@@ -8,7 +8,7 @@ use crate::eval::clipped_range::ClippedRange;
 use crate::eval::expand_let_ast;
 use crate::eval::lift::lifts;
 use crate::eval::matrix::{optional_ast, range_from_ast, SPILL_MAX_COLS, SPILL_MAX_ROWS};
-use crate::eval::reference_list::has_several_positions;
+use crate::eval::reference_list::{has_several_positions, may_be_reference_list};
 use crate::eval::shape::{Extent, SizeBound};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -220,9 +220,15 @@ impl CellStore {
             rows: most(rows, source.rows, SPILL_MAX_ROWS),
             columns: most(columns, source.columns, SPILL_MAX_COLS),
         };
-        // An array of positions, before the size, gives one reference for each.
-        let positions = arguments.iter().take(rows).skip(1).map(of);
-        covering(std::iter::once(one).chain(positions))
+        // A list of references as the source, and an array of positions, which stand
+        // before the size, give one reference for each entry.
+        let shapes = Shapes::top(self.name_scope(sheet));
+        let list = arguments
+            .first()
+            .filter(|source| rows > 0 && may_be_reference_list(source, shapes));
+        let positions = arguments.iter().take(rows).skip(1);
+        let listed = list.into_iter().chain(positions).map(of);
+        covering(std::iter::once(one).chain(listed))
     }
 
     pub(in crate::eval) fn argument_bound(&self, argument: &Ast, sheet: SheetHandle) -> SizeBound {

@@ -743,37 +743,38 @@ impl Drop for OpenCall<'_, '_, '_> {
 struct HelperSource {
     matrix: EvalMatrix,
     range: Source,
-    list: Option<PassedList>,
+    list: Option<ReferenceList>,
 }
 
-/// A list of references, of which BYROW passes a line on, and MAP the cells of each
-/// entry.
-struct PassedList {
-    references: ReferenceList,
-    entries: Vec<Slot>,
+/// What MAP, REDUCE and SCAN pass on one by one.
+struct Elements {
+    source: HelperSource,
+    /// The cells of each entry of a list of references.
+    listed: Option<Vec<Slot>>,
 }
 
-impl HelperSource {
+impl Elements {
     fn element(&self, index: usize) -> Slot {
-        if let Some(list) = &self.list {
-            return list.entries[index].clone();
+        if let Some(listed) = &self.listed {
+            return listed[index].clone();
         }
 
-        let source = self.range.map(|range| {
-            let row = range.row_start + u32_from_usize(index.div_euclid(self.matrix.columns));
-            let column = range.col_start + u32_from_usize(index.rem_euclid(self.matrix.columns));
-            CellRange::new(range.sheet, row, column, row, column)
+        let HelperSource { matrix, range, .. } = &self.source;
+        let cell = range.map(|cells| {
+            let row = cells.row_start + u32_from_usize(index.div_euclid(matrix.columns));
+            let column = cells.col_start + u32_from_usize(index.rem_euclid(matrix.columns));
+            CellRange::new(cells.sheet, row, column, row, column)
         });
 
-        Slot::element(self.matrix.value_at(index), source)
+        Slot::element(matrix.value_at(index), cell)
     }
 
     const fn holds(&self, row: usize, column: usize) -> bool {
-        row < self.matrix.rows && column < self.matrix.columns
+        row < self.source.matrix.rows && column < self.source.matrix.columns
     }
 
     fn element_at(&self, row: usize, column: usize) -> Slot {
-        self.element(row * self.matrix.columns + column)
+        self.element(row * self.source.matrix.columns + column)
     }
 }
 
@@ -881,22 +882,11 @@ impl<'a, 'p> Context<'a, 'p> {
                     list: None,
                 })
             }
-            Argument::References(list) => {
-                let entries = list.entries().iter().map(|entry| match entry {
-                    Ok(range) => self.passed_range(*range, !is_single_cell(*range)),
-                    Err(error) => Ok(Slot::element(Value::Error(*error), None)),
-                });
-                let passed = entries.collect::<FormulaResult<_>>()?;
-
-                Ok(HelperSource {
-                    matrix: list.values(),
-                    range: None,
-                    list: Some(PassedList {
-                        references: list,
-                        entries: passed,
-                    }),
-                })
-            }
+            Argument::References(list) => Ok(HelperSource {
+                matrix: list.values(),
+                range: None,
+                list: Some(list),
+            }),
             Argument::Array(matrix) => Ok(HelperSource {
                 matrix,
                 range: None,
@@ -905,6 +895,20 @@ impl<'a, 'p> Context<'a, 'p> {
             Argument::Value(Value::Error(error)) => Err(error),
             Argument::Value(value) => Ok(one_value(value)),
         }
+    }
+
+    fn elements(&mut self, expression: &Ast) -> Result<Elements, FormulaError> {
+        let source = self.source(expression)?;
+        let entries = source.list.as_ref().map(|list| {
+            let slots = list.entries().iter().map(|entry| match entry {
+                Ok(range) => self.passed_range(*range, !is_single_cell(*range)),
+                Err(error) => Ok(Slot::element(Value::Error(*error), None)),
+            });
+            slots.collect::<FormulaResult<_>>()
+        });
+        let listed = entries.transpose()?;
+
+        Ok(Elements { source, listed })
     }
 
     /// A reference as an argument: its cells, or its one cell.
@@ -1285,16 +1289,16 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
 
     let arrays = sources
         .iter()
-        .map(|source| context.source(source))
+        .map(|source| context.elements(source))
         .collect::<Result<Vec<_>, _>>()?;
-    let extents = arrays.iter().map(|array| &array.matrix);
+    let extents = arrays.iter().map(|array| &array.source.matrix);
     let rows = extents.clone().map(|matrix| matrix.rows).max().unwrap_or(0);
     let columns = extents.map(|matrix| matrix.columns).max().unwrap_or(0);
     let cells = check_size(Extent { rows, columns })?;
 
-    let is_lone_value = |(source, array): (&Ast, &HelperSource)| {
+    let is_lone_value = |(source, array): (&Ast, &Elements)| {
         !ast_produces_array(source, context.shapes())
-            && (is_calculated_value(source) || (cells > 1 && array.range.is_none()))
+            && (is_calculated_value(source) || (cells > 1 && array.source.range.is_none()))
     };
     if sources.iter().zip(&arrays).skip(1).any(is_lone_value) {
         return Err(FormulaError::Value);
@@ -1370,7 +1374,7 @@ fn by_line(
     let mut call = context.open(callee, 1)?;
     for index in 0..count {
         if let Some(passed) = &list {
-            let entries = passed.references.line(index, by_row);
+            let entries = passed.line(index, by_row);
             values.push(call.value([Slot::References(entries)])?);
             continue;
         }

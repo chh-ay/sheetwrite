@@ -203,17 +203,13 @@ pub(super) fn picked_from<'a>(
     may_be_reference_list(source, shapes).then_some(source)
 }
 
-fn gives_several_values(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
-    value_positions(func, arguments)
-        .iter()
-        .any(|position| ast_produces_array(position, shapes))
-}
-
 /// Whether a call of `func` is INDEX of one entry of what may be a list of references.
 pub(super) fn picks_reference(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
     picked_from(func, arguments, shapes)
         .is_some_and(|source| can_be_reference(source, shapes.names()))
-        && !gives_several_values(func, arguments, shapes)
+        && !value_positions(func, arguments)
+            .iter()
+            .any(|position| ast_produces_array(position, shapes))
 }
 
 /// Whether a call of `func` gives something for each entry of an array: references,
@@ -230,73 +226,74 @@ pub(super) fn has_several_positions(func: Func, arguments: &[Ast], shapes: Shape
 /// Whether `ast` may stand for a list of references, or for values in the place of
 /// one, which a function that takes references refuses one by one:
 /// `COUNTIF(INDEX(A1:A4,{4;1}),4)` is `#VALUE!` twice. `false` is certain.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other node is one reference, or gives values"
-)]
 pub(super) fn may_be_reference_list(ast: &Ast, shapes: Shapes<'_>) -> bool {
-    let any = |arguments: &[Ast]| {
-        arguments
-            .iter()
-            .any(|argument| may_be_reference_list(argument, shapes))
-    };
-
-    match ast {
-        Ast::Array(constant) => constant.references.is_some(),
-        Ast::LetSlot { expression, .. } => may_be_reference_list(expression, shapes),
-        Ast::Parameter { depth, index, .. } => shapes.parameter_is_reference_list(*depth, *index),
-        Ast::DefinedName(used, _) => shapes
-            .names()
-            .read(*used)
-            .with_formula(|formula| may_be_reference_list(formula, shapes))
-            .unwrap_or_default(),
-        Ast::UnknownFunc(call) => call.name == LAMBDA_CALL && any(&call.args),
-        Ast::Func(Func::Let | Func::If | Func::Ifs | Func::Switch | Func::Choose, arguments, _) => {
-            any(arguments)
-        }
-        Ast::Func(func, arguments, _) => {
-            has_several_positions(*func, arguments, shapes)
-                || gives_several_values(*func, arguments, shapes)
-                || picked_from(*func, arguments, shapes).is_some()
-        }
-        _ => false,
-    }
+    list_shape(ast, Some(shapes)) == Shape::Array
 }
 
 /// [`may_be_reference_list`] as far as the tree decides it: [`Shape::Array`] for a
 /// list, and [`Shape::Scalar`] for what is never one.
+pub(super) fn reference_list_shape(ast: &Ast) -> Shape {
+    list_shape(ast, None)
+}
+
+/// Without `shapes`, what a name or a parameter stands for is [`Shape::Dynamic`].
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is one reference, or gives values"
 )]
-pub(super) fn reference_list_shape(ast: &Ast) -> Shape {
-    match ast {
-        Ast::Array(constant) if constant.references.is_some() => Shape::Array,
-        Ast::LetSlot { expression, .. } => reference_list_shape(expression),
-        Ast::Name(_)
-        | Ast::DefinedName(..)
-        | Ast::LetName { .. }
-        | Ast::Parameter { .. }
-        | Ast::UnknownFunc(_) => Shape::Dynamic,
-        Ast::Func(Func::Let | Func::If | Func::Ifs | Func::Switch | Func::Choose, arguments, _) => {
-            Shape::any(arguments.iter().map(reference_list_shape))
+fn list_shape(ast: &Ast, shapes: Option<Shapes<'_>>) -> Shape {
+    let of = |part: &Ast| list_shape(part, shapes);
+    let array_if = |is_array| {
+        if is_array {
+            Shape::Array
+        } else {
+            Shape::Scalar
         }
-        Ast::Func(func, arguments, _) => match listing_call(*func, arguments) {
-            Some(ListingCall { source, positions }) => Shape::any(
-                source
-                    .map(reference_list_shape)
-                    .into_iter()
-                    .chain(positions.iter().map(node_shape)),
-            ),
-            None if *func == Func::Index => Shape::any(
-                arguments
-                    .first()
-                    .map(reference_list_shape)
-                    .into_iter()
-                    .chain(value_positions(*func, arguments).iter().map(node_shape)),
-            ),
-            None => Shape::any(value_positions(*func, arguments).iter().map(node_shape)),
-        },
+    };
+    let position_shape = |position: &Ast| {
+        shapes.map_or_else(
+            || node_shape(position),
+            |known| array_if(ast_produces_array(position, known)),
+        )
+    };
+
+    match (ast, shapes) {
+        (Ast::Array(constant), _) => array_if(constant.references.is_some()),
+        (Ast::LetSlot { expression, .. }, _) => of(expression),
+        (
+            Ast::Name(_)
+            | Ast::DefinedName(..)
+            | Ast::LetName { .. }
+            | Ast::Parameter { .. }
+            | Ast::UnknownFunc(_),
+            None,
+        ) => Shape::Dynamic,
+        (Ast::Parameter { depth, index, .. }, Some(known)) => {
+            array_if(known.parameter_is_reference_list(*depth, *index))
+        }
+        (Ast::DefinedName(used, _), Some(known)) => known
+            .names()
+            .read(*used)
+            .with_formula(of)
+            .unwrap_or(Shape::Scalar),
+        (Ast::UnknownFunc(call), Some(_)) if call.name == LAMBDA_CALL => {
+            Shape::any(call.args.iter().map(of))
+        }
+        (
+            Ast::Func(Func::Let | Func::If | Func::Ifs | Func::Switch | Func::Choose, arguments, _),
+            _,
+        ) => Shape::any(arguments.iter().map(of)),
+        (Ast::Func(func, arguments, _), _) => {
+            let (source, positions) = match listing_call(*func, arguments) {
+                Some(ListingCall { source, positions }) => (source, positions),
+                None => (
+                    arguments.first().filter(|_| *func == Func::Index),
+                    value_positions(*func, arguments),
+                ),
+            };
+            let parts = source.map(of).into_iter();
+            Shape::any(parts.chain(positions.iter().map(position_shape)))
+        }
         _ => Shape::Scalar,
     }
 }
