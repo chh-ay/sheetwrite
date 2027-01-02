@@ -4,10 +4,11 @@
 mod shared_formula;
 
 use crate::calc::{
-    follow_edit, follow_edit_back, has_unresolved_local_sheets, invalidate_sheet_refs,
-    refresh_sheet_spans, refresh_table_refs, relink_sheet_refs, rename_sheet_refs,
-    resolve_structured_refs, Ast, Func, LostReferences, NameUse, ParseFeatures, RangeFlags,
-    RefFlags, SheetSpanRef, StructuralEdit, TableRefresh, WrittenNames, WrittenTableRef,
+    any_reference, follow_edit, follow_edit_back, has_unresolved_local_sheets,
+    invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,
+    rename_sheet_refs, resolve_structured_refs, Ast, Func, LostReferences, NameUse, ParseFeatures,
+    RangeFlags, RefFlags, SheetSpanRef, StructuralEdit, TableRefresh, WrittenNames,
+    WrittenTableRef,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -946,6 +947,16 @@ impl FormulaEntry {
         Some(replacement)
     }
 
+    /// Whether [`Self::follow_edit`] has anything to do here.
+    pub(crate) fn is_touched_by(&self, edit: &impl StructuralEdit) -> bool {
+        let is_touched = |reference: &mut Ast| {
+            let mut lost = LostReferences::default();
+            follow_edit(reference, edit, &mut lost) || !lost.is_empty()
+        };
+        let tree = self.ast.as_ref();
+        tree.is_some_and(|ast| any_reference(ast, &is_touched))
+    }
+
     /// Follows a row or column edit; the references that the edit back does
     /// not restore go to `lost`. Returns whether any reference changed.
     pub(crate) fn follow_edit(
@@ -1000,6 +1011,15 @@ impl FormulaEntry {
     /// does; a name qualified by it reads and is written as `#REF!` too.
     pub(crate) fn invalidate_sheet(&mut self, handle: SheetHandle, names: NameScope<'_>) -> bool {
         self.rewrite_ast(names, |ast| invalidate_sheet_refs(ast, handle))
+    }
+
+    /// Whether the formula on `sheet` changes when the block moves there, or back.
+    pub(crate) fn is_moved_by(&self, sheet: SheetHandle, [there, back]: [&CellMove; 2]) -> bool {
+        let is_moved = |reference: &mut Ast| {
+            move_cell_refs(reference, sheet, there) || move_cell_refs(reference, sheet, back)
+        };
+        let tree = self.ast.as_ref();
+        tree.is_some_and(|ast| any_reference(ast, &is_moved))
     }
 
     /// Follow a block of cells that moved; see [`move_cell_refs`]. The

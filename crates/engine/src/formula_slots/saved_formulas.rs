@@ -28,8 +28,9 @@ pub(super) struct SavedFormulas {
 }
 
 impl FormulaStore {
-    /// From now on, saves each formula before its first change. A move of cells asks to
-    /// change every formula, so all of them are saved then.
+    /// From now on, saves each formula before its first change. One that only moves with its
+    /// cell isn't saved, because the move back brings it back. So whoever moves cells has to
+    /// save, before the move, every formula that this step or its way back can change.
     ///
     /// Not those of `already_saved`, for the way back of the step that changed them.
     pub(crate) fn begin_saving(&mut self, already_saved: impl Iterator<Item = FormulaId>) {

@@ -124,6 +124,15 @@ pub(crate) fn follow_edit(
     changed
 }
 
+/// Whether `changes` holds for a reference of `ast`. It gets a copy of each one, so the tree is
+/// neither copied nor changed.
+pub(crate) fn any_reference(ast: &Ast, changes: &dyn Fn(&mut Ast) -> bool) -> bool {
+    if is_movable_reference(ast) {
+        return changes(&mut ast.clone());
+    }
+    ast.any_child(&mut |child| any_reference(child, changes))
+}
+
 /// Follows the edit back in every reference of `ast`.
 pub(crate) fn follow_edit_back(ast: &mut Ast, edit: &impl StructuralEdit) -> bool {
     follow_edit(ast, &edit.reversed(), &mut LostReferences::default())

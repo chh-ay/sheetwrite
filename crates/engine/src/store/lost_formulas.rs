@@ -3,7 +3,7 @@
 
 use super::names::NameScope;
 use super::CellStore;
-use crate::calc::{Ast, LostReferences, StructuralEdit, WrittenNames};
+use crate::calc::{any_reference, Ast, LostReferences, StructuralEdit, WrittenNames};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
@@ -123,10 +123,11 @@ impl CellStore {
         there_and_back: &RoundTrip<'_>,
     ) -> MoveLosses {
         let changes = |ast: &Ast, sheet| {
-            let mut moved = ast.clone();
-            there_and_back(&mut moved, sheet);
-
-            moved != *ast
+            any_reference(ast, &|reference| {
+                let before = reference.clone();
+                there_and_back(reference, sheet);
+                *reference != before
+            })
         };
         let cells = SheetHandle::enumerate(self.sheets.iter())
             .filter(|&(sheet, _)| self.tabs.is_live(sheet))

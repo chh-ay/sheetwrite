@@ -53,10 +53,13 @@ impl CellStore {
 
             let mut changed = false;
             let names = NameScope::new(&self.bindings, formula_sheet);
-            data.formulas
-                .rewrite_entries(&mut self.formula_slots, |_, entry| {
+            data.formulas.rewrite_entries(
+                &mut self.formula_slots,
+                |_| true,
+                |_, entry| {
                     changed |= entry.relink_sheet(key, handle, names, self.tabs.names());
-                });
+                },
+            );
             if changed {
                 data.formulas.mark_all_dirty();
                 affected.push(formula_sheet);

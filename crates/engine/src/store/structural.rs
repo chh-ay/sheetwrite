@@ -179,15 +179,20 @@ impl CellStore {
         let names = NameScope::new(&self.bindings, sheet);
         let mut lost = LostSources::new(&mut lost_cells, names.written(self.tabs.names()));
         let data = &mut self.sheets[sheet];
-        let shifted = data.shift_lines(lines, inserted, &mut self.formula_slots, |cell, entry| {
-            let moved = edit.moved_cell(cell)?;
-
-            // A name relative to its cell is placed from where the formula is now.
-            let _origin = entry.uses_names().then(|| FormulaOriginGuard::push(moved));
-            lost.follow(entry, &edit, names, cell);
-
-            Some(moved)
-        });
+        let shifted = data.shift_lines(
+            lines,
+            inserted,
+            &mut self.formula_slots,
+            |cell| edit.moved_cell(cell),
+            // A table or a name can change its formulas later, when they have moved already.
+            |entry| entry.uses_tables() || entry.uses_names() || entry.is_touched_by(&edit),
+            |cell, entry| {
+                // A name relative to its cell is placed from where the formula is now.
+                let moved = edit.moved_cell(cell).filter(|_| entry.uses_names());
+                let _origin = moved.map(FormulaOriginGuard::push);
+                lost.follow(entry, &edit, names, cell);
+            },
+        );
         if shifted.is_err() {
             data.formulas.mark_all_dirty();
             return None;
@@ -385,9 +390,11 @@ impl CellStore {
                 edited_sheet,
             };
             let slots = &mut self.formula_slots;
-            sheet
-                .formulas
-                .rewrite_entries(slots, |cell, entry| lost.follow(entry, &edit, names, cell));
+            sheet.formulas.rewrite_entries(
+                slots,
+                |entry| entry.is_touched_by(&edit),
+                |cell, entry| lost.follow(entry, &edit, names, cell),
+            );
         }
 
         // After the formula trees, which name the columns of the tables as they were.
@@ -402,13 +409,16 @@ impl CellStore {
     /// Follow a block of cells that moves, in every formula and defined
     /// name of the workbook. The cells themselves move afterwards.
     pub(crate) fn move_cell_references(&mut self, edit: &CellMove) {
+        let back = edit.reversed();
         for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             let names = NameScope::new(&self.bindings, formula_sheet);
-            sheet
-                .formulas
-                .rewrite_entries(&mut self.formula_slots, |_, entry| {
+            sheet.formulas.rewrite_entries(
+                &mut self.formula_slots,
+                |entry| entry.is_moved_by(formula_sheet, [edit, &back]),
+                |_, entry| {
                     entry.move_cells(names, edit);
-                });
+                },
+            );
             sheet.formulas.mark_all_dirty();
         }
 
