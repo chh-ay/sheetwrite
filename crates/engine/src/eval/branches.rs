@@ -6,7 +6,7 @@
 
 use std::cmp::Ordering;
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, Shape};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
@@ -265,11 +265,14 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Option<Result<&'a Ast, Value>> {
         let mut chosen = None;
-        while let Ast::Func(func, arguments, _) = argument {
+        while let Ast::Func(func, arguments, shape) = argument {
             let Some(kind) = Branching::of_selecting(*func, arguments.len()) else {
                 break;
             };
-            if kind.lifts(arguments, pass.shapes(self.name_scope(at.sheet))) {
+            // Nothing in a call of one value is an array, so its condition isn't either.
+            if shape.get() != Shape::Scalar
+                && kind.lifts(arguments, pass.shapes(self.name_scope(at.sheet)))
+            {
                 break;
             }
 
