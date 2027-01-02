@@ -15,6 +15,7 @@ use crate::sorting::{key96, sort_by_key96, sort_cells_row_major};
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, EvalResult, FormulaError, Value};
 
+use super::unfinished::LoopStart;
 use super::value::cached_formula_value;
 use crate::formula_slots::{FormulaId, FormulaWork};
 
@@ -108,7 +109,7 @@ impl CellStore {
         let mut others = FormulaWork::default();
         others.extend(circular.filter(|id| !is_listed.contains(id)));
         if !others.is_empty() {
-            loops.extend(self.loops_among(&others));
+            loops.extend(self.loops_among(&others, LoopStart::Empty));
         }
 
         let cells_of = |members: Vec<FormulaId>| {
