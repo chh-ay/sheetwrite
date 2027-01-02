@@ -17,7 +17,11 @@ impl Limits {
     };
 
     /// `others` are the bytes of the other parts.
-    pub(crate) fn check(&self, part: u64, others: u64) -> Result<()> {
+    ///
+    /// # Errors
+    ///
+    /// The limit that the part or all of them pass.
+    pub fn check(&self, part: u64, others: u64) -> Result<()> {
         let sizes = [
             (part, self.part_bytes_max),
             (others + part, self.inflated_bytes_max),

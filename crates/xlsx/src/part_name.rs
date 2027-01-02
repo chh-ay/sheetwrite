@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::fmt::Write;
 
-use crate::error::{Result, ZipFault};
+use crate::error::{PackageFault, Result};
 
 /// The part an archive entry or a relationship target names. Refuses what could leave the package
 /// or mean different parts to different readers.
@@ -17,7 +17,7 @@ pub(crate) fn decode_part_name(encoded: &[u8]) -> Result<String> {
 pub(crate) fn resolve_part_name(source: &str, target: &str) -> Result<String> {
     let decoded = percent_decoded(target.as_bytes())?;
     if decoded.is_empty() || decoded.ends_with('/') || has_scheme(&decoded) {
-        return Err(ZipFault::Name.into());
+        return Err(PackageFault::PartName.into());
     }
 
     let mut segments: Vec<&str> = match source.rsplit_once('/') {
@@ -29,7 +29,7 @@ pub(crate) fn resolve_part_name(source: &str, target: &str) -> Result<String> {
         match segment {
             "" | "." => {}
             ".." => {
-                segments.pop().ok_or(ZipFault::Name)?;
+                segments.pop().ok_or(PackageFault::PartName)?;
             }
             name => segments.push(name),
         }
@@ -46,7 +46,7 @@ pub(crate) fn check_part_name(name: &str) -> Result<()> {
         .split('/')
         .any(|segment| matches!(segment, "" | "." | ".."));
     if has_unsafe_character || has_unsafe_segment || has_scheme(name) {
-        return Err(ZipFault::Name.into());
+        return Err(PackageFault::PartName.into());
     }
 
     Ok(())
@@ -77,15 +77,21 @@ fn percent_decoded(encoded: &[u8]) -> Result<String> {
 
     while let Some(byte) = bytes.next() {
         if byte == b'%' {
-            let high = bytes.next().and_then(hex_digit).ok_or(ZipFault::Name)?;
-            let low = bytes.next().and_then(hex_digit).ok_or(ZipFault::Name)?;
+            let high = bytes
+                .next()
+                .and_then(hex_digit)
+                .ok_or(PackageFault::PartName)?;
+            let low = bytes
+                .next()
+                .and_then(hex_digit)
+                .ok_or(PackageFault::PartName)?;
             decoded.push(high << 4 | low);
         } else {
             decoded.push(byte);
         }
     }
 
-    Ok(String::from_utf8(decoded).map_err(|_error| ZipFault::Name)?)
+    Ok(String::from_utf8(decoded).map_err(|_error| PackageFault::PartName)?)
 }
 
 fn hex_digit(byte: u8) -> Option<u8> {

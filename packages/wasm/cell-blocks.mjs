@@ -20,8 +20,7 @@ const KIND_FORMULA = 8;
 const BLOCK_TAG = 0x4243_5753;
 const BLOCK_VERSION = 1;
 const PARTS_CONTENT = 1;
-/** The place of its text, then whether it has a held spill and a saved result: never. */
-const FORMULA_BYTES = 6;
+const PARTS_BOTH = 3;
 const NO_ENTRIES = /* @__PURE__ */ new Uint32Array(0);
 
 /**
@@ -89,78 +88,107 @@ function pack_cell_texts(kinds, texts) {
 /** @param {ArrayBufferView} view */
 const bytes_of = (view) => new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
 
+/**
+ * A list in runs: one entry when all are the same, and otherwise all of them. An empty
+ * list has no run.
+ *
+ * @param {Uint8Array | Uint32Array | Float64Array} entries
+ */
+function runs_of(entries) {
+  const { length } = entries;
+  if (length === 0) return [];
+
+  const first = entries[0];
+  return entries.every((entry) => Object.is(entry, first))
+    ? [Uint32Array.of(length * 2), entries.subarray(0, 1)]
+    : [Uint32Array.of(length * 2 + 1), entries];
+}
+
 /** @param {string} reason */
 const misfit = (reason) => new RangeError(`Sheetwrite: packCellBlock: ${reason}`);
 
 /**
- * Pack a block of cells for an edit, which names it as `{ block: 0 }` in
- * `values`. Cell (row, col) is at `col * rows + row`. This checks what the
- * bytes can't show: whether the lists fit together. The engine checks the rest.
+ * Pack a block of cells. An edit names it as `{ block: 0 }` in `values`.
+ * Cell (row, col) is at `col * rows + row`. This checks what the bytes can't
+ * show: whether the lists fit together. The engine checks the rest.
  *
  * @param {import("./loader.js").PackedCells} cells
  * @returns {Uint8Array}
  */
 export function packCellBlock(cells) {
-  const { rows, cols, numbers, texts, formulaOffsets = NO_ENTRIES, formulaSources = [] } = cells;
+  const { rows, cols, numbers, texts, styles } = cells;
+  const { formulaOffsets = NO_ENTRIES, formulaSources = [] } = cells;
   const kinds = cells.kinds.slice();
   if (kinds.some((kind) => kind > KIND_BOOLEAN)) {
     throw misfit("a kind is above 3; a formula is named in formulaOffsets only");
   }
-  if ((numbers ?? kinds).length < kinds.length || (texts ?? kinds).length < kinds.length) {
-    throw misfit("numbers and texts need an entry for each cell");
+  if (styles !== undefined && styles.length !== kinds.length) {
+    throw misfit("styles needs exactly one entry for each cell");
   }
   if (formulaOffsets.length !== formulaSources.length) {
     throw misfit("formulaOffsets and formulaSources differ in length");
   }
-  const payloads = new Float64Array(kinds.length);
-  // A number is stored as its bits, and everything else as an integer of 8 bytes.
-  const integers = new Uint32Array(payloads.buffer);
+  /** @type {Map<number, number>} */
+  const formula_at = new Map();
   formulaOffsets.forEach((offset, formula) => {
-    if (offset >= kinds.length || kinds[offset] === KIND_FORMULA) {
+    if (offset >= kinds.length || formula_at.has(offset)) {
       throw misfit(`formula ${formula} has no cell of its own`);
     }
     kinds[offset] = KIND_FORMULA;
-    integers[offset * 2] = formula;
+    formula_at.set(offset, formula);
   });
 
+  const packed_numbers = new Float64Array(kinds.length);
+  /** Of a text or a formula its place in the list, and 0 or 1 of a boolean. */
+  const indexes = new Uint32Array(kinds.length);
   const strings = [];
-  for (let index = 0; index < kinds.length; index++) {
-    const kind = kinds[index];
-    if (kind === KIND_NUMBER) payloads[index] = numbers?.[index] ?? 0;
-    else if (kind === KIND_STRING) {
-      integers[index * 2] = strings.push(texts?.[index] ?? "") - 1;
+  let number_count = 0;
+  let index_count = 0;
+  for (let cell = 0; cell < kinds.length; cell++) {
+    const kind = kinds[cell];
+    if (kind === KIND_NUMBER) {
+      const value = numbers?.[cell];
+      if (value === undefined) throw misfit(`the number at ${cell} isn't in numbers`);
+      packed_numbers[number_count++] = value;
+    } else if (kind === KIND_STRING) {
+      const text = texts?.[cell];
+      if (typeof text !== "string") throw misfit(`the text at ${cell} isn't in texts`);
+      indexes[index_count++] = strings.push(text) - 1;
+    } else if (kind === KIND_FORMULA) {
+      indexes[index_count++] = formula_at.get(cell) ?? 0;
     } else if (kind === KIND_BOOLEAN) {
-      const value = numbers?.[index] ?? 0;
-      if (value !== 0 && value !== 1) throw misfit(`the boolean at ${index} is neither 0 nor 1`);
-      integers[index * 2] = value;
+      const value = numbers?.[cell];
+      if (value !== 0 && value !== 1) {
+        throw misfit(`the boolean at ${cell} isn't 0 or 1 in numbers`);
+      }
+      indexes[index_count++] = value;
     }
   }
 
-  const formulas = new Uint8Array(formulaSources.length * FORMULA_BYTES);
-  const formula_view = new DataView(formulas.buffer);
-  formulaSources.forEach((_source, formula) => {
-    formula_view.setUint32(formula * FORMULA_BYTES, strings.length + formula, true);
-  });
+  const formula_texts = Uint32Array.from(
+    formulaSources,
+    (_source, formula) => strings.length + formula,
+  );
   const { textBuf: text_buf, textOffsets: text_offsets } = packTexts([
     ...strings,
     ...formulaSources,
   ]);
-  const text_ends = text_offsets.subarray(1);
-  // One run that holds all its entries; its lowest bit says so.
-  const run = Uint32Array.of(kinds.length * 2 + 1);
+  const text_lengths = text_offsets.subarray(1).map((end, text) => end - (text_offsets[text] ?? 0));
   const parts = [
     Uint32Array.of(BLOCK_TAG, BLOCK_VERSION, rows, cols),
-    Uint8Array.of(PARTS_CONTENT),
-    run,
-    kinds,
-    run,
-    payloads,
+    Uint8Array.of(styles === undefined ? PARTS_CONTENT : PARTS_BOTH),
+    ...runs_of(kinds),
+    ...runs_of(packed_numbers.subarray(0, number_count)),
+    ...runs_of(indexes.subarray(0, index_count)),
+    Uint32Array.of(formula_texts.length),
+    ...runs_of(formula_texts),
+    // No formula was entered with Ctrl+Shift+Enter, and none has a saved result.
+    Uint32Array.of(0, 0),
     Uint32Array.of(text_buf.length),
     text_buf,
-    Uint32Array.of(text_ends.length),
-    text_ends,
-    Uint32Array.of(formulaSources.length),
-    formulas,
+    Uint32Array.of(text_lengths.length),
+    ...runs_of(text_lengths),
+    ...(styles === undefined ? [] : runs_of(styles)),
   ];
 
   const bytes = new Uint8Array(parts.reduce((length, part) => length + part.byteLength, 0));

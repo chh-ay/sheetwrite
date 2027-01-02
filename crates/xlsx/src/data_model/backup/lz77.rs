@@ -1,7 +1,7 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 
 use crate::error::{ModelFault, Result};
-use crate::fields::Fields;
+use sheetwrite_zip::Fields;
 
 const FLAG_COUNT: u32 = 32;
 const LENGTH_MIN: usize = 3;

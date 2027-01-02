@@ -231,6 +231,11 @@ export type ProblemCode =
   | "old-or-locked-workbook"
   | "damaged-file"
   | "invalid-workbook"
+  | "invalid-document"
+  | "newer-document"
+  | "object-left-out"
+  | "object-lost-sheet"
+  | "pivot-source-gone"
   | "file-too-large"
   | "too-large-to-save"
   | "invalid-address"
@@ -258,6 +263,7 @@ export type ProblemCode =
   | "splits-merge"
   | "splits-table"
   | "not-loaded"
+  | "code-not-loaded"
   | "no-room"
   | "internal-fault"
   | "no-change"
@@ -370,3 +376,21 @@ export type ObjectType =
   | "storedTable"
   | "savedQuery"
   | "pivot";
+
+export interface OpenResult {
+  readonly status: OpenStatus;
+  readonly version?: string;
+  readonly savedResultsHold: boolean;
+  readonly sheets: readonly OpenedSheet[];
+  readonly problems: readonly Problem[];
+}
+
+export type OpenStatus = "unfinished" | "opened" | "refused";
+
+export interface OpenedSheet {
+  readonly sheetId: string;
+  readonly name: string;
+  readonly sheet: number;
+  readonly usedRows: number;
+  readonly usedColumns: number;
+}

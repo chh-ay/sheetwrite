@@ -26,7 +26,6 @@ use crate::defined_names::DefinedName;
 use crate::distinct_texts::DistinctTexts;
 use crate::error::{Error, Result, SheetFault, XmlFault};
 use crate::formats::NewFormats;
-use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::{NewPart, PackageWriter};
@@ -36,7 +35,7 @@ use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, WORKSHEETS};
 use crate::tables::FileTable;
 use crate::workbook::Visibility;
 use crate::xml::writer::Element;
-use crate::zip::writer::DeflatedBytes;
+use sheetwrite_zip::{DeflatedBytes, Limits};
 
 const SPREADSHEET_TYPES: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml";
 

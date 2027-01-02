@@ -135,7 +135,11 @@
     ]
   },
   "xlsxExport": {
-    "paths": ["files::xlsx::export::", "sheetwrite_xlsx::workbook_writer::"],
+    "paths": [
+      "files::xlsx::export::",
+      "sheetwrite_xlsx::workbook_writer::",
+      "sheetwrite_zip::writer::"
+    ],
     "entries": [
       "^(__wbg_)?xlsx(export|cells)_",
       "workbook_cells::WorkbookCells as sheetwrite_wasm::cell_store::Reader>::before_change",

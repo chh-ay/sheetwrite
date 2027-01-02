@@ -175,7 +175,7 @@ impl CellStore {
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
     #[wasm_bindgen(js_name = rowCount)]
     pub fn row_count(&self, sheet: u32) -> usize {
-        self.0.row_count(sheet)
+        self.0.workbook().size_of_sheet(sheet)[0]
     }
 
     /// Columns in `sheet`; 0 when there is no such sheet.
@@ -183,6 +183,6 @@ impl CellStore {
     /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
     #[wasm_bindgen(js_name = colCount)]
     pub fn col_count(&self, sheet: u32) -> usize {
-        self.0.col_count(sheet)
+        self.0.workbook().size_of_sheet(sheet)[1]
     }
 }

@@ -3,7 +3,7 @@
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
     BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, EditOptions,
-    NewFormula, Problem, ProblemCode, SheetArea, SheetId,
+    FormulasRead, NewFormula, Problem, ProblemCode, SheetArea, SheetId,
 };
 
 use super::{edits_from_json, make, write, Workbook};
@@ -163,6 +163,19 @@ fn a_check_sees_the_formulas_as_an_edit_does() {
     assert!(typed(&mut workbook, 6).contains("F1*2"));
 }
 
+/// Nobody changed the workbook, so an edit that was planned before still holds.
+#[test]
+fn a_page_hears_from_its_next_call_that_a_check_has_read_the_formulas() {
+    let mut workbook = opened();
+    let version = workbook.version();
+    assert!(matches!(workbook.read_formulas(1), FormulasRead::Some));
+
+    workbook.check(Vec::new(), &EditOptions::default());
+    assert_eq!(workbook.version(), version);
+    assert_eq!(shown(&workbook)[1].0, ViewedValue::Number(4.0));
+    assert!(matches!(workbook.read_formulas(1), FormulasRead::All(_)));
+}
+
 #[test]
 #[should_panic(expected = "read them first")]
 fn an_old_question_stops_while_formulas_wait() {
@@ -273,6 +286,44 @@ fn blocks_of_a_document_bring_their_formulas_and_formats() {
         [0, 1].map(|column| store.get_cell(0, 0, column).style()),
         [0, 3]
     );
+}
+
+/// The store doesn't take the results of the other cells yet, so they would look blank.
+#[test]
+fn saved_results_of_a_formula_that_fills_more_cells_do_not_hold() {
+    let holds = |rows: u32, is_array: bool| {
+        let area = BlockSize::new(rows, 1).unwrap();
+        let mut block = CellBlockBuilder::new(BlockSize::ONE_CELL, BlockParts::Content).unwrap();
+        let text = block.add_text("=D1:D3*2").unwrap();
+        let new = NewFormula {
+            text,
+            held_spill: (!is_array).then_some(area),
+            saved: Some(CellSource::Number(2.0)),
+        };
+        let own = block.add_formula(new).unwrap();
+        if is_array {
+            block.set_array_area(own, area).unwrap();
+        }
+        let first = CellOffset { row: 0, column: 0 };
+        block.set_content(first, CellSource::Formula(own)).unwrap();
+
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(8, 4);
+        store.set_sheet_name(sheet, "s1", "Data");
+        let mut load = SheetLoad::new(1_000);
+        let mut formulas = UnreadFormulas::default();
+        load.place_block((0, 0), &block.finish(), &mut formulas)
+            .unwrap();
+        store
+            .store_sheet(SheetHandle::from_raw(sheet), load, formulas, &[0])
+            .unwrap();
+        store.saved_results_hold()
+    };
+
+    for is_array in [false, true] {
+        assert!(holds(1, is_array), "array: {is_array}");
+        assert!(!holds(3, is_array), "array: {is_array}");
+    }
 }
 
 #[test]

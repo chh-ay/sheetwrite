@@ -131,7 +131,7 @@ impl CellStore {
     }
 
     /// The sheet gets the handle again that it had before it was removed.
-    fn put_sheet_in(&mut self, tab: &Tab, cells: SheetData) {
+    pub(crate) fn put_sheet_in(&mut self, tab: &Tab, cells: SheetData) -> SheetHandle {
         let earlier = self.tabs.place_before_removal(&tab.sheet_id);
         let sheet = if let Some(place) = earlier.map(|before| before.sheet) {
             self.sheets[place] = cells;
@@ -146,6 +146,7 @@ impl CellStore {
         self.tabs.rename(sheet, tab.sheet_id.clone(), name, key);
         self.bind_pending_sheet_formulas(name);
         self.bind_names_to_sheet(name);
+        sheet
     }
 
     /// The same for a sheet that is no tab, once the caller has taken care of what reads it.

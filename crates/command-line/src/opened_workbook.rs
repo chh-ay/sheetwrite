@@ -5,8 +5,8 @@ use std::hash::BuildHasher;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{
-    change_problem, ChangeRefusal, ColumnPatch, DocumentChanges, LineRuns, Opening, PasswordCheck,
-    PasswordCheckFault, PasswordStep, Problem, ProblemCode, SettingsChange, SheetId,
+    ColumnPatch, DocumentChanges, LineRuns, Opening, PasswordCheck, PasswordCheckFault,
+    PasswordStep, Problem, ProblemCode, SettingsChange, SheetId,
 };
 use sheetwrite_engine::{OpeningWorkbook, Workbook};
 
@@ -29,7 +29,7 @@ pub(crate) fn open(
     rooms: &[SheetRoom],
     start: &Start,
 ) -> Result<Workbook, Vec<Problem>> {
-    let opening = OpeningWorkbook::new(store_with_formats(workbook, rooms, start)?);
+    let store = store_with_formats(workbook, rooms, start)?;
     let mut settings = Vec::new();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         // Without them the sheet would be open.
@@ -47,10 +47,9 @@ pub(crate) fn open(
         settings,
         ..DocumentChanges::default()
     };
-    opening
-        .with_document(document)
-        .map(|opened| opened.finish(new_opening()))
-        .map_err(|refusal| vec![change_problem(ChangeRefusal::Document(refusal))])
+    let mut opening = OpeningWorkbook::of_store(store, document, new_opening());
+    let answer = opening.advance();
+    opening.take().ok_or(answer.problems)
 }
 
 /// The seed of the calculation is no help here: the same one gives the same numbers again.

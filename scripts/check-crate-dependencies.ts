@@ -36,13 +36,17 @@ const CRATE_RULES: Readonly<Record<string, CrateRule>> = {
   },
   delimited: { dependsOn: ["base"], usesJavaScript: false },
   document: { dependsOn: ["base"], usesJavaScript: false },
-  engine: { dependsOn: ["base", "delimited", "document", "xlsx"], usesJavaScript: false },
+  engine: {
+    dependsOn: ["base", "delimited", "document", "xlsx", "zip"],
+    usesJavaScript: false,
+  },
   history: { dependsOn: ["base", "document"], usesJavaScript: false },
   queries: { dependsOn: ["base", "delimited", "document"], usesJavaScript: false },
   wasm: { dependsOn: ["base", "delimited", "document", "engine"], usesJavaScript: true },
   "wasm-history": { dependsOn: ["base", "document", "history"], usesJavaScript: true },
   "wasm-queries": { dependsOn: ["base", "document", "queries"], usesJavaScript: true },
-  xlsx: { dependsOn: ["base", "document"], usesJavaScript: false },
+  xlsx: { dependsOn: ["base", "document", "zip"], usesJavaScript: false },
+  zip: { dependsOn: ["base"], usesJavaScript: false },
 };
 
 const JAVASCRIPT_PACKAGE = /^(?:wasm-bindgen|js-sys|web-sys)(?:-|$)/u;

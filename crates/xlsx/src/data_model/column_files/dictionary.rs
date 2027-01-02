@@ -8,7 +8,7 @@ use sheetwrite_document::PackedValues;
 use super::{HANDLE_BYTES, LONGS, NO_HASH_TABLE, PAGE_BEGIN, PAGE_END, REALS, TEXTS};
 use crate::data_model::{text_from_utf16, Budget};
 use crate::error::{ModelFault, Result};
-use crate::fields::Fields;
+use sheetwrite_zip::Fields;
 
 /// Four numbers about a hash table that Excel never stores.
 const HASH_TABLE_BYTES: usize = 16;
@@ -41,11 +41,10 @@ pub(in crate::data_model) fn read_dictionary(
     let size = fields.i32()?;
     budget.take(count, size_of::<i64>())?;
     match (kind, size) {
-        (LONGS, 4) => read_all(count, || fields.i32().map(i64::from))
+        (LONGS, 4) => read_all(count, || Ok(fields.i32()?.into()))
             .map(|numbers| PackedValues::Longs { numbers, units }),
-        (LONGS, 8) => {
-            read_all(count, || fields.i64()).map(|numbers| PackedValues::Longs { numbers, units })
-        }
+        (LONGS, 8) => read_all(count, || Ok(fields.i64()?))
+            .map(|numbers| PackedValues::Longs { numbers, units }),
         (REALS, 8) => read_all(count, || {
             let number = f64::from_bits(fields.i64()?.cast_unsigned());
             let is_number = number.is_finite();

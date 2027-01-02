@@ -11,8 +11,8 @@ use crate::defined_names::{DefinedName, DefinedNames};
 use crate::error::{PackageFault, Result, SheetFault};
 use crate::formats::{Palette, Styles};
 use crate::input::Input;
-use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
+use crate::package::parts::PartReader;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
 use crate::pivot_areas::{read_areas, PivotAreas, PIVOT_TABLES};
@@ -27,7 +27,7 @@ use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHE
 use crate::tables::{report_unusable, FileTable, TakenNames, TakenNumbers};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
-use crate::zip::reader::PartReader;
+use sheetwrite_zip::Limits;
 
 /// The second is that of files saved as "Strict Open XML", the third that of newer parts.
 const RELATIONSHIPS: [&str; 3] = [

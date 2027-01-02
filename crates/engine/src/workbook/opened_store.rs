@@ -15,6 +15,11 @@ impl OpenedStore {
         &self.0
     }
 
+    /// Reads at most `count` of the formulas that wait, and says whether others still do.
+    pub(super) fn bind_some(&mut self, count: usize) -> bool {
+        self.0.bind_some(count)
+    }
+
     /// For everything else. It reads the formulas that wait.
     pub(super) fn bound(&mut self) -> &mut CellStore {
         self.0.bind_formulas();

@@ -2,9 +2,9 @@
 //! what formulas need of them, which is read again when a name changes.
 
 use sheetwrite_document::{
-    DefinedName as NameInDocument, DocumentObject, Formula, NameNotes,
+    DefinedName as NameInDocument, DocumentObject, FileProblems, Formula, NameNotes,
     NameTarget as TargetInDocument, NameText, ObjectChange, ObjectChanges, ObjectKey,
-    ObjectRefusal, ObjectScope, ObjectType, RenamedName, SheetArea,
+    ObjectRefusal, ObjectScope, ObjectType, ProblemCode, RenamedName, SheetArea,
 };
 
 use super::defining::{NameInput, NameRefusal, NameTarget};
@@ -43,6 +43,12 @@ const fn name_in(object: &DocumentObject) -> Option<&NameInDocument> {
     } else {
         None
     }
+}
+
+/// For a name of a file that nobody can use here.
+pub(crate) fn report_name(problems: &mut FileProblems, name: &str) {
+    let message = format!("The name {name} can't be used here.");
+    problems.report((ProblemCode::NameNotLoaded, &message), None);
 }
 
 /// Whether the name is one of a linked workbook, such as `[Budget.xlsx]!Total`. The document
@@ -119,23 +125,59 @@ impl CellStore {
 
     /// For a store whose document was read as a whole. No formula is there yet.
     pub(in crate::store) fn read_all_names(&mut self) {
+        let keys = self.keys_of_names().into_iter();
+        let all: Vec<_> = keys.map(|key| ChangedName { key, before: None }).collect();
+
+        self.read_changed_names(&all);
+    }
+
+    /// [`Self::read_all_names`] for a document that was opened, before its first formula is
+    /// read. An edit can't bring a name that nobody can read, but a file can: returns those.
+    pub(crate) fn read_names_of_opened_document(&mut self) -> FileProblems {
+        self.read_all_names();
+        self.bind_all_names();
+
+        let mut problems = FileProblems::default();
+        for key in self.keys_of_names() {
+            let found = self.document().objects().object(&key).and_then(name_in);
+            let Some((name, scope)) = found.zip(self.scope_of(&key)) else {
+                continue;
+            };
+            let spelling = name.name.as_str();
+            let name_key = workbook_name_key(spelling);
+            if self.bindings.names.get(scope, &name_key).is_none() {
+                report_name(&mut problems, spelling);
+            }
+        }
+        problems
+    }
+
+    /// Whether a name of the document gives another result without an edit, such as one for
+    /// `=TODAY()`. Reads no formula.
+    pub(crate) fn names_change_by_themselves(&self) -> bool {
+        let objects = self.document().objects();
+        let keys = self.keys_of_names().into_iter();
+        let mut targets =
+            keys.filter_map(|key| Some(&objects.object(&key).and_then(name_in)?.target));
+        targets.any(|target| {
+            matches!(target, TargetInDocument::Formula(formula)
+                if self.changes_by_itself(formula.as_str()))
+        })
+    }
+
+    fn keys_of_names(&self) -> Vec<ObjectKey> {
         let sheets = SheetHandle::enumerate(self.tabs.names().iter());
         let sheet_ids = sheets.filter_map(|(sheet, _)| self.tabs.id(sheet));
         let scopes = sheet_ids.cloned().map(ObjectScope::Sheet);
         let objects = self.document().objects();
-        let all: Vec<_> = scopes
+        scopes
             .chain([ObjectScope::Workbook])
             .flat_map(|scope| {
                 let names = objects.iter(&scope, ObjectType::DefinedName);
-                let added = |name| ChangedName {
-                    key: ObjectKey::of(name, &scope),
-                    before: None,
-                };
-                names.map(added).collect::<Vec<_>>()
+                let keys = names.map(|name| ObjectKey::of(name, &scope));
+                keys.collect::<Vec<_>>()
             })
-            .collect();
-
-        self.read_changed_names(&all);
+            .collect()
     }
 
     /// Gives the name to the document and reads it. Formulas don't follow yet, so that many

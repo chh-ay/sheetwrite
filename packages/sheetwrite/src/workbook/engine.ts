@@ -94,10 +94,8 @@ export class Engine {
     return JSON.parse(this.store.edit(JSON.stringify(edits), JSON.stringify(options), blocks));
   }
 
-  /** `open` will answer with it. */
   get version(): string {
-    const nothing: EditResult = JSON.parse(this.store.check("[]", "{}", []));
-    return nothing.version;
+    return this.store.version();
   }
 
   undo(): EditResult {

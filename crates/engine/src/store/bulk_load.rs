@@ -5,6 +5,7 @@ mod areas;
 mod called_functions;
 pub(crate) mod cell_values;
 mod placed_cells;
+pub(crate) mod sheet_size;
 mod unread_formulas;
 mod waiting;
 

@@ -16,5 +16,6 @@
   "wasm": {},
   "wasm-history": {},
   "wasm-queries": {},
-  "xlsx": {}
+  "xlsx": {},
+  "zip": {}
 }

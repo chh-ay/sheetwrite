@@ -9,10 +9,9 @@ use super::lz77::decompress;
 use super::{CHECKSUM_BYTES, PAGE_BYTES, SERVER_ROOT};
 use crate::data_model::text_from_utf16;
 use crate::error::{ModelFault, Result};
-use crate::fields::Fields;
-use crate::limits::Limits;
 use crate::xml::reader::{Token, XmlReader};
 use sheetwrite_base::number_conversion::{u64_from_usize, usize_from_u64};
+use sheetwrite_zip::{Fields, Limits};
 
 /// The one file that the directory lists by a name of its own.
 const LOG: &str = "LOG";

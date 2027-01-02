@@ -1,0 +1,29 @@
+# A block of 3 rows and 2 columns, version 1, with formulas that fill several cells. Down
+# the columns it holds =A9:A10*2, nothing, 1.5, =B9:B11, "hi" and =A1. The first formula was
+# entered with Ctrl+Shift+Enter and fills two cells, with the results 3 and "Zoë". The second
+# one fills three cells, and only its own result is saved: true. Every later version has to
+# read these bytes.
+53 57 43 42  # tag
+01 00 00 00  # version
+03 00 00 00 02 00 00 00  # rows, columns
+03  # content and styles
+0d 00 00 00 08 00 01 08 02 08  # kinds
+02 00 00 00 00 00 00 00 00 00 f8 3f  # numbers: one, repeated
+09 00 00 00 00 00 00 00 01 00 00 00 04 00 00 00 02 00 00 00  # indexes: formulas 0 and 1, text 4, formula 2
+03 00 00 00 07 00 00 00 00 00 00 00 02 00 00 00 03 00 00 00  # formulas: texts 0, 2 and 3
+01 00 00 00  # entered with Ctrl+Shift+Enter: one
+02 00 00 00 00 00 00 00  # which formula
+02 00 00 00 02 00 00 00  # rows of its area
+02 00 00 00 01 00 00 00  # columns of its area
+02 00 00 00  # formulas with a saved result or a held spill
+00 00 00 00 00 02  # formula 0: no spill, all results
+05 00 00 00 01 02  # their kinds
+02 00 00 00 00 00 00 00 00 00 08 40  # their numbers: 3
+02 00 00 00 01 00 00 00  # their indexes: text 1
+01 00 00 00 01 03 00 00 00 01 00 00 00 01  # formula 1: a spill of 3 rows and 1 column, only its own result
+02 00 00 00 03  # its kind
+02 00 00 00 01 00 00 00  # its index: true
+19 00 00 00  # length of all texts
+3d 41 39 3a 41 31 30 2a 32 5a 6f c3 ab 3d 42 39 3a 42 31 31 3d 41 31 68 69
+05 00 00 00 0b 00 00 00 09 00 00 00 04 00 00 00 07 00 00 00 03 00 00 00 02 00 00 00  # how long each of the five is
+05 00 00 00 00 00 00 00 00 00 00 00 08 00 00 00 01 00 00 00  # styles: two without one of their own, then 1, repeated

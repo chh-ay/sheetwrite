@@ -4,6 +4,7 @@ mod selected;
 mod texts;
 
 use self::builder::BlockParts;
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use sheetwrite_base::number_conversion::{fits, u32_from_usize, usize_from_u32};
@@ -92,8 +93,43 @@ pub(crate) struct Stored {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FormulaCell {
     pub(crate) text: u32,
+    /// The cells that were selected for Ctrl+Shift+Enter. They belong to the formula, also
+    /// where its result is smaller or larger.
+    pub(crate) array_area: Option<BlockSize>,
     pub(crate) held_spill: Option<BlockSize>,
+    /// Its own result, without those of the other cells that it fills.
     pub(crate) saved: Option<Stored>,
+}
+
+impl FormulaCell {
+    /// How many cells it fills. `None` when that is only its own.
+    pub(crate) fn filled_count(&self) -> Option<u32> {
+        let area = self.array_area.or(self.held_spill)?;
+        area.cell_count().filter(|&count| count > 1)
+    }
+}
+
+/// The saved results of all cells that one formula fills, its own first, down one column
+/// after the other.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct FilledResults {
+    pub(crate) kinds: Vec<BlockKind>,
+    pub(crate) payloads: Vec<u64>,
+}
+
+impl FilledResults {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Stored> + '_ {
+        let cells = self.kinds.iter().zip(&self.payloads);
+        cells.map(|(&kind, &payload)| Stored { kind, payload })
+    }
+}
+
+impl FromIterator<Stored> for FilledResults {
+    fn from_iter<I: IntoIterator<Item = Stored>>(results: I) -> Self {
+        let cells = results.into_iter().map(|own| (own.kind, own.payload));
+        let (kinds, payloads) = cells.unzip();
+        Self { kinds, payloads }
+    }
 }
 
 /// Column by column, because the engine reads sheets that way.
@@ -103,6 +139,8 @@ pub(crate) struct Content {
     pub(crate) payloads: Vec<u64>,
     pub(crate) texts: Texts,
     pub(crate) formulas: Vec<FormulaCell>,
+    /// By the index of their formula. The cells themselves are blank.
+    pub(crate) filled: BTreeMap<u32, FilledResults>,
 }
 
 impl Content {
@@ -127,10 +165,12 @@ impl Content {
                 CellError::from_stored(payload).map(BlockCell::Error)
             }
             BlockKind::Loaded(CellKind::Formula) => {
-                let formula = self.formulas.get(usize::try_from(payload).ok()?)?;
+                let index = u32::try_from(payload).ok()?;
+                let formula = self.formulas.get(usize_from_u32(index))?;
                 Some(BlockCell::Formula(BlockFormula {
                     content: self,
                     formula,
+                    index,
                 }))
             }
             BlockKind::NotLoaded => (payload == 0).then_some(BlockCell::NotLoaded),
@@ -138,15 +178,16 @@ impl Content {
     }
 
     /// A saved result is a value: not a formula, and not a cell left unread.
-    pub(crate) fn is_valid_formula(&self, formula: &FormulaCell) -> bool {
-        let is_value = |saved| {
-            !matches!(
-                self.decode(saved),
-                None | Some(BlockCell::Formula(_) | BlockCell::NotLoaded)
-            )
-        };
+    pub(crate) fn is_result(&self, saved: Stored) -> bool {
+        !matches!(
+            self.decode(saved),
+            None | Some(BlockCell::Formula(_) | BlockCell::NotLoaded)
+        )
+    }
 
-        self.texts.get(formula.text).is_some() && formula.saved.is_none_or(is_value)
+    pub(crate) fn is_valid_formula(&self, formula: &FormulaCell) -> bool {
+        let is_valid_result = formula.saved.is_none_or(|saved| self.is_result(saved));
+        self.texts.get(formula.text).is_some() && is_valid_result
     }
 
     /// Whether [`Self::decode`] accepts every cell, without decoding them.
@@ -190,10 +231,29 @@ impl Content {
         is_above_a_limit == 0
     }
 
-    const fn byte_length(&self) -> usize {
+    /// No formula is shared, and none is left over: it would vanish without a word.
+    pub(crate) fn has_one_cell_for_each_formula(&self) -> bool {
+        let mut has_cell = vec![false; self.formulas.len()];
+        let cells = self.kinds.iter().zip(&self.payloads);
+        let mut formulas = cells.filter(|cell| *cell.0 == BlockKind::Loaded(CellKind::Formula));
+        let are_single = formulas.all(|(_, &index)| {
+            let formula = usize::try_from(index).ok();
+            let known = formula.and_then(|place| has_cell.get_mut(place));
+            known.is_some_and(|is_named| !std::mem::replace(is_named, true))
+        });
+
+        are_single && !has_cell.contains(&false)
+    }
+
+    fn byte_length(&self) -> usize {
+        let filled = self.filled.values();
+        let filled_bytes: usize = filled
+            .map(|own| size_of_val(own.kinds.as_slice()) + size_of_val(own.payloads.as_slice()))
+            .sum();
         size_of_val(self.kinds.as_slice())
             + size_of_val(self.payloads.as_slice())
             + size_of_val(self.formulas.as_slice())
+            + filled_bytes
             + self.texts.byte_length()
     }
 
@@ -251,9 +311,18 @@ impl CellBlock {
         self.size
     }
 
+    /// Its cells and those that its formulas fill, as [`Self::from_bytes`] counts them.
+    pub(crate) fn counted_cells(&self) -> usize {
+        let (BlockData::Content(content) | BlockData::Both(content, _)) = &self.data else {
+            return usize_from_u32(self.size.rows.get() * self.size.columns.get());
+        };
+        let filled = content.filled.values().map(|own| own.kinds.len());
+        content.kinds.len() + filled.sum::<usize>()
+    }
+
     /// The memory that the cells take.
     #[must_use]
-    pub const fn byte_length(&self) -> usize {
+    pub fn byte_length(&self) -> usize {
         match &self.data {
             BlockData::Content(content) => content.byte_length(),
             BlockData::Styles(styles) => size_of_val(styles.as_slice()),
@@ -277,7 +346,7 @@ impl CellBlock {
     }
 
     /// Writes each formula as `respell` gives it, which returns `None` for one that
-    /// stays as it is.
+    /// stays as it is. Each belongs to one cell, so it changes in place.
     pub(crate) fn respell_formulas(&mut self, respell: &RespellAt<'_>) -> Result<(), BlockError> {
         let rows = 0..self.size.rows.get();
         let columns = 0..self.size.columns.get();
@@ -291,26 +360,31 @@ impl CellBlock {
             payloads,
             texts,
             formulas,
+            filled: _,
         } = content;
 
+        let mut has_changed = false;
         for (at, (kind, payload)) in places.zip(kinds.iter().zip(payloads)) {
             if *kind != BlockKind::Loaded(CellKind::Formula) {
                 continue;
             }
             let held = usize::try_from(*payload).ok();
-            let Some(formula) = held.and_then(|index| formulas.get(index)).copied() else {
+            let Some(formula) = held.and_then(|index| formulas.get_mut(index)) else {
                 continue;
             };
             let Some(after) = texts.get(formula.text).and_then(|held| respell(at, held)) else {
                 continue;
             };
 
-            let text = texts.push(&after).ok_or(BlockError::TooLarge)?;
-            let index = u32::try_from(formulas.len()).ok();
-            *payload = index.ok_or(BlockError::TooLarge)?.into();
-            formulas.push(FormulaCell { text, ..formula });
+            formula.text = texts.push(&after).ok_or(BlockError::TooLarge)?;
+            has_changed = true;
         }
 
+        if has_changed {
+            let all: Vec<usize> = (0..content.kinds.len()).collect();
+            // The earlier texts stay behind: a block has none that nobody names.
+            *content = content.selected(&all, &mut |_, text| text.to_owned())?;
+        }
         Ok(())
     }
 
@@ -392,23 +466,6 @@ impl<'a> BlockContent<'a> {
         })
     }
 
-    /// No formula is shared, and none is left over.
-    pub(crate) fn has_one_cell_for_each_formula(self) -> bool {
-        let mut has_cell = vec![false; self.formula_count()];
-        let mut formula_cells = self
-            .stored()
-            .filter(|stored| stored.kind == BlockKind::Loaded(CellKind::Formula));
-        let is_shared = formula_cells.any(|stored| {
-            let index = usize::try_from(stored.payload).ok();
-            let formula = index
-                .and_then(|place| has_cell.get_mut(place))
-                .expect("a block keeps only cells whose formula it has");
-            std::mem::replace(formula, true)
-        });
-
-        !is_shared && !has_cell.contains(&false)
-    }
-
     /// The formulas, column by column, each with its position in [`Self::kinds`].
     pub fn formulas(self) -> impl Iterator<Item = (u32, BlockFormula<'a>)> + 'a {
         (0..)
@@ -418,12 +475,10 @@ impl<'a> BlockContent<'a> {
                     return None;
                 }
 
-                let content = self.content;
-                let index = usize::try_from(stored.payload).ok();
-                let formula = index
-                    .and_then(|place| content.formulas.get(place))
-                    .expect("a block keeps only cells whose formula it has");
-                Some((position, BlockFormula { content, formula }))
+                let BlockCell::Formula(formula) = self.content.kept(stored) else {
+                    return None;
+                };
+                Some((position, formula))
             })
     }
 
@@ -511,6 +566,7 @@ impl BlockCell<'_> {
 pub struct BlockFormula<'a> {
     content: &'a Content,
     formula: &'a FormulaCell,
+    index: u32,
 }
 
 impl<'a> BlockFormula<'a> {
@@ -518,6 +574,12 @@ impl<'a> BlockFormula<'a> {
     pub fn text(&self) -> &'a str {
         let text = self.content.texts.get(self.formula.text);
         text.expect("a block keeps only formulas whose text it has")
+    }
+
+    /// The cells that were selected when it was entered with Ctrl+Shift+Enter.
+    #[must_use]
+    pub const fn array_area(&self) -> Option<BlockSize> {
+        self.formula.array_area
     }
 
     /// Of two overlapping spills the older one holds the cells, which the
@@ -531,6 +593,15 @@ impl<'a> BlockFormula<'a> {
     #[must_use]
     pub fn saved(&self) -> Option<BlockCell<'a>> {
         Some(self.content.kept(self.formula.saved?))
+    }
+
+    /// The saved results of all cells that it fills, its own first, down one column after
+    /// the other. `None` when it fills only its own, or when the others weren't saved.
+    #[must_use]
+    pub fn filled_results(&self) -> Option<impl Iterator<Item = BlockCell<'a>> + 'a> {
+        let content = self.content;
+        let filled = content.filled.get(&self.index)?;
+        Some(filled.iter().map(move |result| content.kept(result)))
     }
 }
 

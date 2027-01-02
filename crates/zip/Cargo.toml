@@ -1,0 +1,20 @@
+[package]
+name = "sheetwrite-zip"
+version = "0.0.0"
+edition = "2021"
+description = "Reads and writes the ZIP archives that workbooks are stored in"
+license = "MIT"
+repository = "https://github.com/chh-ay/sheetwrite"
+publish = false
+
+[lib]
+name = "sheetwrite_zip"
+
+[dependencies]
+# Pure Rust without `unsafe`, and a third of the WebAssembly size of `flate2` on `zlib-rs`.
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+rustc-hash = "2.1.5"
+sheetwrite-base = { path = "../base" }
+
+[lints]
+workspace = true

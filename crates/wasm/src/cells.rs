@@ -136,8 +136,8 @@ impl CellStore {
 
     /// Single-cell read for interactions/tests — never the render hot path.
     #[wasm_bindgen(js_name = getCell)]
-    pub fn get_cell(&self, sheet: u32, row: usize, column: usize) -> CellOut {
-        CellOut(self.0.get_cell(sheet, row, column))
+    pub fn get_cell(&mut self, sheet: u32, row: usize, column: usize) -> CellOut {
+        CellOut(self.0.with_formulas().get_cell(sheet, row, column))
     }
 
     /// Parse and store a formula at `(row, column)`.

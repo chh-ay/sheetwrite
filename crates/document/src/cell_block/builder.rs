@@ -1,11 +1,13 @@
+use std::collections::BTreeMap;
+
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{CellError, CellKind};
 use std::num::TryFromIntError;
 
 use super::texts::Texts;
 use super::{
-    position_in, BlockData, BlockKind, BlockSize, CellBlock, CellOffset, Content, FormulaCell,
-    Stored,
+    position_in, BlockData, BlockKind, BlockSize, CellBlock, CellOffset, Content, FilledResults,
+    FormulaCell, Stored,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +139,7 @@ impl CellBlockBuilder {
         let content = self.content()?;
         let formula = FormulaCell {
             text: new.text.0,
+            array_area: None,
             held_spill: new.held_spill,
             saved: new.saved.map(CellSource::stored),
         };
@@ -149,6 +152,44 @@ impl CellBlockBuilder {
         content.formulas.push(formula);
 
         Ok(FormulaId(index))
+    }
+
+    /// The cells that were selected when the formula was entered with Ctrl+Shift+Enter.
+    pub fn set_array_area(
+        &mut self,
+        FormulaId(index): FormulaId,
+        area: BlockSize,
+    ) -> Result<(), BlockError> {
+        let formulas = &mut self.content()?.formulas;
+        let formula = formulas
+            .get_mut(usize_from_u32(index))
+            .filter(|own| own.held_spill.is_none())
+            .ok_or(BlockError::InvalidContent)?;
+
+        formula.array_area = Some(area);
+        Ok(())
+    }
+
+    /// The saved result of each cell that the formula fills, its own first, down one column
+    /// after the other. The cells themselves stay blank, because nobody typed them.
+    pub fn set_filled_results(
+        &mut self,
+        FormulaId(index): FormulaId,
+        results: &[CellSource],
+    ) -> Result<(), BlockError> {
+        let content = self.content()?;
+        let filled: FilledResults = results.iter().map(|result| result.stored()).collect();
+        let are_results = filled.iter().all(|result| content.is_result(result));
+        let count = u32::try_from(results.len()).ok();
+        let formula = content
+            .formulas
+            .get_mut(usize_from_u32(index))
+            .filter(|own| are_results && count.is_some() && own.filled_count() == count)
+            .ok_or(BlockError::InvalidContent)?;
+
+        formula.saved = filled.iter().next();
+        content.filled.insert(index, filled);
+        Ok(())
     }
 
     pub fn set_content(&mut self, at: CellOffset, source: CellSource) -> Result<(), BlockError> {
@@ -180,6 +221,15 @@ impl CellBlockBuilder {
 
     #[must_use]
     pub fn finish(self) -> CellBlock {
+        debug_assert!(
+            match &self.block.data {
+                BlockData::Content(content) | BlockData::Both(content, _) => {
+                    content.has_one_cell_for_each_formula()
+                }
+                BlockData::Styles(_) => true,
+            },
+            "each formula belongs to one cell, or nobody can read the block"
+        );
         self.block
     }
 }
@@ -197,6 +247,7 @@ fn blank_content(cell_count: usize) -> Result<Content, BlockError> {
         payloads: filled(cell_count, 0)?,
         texts: Texts::default(),
         formulas: Vec::new(),
+        filled: BTreeMap::new(),
     })
 }
 

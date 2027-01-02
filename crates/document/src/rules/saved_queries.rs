@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::names::check_names;
 use super::other_than_changed;
 use crate::ids::{ObjectId, ObjectScope};
@@ -85,6 +87,31 @@ fn check_joins(queries: &[&SavedQuery]) -> Result<(), ObjectRefusal> {
     }
 
     Ok(())
+}
+
+/// The queries that join one that isn't there, and those that join these in turn.
+pub(crate) fn queries_without_their_joins<'q>(
+    queries: &[&'q SavedQuery],
+) -> BTreeSet<&'q ObjectId> {
+    let known: BTreeSet<&ObjectId> = queries.iter().map(|query| &query.id).collect();
+    let mut joined_by: BTreeMap<&ObjectId, Vec<&ObjectId>> = BTreeMap::new();
+    for query in queries {
+        for joined in query.joined_query_ids() {
+            joined_by.entry(joined).or_default().push(&query.id);
+        }
+    }
+
+    let joined = joined_by.keys().copied();
+    let mut gone: Vec<&ObjectId> = joined.filter(|id| !known.contains(id)).collect();
+    let mut without = BTreeSet::new();
+    while let Some(id) = gone.pop() {
+        for query in joined_by.get(id).into_iter().flatten().copied() {
+            if without.insert(query) {
+                gone.push(query);
+            }
+        }
+    }
+    without
 }
 
 /// A query in a cycle that `start` leads to. A list in place of recursion,

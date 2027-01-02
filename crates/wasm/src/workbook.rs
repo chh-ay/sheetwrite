@@ -52,6 +52,14 @@ impl CellStore {
         answer(checked, workbook, None)
     }
 
+    /// The version of the workbook, as an `EditResult` has it. It reads no formula.
+    /// @internal
+    /// @enginePublic The grid that asks for it isn't published yet.
+    #[wasm_bindgen(js_name = version)]
+    pub fn version(&self) -> String {
+        self.0.workbook().version().to_string()
+    }
+
     /// Takes back the person's last edit, as `Workbook::undo` does. `options` and the answer
     /// are JSON, and `places` is as for `edit`.
     #[wasm_bindgen(js_name = undo)]
@@ -67,6 +75,20 @@ impl CellStore {
         let workbook = self.0.for_change();
         let made_again = options_from_json(options).map(|chosen| workbook.redo(&chosen));
         answer(made_again, workbook, places.as_deref())
+    }
+
+    /// Reads at most `count` of the formulas that wait since the workbook was opened, and says
+    /// whether all are read: `{"isFinished":true,"problems":[…]}`. The last call calculates, and
+    /// names the formulas that can't be read here.
+    ///
+    /// An edit, a check and most questions read those that are left by themselves, and the
+    /// version stays. So call this until `isFinished`, also when other calls came in between,
+    /// and draw again then.
+    /// @internal
+    /// @enginePublic The workbook that will be opened with its formulas unread isn't published yet.
+    #[wasm_bindgen(js_name = readFormulas)]
+    pub fn read_formulas(&mut self, count: usize) -> String {
+        self.0.for_change().read_formulas(count).to_json()
     }
 
     /// Import into a fresh instance; failure never mutates the source store.
@@ -107,7 +129,8 @@ impl CellStore {
     /// Export only live state, not allocator slack or a dependency-index cache.
     #[wasm_bindgen(js_name = exportMemoryState)]
     pub fn export_memory_state(&self) -> Result<Vec<u8>, JsError> {
-        self.0.memory_state().map_err(javascript_error)
+        let workbook = self.0.workbook();
+        workbook.memory_state().map_err(javascript_error)
     }
 
     /// The bytes of `exportMemoryState` in pieces that each take a few
@@ -115,7 +138,8 @@ impl CellStore {
     /// when nothing changes the store in between.
     #[wasm_bindgen(js_name = exportMemoryPiece)]
     pub fn export_memory_piece(&self, position: usize) -> Result<Option<Vec<u8>>, JsError> {
-        self.0
+        let workbook = self.0.workbook();
+        workbook
             .memory_state_piece(position)
             .map_err(javascript_error)
     }

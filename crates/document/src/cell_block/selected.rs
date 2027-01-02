@@ -8,8 +8,8 @@ use sheetwrite_base::CellKind;
 use super::builder::BlockError;
 use super::texts::Texts;
 use super::{
-    position_in, BlockData, BlockKind, BlockSize, CellBlock, CellOffset, Content, FormulaCell,
-    Stored,
+    position_in, BlockData, BlockKind, BlockSize, CellBlock, CellOffset, Content, FilledResults,
+    FormulaCell, Stored,
 };
 
 /// Gives the new text of a formula. The number says at which of the selected places it is.
@@ -63,7 +63,8 @@ impl CellBlock {
 }
 
 impl Content {
-    fn selected(
+    /// Takes along only the texts that the cells at `positions` name.
+    pub(super) fn selected(
         &self,
         positions: &[usize],
         formula_after: &mut FormulaAfter<'_>,
@@ -75,6 +76,7 @@ impl Content {
                 payloads: Vec::with_capacity(positions.len()),
                 texts: Texts::default(),
                 formulas: Vec::new(),
+                filled: BTreeMap::new(),
             },
             known_texts: BTreeMap::new(),
         };
@@ -124,21 +126,26 @@ impl Copied<'_> {
         stored: Stored,
         formula_after: &mut dyn FnMut(&str) -> String,
     ) -> Result<Stored, BlockError> {
-        let place = usize::try_from(stored.payload).ok();
-        let found = place.and_then(|index| self.from.formulas.get(index));
+        let from = u32::try_from(stored.payload).map_err(|_| BlockError::InvalidContent)?;
+        let found = self.from.formulas.get(usize_from_u32(from));
         let before = *found.ok_or(BlockError::InvalidContent)?;
         let text = self.from.texts.get(before.text);
         let text_after = formula_after(text.ok_or(BlockError::InvalidContent)?);
 
         let after = FormulaCell {
             text: self.add_text(&text_after)?,
-            held_spill: before.held_spill,
             saved: before.saved.map(|saved| self.value(saved)).transpose()?,
+            ..before
         };
-        let index = u64::try_from(self.to.formulas.len()).ok();
+        let index = u32::try_from(self.to.formulas.len()).map_err(|_| BlockError::TooLarge)?;
         self.to.formulas.push(after);
+        if let Some(filled) = self.from.filled.get(&from) {
+            let results = filled.iter().map(|result| self.value(result));
+            let copied: FilledResults = results.collect::<Result<_, _>>()?;
+            self.to.filled.insert(index, copied);
+        }
         Ok(Stored {
-            payload: index.ok_or(BlockError::TooLarge)?,
+            payload: index.into(),
             ..stored
         })
     }

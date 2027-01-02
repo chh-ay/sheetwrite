@@ -71,13 +71,18 @@ fn blocks_within(
     }
 }
 
-fn unreadable(error: ReadError) -> (ProblemCode, String) {
+/// The reason is the rest of a sentence that starts with the block.
+pub(crate) fn unreadable(error: ReadError) -> (ProblemCode, String) {
     let reason = match error {
         ReadError::OtherFormat => "isn't a packed block of cells".to_owned(),
         ReadError::OtherVersion(version) => {
             format!("has version {version}, which can't be read here")
         }
-        ReadError::Damaged => "is damaged, or holds a number that no cell can hold".to_owned(),
+        ReadError::Damaged => {
+            "is damaged, or holds a number that no cell can hold, or a formula without a cell of \
+             its own"
+                .to_owned()
+        }
         ReadError::TooLarge => {
             let reason = format!(
                 "is too large: all blocks of a call together have room for {CELLS_MAX} cells, or \
@@ -115,15 +120,10 @@ impl ReceivedBlocks {
     }
 }
 
-/// What is wrong with the formulas, or with the first cell that nobody could write. A saved
-/// result or a held spill belongs to the workbook that calculated it.
+/// What is wrong with the first cell that nobody could write. A saved result or a held spill
+/// belongs to the workbook that calculated it.
 fn fault_in(block: &CellBlock) -> Option<String> {
-    let content = block.content()?;
-    if !content.has_one_cell_for_each_formula() {
-        return Some("has a formula without a cell, or one that two cells share".to_owned());
-    }
-
-    let mut cells = content.columns().flatten().enumerate();
+    let mut cells = block.content()?.columns().flatten().enumerate();
     let (position, fault) = cells.find_map(|(position, cell)| Some((position, fault_of(cell)?)))?;
 
     let row_count = usize_from_u32(block.size().rows.get());
@@ -135,6 +135,9 @@ fn fault_in(block: &CellBlock) -> Option<String> {
 
 fn fault_of(cell: BlockCell<'_>) -> Option<String> {
     if let BlockCell::Formula(formula) = cell {
+        if formula.array_area().is_some() {
+            return Some("was entered with Ctrl+Shift+Enter, which no edit can do yet".to_owned());
+        }
         if formula.saved().is_some() || formula.held_spill().is_some() {
             return Some("has the state of a calculated formula".to_owned());
         }

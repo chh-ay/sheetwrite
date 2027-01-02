@@ -3,7 +3,7 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::edits::edit::{unreadable, GivenObject, NamedObject};
+use crate::edits::edit::{GivenObject, NamedObject};
 use crate::edits::locks::allowed_change::{AllowedChange, AskedCells, EditedObject, OpenCells};
 use crate::edits::new_table_plan::given_table_name;
 use crate::edits::plan::Planner;
@@ -18,6 +18,7 @@ use crate::objects::for_each_area;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::record::RecordError;
 use crate::table::Table;
+use crate::unreadable::unreadable;
 
 /// Where an object belongs. It has no sheet if it belongs to the workbook.
 pub(super) struct ObjectPlace {
@@ -181,6 +182,7 @@ impl Planner<'_> {
     /// `field` leads from the edit to what was read.
     pub(super) fn unreadable_object(&self, field: &str, error: &RecordError) -> Refusal {
         Box::new(unreadable(
+            ProblemCode::InvalidEdit,
             &format!("edits[{}]{field}", self.list.edit_index()),
             "an object",
             error,
