@@ -47,6 +47,40 @@ fn delete_and_undo_as_other(workbook: &mut Workbook, first: u32, count: u32) {
         .unwrap();
 }
 
+/// The last row of a table is the one that comes back, and below the table it would be in no
+/// sum.
+#[test]
+fn my_row_comes_back_into_its_table() {
+    let table = |area: &str| {
+        format!(
+            r#"{{"id":"t1","name":"Sales","area":"{area}","columns":[{{"id":"c1","name":"Item"}},{{"id":"c2","name":"Count"}}]}}"#
+        )
+    };
+    let mut workbook = empty();
+    put_as_other(&mut workbook, "table", &table("A1:B4"));
+    write(&mut workbook, "Data!B2:B4", "[[5],[10],[20]]");
+    let total = r#"[[{"formula":"=SUM(Sales[Count])"}]]"#;
+    write(&mut workbook, "Data!D1", total);
+    let sum = |workbook: &Workbook| workbook.store().get_cell(0, 0, 3).num();
+    assert_eq!(sum(&workbook), 35.0);
+
+    let delete = r#"{"action":"deleteCells","target":"Data!3:3"}"#;
+    make(&mut workbook, delete);
+    let row_3 = Lines::new(Axis::Row, 2, 1).unwrap();
+    change_lines_as_other(&mut workbook, LineShift::Remove(row_3));
+    assert_eq!(sum(&workbook), 5.0);
+    change_lines_as_other(&mut workbook, LineShift::Insert(row_3));
+    write_as_other(&mut workbook, (2, 1), Content::Number(20.0));
+    put_as_other(&mut workbook, "table", &table("A1:B3"));
+    assert_eq!(sum(&workbook), 25.0);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(numbers(&workbook)[..3], [5.0, 10.0, 20.0]);
+    assert_eq!(sum(&workbook), 35.0);
+}
+
 /// `mine` is a row, and `theirs` are the first of their rows and their count once mine is gone.
 #[test]
 fn my_row_comes_back_between_the_rows_that_were_around_it() {
