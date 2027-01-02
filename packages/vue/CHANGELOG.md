@@ -1,5 +1,81 @@
 # @sheetwrite/vue
 
+## 0.9.0
+
+### Minor Changes
+
+- [#2314](https://github.com/chh-ay/sheetwrite/pull/2314) [`fa88c91`](https://github.com/chh-ay/sheetwrite/commit/fa88c91e307824950967c0fb817d0660ce635a3e) Thanks [@chh-ay](https://github.com/chh-ay)! - The number format alone decides how a cell reads what is typed, as in Excel. Before, a column's `type` decided too, and the two could disagree: a `text` column was General for Excel, and a `date` column without a format showed plain numbers.
+  
+  - A cell or column in the Text format `@` keeps `007` as text, typed or pasted as plain text. It opens in the editor as `007`, without an apostrophe.
+  - Plain text from another app lands as if typed: each cell keeps its own font, fill and number format. Before, the paste cleared them. One difference from typing and from Excel stays: a formula from another app is stored as text and never runs.
+  - A typed percentage, amount or date gets its format in every General cell.
+  - An XLSX file keeps a column's number format when one of its cells has another one. Before, the column lost it, and its empty cells became General.
+  - A column's filter menu offers Text, Number or Date Filters by the rule we recorded in Excel: the kind with the most cells wins. Before, a value in many cells counted once, TRUE and FALSE counted as text, and so did errors.
+  
+  **Breaking:** a column has no `type`, and the type `CellFormat` is gone. A column that still has one is refused with a message that says what to use. Workbooks and XLSX files that 0.8 saved are converted when they're opened: a `text` column gets the format `@` and a `date` column `m/d/yyyy`, if they had none. A `text` column with another format, such as `0.00`, now reads `007` as a number.
+  
+  ```ts
+  // Before
+  columns: [
+    { key: "code", header: "Code", width: 80, type: "text" },
+    { key: "day", header: "Day", width: 100, type: "date" },
+  ]
+  data: { rowCount: 1, columns: { code: ["007"], day: ["2026-01-15"] } }
+  // After
+  columns: [
+    { key: "code", header: "Code", width: 80, numberFormat: "@" },
+    { key: "day", header: "Day", width: 100, numberFormat: "m/d/yyyy" },
+  ]
+  data: { rowCount: 1, columns: { code: ["007"], day: ["2026-01-15"] }, columnTypes: { day: "date" } }
+  ```
+  
+  - **Texts that are numbers or dates:** `columnTypes` of the data or the `DataSource` names their columns, as `"number"` or `"date"`. A column of numbers doesn't need it. Any other word is refused with a message.
+  - **The simple columns of the framework adapters** keep `type`, as `"number"`, `"date"` or `"text"`. Use `"number"` with a `numberFormat` instead of `"currency"`, and leave `"general"` out.
+  - **`parseCellEntry(text, numberFormat, locale)`** no longer takes a type, and `getCellInput()` returns the cell's `numberFormat` in place of `format`.
+  - **`store.loadPage(sheet, page, protect, columnTypes)`** takes the page as one value, `{ start, columns, rows }`, the same one a `DataSource` returns.
+  - **On a phone,** the editor always opens the full keyboard, since any cell can take a formula. It showed the number pad in `number` and `currency` columns.
+
+- [#2246](https://github.com/chh-ay/sheetwrite/pull/2246) [`a3d3022`](https://github.com/chh-ay/sheetwrite/commit/a3d3022728eb372b715e8155d282ccf9e1d27f84) Thanks [@chh-ay](https://github.com/chh-ay)! - Texts in your data (`data`, or the pages of a data source) are read by the engine, with the rules of typed CSV columns. An amount such as `59,00` no longer turns into 5,900.
+  
+  In a `number`, `currency` or `date` column:
+  
+  | Text | Column | Before | Now |
+  |---|---|---|---|
+  | `59,00` | `currency` | 5,900 | text |
+  | `£5` | `currency` | 5 | text |
+  | `25/12/2026` | `date` | 25 December 2026 | text |
+  | `1899-04-28` | `date` | -247 | text, as Excel has no dates before 1900 |
+  | `1,234.50` | `number` | text | 1,234.5 |
+  | `12%` | `number` | text | 0.12 |
+  | `0x10` | `number` | 16 | text |
+  
+  Texts are read as US English, whatever the column's `numberLocale`, because data from a server doesn't change with the reader. Pass numbers, `1234.5`, `2026-12-25` or `2026-12-25T09:30:00`; these read as before. An amount with a currency sign, commas or parentheses keeps 15 digits, as Excel does; a plain number keeps all.
+  
+  A text that doesn't fit its column stays text and is reported once for the column, with an example and the cells: in the new grid event `data-problem` (`onDataProblem` in React and Svelte, `data-problem` in Vue), in the new store option `onDataProblem`, and as a console warning.
+  
+  - AutoComplete also completes a text such as `£5`, which is now a text.
+  - The Data Validation dialog takes the numbers, dates and times that a cell takes, such as `10%` or `15-Jan-2026`.
+  - A cell typed as ` '59` keeps its apostrophe, as in Excel.
+  
+  **Breaking:** `parseDateInput` is gone. Use the reader that cells use, after `await initSheetwrite()`:
+  
+  ```ts
+  // before
+  const serial = parseDateInput("2026-05-04");
+  
+  // after
+  const { value } = parseCellEntry("2026-05-04", "date");
+  ```
+
+### Patch Changes
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - The date picker can show week numbers: `datePicker: { weekNumbers: "iso" }`, or `"locale"` for the way the column's locale counts. They are off by default.
+  
+  The framework components compare the settings of `datePicker` and `rowSelection` by their fields. Settings written inline, such as `rowSelection={{ selectAll: "all" }}`, made a new grid on every render before.
+
+- [#2316](https://github.com/chh-ay/sheetwrite/pull/2316) [`c1e1942`](https://github.com/chh-ay/sheetwrite/commit/c1e194272811c94ebf26b1a3f62a5dee5fc10ee9) Thanks [@chh-ay](https://github.com/chh-ay)! - Editors explain `Column`, `Sheet`, `ProtectedRange` and the `data` option in plainer words: what a column's `key` and `header` do, that the first column is `col` 0, and that locked ranges hold in the browser only.
+- Updated dependencies: @sheetwrite/core@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes
