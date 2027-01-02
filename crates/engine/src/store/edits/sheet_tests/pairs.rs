@@ -1,7 +1,7 @@
 //! Each edit of sheets, rows, columns and settings after each other one, in one edit and in two,
 //! with undo and redo.
 
-use sheetwrite_document::{to_json, NewIds, Undo};
+use sheetwrite_document::{to_json, NewIds, Opening, Undo};
 
 use super::two_sheets;
 use crate::store::edits::tests::{apply_with_ids, codes};
@@ -101,7 +101,7 @@ fn try_to_make(store: &mut CellStore, edits: &str, new_ids: &NewIds) -> Option<U
 
 /// `None` when one of the two is refused, or the second one has nothing left to change.
 fn differences_of_pair(start: &[String], first: &str, second: &str) -> Option<Vec<String>> {
-    let new_ids = NewIds::new(1);
+    let new_ids = NewIds::new(Opening::new(1));
     let mut apart = two_sheets();
     let undo_first = try_to_make(&mut apart, &format!("[{first}]"), &new_ids)?;
     let between = shown(&apart);
@@ -110,7 +110,7 @@ fn differences_of_pair(start: &[String], first: &str, second: &str) -> Option<Ve
 
     let mut together = two_sheets();
     let both = format!("[{first},{second}]");
-    let undo_both = try_to_make(&mut together, &both, &NewIds::new(1))?;
+    let undo_both = try_to_make(&mut together, &both, &NewIds::new(Opening::new(1)))?;
     let mut wrong = differences("one edit", &together, &end);
 
     for turn in 1..=2 {

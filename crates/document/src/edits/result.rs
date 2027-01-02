@@ -5,6 +5,7 @@ use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
 use crate::problem::Problem;
 use crate::record::{choice, record, ObjectWriter};
+use crate::version::Version;
 
 choice! {
     EditStatus {
@@ -26,7 +27,8 @@ record! {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditResult {
     pub status: EditStatus,
-    pub local_revision: u32,
+    /// Of the workbook after the call.
+    pub version: Version,
     /// Cleared cells too.
     pub written_cells: Vec<A1Reference>,
     /// Rows that go from the end of a sheet move none.
@@ -46,22 +48,22 @@ impl EditResult {
         Self {
             changed_objects: edit.changed_objects,
             changed_settings: edit.changed_settings,
-            ..Self::new(list, edit.local_revision)
+            ..Self::new(list, edit.version)
         }
     }
 
     /// For a call that found nothing to do.
     #[must_use]
-    pub fn unchanged(local_revision: u32) -> Self {
-        Self::new(PlannedList::default(), local_revision)
+    pub fn unchanged(version: Version) -> Self {
+        Self::new(PlannedList::default(), version)
     }
 
     /// For a call that can't be read.
     #[must_use]
-    pub fn refused(problems: Vec<Problem>, local_revision: u32) -> Self {
+    pub fn refused(problems: Vec<Problem>, version: Version) -> Self {
         Self {
             status: EditStatus::Refused,
-            local_revision,
+            version,
             written_cells: Vec::new(),
             moved_cells: Vec::new(),
             changed_objects: ObjectChanges::default(),
@@ -75,7 +77,7 @@ impl EditResult {
         let mut out = String::new();
         let mut object = ObjectWriter::open(&mut out);
         object.field("status", &self.status);
-        object.field("localRevision", &self.local_revision);
+        object.field("version", &self.version);
         object.list("writtenCells", &self.written_cells);
         object.list("movedCells", &self.moved_cells);
         object.list("changedSettings", &self.changed_settings);
@@ -84,7 +86,7 @@ impl EditResult {
         out
     }
 
-    pub(super) fn new(list: PlannedList, local_revision: u32) -> Self {
+    pub(super) fn new(list: PlannedList, version: Version) -> Self {
         let status = match (list.is_refused, list.has_changes()) {
             (true, _) => EditStatus::Refused,
             (false, true) => EditStatus::Changed,
@@ -99,7 +101,7 @@ impl EditResult {
 
         Self {
             status,
-            local_revision,
+            version,
             written_cells,
             moved_cells,
             changed_objects: ObjectChanges::default(),

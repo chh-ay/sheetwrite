@@ -84,6 +84,7 @@ use crate::tabs::SheetVisibility;
 use crate::tabs::Tab;
 use crate::tabs::Tabs;
 use crate::validation_rule::ValidationRule;
+use crate::version::{Opening, Version};
 use crate::workbook_settings::CalculationSettings;
 use in_steps::ModelInSteps;
 
@@ -108,7 +109,7 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) cells: Cells,
     pub(in crate::edits) not_loaded: BTreeSet<Place>,
     pub(in crate::edits) undo: Vec<Cells>,
-    pub(in crate::edits) revision: u32,
+    pub(in crate::edits) version: Version,
     pub(in crate::edits) protected: Vec<ProtectedRange>,
     pub(in crate::edits) locks_sheets: bool,
     pub(in crate::edits) sheet_protection: Option<SheetProtection>,
@@ -137,7 +138,7 @@ impl Default for Model {
             cells: Cells::new(),
             not_loaded: BTreeSet::new(),
             undo: Vec::new(),
-            revision: 7,
+            version: Version::first(Opening::new(7)),
             protected: Vec::new(),
             locks_sheets: false,
             sheet_protection: None,
@@ -509,8 +510,8 @@ impl ProtectedWorkbook for Model {
 }
 
 impl EditedWorkbook for Model {
-    fn local_revision(&self) -> u32 {
-        self.revision
+    fn version(&self) -> Version {
+        self.version
     }
 
     fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {

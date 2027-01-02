@@ -40,6 +40,7 @@ use crate::undo_step::{
     LeftOfStep, PartsLeft, UndoStep,
 };
 use crate::undo_steps::others_cells::OthersCells;
+use crate::version::Version;
 
 /// What becomes of the step that was to be undone or done again.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,8 +70,8 @@ options! {
         on_refused_cell: OnRefusedCell = "onRefusedCell",
         /// For this call, besides those of the workbook.
         permissions: Permissions = "permissions",
-        /// Refuses to undo when the workbook has changed since this revision.
-        expected_local_revision: Option<u32> = "expectedLocalRevision",
+        /// Refuses to undo when the workbook has changed since this version.
+        expected_version: Option<Version> = "expectedVersion",
     }
 }
 
@@ -79,7 +80,7 @@ impl Default for UndoOptions {
         Self {
             on_refused_cell: OnRefusedCell::RejectBatch,
             permissions: Permissions::default(),
-            expected_local_revision: None,
+            expected_version: None,
         }
     }
 }
@@ -91,12 +92,12 @@ pub fn apply_undo(
     mut workbook: impl UndoableWorkbook,
     options: &UndoOptions,
 ) -> (EditResult, StepAfter) {
-    let revision_before = workbook.local_revision();
+    let version_before = workbook.version();
     let mut list = PlannedList::default();
-    if let Some(problem) = changed_since(options.expected_local_revision, &workbook) {
+    if let Some(problem) = changed_since(options.expected_version, &workbook) {
         list.refuse(problem);
         workbook.take_back();
-        return (EditResult::new(list, revision_before), StepAfter::Kept);
+        return (EditResult::new(list, version_before), StepAfter::Kept);
     }
 
     let made = make_left_of(step, &mut workbook, options, &mut list);
@@ -114,11 +115,11 @@ pub fn apply_undo(
         // Others wrote or closed all of its cells.
         Ok(None) => {
             workbook.take_back();
-            return (EditResult::new(list, revision_before), StepAfter::Dropped);
+            return (EditResult::new(list, version_before), StepAfter::Dropped);
         }
         Err(NotMade::Closed(after)) => {
             workbook.take_back();
-            return (EditResult::new(list, revision_before), after);
+            return (EditResult::new(list, version_before), after);
         }
         Err(NotMade::Refused(refusal)) => {
             let place = place_of_object_in_the_way(&refusal, &workbook);
@@ -140,7 +141,7 @@ pub fn apply_undo(
                 Some(cells) => problem.at(cells),
                 None => problem,
             });
-            (EditResult::new(list, revision_before), after)
+            (EditResult::new(list, version_before), after)
         }
     }
 }

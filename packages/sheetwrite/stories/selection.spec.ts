@@ -696,7 +696,7 @@ for (const text of ["x", "=1+1"]) {
     await expect(notices).toContainText(
       `“${text}” was not entered, because the cells have moved or`,
     );
-    await expect(notices).not.toContainText("revision");
+    await expect(notices).not.toContainText("version");
     expect([...(await mergedTexts(page)), await cellText(page, "B6")]).toEqual([
       "Order 3",
       "403",
@@ -811,7 +811,7 @@ for (const joined of ["completes", "permissions", "a sort"]) {
           : { action: "insertCells", target: "Data!D4", shift: "down" },
       ]);
       const options =
-        joined === "permissions" ? { permissions: ["r9"] } : { completes: first.localRevision };
+        joined === "permissions" ? { permissions: ["r9"] } : { completes: first.version };
       await workbook.edit([{ action: "enterText", target: "Data!G1", text: "extra" }], options);
     }, joined);
     for (const step of ["undo", "redo"] as const) {

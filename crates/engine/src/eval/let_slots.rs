@@ -8,27 +8,33 @@
 use std::ptr;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func};
+use crate::calc::{value_args, Ast, Func};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
+use super::argument::{can_be_reference, Argument, Reference};
 use super::array::ArrayResult;
 use super::matrix::{range_from_ast, EvalMatrix};
 use super::reference::ast_contains_runtime_ref;
-use super::{ast_produces_array, expand_let_ast, valid_let_name, EvalPass};
+use super::{ast_produces_array, expand_let_ast, valid_let_name, EvalAt, EvalPass};
 
 /// Each outermost LET numbers its slots from zero in tree order, nested LETs included.
 pub(crate) fn resolve_let_names(ast: &mut Ast, names: NameScope<'_>) {
+    resolve_lets(ast, names, true);
+}
+
+/// `is_whole` for the whole formula, whose result a cell takes as a value.
+fn resolve_lets(ast: &mut Ast, names: NameScope<'_>, is_whole: bool) {
     #[cfg(test)]
     if !RESOLVE_LET_NAMES.with(std::cell::Cell::get) {
         return;
     }
 
     if let Ast::Func(Func::Let, arguments, _) = ast {
-        if let_resolvable(arguments, names) {
+        if let_resolvable(arguments, names, is_whole) {
             let mut bindings = Vec::new();
             let mut next = 0;
             resolve_scope(arguments, &mut bindings, &mut next);
@@ -36,7 +42,7 @@ pub(crate) fn resolve_let_names(ast: &mut Ast, names: NameScope<'_>) {
         return;
     }
     ast.fold_children_mut(&mut |child| {
-        resolve_let_names(child, names);
+        resolve_lets(child, names, false);
         false
     });
 }
@@ -48,14 +54,106 @@ thread_local! {
 }
 
 /// Whether every LET in `args` can read its bindings through slots: its expansion succeeds, so its
-/// limits hold; every binding is a scalar computation; and nothing resolves references at run time
-/// (`OFFSET`, `INDIRECT`) or calls an analysis function, `LAMBDA` included.
-pub(crate) fn let_resolvable(arguments: &[Ast], names: NameScope<'_>) -> bool {
+/// limits hold; every binding is a scalar computation; nothing resolves references at run time
+/// (`OFFSET`, `INDIRECT`) or calls an analysis function, `LAMBDA` included; and no use tells a cell
+/// from its value, because a slot holds a value.
+fn let_resolvable(arguments: &[Ast], names: NameScope<'_>, as_value: bool) -> bool {
     expand_let_ast(arguments).is_ok()
         && arguments
             .iter()
             .all(|argument| !ast_contains_runtime_ref(argument, names))
         && lets_have_scalar_bindings(arguments, names)
+        && match let_reads(arguments, &[], names) {
+            Reads::Cells => false,
+            Reads::ValuesIfTaken => as_value,
+            Reads::Values => true,
+        }
+}
+
+/// What an expression does with the names in it that may be cells, such as `x` in
+/// `LET(x,IF(A1>0,B1,C1),x*2)`. Each case allows more than the one before.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Reads {
+    /// A use tells the cell from its value, as `ROW(x)` and `COUNTA(x)` do.
+    Cells,
+    /// It hands a name on, as `IF(A1>0,x,1)` does, so what takes the result decides.
+    ValuesIfTaken,
+    Values,
+}
+
+impl Reads {
+    /// For an expression that stands where only its value counts.
+    const fn taken(self) -> Self {
+        match self {
+            Self::Cells => Self::Cells,
+            Self::ValuesIfTaken | Self::Values => Self::Values,
+        }
+    }
+
+    /// For an expression that stands where a cell differs from its value.
+    const fn told_apart(self) -> Self {
+        match self {
+            Self::Cells | Self::ValuesIfTaken => Self::Cells,
+            Self::Values => Self::Values,
+        }
+    }
+}
+
+/// `enclosing` has the names of the LETs around that may be cells.
+fn let_reads(arguments: &[Ast], enclosing: &[&str], names: NameScope<'_>) -> Reads {
+    let mut cells = enclosing.to_vec();
+    let (pairs, result) = arguments.as_chunks::<2>();
+    for [name, expression] in pairs {
+        let bound = reads(expression, &cells, names);
+        if bound == Reads::Cells {
+            return Reads::Cells;
+        }
+
+        let may_be_cell = bound == Reads::ValuesIfTaken || can_be_reference(expression, names);
+        if let (true, Ast::Name(text)) = (may_be_cell, name) {
+            cells.push(text);
+        }
+    }
+    result
+        .iter()
+        .map(|expression| reads(expression, &cells, names))
+        .min()
+        .unwrap_or(Reads::Values)
+}
+
+/// Visits each node once: asking twice would double the time with every LET inside a LET.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node takes the values of its children"
+)]
+fn reads(ast: &Ast, cells: &[&str], names: NameScope<'_>) -> Reads {
+    match ast {
+        Ast::Name(used)
+            if cells
+                .iter()
+                .any(|cell| sheetwrite_base::same_local_name(cell, used)) =>
+        {
+            Reads::ValuesIfTaken
+        }
+        Ast::Func(Func::Let, arguments, _) => let_reads(arguments, cells, names),
+        Ast::Func(func, arguments, _) => arguments
+            .iter()
+            .enumerate()
+            .map(|(index, argument)| {
+                let found = reads(argument, cells, names);
+                match func {
+                    Func::If if index > 0 => found,
+                    Func::Ifs | Func::Switch | Func::Choose => found,
+                    Func::If | Func::IfError | Func::IfNa => found.taken(),
+                    other if value_args(*other).takes(index) => found.taken(),
+                    _ => found.told_apart(),
+                }
+            })
+            .min()
+            .unwrap_or(Reads::Values),
+        _ if ast.any_child(&mut |child| reads(child, cells, names) == Reads::Cells) => Reads::Cells,
+        _ => Reads::Values,
+    }
 }
 
 /// Whether every binding is scalar and nothing outside the core function set is called.
@@ -159,18 +257,16 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
 }
 
 /// Whether `call` is a scalar to every shape check, so a name bound to it reads like the call
-/// itself: no call that can return a reference or that shape checks see through, none that produces
+/// itself: no call that can give several cells or that shape checks see through, none that produces
 /// an array, no analysis function, and no argument with a LET that cannot resolve.
 fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
     let Ast::Func(func, arguments, _) = call else {
         return false;
     };
-    if matches!(func, Func::Analysis(_)) {
-        return false;
-    }
     if matches!(
         func,
-        Func::Intersect
+        Func::Analysis(_)
+            | Func::Intersect
             | Func::Union
             | Func::Index
             | Func::Choose
@@ -295,8 +391,67 @@ type SharedArray = FormulaResult<Rc<EvalMatrix>>;
 #[derive(Default)]
 pub(crate) struct KeptBinding {
     owner: CallId,
-    pub(crate) scalar: Option<EvalResult>,
-    pub(crate) array: Option<SharedArray>,
+    kept: Kept,
+}
+
+enum Kept {
+    /// The name gives cells, such as `IF(A1>0,B1,C1)`; every use reads them.
+    Cells(Reference),
+    /// The forms of the result that uses asked for so far.
+    Result {
+        scalar: Option<EvalResult>,
+        array: Option<SharedArray>,
+    },
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self::Result {
+            scalar: None,
+            array: None,
+        }
+    }
+}
+
+impl KeptBinding {
+    fn scalar(&self) -> Option<EvalResult> {
+        match &self.kept {
+            Kept::Result { scalar, .. } => scalar.clone(),
+            Kept::Cells(_) => None,
+        }
+    }
+
+    fn array(&self) -> Option<SharedArray> {
+        match &self.kept {
+            Kept::Result { array, .. } => array.clone(),
+            Kept::Cells(_) => None,
+        }
+    }
+
+    /// What [`CellStore::eval_let_argument`] kept.
+    fn argument(&self) -> Option<Argument> {
+        if let Kept::Cells(reference) = &self.kept {
+            return Some(Argument::Reference(reference.clone()));
+        }
+
+        Some(match self.array()? {
+            Err(error) => Argument::error(error),
+            Ok(array) if array.is_one_value() => Argument::Value(array.value(0, 0)),
+            Ok(array) => Argument::Array(EvalMatrix::unshared(array)),
+        })
+    }
+
+    fn keep_scalar(&mut self, value: EvalResult) {
+        if let Kept::Result { scalar, .. } = &mut self.kept {
+            *scalar = Some(value);
+        }
+    }
+
+    fn keep_array(&mut self, shared: SharedArray) {
+        if let Kept::Result { array, .. } = &mut self.kept {
+            *array = Some(shared);
+        }
+    }
 }
 
 pub(crate) enum ResolvedScope {
@@ -523,13 +678,21 @@ impl CellStore {
         let known = pass
             .results
             .let_frame()
-            .and_then(|frame| frame.kept(name.slot, owner)?.scalar.clone());
+            .and_then(|frame| frame.kept(name.slot, owner)?.scalar());
         if let Some(value) = known {
             return value;
         }
+        if self.may_choose_reference(name.expression, sheet) {
+            let at = EvalAt::new(sheet, depth);
+            let argument = self.eval_let_argument(name, at, pass);
+            return self
+                .argument_matrix(argument, at, pass)
+                .map_or_else(Value::Error, EvalMatrix::into_first);
+        }
+
         let value = self.eval_ast(name.expression, sheet, pass, depth);
         if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
-            kept.scalar = Some(value.clone());
+            kept.keep_scalar(value.clone());
         }
         value
     }
@@ -548,6 +711,50 @@ impl CellStore {
         }
         let shared = self.shared_let_array_family(name, sheet, pass, depth)?;
         Some(shared.and_then(T::shared))
+    }
+
+    /// The name as an argument. The first use, whichever it is, decides which cells or
+    /// result it gives to all of them: `LET(x,IF(TRUE,RAND(),A1:A3),SUM(x)-x)` is 0.
+    pub(super) fn eval_let_argument(
+        &self,
+        name: LetUse<'_>,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Argument {
+        let owner = pass.results.let_owner(name.lambdas);
+        let known = pass
+            .results
+            .let_frame()
+            .and_then(|frame| frame.kept(name.slot, owner)?.argument());
+        if let Some(argument) = known {
+            return argument;
+        }
+
+        let returned = self.eval_argument(name.expression, at.deeper(), pass);
+        let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) else {
+            return returned;
+        };
+        match returned {
+            Argument::Reference(reference) => {
+                kept.kept = Kept::Cells(reference.clone());
+                Argument::Reference(reference)
+            }
+            Argument::Array(array) => {
+                let shared = Rc::new(array);
+                kept.keep_array(Ok(Rc::clone(&shared)));
+                Argument::Array(EvalMatrix::unshared(shared))
+            }
+            Argument::Value(value) => {
+                kept.keep_array(shared_value(value.clone()));
+                Argument::Value(value)
+            }
+        }
+    }
+
+    /// Whether only the calculation tells if `expression` gives cells or a result.
+    fn may_choose_reference(&self, expression: &Ast, sheet: SheetHandle) -> bool {
+        let names = self.name_scope(sheet);
+        range_from_ast(expression, names).is_none() && can_be_reference(expression, names)
     }
 
     /// Whether evaluating `expression` again costs no more than sharing it.
@@ -572,17 +779,36 @@ impl CellStore {
         let known = pass
             .results
             .let_frame()
-            .and_then(|frame| frame.kept(name.slot, owner)?.array.clone());
+            .and_then(|frame| frame.kept(name.slot, owner)?.array());
         if let Some(array) = known {
             return Some(array);
         }
+        if self.may_choose_reference(name.expression, sheet) {
+            let at = EvalAt::new(sheet, depth);
+            return Some(match self.eval_let_argument(name, at, pass) {
+                Argument::Value(value) => shared_value(value),
+                several @ (Argument::Array(_) | Argument::Reference(_)) => {
+                    self.argument_matrix(several, at, pass).map(Rc::new)
+                }
+            });
+        }
+
         let array = self
             .eval_array::<EvalMatrix>(name.expression, sheet, pass, depth)?
             .map(Rc::new);
         if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
-            kept.array = Some(array.clone());
+            kept.keep_array(array.clone());
         }
         Some(array)
+    }
+}
+
+fn shared_value(value: Value) -> SharedArray {
+    match value {
+        Value::Error(error) => Err(error),
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+            Ok(Rc::new(EvalMatrix::one_value(value)))
+        }
     }
 }
 
@@ -617,22 +843,52 @@ mod tests {
             "=LET(x,A1*$C$1,y,x+1,z,y*x,x+y+z)",
             "=LET(x,2,LET(y,3,x*y))",
             "=LET(x,1/0,x+1)",
+            "=LET(v,XLOOKUP(2,A1:A3,A1:A3),v*10)",
+            "=LET(x,IF(A1>1,A2,A3),x*2+ROUND(x,1))",
+            "=LET(x,IF(A1>1,A2,A3),y,IF(x>5,x,0),y+1)",
+            "=LET(x,IF(A1>1,A2,A3),x)",
             "=LET(x,1,x,2,x+10)",
             "=LET(x,2,SUM(A1:A3)*x)",
             "=LET(s,SUM(A1:A3),r,ROUND(s/7,2),s+r)",
             "=LET(x,SUM(A1:A3),LET(y,ROUND(x/7,3),x+y))",
-            "=LET(v,XLOOKUP(2,A1:A3,A1:A3),v*10)",
         ] {
-            assert!(let_resolvable(&let_args(source), names), "{source}");
+            assert!(let_resolvable(&let_args(source), names, true), "{source}");
         }
         for source in [
             "=LET(x,A1:A3,SUM(x))",
             "=LET(x,A1,x+1)",
+            "=LET(x,XLOOKUP(2,A1:A3,A1:A3),ROW(x))",
+            "=LET(x,IF(A1>1,A2,A3),x+SUM(x))",
+            "=LET(x,IF(A1>1,A2,A3),y,IF(x>5,x,0),COUNTA(y))",
             "=LET(x,SEQUENCE(3),x)",
             "=LET(x,2,LET(y,A1:A3,SUM(y)*x))",
             "=LET(x,1,OFFSET(A1,1,1)+x)",
         ] {
-            assert!(!let_resolvable(&let_args(source), names), "{source}");
+            assert!(!let_resolvable(&let_args(source), names, true), "{source}");
+        }
+    }
+
+    #[test]
+    fn lets_inside_one_another_are_entered_at_once() {
+        // A formula has at most 64 levels of functions.
+        for (levels, open, close) in [
+            (40, "", ""),
+            (30, "SUM(", ")"),
+            (30, "ROUND(", ",1)"),
+            (30, "IF(TRUE,", ",B2)"),
+        ] {
+            let mut formula = "IF(A1>0,B1,C1)".to_owned();
+            for level in 0..levels {
+                formula = format!("LET(n{level}x,{open}{formula}{close},n{level}x*1)");
+            }
+
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(4, 4);
+            store.set_number(sheet, 0, 0, 1.0, 0);
+            store.set_number(sheet, 0, 1, 7.0, 0);
+            store.set_formula(sheet, 3, 3, &format!("={formula}"), 0);
+            store.commit_sources();
+            assert_eq!(store.get_cell(sheet, 3, 3).num(), 7.0, "{open}…{close}");
         }
     }
 
@@ -670,6 +926,8 @@ mod tests {
         "=LET(v,XLOOKUP(2,A1:A3,A1:C3),SUM(v))",
         "=LET(v,VLOOKUP(3,A1:C3,1,FALSE),m,MATCH(2,A1:A3,0),v+m)",
         "=LET(c,IF(A1>1,A2,A3),e,IFERROR(1/0,7),c+e)",
+        "=LET(c,IF(A1>1,A2,E5),d,IF(c>5,c,E4),IFERROR(d,1)&ISBLANK(c)&LEN(d))",
+        "=LET(c,IF(A1>1,A2,E5),c)",
         "=LET(n,LEN(B1),t,TEXT(A3,\"0.0\"),j,CONCAT(B1,B2),n&t&j)",
         // A volatile binding is evaluated once per evaluation of its LET.
         "=LET(r,RAND(),r-r)",

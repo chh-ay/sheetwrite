@@ -5,13 +5,14 @@ use super::problems;
 use crate::edits::apply::EditOptions;
 use crate::edits::result::EditStatus;
 use crate::problem::ProblemCode;
+use crate::version::Version;
 
 const ROWS: &str = r#"{"id":"rows","areas":["A1:A5"],"lockedWhen":"=$F1=1"}"#;
 const SMALL: &str = r#"{"id":"small","areas":["B1:B5"],"alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=$E1"}}}}"#;
 
-fn expecting(revision: u32) -> EditOptions {
+fn expecting(version: Version) -> EditOptions {
     EditOptions {
-        expected_local_revision: Some(revision),
+        expected_version: Some(version),
         ..EditOptions::default()
     }
 }
@@ -19,7 +20,7 @@ fn expecting(revision: u32) -> EditOptions {
 /// What a peer writes isn't asked about locks or rules here.
 fn after_peer(model: &Model, at: (u32, u32), content: &str) -> Model {
     let mut changed = model.clone().with("s1", at, content);
-    changed.revision += 1;
+    changed.version = changed.version.next();
     changed
 }
 
@@ -80,11 +81,11 @@ fn a_peer_who_opens_a_row_lets_the_edit_through() {
 
 /// Also when the peer's edit has nothing to do with the cells of the list.
 #[test]
-fn an_expected_revision_refuses_the_list_after_any_other_edit() {
+fn an_expected_version_refuses_the_list_after_any_other_edit() {
     let mut model = Model::default();
     let edit = format!("[{}]", write("Data!A1", "5"));
     let checked = model.check_json(&edit, &EditOptions::default());
-    let options = expecting(checked.local_revision);
+    let options = expecting(checked.version);
 
     let mut same = model.clone();
     assert_eq!(same.apply_json(&edit, &options).status, EditStatus::Changed);

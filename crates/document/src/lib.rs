@@ -83,6 +83,7 @@ mod text_series;
 mod undo_step;
 mod undo_steps;
 mod validation_rule;
+mod version;
 mod workbook_settings;
 
 pub use address::A1Reference;
@@ -733,8 +734,7 @@ pub use validation_rule::ValidationAlert;
 pub use validation_rule::ValidationCondition;
 pub use validation_rule::ValidationPrompt;
 pub use validation_rule::ValidationRule;
-pub use workbook_settings::CalculationSettings;
-pub use workbook_settings::IterationCount;
-pub use workbook_settings::LargestChange;
-pub use workbook_settings::WorkbookChange;
-pub use workbook_settings::WorkbookSettings;
+pub use version::{Opening, Version};
+pub use workbook_settings::{
+    CalculationSettings, IterationCount, LargestChange, WorkbookChange, WorkbookSettings,
+};

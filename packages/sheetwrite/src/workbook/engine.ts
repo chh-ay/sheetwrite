@@ -73,9 +73,9 @@ export class Engine {
   }
 
   /** `open` will answer with it. */
-  get revision(): number {
+  get version(): string {
     const nothing: EditResult = JSON.parse(this.store.check("[]", "{}", []));
-    return nothing.localRevision;
+    return nothing.version;
   }
 
   undo(): EditResult {

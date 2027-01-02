@@ -6,7 +6,7 @@ use serde::Serialize;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     change_problem, edits_from_json, A1Reference, BlockCell, CellInputs, ClearedPart,
-    CopiedContent, CopiedParts, Edit, EditOptions, EditStatus, NewIds, Problem, ProblemCode,
+    CopiedContent, CopiedParts, Edit, EditOptions, EditStatus, Problem, ProblemCode,
     ProblemSeverity, SheetArea,
 };
 
@@ -69,8 +69,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let start = Start::of(&asked.calculation);
     let reached = reached_cells(&workbook, &edits);
     let rooms = rooms_for_formats(&workbook, &reached);
-    let new_ids = NewIds::new(asked.calculation.seed);
-    let mut cells = open(&workbook, &rooms, &start, new_ids).map_err(refused)?;
+    let mut cells = open(&workbook, &rooms, &start).map_err(refused)?;
     let (result, changed) = cells.edit_cells(edits, &EditOptions::default());
     let problems = result.problems.into_iter().map(with_own_hint);
     let mut list = listed(problems.collect());
