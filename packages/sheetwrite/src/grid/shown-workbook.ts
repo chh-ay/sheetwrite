@@ -183,6 +183,7 @@ export class ShownWorkbook {
   end(): void {
     if (this.hasEnded) return;
     this.#end.abort();
+    this.editor.stopOpening();
     this.#stopListening();
     this.workbook.closeReader(this.#reader);
   }

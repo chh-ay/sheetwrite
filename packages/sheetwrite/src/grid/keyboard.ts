@@ -110,6 +110,7 @@ export class Keyboard {
   press(event: KeyboardEvent): void {
     // The input method has the key, such as the Enter that takes its suggestion.
     if (event.isComposing || event.keyCode === KEY_OF_INPUT_METHOD) return;
+    if (this.#editor.isOpening && event.key !== "Escape") return event.preventDefault();
 
     const mayLeave = this.#mayLeave;
     const isAfterEnd = this.#isAfterEnd;

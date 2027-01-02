@@ -1449,6 +1449,43 @@ test("F2 and a double click open a cell with its text, and arrows move the caret
   await expect(field).toHaveValue("");
 });
 
+test("no key overtakes the text that F2 has asked for", async ({ page }) => {
+  await openStory(page);
+  const field = page.locator(`${first} textarea`);
+  for (const key of ["9", "Backspace", "ArrowLeft"]) {
+    await pressCell(page, "D5");
+    await page.evaluate(() => firstLook!.workbook.holdAnswers());
+    await page.keyboard.type("=1+1");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("F2");
+    await page.keyboard.press(key);
+    await page.keyboard.press("Enter");
+    await page.evaluate(() => firstLook!.workbook.releaseAnswers());
+    await expect(field).toHaveValue("603");
+    await page.keyboard.press("Escape");
+    expect([await cellText(page, "D6"), await cellText(page, "C6")]).toEqual(["603", "Order 6"]);
+  }
+});
+
+test("a text that F2 has asked for doesn't come into another workbook", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "D6");
+  await page.evaluate(() => {
+    const { workbook } = firstLook!;
+    workbook.holdEngine();
+    workbook.stopEngine();
+    void workbook.edit([{ action: "clearCells", target: "Data!Z9" }]);
+  });
+  await page.keyboard.press("F2");
+  await page.evaluate(() => firstLook!.first.show(firstLook!.other));
+  await page.evaluate(() => firstLook!.workbook.releaseEngine());
+  await expect.poll(() => page.evaluate(() => firstLook!.workbook.engineCount)).toBe(2);
+  await nextFrame(page);
+  await expect(page.locator(`${first} textarea`)).toHaveValue("");
+  await page.keyboard.type("z");
+  await expect(page.locator(`${first} textarea`)).toHaveValue("z");
+});
+
 test("a text that F2 has opened changes nothing when it is entered as it was", async ({ page }) => {
   await openStory(page);
   const version = () => page.evaluate(() => firstLook!.workbook.moment.version);

@@ -63,6 +63,8 @@ export class Editor {
   /** The reference that the pointer put into the field last; the next one takes its place. */
   #reference: { readonly start: number; readonly end: number } | null = null;
   #lastId = 0;
+  /** A cell whose own text is on its way into the field. */
+  #opening: object | null = null;
   #merges: { names: readonly string[]; areas: readonly Area[] } = { names: [], areas: [] };
 
   constructor(
@@ -154,17 +156,29 @@ export class Editor {
       return;
     }
     const { sheetId } = this.#state.current;
+    const opening = {};
+    this.#opening = opening;
     const open = async (): Promise<void> => {
       const text = await this.#workbook.inputText(sheetId, selection.activeCell);
-      const isStillThere = typingIn(this.#state.current).selection === selection;
-      if (text === null || this.openDraft || !isStillThere) return;
+      if (this.#opening !== opening) return;
+      this.stopOpening();
+      if (text === null) return;
       this.#fill(text);
       this.#open(text, { keepsArrows: true, openedWith: text });
     };
     this.inOrder(
       () => void open(),
-      () => {},
+      () => this.stopOpening(),
     );
+  }
+
+  /** Until the text is there, a key would replace it, so the keyboard takes none but Escape. */
+  get isOpening(): boolean {
+    return this.#opening !== null;
+  }
+
+  stopOpening(): void {
+    this.#opening = null;
   }
 
   #open(text: string, how: Pick<Draft, "keepsArrows" | "openedWith"> = {}): void {
@@ -214,6 +228,7 @@ export class Editor {
   }
 
   cancel(): void {
+    this.stopOpening();
     this.#fill("");
     this.#state.update(({ next }) =>
       next ? { next: { ...next, draft: null } } : { draft: null, draftProblems: [] },
@@ -243,6 +258,7 @@ export class Editor {
    * cells.
    */
   enter(step: Step = stay, fills = false): Promise<boolean> {
+    this.stopOpening();
     const { selection, draft } = typingIn(this.#state.current);
     const after = step(selection, this.#sheet, this.#picture().moment);
     const fillsMore = fills && !isOneCell(selection);
