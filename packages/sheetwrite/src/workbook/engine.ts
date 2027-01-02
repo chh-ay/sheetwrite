@@ -36,9 +36,20 @@ export class Engine {
   readonly #sheets = new Map<string, number>();
   readonly #merges = new Map<string, { json: string; areas: readonly string[] }>();
 
+  #hasStopped = false;
+
   private constructor(instance: EngineInstance) {
     this.#instance = instance;
+    // Whatever gets here broke off a call in the middle of Rust's work. What Rust refuses on
+    // purpose is thrown after its call. If a function of the app is ever called from inside one
+    // and calls the engine itself, that refusal gets here too and is no stop.
+    instance.onFailedCall(() => (this.#hasStopped = true));
     this.store = new instance.CellStore();
+  }
+
+  /** After a fault in Rust, its memory is half written, and no answer can be trusted any more. */
+  get hasStopped(): boolean {
+    return this.#hasStopped;
   }
 
   static async start(): Promise<Engine> {
@@ -73,9 +84,9 @@ export class Engine {
   }
 
   /** `open` will answer with it. */
-  get revision(): number {
+  get version(): string {
     const nothing: EditResult = JSON.parse(this.store.check("[]", "{}", []));
-    return nothing.localRevision;
+    return nothing.version;
   }
 
   undo(): EditResult {
@@ -141,8 +152,10 @@ export class Engine {
   }
 
   close(): void {
-    this.#formatter?.free();
-    this.store.free();
+    if (!this.#hasStopped) {
+      this.#formatter?.free();
+      this.store.free();
+    }
     this.#instance.retire();
   }
 }

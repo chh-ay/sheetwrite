@@ -18,7 +18,7 @@ fn a_checked_or_a_refused_edit_uses_no_number() {
         let before = whole_store(&store);
         for edit in [columns, cells, resized] {
             let list = edits_from_json(&format!("[{edit}]")).unwrap();
-            let checked = open(&mut store, &NewIds::new(1), |workbook| {
+            let checked = open(&mut store, &NewIds::new(Opening::new(1)), |workbook| {
                 check_edits(list, workbook, &EditOptions::default())
             });
             assert_eq!(checked.0.status, EditStatus::Changed, "{edit}");

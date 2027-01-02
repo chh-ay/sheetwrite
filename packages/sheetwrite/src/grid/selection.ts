@@ -1,5 +1,6 @@
 import type { Cell } from "#grid/state";
 import type { Sheet } from "#workbook/sheet";
+import type { Moment } from "#workbook/workbook";
 
 /** `C:D` stays whole when rows are inserted. */
 export type Whole = "rows" | "columns" | null;
@@ -29,10 +30,10 @@ export interface Selection {
   /** Where Tab began in this row; Enter goes back to this column. */
   readonly enterColumn: number | null;
   /**
-   * The workbook's revision in the picture where its oldest part was chosen. What is done to the
+   * The moment of the picture in which its oldest part was chosen. What is done to the
    * cells goes by it, so only a selection that is made from nothing gets a new one.
    */
-  readonly chosenAt: number;
+  readonly chosenAt: Moment;
 }
 
 export interface SheetWithMerges extends Sheet {
@@ -41,8 +42,8 @@ export interface SheetWithMerges extends Sheet {
   currentRegion(cell: Cell): Area;
 }
 
-/** Every change of a selection. `shownAt` is the revision of the picture that one sees. */
-export type Step = (selection: Selection, sheet: SheetWithMerges, shownAt: number) => Selection;
+/** Every change of a selection. `shownAt` is the moment of the picture that one sees. */
+export type Step = (selection: Selection, sheet: SheetWithMerges, shownAt: Moment) => Selection;
 
 export const stay: Step = (selection) => selection;
 
@@ -53,9 +54,10 @@ export function press(cell: Cell, whole: Whole): Step {
   };
 }
 
-function pressedCell(cell: Cell, merges: readonly Area[], chosenAt: number): Selection {
+function pressedCell(cell: Cell, merges: readonly Area[], chosenAt: Moment): Selection {
   const pressed = oneCell(cell, merges, chosenAt);
-  return { ...pressed, cameTo: pressed.activeCell };
+  // What one presses is in sight already, so nothing scrolls. A key shows the first cell.
+  return { ...pressed, cameTo: pressed.activeCell, corner: cell };
 }
 
 /** With Ctrl, the other areas stay selected. */
@@ -219,13 +221,13 @@ const wholeSheet = ({ rowCount, columnCount }: Sheet): Area =>
   areaBetween({ row: 0, column: 0 }, { row: rowCount - 1, column: columnCount - 1 }, "rows");
 
 /** Or the merged cell that it belongs to. */
-export function oneCell(cell: Cell, merges: readonly Area[], chosenAt: number): Selection {
+export function oneCell(cell: Cell, merges: readonly Area[], chosenAt: Moment): Selection {
   const active = activeAt(cell, merges);
   return {
     ...active,
     areas: [active.activeBlock],
     activeArea: 0,
-    corner: cell,
+    corner: active.activeCell,
     enterColumn: null,
     chosenAt,
   };

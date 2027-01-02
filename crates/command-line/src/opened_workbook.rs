@@ -1,9 +1,11 @@
 //! The file as a workbook of the engine that can be edited, with the locks of its cells: a cell is
 //! locked by its format, and the lock counts while its sheet is protected.
 
+use std::hash::BuildHasher;
+
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{
-    change_problem, ChangeRefusal, ColumnPatch, DocumentChanges, LineRuns, NewIds, PasswordCheck,
+    change_problem, ChangeRefusal, ColumnPatch, DocumentChanges, LineRuns, Opening, PasswordCheck,
     PasswordCheckFault, PasswordStep, Problem, ProblemCode, SettingsChange, SheetId,
 };
 use sheetwrite_engine::{OpeningWorkbook, Workbook};
@@ -26,7 +28,6 @@ pub(crate) fn open(
     workbook: &WorkbookFile,
     rooms: &[SheetRoom],
     start: &Start,
-    new_ids: NewIds,
 ) -> Result<Workbook, Vec<Problem>> {
     let opening = OpeningWorkbook::new(store_with_formats(workbook, rooms, start)?);
     let mut settings = Vec::new();
@@ -48,8 +49,17 @@ pub(crate) fn open(
     };
     opening
         .with_document(document)
-        .map(|opened| opened.finish(new_ids))
+        .map(|opened| opened.finish(new_opening()))
         .map_err(|refusal| vec![change_problem(ChangeRefusal::Document(refusal))])
+}
+
+/// The seed of the calculation is no help here: the same one gives the same numbers again.
+#[expect(
+    clippy::disallowed_types,
+    reason = "its random start is what is wanted here, not a fast hash"
+)]
+fn new_opening() -> Opening {
+    Opening::new(std::hash::RandomState::new().hash_one(()))
 }
 
 fn settings_of(workbook: &WorkbookFile, sheet: &FileSheet) -> Option<Vec<SettingsChange>> {
