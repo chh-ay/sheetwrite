@@ -147,7 +147,7 @@ impl CellStore {
             let at = EvalAt::new(sheet, depth);
             let result = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..)) {
                 sum.push(
-                    &self.eval_operand(argument, sheet, pass, depth),
+                    &self.eval_ast(argument, sheet, pass, depth),
                     ValueSource::Cell,
                 )
             } else {

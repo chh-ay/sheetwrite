@@ -573,35 +573,6 @@ impl CellStore {
         self.eval_at(at, placed_row as usize, placed_col as usize, pass)
     }
 
-    /// [`Self::eval_ast`] for an operand of `*` or `>`. Most are a cell or a number, which
-    /// are read here without another call.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other node goes to eval_ast, which lists them all"
-    )]
-    #[inline(always)]
-    fn eval_operand(
-        &self,
-        operand: &Ast,
-        sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> EvalResult {
-        let can_read = depth <= FORMULA_RECURSION_LIMIT && !branches::stack_low_at(pass, depth);
-        match operand {
-            Ast::Num(number) if can_read => Value::number(*number),
-            Ast::Cell(row, column, flags) if can_read => {
-                let at = EvalAt::new(sheet, depth + 1);
-                self.eval_placed_cell((*row, *column, *flags), at, pass)
-            }
-            Ast::AbsCell(sheet_ref, row, column, flags) if can_read => {
-                let at = EvalAt::new(sheet_ref.handle, depth + 1);
-                self.eval_placed_cell((*row, *column, *flags), at, pass)
-            }
-            _ => self.eval_ast(operand, sheet, pass, depth),
-        }
-    }
-
     pub(crate) fn eval_ast(
         &self,
         ast: &Ast,
@@ -617,7 +588,6 @@ impl CellStore {
             Ast::Parameter { .. } | Ast::RegexPattern(_) | Ast::Lambda(_) => {
                 self.eval_analysis_node_family(ast, pass)
             }
-            // `eval_operand` reads a number, and both kinds of cell below, the same way.
             Ast::Num(number) => Value::number(*number),
             Ast::Str(text) => Value::Text(std::rc::Rc::clone(text)),
             Ast::Bool(value) => Value::Bool(*value),
@@ -688,14 +658,14 @@ impl CellStore {
                 &self.eval_ast(expr, sheet, pass, depth + 1),
             ),
             Ast::Bin(op, left, right, _) => {
-                let left_value = self.eval_operand(left, sheet, pass, depth + 1);
+                let left_value = self.eval_ast(left, sheet, pass, depth + 1);
                 operators::binary(*op, &left_value, || {
-                    self.eval_operand(right, sheet, pass, depth + 1)
+                    self.eval_ast(right, sheet, pass, depth + 1)
                 })
             }
             Ast::Cmp(op, left, right, _) => {
-                let left_value = self.eval_operand(left, sheet, pass, depth + 1);
-                let right_value = self.eval_operand(right, sheet, pass, depth + 1);
+                let left_value = self.eval_ast(left, sheet, pass, depth + 1);
+                let right_value = self.eval_ast(right, sheet, pass, depth + 1);
                 comparison(*op, &left_value, &right_value)
             }
             Ast::Chain(chain, _) => self.eval_chain_family(chain, sheet, pass, depth),
