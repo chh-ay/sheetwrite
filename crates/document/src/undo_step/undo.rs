@@ -7,7 +7,7 @@ use super::when_made::WhenMade;
 use crate::area_index::AreaIndex;
 use crate::cell_block::builder::BlockParts;
 use crate::change::edit_part::{EditPart, InPlaceChange};
-use crate::change::CellChange;
+use crate::change::{CellChange, MoveChange};
 use crate::document::DocumentChanges;
 use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
@@ -196,6 +196,14 @@ impl Undo {
         }
 
         edited
+    }
+
+    /// Those of the edit that this takes back, in the order in which they were made.
+    #[must_use]
+    pub fn moves_made(&self) -> Vec<MoveChange> {
+        let parts = self.parts.iter().rev();
+        let moves = parts.filter_map(|own| own.part.moved());
+        moves.map(MoveChange::reversed).collect()
     }
 
     pub(crate) const fn has_repairs(&self) -> bool {
