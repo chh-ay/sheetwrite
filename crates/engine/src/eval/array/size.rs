@@ -7,7 +7,7 @@ use crate::calc::{Ast, Func, OperatorChain, Shape};
 use crate::eval::clipped_range::ClippedRange;
 use crate::eval::expand_let_ast;
 use crate::eval::lift::lifts;
-use crate::eval::matrix::{optional_ast, range_from_ast};
+use crate::eval::matrix::{optional_ast, range_from_ast, SPILL_MAX_COLS, SPILL_MAX_ROWS};
 use crate::eval::shape::{Extent, SizeBound};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -55,21 +55,45 @@ fn chosen_argument(call: &Ast) -> Option<&Ast> {
     arguments.get(index).filter(|_| index > 0)
 }
 
+/// A number of rows or columns that a function is asked for.
+fn requested_count(arguments: &[Ast], index: usize) -> WrittenCount {
+    // 2.9999999 can count as 3, which only the evaluation decides.
+    if matches!(optional_ast(arguments, index), Some(Ast::Num(size)) if size.fract() != 0.0) {
+        return WrittenCount::Computed;
+    }
+    WrittenCount::of(arguments, index)
+}
+
+/// Which arguments of `func` set the rows and the columns of its array.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "no other function is given the size of its array"
+)]
+const fn size_arguments(func: Func) -> Option<[usize; 2]> {
+    match func {
+        Func::Sequence => Some([0, 1]),
+        Func::Offset => Some([3, 4]),
+        Func::Analysis(id) => crate::eval::analysis::size_arguments(id),
+        _ => None,
+    }
+}
+
+/// The smallest extent that covers each of `extents`, and at least one cell.
+fn covering(extents: impl Iterator<Item = Extent>) -> Extent {
+    extents.fold(Extent::CELL, |so_far, next| Extent {
+        rows: so_far.rows.max(next.rows),
+        columns: so_far.columns.max(next.columns),
+    })
+}
+
 fn sequence_bound(arguments: &[Ast]) -> SizeBound {
-    let count = |index: usize| {
-        // 2.9999999 can count as 3, which only the evaluation decides.
-        if matches!(optional_ast(arguments, index), Some(Ast::Num(size)) if size.fract() != 0.0) {
-            return None;
-        }
-
-        match WrittenCount::of(arguments, index) {
-            WrittenCount::Number(count) => Some(count),
-            WrittenCount::Omitted => Some(1),
-            WrittenCount::Computed => None,
-        }
+    let count = |index: usize| match requested_count(arguments, index) {
+        WrittenCount::Number(count) => Some(count),
+        WrittenCount::Omitted => Some(1),
+        WrittenCount::Computed => None,
     };
-
-    let (Some(requested_rows), Some(requested_columns)) = (count(0), count(1)) else {
+    let counts = (count(0), count(1));
+    let (Some(requested_rows), Some(requested_columns)) = counts else {
         return SizeBound::UNKNOWN;
     };
 
@@ -117,6 +141,84 @@ impl CellStore {
         }
 
         ast_produces_array(ast, Shapes::top(names)).then(|| self.size_bound(ast, sheet))
+    }
+
+    /// The most rows and the most columns that the array of `ast` can have, each on its
+    /// own, when its `bound` doesn't tell the size. `None` if it does.
+    pub(in crate::eval) fn largest_open_extent(
+        &self,
+        ast: &Ast,
+        sheet: SheetHandle,
+        bound: SizeBound,
+    ) -> Option<Extent> {
+        if bound.known().is_some() {
+            return None;
+        }
+        bound
+            .largest()
+            .or_else(|| Some(self.unbounded_extent(ast, sheet)))
+    }
+
+    fn largest_extent(&self, ast: &Ast, sheet: SheetHandle) -> Extent {
+        let largest = self.argument_bound(ast, sheet).largest();
+        largest.unwrap_or_else(|| self.unbounded_extent(ast, sheet))
+    }
+
+    /// The largest extent of an array without a bound. Only a number that is calculated
+    /// leaves a direction open, as in `SEQUENCE(A1)`. What INDIRECT leads to isn't
+    /// foreseen, and counts as one cell.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node gives one cell, or a size that is known"
+    )]
+    fn unbounded_extent(&self, ast: &Ast, sheet: SheetHandle) -> Extent {
+        let of = |part: &Ast| self.largest_extent(part, sheet);
+        match ast {
+            Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
+                covering([left, right].into_iter().map(|side| of(side)))
+            }
+            Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => of(inner),
+            Ast::Chain(chain, _) => covering(chain.operands().map(of)),
+            Ast::LetSlot { expression, .. } => of(expression),
+            Ast::DefinedName(used, _) => {
+                let read = self.name_scope(sheet).read(*used);
+                let named = read.with_formula(|formula| self.unbounded_extent(formula, sheet));
+                named.unwrap_or(Extent::CELL)
+            }
+            Ast::Func(func, arguments, _) => self.unbounded_call(*func, arguments, sheet),
+            _ => Extent::CELL,
+        }
+    }
+
+    fn unbounded_call(&self, func: Func, arguments: &[Ast], sheet: SheetHandle) -> Extent {
+        let of = |part: &Ast| self.largest_extent(part, sheet);
+        let Some([rows, columns]) = size_arguments(func) else {
+            // It can turn or stack what it is given.
+            let most = covering(arguments.iter().map(of));
+            let side = most.rows.max(most.columns);
+            return Extent {
+                rows: side,
+                columns: side,
+            };
+        };
+
+        let source = if rows == 0 {
+            Extent::CELL
+        } else {
+            arguments.first().map_or(Extent::CELL, of)
+        };
+        let most =
+            |index: usize, omitted: usize, limit: usize| match requested_count(arguments, index) {
+                WrittenCount::Number(count) => {
+                    usize::try_from(count.unsigned_abs()).unwrap_or(limit)
+                }
+                WrittenCount::Omitted => omitted,
+                WrittenCount::Computed => limit,
+            };
+        Extent {
+            rows: most(rows, source.rows, SPILL_MAX_ROWS),
+            columns: most(columns, source.columns, SPILL_MAX_COLS),
+        }
     }
 
     pub(in crate::eval) fn argument_bound(&self, argument: &Ast, sheet: SheetHandle) -> SizeBound {

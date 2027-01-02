@@ -163,8 +163,13 @@ fn has_reference(ast: &Ast) -> bool {
 }
 
 impl CellStore {
-    /// The loops that `formulas` form with each other, outside a pass.
-    pub(in crate::eval) fn loops_among(&mut self, formulas: &FormulaWork) -> Vec<Vec<FormulaId>> {
+    /// The loops that `formulas` form with each other, by the values that they have at
+    /// `start`.
+    pub(in crate::eval) fn loops_among(
+        &mut self,
+        formulas: &FormulaWork,
+        start: LoopStart,
+    ) -> Vec<Vec<FormulaId>> {
         let mut results = FormulaResults::default();
         results.spill_pass().spills = self.spills_of(formulas);
         let draws = self.random.replace_state(0);
@@ -187,21 +192,31 @@ impl CellStore {
                 &by_row
             }
         };
+        // A spill that shows 0 fills none, so the list of a workbook has none of these.
+        let filled: Vec<(usize, CellRange)> = (0..)
+            .zip(&ids)
+            .filter_map(|(node, &id)| Some((node, self.held_cells(id)?)))
+            .collect();
         for (node, &id) in ids.iter().enumerate() {
             let mut found = Vec::new();
             let entry = self.formula_slots.get(id);
             let reads_all =
                 entry.filter(|known| known.ast.as_ref().is_some_and(reads_all_it_names));
-            if let Some(known) = reads_all {
+            let areas = reads_all.into_iter().flat_map(|known| {
                 let named = known.reads.cells.iter().copied().map(CellRange::of_cell);
-                let areas = named.chain(known.reads.ranges.iter().copied());
-                areas.for_each(|area| tree_for(area).add_area(area, &mut found));
-            } else {
+                named.chain(known.reads.ranges.iter().copied())
+            });
+            for area in areas {
+                tree_for(area).add_area(area, &mut found);
+                let fillers = filled.iter().filter(|(_, cells)| cells.meets(area));
+                by_column.add_nodes(fillers.map(|&(filler, _)| filler), &mut found);
+            }
+            if reads_all.is_none() {
                 let mut pass = EvalPass {
                     affected: formulas,
                     results: &mut results,
                 };
-                let run = self.search_run(id, LoopStart::Empty, Default::default(), &mut pass);
+                let run = self.search_run(id, start, Default::default(), &mut pass);
                 let read = run.read.ids().filter_map(|read| nodes.get(read).copied());
                 by_column.add_nodes(read, &mut found);
             }

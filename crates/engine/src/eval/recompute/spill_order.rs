@@ -9,12 +9,12 @@
 use std::cmp::Reverse;
 
 use super::waits::Waits;
-use crate::convert::usize_from_u32;
-use crate::eval::dependency::visit_direct_readers;
+use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::eval::dependency::{readers_of_area, visit_direct_readers};
 use crate::eval::rectangles::GrowingRectangles;
 use crate::eval::unfinished::CoveredCell;
 use crate::eval::*;
-use crate::formula_slots::FormulaBits;
+use crate::formula_slots::{FormulaBits, FormulaMap};
 use crate::graph::DirtyRect;
 use crate::sorting::{key96, sort_by_key96};
 use crate::spill::SpillState;
@@ -38,6 +38,8 @@ pub(in crate::eval) struct PassSpills {
     /// Those whose size only a run can tell.
     pub(super) unsized_ids: Vec<FormulaId>,
     can_be_one_value: FormulaBits,
+    /// What [`CellStore::reachable_cells`] found, which no calculation changes.
+    reachable: FormulaMap<Option<CellRange>>,
 }
 
 /// The spills that a formula lets go first.
@@ -206,8 +208,18 @@ impl CellStore {
 
         if bound.is_none_or(|size| size.known().is_none()) {
             spills.unsized_ids.push(id);
+            let reach = array.zip(bound).and_then(|(ast, size)| {
+                let most = self.largest_open_extent(ast, key.sheet, size)?;
+                Some(self.cells_up_to(key, most))
+            });
+            spills.reachable.get_or_insert(id, reach);
         }
-        let cells = self.expected_range(id).map_or_else(
+        // The cells that it wanted last, or can want at most when it hasn't run.
+        let expected = held.or_else(|| {
+            let extent = bound?.largest()?;
+            SpillRange::new(key.local(), extent.rows, extent.columns)
+        });
+        let cells = expected.map_or_else(
             || CellRange::of_cell(key),
             |range| spill_cells(key.sheet, range),
         );
@@ -228,7 +240,7 @@ impl CellStore {
                 let range = self.sheets[key.sheet].spill.attempt(key.local())?;
                 Some(spill_cells(key.sheet, range))
             });
-            if let Some(cells) = wanted {
+            for cells in wanted.into_iter().chain(self.reachable_cells(id, spills)) {
                 spills.reach.push(cells, id);
             }
         }
@@ -256,18 +268,6 @@ impl CellStore {
             || spills.reach.all_meeting(area).next().is_some()
     }
 
-    /// The cells that the spill `id` wanted last, or can want at most when it hasn't run.
-    /// `None` when only its run can tell.
-    fn expected_range(&self, id: FormulaId) -> Option<SpillRange> {
-        let key = self.formula_slots.location(id)?;
-        let last = self.sheets[key.sheet].spill.attempt(key.local());
-        last.or_else(|| {
-            let ast = self.formula_slots.get(id)?.ast.as_ref()?;
-            let extent = self.spill_bound(ast, key.sheet)?.largest()?;
-            SpillRange::new(key.local(), extent.rows, extent.columns)
-        })
-    }
-
     /// The cells that the spill `id` fills whatever it reads, unless a filled cell keeps
     /// it out. `None` when only its run can tell.
     pub(super) fn fillable_cells(&self, id: FormulaId) -> Option<CellRange> {
@@ -278,6 +278,55 @@ impl CellStore {
             key.sheet,
             SpillRange::new(key.local(), size.rows, size.columns)?,
         )
+    }
+
+    /// The cells that the spill `id` could fill at most, when only its run can tell which
+    /// it does. An edited sheet can rest where it fills few of them, and the same sheet
+    /// built anew can pass through a state where it fills more.
+    fn reachable_cells(&self, id: FormulaId, spills: &mut PassSpills) -> Option<CellRange> {
+        if spills.ids.contains(id) || spills.reachable.get(id).is_some() {
+            return spills.reachable.get(id).copied().flatten();
+        }
+        let key = self.formula_slots.location(id)?;
+        let entry = self.formula_slots.get(id)?;
+        let ast = entry.ast.as_ref().filter(|_| entry.produces_array())?;
+        let bound = self.spill_bound(ast, key.sheet)?;
+        let most = self.largest_open_extent(ast, key.sheet, bound);
+        let reach = most.map(|extent| self.cells_up_to(key, extent));
+        *spills.reachable.get_or_insert(id, reach)
+    }
+
+    /// The cells of `most` rows and columns from `key` on, as far as the sheet goes.
+    fn cells_up_to(&self, key: AbsCellKey, most: Extent) -> CellRange {
+        let cells = &self.sheets[key.sheet].cells;
+        let last = |first: u32, count: usize, size: usize| {
+            let end = usize_from_u32(first) + count.max(1);
+            u32_from_usize(end.min(size).max(1) - 1).max(first)
+        };
+        CellRange {
+            sheet: key.sheet,
+            row_start: key.row,
+            col_start: key.column,
+            row_end: last(key.row, most.rows, cells.row_count()),
+            col_end: last(key.column, most.columns, cells.n_cols()),
+        }
+    }
+
+    /// What reads a cell that the spill `id` could fill, as [`Self::reachable_cells`].
+    pub(super) fn readers_within_reach(
+        &self,
+        id: FormulaId,
+        spill_pass: &mut SpillPass,
+    ) -> Vec<FormulaId> {
+        let reach = self.reachable_cells(id, &mut spill_pass.spills);
+        let Some((area, index)) = reach.zip(self.graph.index()) else {
+            return Vec::new();
+        };
+        let written = readers_of_area(&self.sheets, &self.formula_slots, index, area);
+        written
+            .ids()
+            .chain(spill_pass.choosers_into(area))
+            .collect()
     }
 
     /// The cells of `range`, unless one of them is filled by something other than a

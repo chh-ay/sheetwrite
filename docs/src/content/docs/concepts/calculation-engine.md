@@ -96,7 +96,16 @@ the anchor shows `#SPILL!` and no partial result appears.
 shrinks. When one spill reads another, the engine calculates them in dependency
 order, so the reader always sees current values. Spills that read each other
 are a circular reference and show 0. When another formula closes the loop, that
-formula shows 0 and the spill keeps its values, as in Excel. See [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/#dynamic-arrays-and-spills).
+formula shows 0 and the spill keeps its values, as in Excel. So does a spill that
+`OFFSET` or `INDIRECT` leads to its own cells: it reads them as empty. See [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/#dynamic-arrays-and-spills).
+
+Avoid spills that determine each other's size. Two people can then see different
+numbers for the same sheet, and nothing tells them, because both results fit the
+formulas. Opening the document again shows everybody the same. Excel shows
+different results too, depending on the order of typing, and keeps them. An
+example is `=SEQUENCE(1+COUNTBLANK(L2))` in D1 with
+`=SEQUENCE(1+MAX(0,MIN(A3,5-COUNT(H4:H18))))` in L1 and
+`=SEQUENCE(IF(D2="",1,15))` in H1.
 
 ## Paged data and values still loading
 
