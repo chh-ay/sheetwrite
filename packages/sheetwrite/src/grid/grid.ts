@@ -20,7 +20,9 @@ export class Grid implements FramePart {
   #newestCall = 0;
   #lastSelection: Selection | null = null;
   #lastDraftId: number | null = null;
-  readonly #sizeObserver = new ResizeObserver(() => orderFrame(this));
+  /** Waits for the next frame. Until then, presses go by what one sees. */
+  #newSize: Size | null = null;
+  readonly #sizeObserver = new ResizeObserver(() => this.#noteSize());
   readonly #end = new AbortController();
 
   constructor(host: HTMLElement, workbook: Workbook, frozen: Frozen = NOTHING_FROZEN) {
@@ -107,19 +109,24 @@ export class Grid implements FramePart {
     this.#parts.element.remove();
   }
 
+  #noteSize(): void {
+    this.#newSize = sizeOf(this.#parts.element);
+    orderFrame(this);
+  }
+
   /** Another screen or another zoom has other pixels, also when the grid's size stays the same. */
   #watchScreen(): void {
-    const sameScreen = matchMedia(`(resolution: ${this.#viewport.pixelRatio}dppx)`);
-    sameScreen.addEventListener("change", () => orderFrame(this), {
-      once: true,
-      signal: this.#end.signal,
-    });
+    const sameScreen = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    const noteOther = (): void => {
+      this.#noteSize();
+      this.#watchScreen();
+    };
+    sameScreen.addEventListener("change", noteOther, { once: true, signal: this.#end.signal });
   }
 
   read(): void {
-    const { pixelRatio } = this.#viewport;
-    this.#viewport.resize(sizeOf(this.#parts.element));
-    if (this.#viewport.pixelRatio !== pixelRatio) this.#watchScreen();
+    if (this.#newSize) this.#viewport.resize(this.#newSize);
+    this.#newSize = null;
     this.#viewport.scrollAsAsked();
     this.#shown.pointer.scrollAtEdge();
     const typing = typingIn(this.state);
