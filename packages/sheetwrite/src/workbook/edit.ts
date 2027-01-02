@@ -52,6 +52,11 @@ export type Edit =
       readonly shift?: "down" | "right";
     }
   | {
+      readonly action: "deleteCells";
+      readonly target: string;
+      readonly shift?: "up" | "left";
+    }
+  | {
       readonly action: "sortRows";
       readonly target: string;
       readonly keys: readonly SortKey[];

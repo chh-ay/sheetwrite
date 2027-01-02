@@ -16,6 +16,7 @@ const MOVES_CELLS: Readonly<Record<Edit["action"], boolean>> = {
   clearCells: false,
   setCellStyle: false,
   insertCells: true,
+  deleteCells: true,
   sortRows: true,
 };
 

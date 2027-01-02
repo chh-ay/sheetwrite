@@ -2,6 +2,28 @@
 export const TEXTS = {
   grid: { label: "Spreadsheet" },
   editor: { label: "Cell {cell}", labelInSelection: "Cell {cell}, {cells} selected" },
+  questions: {
+    ok: "OK",
+    cancel: "Cancel",
+    insertCells: {
+      title: "Insert",
+      choices: {
+        right: "Shift cells right",
+        down: "Shift cells down",
+        rows: "Entire row",
+        columns: "Entire column",
+      },
+    },
+    deleteCells: {
+      title: "Delete",
+      choices: {
+        left: "Shift cells left",
+        up: "Shift cells up",
+        rows: "Entire row",
+        columns: "Entire column",
+      },
+    },
+  },
   notices: {
     label: "Messages",
     notEntered: "“{text}” was not entered.",
