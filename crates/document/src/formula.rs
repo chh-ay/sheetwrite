@@ -22,6 +22,13 @@ impl Formula {
     pub const UNITS_MAX: usize = FORMULA_UNITS_MAX;
 }
 
+/// Where a formula stands. That of an object has no cell, and that of the workbook no sheet.
+#[derive(Clone, Copy, Debug)]
+pub struct FormulaPlace<'p> {
+    pub sheet_id: Option<&'p SheetId>,
+    pub cell: Option<CellPos>,
+}
+
 /// What becomes of each formula of an object.
 pub(crate) type FormulaChange<'c> = dyn FnMut(&Formula) -> Formula + 'c;
 

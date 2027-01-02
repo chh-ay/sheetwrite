@@ -4,9 +4,8 @@ use std::collections::BTreeMap;
 
 use sheetwrite_base::CellPos;
 
-use super::FormulaRewrite;
 use crate::areas::Areas;
-use crate::formula::{Formula, FormulaReferences, ReferenceFromCell};
+use crate::formula::{Formula, FormulaChange, FormulaReferences, ReferenceFromCell};
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::{
     AfterMove, FollowsCells, MoveRefusal, MovedCells, ReadByLock, SameFormulas,
@@ -286,8 +285,15 @@ pub(super) fn with_new_formulas(
     areas: Option<Areas>,
     change: &mut FormulaText<'_>,
 ) -> Option<DocumentObject> {
+    unless_too_long(change, |new| object.with_formulas(areas, new))
+}
+
+fn unless_too_long(
+    change: &mut FormulaText<'_>,
+    visit: impl FnOnce(&mut FormulaChange<'_>) -> Option<DocumentObject>,
+) -> Option<DocumentObject> {
     let mut is_too_long = false;
-    let changed = object.with_formulas(areas, &mut |formula| {
+    let changed = visit(&mut |formula| {
         Formula::new(&change(formula)).unwrap_or_else(|| {
             is_too_long = true;
             formula.clone()
@@ -302,10 +308,10 @@ pub(super) fn with_new_formulas(
 pub(super) fn with_older_formulas_changed(
     object: &DocumentObject,
     was: Option<&DocumentObject>,
-    change: &FormulaRewrite<'_>,
+    change: &dyn Fn(&str) -> String,
 ) -> Option<DocumentObject> {
     let mut older = was.map(|object| formulas_of(object).into_iter());
-    with_new_formulas(object, None, &mut |formula| {
+    let mut change_older = |formula: &Formula| {
         let stood_here = older
             .as_mut()
             .is_none_or(|left| left.next().as_ref() == Some(formula));
@@ -314,13 +320,14 @@ pub(super) fn with_older_formulas_changed(
         } else {
             formula.as_str().to_owned()
         }
-    })
+    };
+    unless_too_long(&mut change_older, |new| object.with_spellings(new))
 }
 
-/// In the order in which [`with_new_formulas`] visits them.
+/// In the order in which [`DocumentObject::with_spellings`] visits them.
 fn formulas_of(object: &DocumentObject) -> Vec<Formula> {
     let mut all = Vec::new();
-    object.with_formulas(None, &mut |formula| {
+    object.with_spellings(&mut |formula| {
         all.push(formula.clone());
         formula.clone()
     });

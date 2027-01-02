@@ -10,7 +10,7 @@ use super::export::{
     WorkbookCells,
 };
 use super::loading_tests::{formula, load, problems, shown};
-use super::test_workbook::{write_workbook, write_workbook_with, Extras};
+use super::test_workbook::{write_workbook, write_workbook_with, Extras, MAIN};
 use crate::sheet_handle::SheetHandle;
 use crate::store::{pivot_tests, CellStore};
 
@@ -181,6 +181,93 @@ fn a_table_called_like_a_variable_stays_the_table_in_the_file() {
         opened.recompute_all_sheets();
         assert_eq!(shown(&opened, attached.sheets[0], 0, 2), "48", "{saved}");
     }
+}
+
+/// Excel opens and writes `[0]!Rate` in each of these, and keeps the value (build 20625).
+#[test]
+fn a_name_of_the_workbook_reads_the_same_from_the_file() {
+    let of_workbook = "<definedName name=\"Rate\">100</definedName>";
+    let with_own =
+        format!("<definedName name=\"Rate\" localSheetId=\"0\">7</definedName>{of_workbook}");
+
+    for (names, text, in_file, value) in [
+        (of_workbook, "=[0]!Rate+1", "<f>[0]!Rate+1</f>", "101"),
+        (&*with_own, "=[0]!Rate+1", "<f>[0]!Rate+1</f>", "101"),
+        (&*with_own, "=Rate+1", "<f>Rate+1</f>", "8"),
+        (
+            of_workbook,
+            "=LET(rate,3,rate+[0]!Rate)",
+            "(_xlpm.rate,3,_xlpm.rate+[0]!Rate)</f>",
+            "103",
+        ),
+        (
+            of_workbook,
+            "=LET(other,3,other+[0]!Rate)",
+            "(_xlpm.other,3,_xlpm.other+[0]!Rate)</f>",
+            "103",
+        ),
+        (
+            "<definedName name=\"Ifs\">_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)</definedName>",
+            "=[0]!Ifs(3)+1",
+            "[0]!Ifs(3)+1</f>",
+            "7",
+        ),
+    ] {
+        let extras = Extras {
+            names,
+            ..Extras::default()
+        };
+        let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>";
+        let (mut store, attached) = load(write_workbook_with(&[rows], &extras));
+        let sheet = attached.sheets[0];
+        store.set_formula(sheet, 0, 0, text, 0);
+        store.recompute(sheet);
+        assert_eq!(shown(&store, sheet, 0, 0), value, "{text}");
+
+        let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+        assert!(xml.contains(in_file), "{in_file} in {xml}");
+        let (mut opened, again) = saved_and_opened(&mut store, sheet, names);
+        opened.recompute_all_sheets();
+        assert_eq!(formula(&opened, again, 0, 0).as_deref(), Some(text));
+        assert_eq!(shown(&opened, again, 0, 0), value, "{text}, opened");
+    }
+}
+
+/// In the file, only the variable has a prefix, and a sheet's own name comes first.
+#[test]
+fn a_name_beside_a_variable_in_a_file_is_the_one_of_its_sheet() {
+    let names = "<definedName name=\"Rate\" localSheetId=\"0\">7</definedName>\
+                 <definedName name=\"Rate\">100</definedName>";
+    let in_file = "_xlfn.LET(_xlpm.rate,3,_xlpm.rate+Rate)";
+    let rows = format!(
+        "<row r=\"1\"><c r=\"A1\"><f>{in_file}</f></c>\
+         <c r=\"B1\"><f t=\"shared\" si=\"0\" ref=\"B1:B2\">{in_file}</f></c>\
+         <c r=\"E1\" t=\"str\"><v>Sum</v></c></row>\
+         <row r=\"2\"><c r=\"B2\"><f t=\"shared\" si=\"0\"/></c><c r=\"E2\"><v>1</v></c></row>"
+    );
+    let table = format!(
+        "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"E1:E2\">\
+         <tableColumns count=\"1\"><tableColumn id=\"1\" name=\"Sum\">\
+         <calculatedColumnFormula>{in_file}</calculatedColumnFormula>\
+         </tableColumn></tableColumns></table>"
+    );
+    let extras = Extras {
+        names,
+        table: Some(&table),
+        ..Extras::default()
+    };
+
+    let (mut store, attached) = load(write_workbook_with(&[&rows], &extras));
+
+    let sheet = attached.sheets[0];
+    store.recompute_all_sheets();
+    for (row, column) in [(0, 0), (0, 1), (1, 1)] {
+        let text = formula(&store, sheet, row, column);
+        assert_eq!(text.as_deref(), Some("=LET(rate,3,rate+Sheet1!Rate)"));
+        assert_eq!(shown(&store, sheet, row, column), "10");
+    }
+    let tables = store.sheet_objects(sheet, "table").unwrap();
+    assert!(tables.contains("=LET(rate,3,rate+Sheet1!Rate)"), "{tables}");
 }
 
 /// Every cell's formula and shown value, row by row.

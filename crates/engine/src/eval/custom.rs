@@ -77,6 +77,10 @@ impl std::fmt::Debug for CustomFunction {
 
 pub(crate) type CustomFunctions = FxHashMap<String, CustomFunction>;
 
+pub(crate) fn is_custom_function(functions: Option<&CustomFunctions>, name: &str) -> bool {
+    functions.is_some_and(|known| known.contains_key(&name.to_ascii_uppercase()))
+}
+
 impl CellStore {
     /// Returns `false`, and changes nothing, when [`Self::insert_custom_function`] refuses the
     /// name.
@@ -122,9 +126,7 @@ impl CellStore {
     }
 
     pub(crate) fn has_custom_function(&self, name: &str) -> bool {
-        self.custom_functions
-            .as_deref()
-            .is_some_and(|functions| functions.contains_key(&name.to_ascii_uppercase()))
+        is_custom_function(self.custom_functions.as_deref(), name)
     }
 
     /// The host calls this when it holds results of async calls.

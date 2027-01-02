@@ -225,7 +225,8 @@ pub(crate) fn spell_and_parse<'t>(
     store: &CellStore,
     names: NamesOnSheet<'_>,
 ) -> (Cow<'t, str>, Option<FormulaEntry>) {
-    let mut text = Cow::Borrowed(written);
+    let with_own_names = store.with_own_names_beside_variables(written, names.sheet());
+    let mut text = with_own_names.map_or(Cow::Borrowed(written), Cow::Owned);
     match calculation {
         Calculation::Outside => return (text, None),
         Calculation::OldStyle => {

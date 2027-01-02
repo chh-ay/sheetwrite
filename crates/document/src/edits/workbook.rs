@@ -13,11 +13,13 @@ use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::locks::opened_cells::Compared;
+use crate::formula::FormulaPlace;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
+use crate::objects::SavedNames;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetProtection;
@@ -26,7 +28,7 @@ use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
-use crate::undo_step::table_names::{NewNames, SavedTables};
+use crate::undo_step::saved_names::RenamedSince;
 use crate::version::Version;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -544,15 +546,14 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
     fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
 
-    fn saved_tables(&self) -> SavedTables;
+    fn saved_names(&self) -> SavedNames;
 
-    /// The formula with the new names, all at once. Without a cell, it's the formula of an
-    /// object.
+    /// The formula with the new names, all at once.
     fn with_new_names(
         &self,
         formula: &str,
-        cell: Option<(&SheetId, CellPos)>,
-        renamed: &[NewNames],
+        place: FormulaPlace<'_>,
+        renamed: &RenamedSince,
     ) -> String;
 
     /// As [`crate::undo_step::merges_beside`] says.

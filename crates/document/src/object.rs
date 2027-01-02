@@ -157,6 +157,17 @@ macro_rules! resident_objects {
                 }
             }
 
+            /// As [`Self::with_formulas`], also for the names that a chart or a sparkline reads
+            /// cells by. For new spellings only: where such an object goes, its names don't say.
+            pub(crate) fn with_spellings(&self, change: &mut FormulaChange<'_>) -> Option<Self> {
+                let with_formulas = self.with_formulas(None, change);
+                let with_names = match with_formulas.as_ref().unwrap_or(self) {
+                    $(Self::$variant(object) => object.with_names(change).map(Self::$variant),)*
+                    Self::OnDemand(object) => object.with_names(change).map(Self::OnDemand),
+                };
+                with_names.or(with_formulas)
+            }
+
             /// The object that these two were before a cut took a part of it to
             /// another sheet; `None` when they are not two parts of one.
             pub(crate) fn joined_with(&self, part: &Self) -> Option<Self> {
