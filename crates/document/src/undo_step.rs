@@ -752,24 +752,28 @@ impl UndoOfEdit {
         }
 
         let removals = self.tab_changes().into_iter();
-        let removed = removals.filter_map(|change| match change {
-            TabChange::Remove { sheet_id } => Some(sheet_id),
-            _ => None,
+        let removed = removals.filter_map(|change| {
+            if let TabChange::Remove { sheet_id } = change {
+                Some(sheet_id)
+            } else {
+                None
+            }
         });
         let removed_sheets: Vec<_> = removed.collect();
         let mut theirs = self.others.all();
+        let others_cells = if removed_sheets.is_empty() {
+            Vec::new()
+        } else {
+            theirs.content.areas().collect()
+        };
         let mut left = PartsLeft {
-            others_cells: if removed_sheets.is_empty() {
-                Vec::new()
-            } else {
-                theirs.content.areas().collect()
-            },
-            removed_sheets,
             others_objects: self.others_objects.clone(),
             objects_with_their_fields: self.objects_with_their_fields.clone(),
             cells: self.left_behind.areas(),
             objects: self.changed_by_both.clone(),
             has_gone: self.has_gone,
+            removed_sheets,
+            others_cells,
             beside_others: self.beside_others.clone(),
             ..PartsLeft::default()
         };

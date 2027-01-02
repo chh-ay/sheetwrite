@@ -174,33 +174,7 @@ fn make_left_of(
     options: &UndoOptions,
     list: &mut PlannedList,
 ) -> Result<Option<LeftOut>, NotMade> {
-    if step.is_outdated_redo() {
-        list.refuse(redo_is_outdated());
-        return Err(NotMade::Closed(StepAfter::Dropped));
-    }
-    let left_of_step = step.left(workbook.all_names(), &|formula, place, renamed| {
-        workbook.with_new_names(formula, place, renamed)
-    });
-    let left = match left_of_step.map_err(ChangeRefusal::from)? {
-        LeftOfStep::Parts(parts) => parts,
-        LeftOfStep::Torn(cells) => {
-            list.refuse_all(problems_of(&cells, workbook, torn_by_other));
-            return Err(NotMade::Closed(StepAfter::Dropped));
-        }
-        LeftOfStep::HeldSheet(sheet_id) => {
-            let sheet = workbook.sheet_with_id(&sheet_id);
-            let held = sheet.and_then(|own| changed_by_other(&own, &[own.whole]));
-            list.refuse_all(held.into_iter().collect());
-            return Err(NotMade::Closed(StepAfter::Dropped));
-        }
-    };
-
-    let readers = readers_of_removed(&left, workbook);
-    if !readers.is_empty() {
-        list.refuse_all(readers);
-        return Err(NotMade::Closed(StepAfter::Dropped));
-    }
-
+    let left = left_beside_others(step, workbook, list)?;
     let kept = left.beside_others.iter();
     let warnings = kept.filter_map(|what| beside_others(what, workbook));
     list.problems.extend(warnings.map(Problem::as_warning));
@@ -255,6 +229,40 @@ fn make_left_of(
     } else {
         StepAfter::Dropped
     }))
+}
+
+/// The parts that can still be made, or why what others did since holds the whole step.
+fn left_beside_others(
+    step: &UndoStep,
+    workbook: &impl UndoableWorkbook,
+    list: &mut PlannedList,
+) -> Result<PartsLeft, NotMade> {
+    if step.is_outdated_redo() {
+        list.refuse(redo_is_outdated());
+        return Err(NotMade::Closed(StepAfter::Dropped));
+    }
+
+    let left = step.left(workbook.all_names(), &|formula, place, renamed| {
+        workbook.with_new_names(formula, place, renamed)
+    });
+    let held = match left.map_err(ChangeRefusal::from)? {
+        LeftOfStep::Parts(parts) => {
+            let readers = readers_of_removed(&parts, workbook);
+            if readers.is_empty() {
+                return Ok(parts);
+            }
+            readers
+        }
+        LeftOfStep::Torn(cells) => problems_of(&cells, workbook, torn_by_other),
+        LeftOfStep::HeldSheet(sheet_id) => {
+            let sheet = workbook.sheet_with_id(&sheet_id);
+            let held = sheet.and_then(|own| changed_by_other(&own, &[own.whole]));
+            held.into_iter().collect()
+        }
+    };
+
+    list.refuse_all(held);
+    Err(NotMade::Closed(StepAfter::Dropped))
 }
 
 /// Whether a part of it alone would be wrong: cells in other places, or the values of a merge
@@ -704,6 +712,12 @@ fn place_of_lost_merge(
 /// What others have made since that reads a sheet which the step would take away. What I made
 /// later is undone by now.
 fn readers_of_removed(left: &PartsLeft, workbook: &impl UndoableWorkbook) -> Vec<Problem> {
+    let own = left.others_objects.iter();
+    let theirs: Vec<_> = own
+        .chain(&left.objects_with_their_fields)
+        .cloned()
+        .collect();
+
     let mut problems = Vec::new();
     for sheet_id in &left.removed_sheets {
         let Some(removed) = workbook.sheet_with_id(sheet_id) else {
@@ -711,15 +725,15 @@ fn readers_of_removed(left: &PartsLeft, workbook: &impl UndoableWorkbook) -> Vec
         };
 
         let mut cells = workbook.formulas_that_read(sheet_id, &left.others_cells);
-        for theirs in [&left.others_objects, &left.objects_with_their_fields] {
-            for key in workbook.objects_that_read(sheet_id, theirs) {
-                let places = workbook.cells_of_object(&key);
-                if places.is_empty() {
-                    problems.push(object_read_by_other(&removed.name));
-                }
-                cells.extend(places);
-            }
+        let objects = workbook.objects_that_read(sheet_id, &theirs);
+        let places: Vec<_> = objects
+            .iter()
+            .map(|key| workbook.cells_of_object(key))
+            .collect();
+        if places.iter().any(Vec::is_empty) {
+            problems.push(object_read_by_other(&removed.name));
         }
+        cells.extend(places.into_iter().flatten());
         problems.extend(problems_of(&each_once(cells), workbook, |sheet, areas| {
             read_by_other(sheet, areas, &removed.name)
         }));

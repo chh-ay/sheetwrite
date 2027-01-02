@@ -3480,13 +3480,7 @@ export class StoreDataEngine {
           );
           // Last, because a pivot needs its table and the cells around its anchor.
           const pivots = pivotRestores(rewrites);
-          afterApply(patch, [
-            ...tables,
-            ...restores_around,
-            ...others,
-            ...of_settings,
-            ...pivots,
-          ]);
+          afterApply(patch, [...tables, ...restores_around, ...others, ...of_settings, ...pivots]);
         }
       }
 

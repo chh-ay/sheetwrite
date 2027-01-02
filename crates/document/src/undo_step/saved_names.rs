@@ -217,7 +217,7 @@ impl TableNames {
 }
 
 impl RenamedSince {
-    fn is_empty(&self) -> bool {
+    const fn is_empty(&self) -> bool {
         self.tables.is_empty() && self.names.is_empty() && self.sheets.is_empty()
     }
 }
