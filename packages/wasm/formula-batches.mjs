@@ -123,13 +123,25 @@ export function arrayFormulaIndices(engine, formulas) {
  * @param {import("./loader.js").FormulaTables} [tables]
  * @returns {{ formulas: string[], arrayIndices: Uint32Array }}
  */
-export function formulasForXlsxExport(engine, formulas, { names = [], holder = "" } = {}) {
+export function formulasForXlsxExport(
+  engine,
+  formulas,
+  { names = [], holder = "", definedNames = [] } = {},
+) {
   if (formulas.length === 0) return { formulas: [], arrayIndices: new Uint32Array() };
 
   const { joined, ends } = joined_sources(formulas);
   const indices = new Uint32Array(formulas.length);
   const dynamic = new Uint8Array(formulas.length);
-  const changed = engine.exportXlsxFormulas(joined, ends, [...names], holder, indices, dynamic);
+  const changed = engine.exportXlsxFormulas(
+    joined,
+    ends,
+    [...names],
+    holder,
+    [...definedNames],
+    indices,
+    dynamic,
+  );
 
   let array_count = 0;
   for (const flag of dynamic) array_count += flag;

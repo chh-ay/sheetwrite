@@ -20,7 +20,15 @@ import { decodePredefinedEntities, escapeXml } from "../src/xml.js";
 /** Formula text as XML; an apostrophe stands for itself in it. */
 const formula_xml = (text: string): string => escapeXml(text).replaceAll("&apos;", "'");
 import { EXCEL_METADATA_PARTS, rawXlsx, worksheet } from "./raw-opc.js";
-import { book, formula, partText, sheet, sheetNamed, valuesOf } from "./workbook-fixtures.js";
+import {
+  book,
+  editParts,
+  formula,
+  partText,
+  sheet,
+  sheetNamed,
+  valuesOf,
+} from "./workbook-fixtures.js";
 
 const INVENTORY_PATH = new URL(
   "../../../test/conformance/formula-contract.inventory.json",
@@ -45,6 +53,29 @@ beforeAll(async () => {
 });
 
 const column = (sources: readonly string[]) => sources.map((src) => [formula(src)]);
+
+it("writes a name that is spelled like a function without the function's mark", async () => {
+  const sources = ["=MAX(Rate,1)", "=IF(TRUE,Year,0)", "=SUM(MAP(A1:A2,ABS))"];
+  const saved = await toXlsxWorkbook(
+    book([sheet("s", "Sheet1", column(sources))], {
+      namedRanges: [
+        { name: "Rate", formula: "=100" },
+        { name: "Year", formula: "=7", scope: "s" },
+      ],
+    }),
+  );
+
+  const xml = partText(saved, "xl/worksheets/sheet1.xml");
+  expect(xml).toContain(">MAX(Rate,1)</f>");
+  expect(xml).toContain(">IF(TRUE,Year,0)</f>");
+  expect(xml).toContain("_xlfn.MAP(A1:A2,_xleta.ABS))</f>");
+
+  // Sheetwrite 0.8 and older wrote the mark there too, and Excel shows #VALUE!.
+  const older = editParts(saved, {
+    "xl/worksheets/sheet1.xml": (text) => text.replace("MAX(Rate,1)", "MAX(_xleta.Rate,1)"),
+  });
+  expect(valuesOf(await fromXlsxWorkbook(older))).toEqual(sources.map((src) => formula(src)));
+});
 
 it("round-trips every required function source and writes Excel's native spellings", async () => {
   // [editor source, native OOXML text]; an empty native text is only checked by the round trip.
