@@ -260,14 +260,24 @@ export class Workbook {
     return this.#ask((engine) => engine.shortenNumbers(asked));
   }
 
+  /** It can't be opened again after stop upon stop. */
+  get hasGivenUp(): boolean {
+    return this.#hasGivenUp;
+  }
+
   /** In its turn, too, but it needs no new engine in place of a stopped one. */
-  close(): Promise<void> {
-    const turn = this.#lastTurn.then(() => {
+  async close(): Promise<void> {
+    this.#lastTurn = this.#lastTurn.then(() => {
+      if (this.#isClosed) return;
+
       this.#isClosed = true;
-      this.#engine.close();
+      try {
+        this.#engine.close();
+      } catch (error) {
+        reportError(error);
+      }
     });
-    this.#lastTurn = turn;
-    return turn;
+    await this.#lastTurn;
   }
 
   #inTurn<Answer>(call: () => Answer): Promise<Answer> {
@@ -316,7 +326,7 @@ export class Workbook {
   /** The one place for changes. The one in which the engine stops isn't made, and never again. */
   #make(change: (engine: Engine) => EditResult): EditResult {
     // It can also have stopped a moment ago, while this change was being planned.
-    if (this.#engine.hasStopped) return this.#notMade("refused", [NOT_MADE]);
+    if (this.#isClosed || this.#engine.hasStopped) return this.#notMade("refused", [NOT_MADE]);
 
     const calledAt = performance.now();
     try {
