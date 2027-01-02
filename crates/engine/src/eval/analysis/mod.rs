@@ -833,8 +833,8 @@ fn check_lone_errors(values: &FuncAccumulator) -> FormulaResult<()> {
 }
 
 fn check_errors<'a>(entries: impl IntoIterator<Item = &'a FuncValue>) -> FormulaResult<()> {
-    let mut entries = entries.into_iter();
-    entries.try_for_each(|entry| match entry.value {
+    let mut all = entries.into_iter();
+    all.try_for_each(|entry| match entry.value {
         Value::Error(error) => Err(error),
         Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => Ok(()),
     })
