@@ -306,8 +306,9 @@ impl CellStore {
 
     /// The last row and the last column with a value or a format, each for itself, so the cell
     /// can be blank. As in Excel, the format of a whole column counts for the column and not for
-    /// its rows. A1 for an unused sheet. Nobody knows what rows hold that aren't loaded, so with
-    /// some of them it is the sheet's last cell.
+    /// its rows, and one that reaches the sheet's last column only for the columns before it. A1
+    /// for an unused sheet. Nobody knows what rows hold that aren't loaded, so with some of them
+    /// it is the sheet's last cell.
     pub(crate) fn last_used_cell(&self, sheet_id: &SheetId) -> Result<CellPos, Problem> {
         let sheet = self.sheet_with_id(sheet_id)?;
         let Some(end) = self.last_stored_cell(sheet.raw()) else {
@@ -324,12 +325,16 @@ impl CellStore {
 
         let settings = self.objects.document().settings(sheet_id);
         let columns = settings.into_iter().flat_map(|own| own.columns.iter());
-        let last_format = columns
-            .filter(|(_, column)| column.format.is_some())
-            .map(|(lines, _)| lines.last())
-            .last();
+        let formatted = columns.filter(|(_, column)| column.format.is_some());
+        let last_format = formatted.last().map_or(0, |(lines, _)| {
+            if lines.last() + 1 == Axis::Column.length() {
+                lines.first().saturating_sub(1)
+            } else {
+                lines.last()
+            }
+        });
         let last = |count: usize| u32_from_usize(count.saturating_sub(1));
-        let column = last(used_columns).max(last_format.unwrap_or_default());
+        let column = last(used_columns).max(last_format);
         Ok(cell_at(last(used_rows), column).unwrap_or(end))
     }
 

@@ -53,26 +53,27 @@ fn a_blank_cell_with_a_format_counts() {
     assert_eq!(last(&mut workbook), (7, 2));
 }
 
-/// E is also past the columns that the sheet has cells for.
+/// The sheet has cells for 4 columns. Recorded in Excel: E gives E3, E:XFD gives D3, and all
+/// columns give B3.
 #[test]
-fn a_format_of_a_whole_column_counts_for_the_column_and_not_for_its_rows() {
-    let mut workbook = empty();
-    write(&mut workbook, "Data!A1:B3", "1");
-    let columns = r#"[
-        {"firstIndex":4,"lastIndex":4,"settings":{"format":{"font":{"bold":true}}}},
-        {"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"de-DE"}}
-    ]"#;
-    let of_sheet = DocumentChanges {
-        settings: vec![(
-            SheetId::new("s1").unwrap(),
-            SettingsChange::Columns(from_json(columns).unwrap()),
-        )],
-        ..DocumentChanges::default()
-    };
-    workbook
-        .make_confirmed(vec![Change::Document(of_sheet)])
-        .unwrap();
-    assert_eq!(last(&mut workbook), (2, 4));
+fn a_format_of_whole_columns_counts_for_the_columns_and_not_for_their_rows() {
+    for (first, end, expected) in [(4, 4, 4), (4, 16_383, 3), (0, 16_383, 1)] {
+        let mut workbook = empty();
+        write(&mut workbook, "Data!A1:B3", "1");
+        let bold = r#"{"format":{"font":{"bold":true}}}"#;
+        let columns = format!(r#"[{{"firstIndex":{first},"lastIndex":{end},"settings":{bold}}}]"#);
+        let of_sheet = DocumentChanges {
+            settings: vec![(
+                SheetId::new("s1").unwrap(),
+                SettingsChange::Columns(from_json(&columns).unwrap()),
+            )],
+            ..DocumentChanges::default()
+        };
+        workbook
+            .make_confirmed(vec![Change::Document(of_sheet)])
+            .unwrap();
+        assert_eq!(last(&mut workbook), (2, expected), "{first} to {end}");
+    }
 }
 
 #[test]
