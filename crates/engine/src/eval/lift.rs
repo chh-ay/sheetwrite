@@ -498,6 +498,11 @@ impl CellStore {
         arguments: &[Ast],
         sheet: SheetHandle,
     ) -> SizeBound {
+        // It gives one result for each reference, and only running it tells how many.
+        if takes_reference_list(func, arguments, Shapes::top(self.name_scope(sheet))) {
+            return SizeBound::UNKNOWN;
+        }
+
         let value_args = value_args(func);
         let lifted = arguments
             .iter()

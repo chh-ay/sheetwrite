@@ -218,7 +218,7 @@ pub(super) fn picks_reference(func: Func, arguments: &[Ast], shapes: Shapes<'_>)
 
 /// Whether a call of `func` gives something for each entry of an array: references,
 /// or the parts of an array, `TAKE({4,7;6,9},{1;2})`.
-fn has_several_positions(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+pub(super) fn has_several_positions(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
     listing_call(func, arguments).is_some_and(|ListingCall { source, positions }| {
         source.is_some_and(|start| may_be_reference_list(start, shapes))
             || positions
