@@ -54,6 +54,60 @@ describe("rows of a sheet", () => {
     expect(sheet().rowGroups).toEqual(before!);
   });
 
+  it("open with the most that a file can have when a document has more", () => {
+    const open = (rowCount: number, column_count: number, more: object): SheetwriteStore => {
+      const columns = Array.from({ length: column_count }, (_, at) => ({
+        key: `c${at}`,
+        header: "",
+        width: 80,
+      }));
+      const empty = new SheetwriteStore({
+        activeSheet: "s",
+        sheets: [{ id: "s", name: "s", rowCount, columns }],
+      });
+      const saved = empty.exportSnapshot();
+      empty.dispose();
+      Object.assign(saved.sheets[0]!, more);
+      return SheetwriteStore.fromSnapshot(saved);
+    };
+    const wide = open(20, 16_384, { frozenCols: 16_384 });
+    expect(wide.getWorkbook().sheets[0]!.frozenCols).toBe(16_383);
+    wide.dispose();
+
+    const last_row = 1_048_575;
+    const levels = Array.from({ length: 8 }, (_, at) => ({
+      start: 10 + at,
+      end: 30 - at,
+      collapsed: false,
+    }));
+    const opened = open(last_row + 1, 2, {
+      rowMeta: [
+        [1, { height: 600 }],
+        [2, { height: 546 }],
+      ],
+      rowGroups: [...levels, { start: last_row - 3, end: last_row, collapsed: true }],
+      frozenRows: last_row + 1,
+    });
+    const [shown] = opened.getWorkbook().sheets;
+    expect(shown!.rowHeights).toEqual(
+      new Map([
+        [1, 546],
+        [2, 546],
+      ]),
+    );
+    expect(shown!.rowGroups).toEqual([
+      ...levels.slice(0, 7),
+      { start: last_row - 3, end: last_row, collapsed: false },
+    ]);
+    expect(shown!.hiddenRows?.size).toBe(4);
+    expect(shown!.frozenRows).toBe(last_row);
+
+    const patch: DocumentOp = { op: "setRowMeta", sheet: "s", row: 5, meta: { height: 2000 } };
+    opened.applyTransaction({ patches: [patch] });
+    expect(opened.getWorkbook().sheets[0]!.rowHeights?.get(5)).toBe(546);
+    opened.dispose();
+  });
+
   it("are there for an app whose framework allows no getters on its objects", () => {
     // The rule of Svelte's `$state` objects.
     const refuse_getters = <Kept extends object>(value: Kept): Kept =>

@@ -34,6 +34,10 @@ export interface RowPatchRun {
 /** On a screen of 96 dots per inch. */
 export const POINTS_PER_PIXEL = 0.75;
 
+/** The engine takes what fits into a file, and a saved document can have more. */
+const MAX_HEIGHT_IN_PIXELS = 546;
+export const LAST_ROW = 1_048_575;
+
 interface SettingsRun {
   readonly firstIndex: number;
   readonly lastIndex: number;
@@ -156,7 +160,10 @@ export function hiddenByHand(runs: readonly RowRun[], groups: readonly RowGroup[
 }
 
 export function heightPatch(height: number | undefined): RowPatchRun["settings"]["height"] {
-  return height === undefined ? null : { points: height * POINTS_PER_PIXEL, source: "set" };
+  if (height === undefined) return null;
+
+  const points = Math.min(height, MAX_HEIGHT_IN_PIXELS) * POINTS_PER_PIXEL;
+  return { points, source: "set" };
 }
 
 /**
@@ -201,7 +208,8 @@ export function groupPatches(
     collapsed += border.collapsed;
     collapsed_before += border.collapsedBefore;
     const next = rows[at + 1];
-    if (!next) break;
+    // A group down to the last row has no row below it for its mark.
+    if (!next || first > LAST_ROW) break;
 
     const is_hidden = collapsed > 0;
     const settings: RowPatchRun["settings"] = {

@@ -15,6 +15,7 @@ import {
   heightPatch,
   hiddenByHand,
   joinedPatches,
+  LAST_ROW,
   POINTS_PER_PIXEL,
   type RowPatchRun,
   type RowRun,
@@ -24,7 +25,10 @@ import {
 } from "./row-runs.slop.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 
-const LAST_ROW = 1_048_575;
+/** One row and one column always scroll. */
+const MAX_FROZEN_ROWS = LAST_ROW;
+const MAX_FROZEN_COLUMNS = 16_383;
+const MAX_GROUP_DEPTH = 7;
 
 /** What a snapshot says about the rows of a sheet. */
 export interface SavedRows {
@@ -88,10 +92,7 @@ export function frozenAfterEdit(
 ): Pick<SavedRows, "frozenRows" | "frozenCols"> {
   if (!(axis === "row" ? frozenRows : frozenCols)) return {};
 
-  const put = {
-    frozen: { rowCount: frozenRows || undefined, columnCount: frozenCols || undefined },
-  };
-  const after = put_after_edit(sheet, put, axis, edit);
+  const after = put_after_edit(sheet, frozen_put(frozenRows, frozenCols), axis, edit);
   if (!after || !("frozen" in after)) return {};
 
   const { rowCount, columnCount } = after.frozen;
@@ -117,6 +118,25 @@ export function groupsAfterEdit(
       belowCollapsed: settings.hasCollapsedGroup === true,
     })),
   );
+}
+
+function frozen_put(rows = 0, columns = 0): SettingsPut {
+  return {
+    frozen: {
+      ...(rows > 0 ? { rowCount: Math.min(rows, MAX_FROZEN_ROWS) } : {}),
+      ...(columns > 0 ? { columnCount: Math.min(columns, MAX_FROZEN_COLUMNS) } : {}),
+    },
+  };
+}
+
+/** A saved document can have more groups inside each other than a file. The inner ones go. */
+function saved_group_patches(groups: readonly RowGroup[]): RowPatchRun[] {
+  return groupPatches([], groups).map((patch) => {
+    const { groupDepth: depth } = patch.settings;
+    if (!depth || depth <= MAX_GROUP_DEPTH) return patch;
+
+    return { ...patch, settings: { ...patch.settings, groupDepth: MAX_GROUP_DEPTH } };
+  });
 }
 
 function put_after_edit(
@@ -181,7 +201,8 @@ export class SheetRows {
 
     const rows = runs_of_saved_rows(saved);
     if (rows.length > 0 && !this.change(sheet.id, { rows })) return false;
-    if (saved.groups?.length && !this.setGroups(sheet.id, saved.groups)) return false;
+    const groups = saved_group_patches(saved.groups ?? []);
+    if (groups.length > 0 && !this.change(sheet.id, { rows: groups })) return false;
 
     const { frozenRows: rows_frozen = 0, frozenCols: columns_frozen = 0 } = saved;
     if (rows_frozen === 0 && columns_frozen === 0) return true;
@@ -238,12 +259,7 @@ export class SheetRows {
   }
 
   setFrozen(sheet: SheetId, rows: number, columns: number): boolean {
-    return this.change(sheet, {
-      frozen: {
-        ...(rows > 0 ? { rowCount: rows } : {}),
-        ...(columns > 0 ? { columnCount: columns } : {}),
-      },
-    });
+    return this.change(sheet, frozen_put(rows, columns));
   }
 
   /** Sends the rows that wait. */
