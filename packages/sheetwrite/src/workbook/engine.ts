@@ -138,6 +138,11 @@ export class Engine {
     return isEmpty ? [] : this.store.currentRegion(sheet, row, column);
   }
 
+  /** What somebody would type to get the cell again. Nothing while the cell isn't loaded. */
+  inputText(sheetId: string, { row, column }: CellPlace): string | undefined {
+    return this.store.inputText(sheetId, row, column);
+  }
+
   /** The row, or the column, where the data ends or goes on in that direction. */
   dataEdge(sheetId: string, from: CellPlace, { down, right }: Direction): number {
     const sheet = this.#sheets.get(sheetId)!;

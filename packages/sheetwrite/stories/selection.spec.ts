@@ -1403,6 +1403,70 @@ test("a far key with Shift goes past merged cells on both sides of the active on
   expect(await selected(page)).toEqual(["D1:E7", "E4"]);
 });
 
+test("F2 and a double click open a cell with its text, and arrows move the caret", async ({
+  page,
+}) => {
+  await openStory(page);
+  const field = page.locator(`${first} textarea`);
+  await pressCell(page, "C5");
+  await page.keyboard.press("F2");
+  await expect(field).toHaveValue("Order 5");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.type("1");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "C5")).toBe("Order 15");
+  expect(await selected(page)).toEqual(["C6", "C6"]);
+
+  // F2 once more gives the arrows back to the cells.
+  await page.keyboard.type("new");
+  await page.keyboard.press("F2");
+  await page.keyboard.press("ArrowLeft");
+  expect(await selected(page)).toEqual(["C6", "C6"]);
+  await page.keyboard.press("F2");
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => cellText(page, "C6")).toBe("new");
+  expect(await selected(page)).toEqual(["B6", "B6"]);
+
+  await page.locator(first).dblclick({ position: placeOf("C8") });
+  await expect(field).toHaveValue("Order 8");
+  await page.keyboard.press("Escape");
+  expect(await cellText(page, "C8")).toBe("Order 8");
+  await page.keyboard.press("F2");
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Escape");
+
+  // What was asked for before F2 is in its text.
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("F2");
+  await expect(field).toHaveClass(/is-typing/);
+  await expect(field).toHaveValue("");
+});
+
+test("a text that F2 has opened changes nothing when it is entered as it was", async ({ page }) => {
+  await openStory(page);
+  const version = () => page.evaluate(() => firstLook!.workbook.moment.version);
+  await pressCell(page, "D5");
+  await page.keyboard.type("=1/3");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cellText(page, "D5")).toMatch(/^0\.33/);
+  await pressCell(page, "D5");
+  const before = await version();
+  await page.keyboard.press("F2");
+  await expect(page.locator(`${first} textarea`)).toHaveValue("=1/3");
+  await page.keyboard.press("Enter");
+  await nextFrame(page);
+  expect(await version()).toBe(before);
+  expect(await selected(page)).toEqual(["D6", "D6"]);
+
+  // In a locked cell, too, so nothing is refused.
+  await pressCell(page, "B3");
+  await page.keyboard.press("F2");
+  await expect(page.locator(`${first} textarea`)).toHaveValue("301");
+  await page.keyboard.press("Enter");
+  await nextFrame(page);
+  await expect(page.locator(first).getByRole("status")).toBeEmpty();
+});
+
 test("a press ends what the End key has begun", async ({ page }) => {
   await openStory(page);
   await pressCell(page, "D5");

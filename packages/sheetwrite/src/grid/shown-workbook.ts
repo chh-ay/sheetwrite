@@ -105,6 +105,13 @@ export class ShownWorkbook {
     element.addEventListener("pointerdown", () => keyboard.forgetEnd(), { signal });
     element.addEventListener("pointerdown", (event) => this.pointer.press(event), { signal });
     element.addEventListener("pointermove", (event) => this.pointer.move(event), { signal });
+    element.addEventListener(
+      "dblclick",
+      (event) => {
+        if (!notices.contains(event.target as Node)) this.pointer.pressTwice(event);
+      },
+      { signal },
+    );
     // Comes after every end of a press, also when another element takes the pointer.
     element.addEventListener("lostpointercapture", (event) => this.pointer.lose(event), { signal });
   }

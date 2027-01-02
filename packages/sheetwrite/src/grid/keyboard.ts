@@ -119,6 +119,10 @@ export class Keyboard {
       void editor.enter(move);
       return true;
     }
+    if (name === "F2") {
+      editor.editCell();
+      return true;
+    }
     if (name === "Mod+Enter") {
       void editor.enter(undefined, true);
       return true;

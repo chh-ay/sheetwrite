@@ -111,6 +111,12 @@ export class Pointer {
     this.#press = null;
   }
 
+  /** The first press has selected the cell and has entered what was open. */
+  pressTwice(event: MouseEvent): void {
+    const spot = this.#viewport.spotAt(this.#pointOf(event));
+    if (spot && !spot.whole && !this.#editor.openDraft) this.#editor.editCell();
+  }
+
   /** In each frame, as long as the pointer is held beyond the edge. */
   scrollAtEdge(): void {
     if (!this.#press || !this.#hasLeft) return;
@@ -122,7 +128,7 @@ export class Pointer {
     this.#press.move(this.#viewport.cellNear(this.#last));
   }
 
-  #pointOf({ clientX, clientY }: PointerEvent): Point {
+  #pointOf({ clientX, clientY }: MouseEvent): Point {
     const { left, top } = this.#element.getBoundingClientRect();
     return { x: clientX - left, y: clientY - top };
   }

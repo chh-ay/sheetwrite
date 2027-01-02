@@ -30,6 +30,7 @@ const OTHERS = [
   "editInTurn",
   "subscribe",
   "mergesOf",
+  "inputText",
   "currentRegion",
   "dataEdge",
   "openReader",

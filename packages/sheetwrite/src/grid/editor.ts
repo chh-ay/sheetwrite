@@ -92,7 +92,7 @@ export class Editor {
   /** Whether arrows belong to the text, and don't enter it. */
   get keepsArrows(): boolean {
     const draft = this.openDraft;
-    return draft !== null && (draft.isReopened === true || isFormula(draft));
+    return draft !== null && (draft.keepsArrows === true || isFormula(draft));
   }
 
   /** Whether a press on a cell puts its name into the formula. */
@@ -140,8 +140,36 @@ export class Editor {
 
   /** Begins with an empty text in the active cell, as Backspace does. */
   openEmpty(): void {
+    this.#open("");
+  }
+
+  /** Opens the active cell with its own text. In an open text, arrows change sides. */
+  editCell(): void {
+    const { draft, selection } = typingIn(this.#state.current);
+    if (draft) {
+      const changed = { ...draft, keepsArrows: !this.keepsArrows };
+      this.#state.update(({ next }) =>
+        next ? { next: { ...next, draft: changed } } : { draft: changed },
+      );
+      return;
+    }
+    const { sheetId } = this.#state.current;
+    const open = async (): Promise<void> => {
+      const text = await this.#workbook.inputText(sheetId, selection.activeCell);
+      const isStillThere = typingIn(this.#state.current).selection === selection;
+      if (text === null || this.openDraft || !isStillThere) return;
+      this.#fill(text);
+      this.#open(text, { keepsArrows: true, openedWith: text });
+    };
+    this.inOrder(
+      () => void open(),
+      () => {},
+    );
+  }
+
+  #open(text: string, how: Pick<Draft, "keepsArrows" | "openedWith"> = {}): void {
     this.#state.update((state) => {
-      const draft = this.#newDraft(state, "");
+      const draft = { ...this.#newDraft(state, text), ...how };
       return state.next ? { next: { ...state.next, draft } } : { draft, draftProblems: [] };
     });
   }
@@ -217,18 +245,19 @@ export class Editor {
   enter(step: Step = stay, fills = false): Promise<boolean> {
     const { selection, draft } = typingIn(this.#state.current);
     const after = step(selection, this.#sheet, this.#picture().moment);
-    const entry = draft && { draft, selection, fills: fills && !isOneCell(selection) };
+    const fillsMore = fills && !isOneCell(selection);
+    const isUnchanged = draft?.openedWith === draft?.text && !fillsMore;
+    const entry = draft && !isUnchanged ? { draft, selection, fills: fillsMore } : null;
     if (this.#waiting) {
       this.#enterLater(entry, after);
       return this.#waiting;
     }
 
+    if (draft) this.#fill("");
     if (!entry) {
-      this.#state.update(() => ({ selection: after }));
+      this.#state.update(() => ({ selection: after, draft: null, draftProblems: [] }));
       return Promise.resolve(true);
     }
-
-    this.#fill("");
     if (isFormula(entry.draft)) {
       this.#later = [entry];
       this.#state.update(() => ({ next: { selection: after, draft: null } }));
@@ -297,7 +326,7 @@ export class Editor {
       const shown = { ...state, ...place, next: null };
       return {
         ...shown,
-        draft: { ...this.#newDraft(shown, draft.text), isReopened: true },
+        draft: { ...this.#newDraft(shown, draft.text), keepsArrows: true },
         draftProblems: [],
         notices: state.notices.filter(({ id }) => id !== noticeId),
       };
