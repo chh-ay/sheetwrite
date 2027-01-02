@@ -328,6 +328,14 @@ impl Workbook {
         self.store.shown().view(parts, locales, memory)
     }
 
+    /// Replaces the number locales passed before with those of a packed table; false, keeping the
+    /// ones before, when the table is not whole. The cells stay as they are, and so does the
+    /// version, but [`Self::view`] can show other texts.
+    #[must_use]
+    pub fn set_locales(&mut self, packed: &[String]) -> bool {
+        self.numbers.set_locales(packed)
+    }
+
     /// An edit can name the one it was planned for.
     #[must_use]
     pub const fn version(&self) -> Version {

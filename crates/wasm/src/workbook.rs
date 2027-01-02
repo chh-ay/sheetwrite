@@ -89,6 +89,18 @@ impl CellStore {
         text.map_err(|problem| javascript_error(problem.message))
     }
 
+    /// The number locales of its columns, for showing and reading numbers. They replace those
+    /// passed before; `packed` is a table as `NumberFormatter.setLocales` takes it. Throws when
+    /// the table is not whole.
+    #[wasm_bindgen(js_name = setLocales)]
+    pub fn set_locales(&mut self, packed: Vec<String>) -> Result<(), JsError> {
+        self.0
+            .for_change()
+            .set_locales(&packed)
+            .then_some(())
+            .ok_or_else(|| javascript_error("malformed table of number locales"))
+    }
+
     /// Import into a fresh instance; failure never mutates the source store.
     #[wasm_bindgen(js_name = importMemoryState)]
     pub fn import_memory_state(bytes: Uint8Array) -> Result<Self, JsError> {

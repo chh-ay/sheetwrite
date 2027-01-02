@@ -5,8 +5,27 @@ use sheetwrite_document::{from_json, CellInput, CellOffset, SheetArea};
 
 use super::*;
 use crate::eval::number_format::significant;
+use crate::store::view::{ViewMemory, ViewedPart};
 
-const LOCALES: [&str; 4] = ["en-US", "en-GB", "de-DE", "fr-FR"];
+/// The last one isn't built in.
+const LOCALES: [&str; 5] = ["en-US", "en-GB", "de-DE", "fr-FR", "sv-SE"];
+
+/// A table with one locale. Its names don't matter here.
+fn swedish() -> Vec<String> {
+    let signs = [
+        "sv-SE",
+        ",",
+        "\u{a0}",
+        "-",
+        "yyyy-mm-dd",
+        "hh:mm:ss",
+        "",
+        "yyyy-mm-dd",
+        "kr",
+    ];
+    let names = (0..38).map(|place| format!("name{place}"));
+    signs.map(str::to_owned).into_iter().chain(names).collect()
+}
 
 fn input_text(workbook: &mut Workbook, row: u32, column: u32) -> Option<String> {
     let cell = CellPos {
@@ -20,6 +39,7 @@ fn input_text(workbook: &mut Workbook, row: u32, column: u32) -> Option<String> 
 /// A1 holds `value`, in a column with a number locale.
 fn with_a1(value: &str, format: &str, locale: &str) -> Workbook {
     let mut workbook = empty();
+    assert!(workbook.set_locales(&swedish()));
     let columns =
         format!(r#"[{{"firstIndex":0,"lastIndex":0,"settings":{{"numberLocale":"{locale}"}}}}]"#);
     let of_sheet = DocumentChanges {
@@ -184,11 +204,38 @@ fn typing_the_text_of_a_number_again_keeps_the_number() {
     }
 }
 
-/// As `view` shows its cells until somebody passes the locale.
+fn shown_a1(workbook: &Workbook, memory: &mut ViewMemory) -> String {
+    let part = ViewedPart {
+        sheet_id: SheetId::new("s1").unwrap(),
+        rows: vec![Row::new(0).unwrap()],
+        columns: vec![Col::new(0).unwrap()],
+    };
+    workbook.view(&[part], memory).unwrap()[0].texts.clone()
+}
+
+/// The memory of the grid that draws it has the text from before.
 #[test]
-fn an_unknown_locale_opens_in_us_english() {
-    let mut workbook = with_a1("46037.5", "0.00", "it-IT");
-    assert_eq!(input_text(&mut workbook, 0, 0).as_deref(), Some("46037.5"));
+fn a_locale_counts_from_the_moment_it_is_passed() {
+    let type_2_5 = r#"[{"action":"enterText","target":"Data!A1","text":"2,5"}]"#;
+    let typed = |workbook: &mut Workbook| {
+        let edits = edits_from_json(type_2_5).unwrap();
+        workbook.edit(edits, &EditOptions::default()).status
+    };
+    let mut memory = ViewMemory::default();
+    let mut workbook = with_a1("1.5", "", "sv-SE");
+    assert!(workbook.set_locales(&[]));
+    assert_eq!(shown_a1(&workbook, &mut memory), "1.5");
+    assert_eq!(input_text(&mut workbook, 0, 0).as_deref(), Some("1.5"));
+    assert_eq!(typed(&mut workbook), EditStatus::Refused);
+
+    let version = workbook.version();
+    assert!(workbook.set_locales(&swedish()));
+    assert!(!workbook.set_locales(&swedish()[1..]), "not whole");
+    assert_eq!(workbook.version(), version);
+    assert_eq!(shown_a1(&workbook, &mut memory), "1,5");
+    assert_eq!(input_text(&mut workbook, 0, 0).as_deref(), Some("1,5"));
+    assert_eq!(typed(&mut workbook), EditStatus::Changed);
+    assert_eq!(shown_a1(&workbook, &mut memory), "2,5");
 }
 
 /// A header keeps a number as the text that somebody wrote.

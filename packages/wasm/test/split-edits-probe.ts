@@ -57,6 +57,13 @@ edit({ action: "enterText", target: "Data!B10", text: "'007" });
 const places = [[0, 2], [1, 2], [2, 2], [0, 3], [1, 3], [2, 3], [8, 1], [9, 1]] as const;
 const editor_texts = places.map(([row, column]) => store.inputText("s", row, column));
 steps.length = 0;
+store.setLocales([]);
+let refused_table = "";
+try {
+  store.setLocales(["sv-SE", ","]);
+} catch (error) {
+  refused_table = String(error);
+}
 
 edit({ action: "enterText", target: "Data!A1", text: "7" });
 edit({ action: "enterText", target: "Data!A5", text: "=SUM(A1:A3)" });
@@ -71,4 +78,6 @@ tell(store.redo(undo_options));
 const loaded = (["objects", "lambda", "pivot"] as const).filter((name) =>
   families.isResident(name),
 );
-console.log(JSON.stringify({ paste: written.status, pasted, editor_texts, steps, loaded }));
+console.log(
+  JSON.stringify({ paste: written.status, pasted, editor_texts, refused_table, steps, loaded }),
+);
