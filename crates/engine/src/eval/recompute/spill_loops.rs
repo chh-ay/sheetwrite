@@ -7,12 +7,15 @@
 //! with that 0. Spills that form a loop on their own show 0 themselves. That holds
 //! until something outside the group changes what one of the formulas read.
 
-use super::spill_order::{cells_in, PendingAnchor};
+use super::spill_order::{cells_of, PendingAnchor};
 use crate::eval::loop_members::OpenReads;
 use crate::eval::unfinished::LoopStart;
 use crate::eval::*;
 use crate::store::circular::SpillLoop;
 use crate::types::CellKey;
+
+/// How many rounds a ring through sizes may take to come to rest.
+const TRIAL_ROUNDS: u32 = 10;
 
 /// The cells that a spill fills, and their values.
 pub(in crate::eval) type SpilledValues = (Option<CellRange>, Vec<Value>);
@@ -237,8 +240,8 @@ impl CellStore {
         let is_spill = spill_pass.spills.ids.contains(id);
         let can_fill = is_spill.then(|| self.fillable_cells(id)).flatten();
         let areas = [self.result_cells(id), spill_pass.waits.wanted(id), can_fill];
-        let cells = areas.map(|area| cells_in(area.as_slice())).concat();
-        let mut readers = self.readers_of(&cells, spill_pass);
+        let known: Vec<CellRange> = areas.into_iter().flatten().collect();
+        let mut readers = self.readers_of(&known, spill_pass);
         readers.retain(|&reader| !spill_pass.waits.is_fixed(reader));
         readers
     }
@@ -289,11 +292,20 @@ impl CellStore {
         if spill_pass.waits.want(anchor.id, area) {
             spill_pass.spills.reach.push(area, anchor.id);
         }
-        let mut filled = cells_in(&[area]);
-        filled.retain(|&cell| cell != anchor.key);
+        // All but the formula's own cell.
+        let beside = (area.col_start < area.col_end).then(|| CellRange {
+            col_start: area.col_start + 1,
+            row_end: area.row_start,
+            ..area
+        });
+        let below = (area.row_start < area.row_end).then(|| CellRange {
+            row_start: area.row_start + 1,
+            ..area
+        });
+        let filled = beside.into_iter().chain(below);
         spill_pass
             .changed
-            .extend(filled.into_iter().map(|cell| (cell, anchor.id)));
+            .extend(filled.map(|cells| (cells, anchor.id)));
     }
 
     /// The formulas without a result that `id` reads as the loop starts. An empty cell
@@ -345,6 +357,15 @@ impl CellStore {
             for &id in chain {
                 self.take_back(id, affected, results);
             }
+            // The loop ran without formulas that it reads, so nothing of that counts. One
+            // in the group itself is no reason: it starts again with the group, and would
+            // be found anew each time.
+            affected.extend(formulas.iter().copied());
+            let waits = &mut results.spill_pass().waits;
+            let (group, _) = waits.join(&formulas);
+            if !beside.iter().any(|&id| waits.are_together(chain[0], id)) {
+                self.run_group_again(group, affected, results);
+            }
             results.run_first(chain[0], beside);
             return;
         }
@@ -358,17 +379,62 @@ impl CellStore {
             formulas = known;
         }
         let open = self.open_loop(formulas, results);
-        let is_swept = !open.is_of_arrays && !results.spill_pass().waits.has_given_up;
-        if let Some(limits) = self.circular.limits().filter(|_| is_swept) {
-            self.sweep_spill_loop(open, limits, results);
+        let limits = if self.circular.is_iterating() {
+            self.circular.limits().filter(|_| !open.is_of_arrays)
+        } else {
+            self.trial_limits(&open)
+        };
+        let can_sweep = !results.spill_pass().waits.has_given_up;
+        if let Some(known) = limits.filter(|_| can_sweep) {
+            self.sweep_spill_loop(open, known, results);
             return;
         }
+        self.show_as_loop(open, affected, results);
+    }
+
+    /// Has the loop `open` show 0, and lists it.
+    fn show_as_loop(
+        &mut self,
+        open: OpenLoop,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) {
         for &id in &open.spills {
             self.give_up_cells(id, results.spill_pass());
             self.take_back(id, affected, results);
         }
         self.show_loop(&open, results);
         self.end_spill_loop(open, affected, results);
+    }
+
+    /// How long the loop `open` is swept without iteration, to see whether it comes to
+    /// rest: not at all, unless one of its spills has a size that only a run tells. A
+    /// constant, so that everybody sees the same.
+    fn trial_limits(&self, open: &OpenLoop) -> Option<IterationLimits> {
+        let is_open = |&id: &FormulaId| self.fillable_cells(id).is_none();
+        let has_open_size = open.has_array && open.spills.iter().any(is_open);
+        has_open_size.then(|| IterationLimits::new(TRIAL_ROUNDS, 0.0))?
+    }
+
+    /// Ends the sweeps of a ring without iteration. If it came to rest and its last sizes
+    /// no longer close it, it is no loop, and its formulas keep their values.
+    pub(in crate::eval) fn end_ring(
+        &mut self,
+        open: OpenLoop,
+        rests: bool,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        let mut formulas = FormulaWork::default();
+        formulas.extend(open.formulas.iter().copied());
+        if !rests || !self.loops_among(&formulas, LoopStart::Shown).is_empty() {
+            self.show_as_loop(open, affected, results);
+            return;
+        }
+        let waits = &mut results.spill_pass().waits;
+        waits.note_ended_loop();
+        waits.has_spill_loop = true;
+        self.send_readers_back(affected, results);
     }
 
     /// Lists the loop `open`, which shows its values now, and has its readers run.
@@ -401,11 +467,21 @@ impl CellStore {
         if !is_new || !has_array {
             return false;
         }
+        self.run_group_again(group, affected, results);
+        true
+    }
+
+    /// Has all formulas of `group` run again from empty cells, and all that used them.
+    fn run_group_again(
+        &mut self,
+        group: usize,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) {
         let members = self.start_group_again(group, affected, results);
         let users = self.users_of(&members, results.spill_pass());
         self.send_all_back(users, affected, results);
         self.send_readers_back(affected, results);
-        true
     }
 
     /// `formulas` and the loops that one of them was in before, row by row. One of those
@@ -606,14 +682,16 @@ impl CellStore {
     /// The cells that the spill `id` fills, and their values.
     pub(in crate::eval) fn spilled_values(&self, id: FormulaId) -> SpilledValues {
         let area = self.result_cells(id);
-        let cells = cells_in(area.as_slice()).into_iter();
+        let cells = area.into_iter().flat_map(cells_of);
         (area, cells.map(|cell| self.starting_value(cell)).collect())
     }
 
     fn note_result_change(&self, id: FormulaId, spill_pass: &mut SpillPass) {
-        spill_pass
-            .changed
-            .extend(self.formula_slots.location(id).map(|key| (key, id)));
+        spill_pass.changed.extend(
+            self.formula_slots
+                .location(id)
+                .map(|key| (CellRange::of_cell(key), id)),
+        );
     }
 
     /// Clears the spill of `id`, whose result is about to be another one or

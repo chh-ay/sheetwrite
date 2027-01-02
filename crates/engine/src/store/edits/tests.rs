@@ -29,6 +29,7 @@ mod object_edits;
 mod past_the_end;
 mod pasted_texts;
 mod query_results;
+mod renamed_names;
 mod signed_texts;
 mod table_pairs;
 mod table_rows;

@@ -10,6 +10,7 @@ use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_from};
 use crate::formula_slots::FormulaBits;
+use crate::store::names::{marked, without_marks};
 use crate::store::new_names::{write_cells_of_tables, write_lost_names, write_new_names};
 use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
@@ -17,8 +18,8 @@ use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
     refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
     DocumentRefusal, MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal,
-    ObjectScope, ObjectType, OnDemandCode, Problem, RecordError, RowOrder, SheetId, SheetName,
-    SheetVisibility, SortedRows, Tab, TabChange,
+    ObjectScope, ObjectType, OnDemandCode, Problem, RecordError, RenamedName, RowOrder, SheetId,
+    SheetName, SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The names of sheets and the frozen rows and columns are given from outside,
@@ -152,10 +153,32 @@ impl CellStore {
     fn objects_changed(&mut self, undo: &ObjectChanges, without: WithoutTable) -> Vec<CellBefore> {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
-        let lost = self.tables_have_changed(undo, without);
-        self.names_have_changed(undo);
+        let lost = self.tables_and_names_have_changed(undo, without);
         self.model_has_changed(undo);
 
+        lost
+    }
+
+    fn tables_and_names_have_changed(
+        &mut self,
+        undo: &ObjectChanges,
+        without: WithoutTable,
+    ) -> Vec<CellBefore> {
+        let renamed = RenamedName::among(self.document().objects(), undo);
+        let mut types = undo.iter().map(|(key, _)| key.object_type);
+        if renamed.is_empty() || !types.any(|object_type| object_type == ObjectType::Table) {
+            let lost = self.tables_have_changed(undo, without);
+            self.names_have_changed(undo, &renamed);
+            return lost;
+        }
+
+        let marked = marked(&renamed);
+        self.mark_names(&renamed, &marked);
+        let mut lost = self.tables_have_changed(undo, without);
+        for cell in &mut lost {
+            cell.source = without_marks(&cell.source, &renamed, &marked);
+        }
+        self.names_have_changed(undo, &marked);
         lost
     }
 
@@ -364,7 +387,8 @@ impl CellStore {
         without: WithoutTable,
     ) -> Result<(), DocumentRefusal> {
         let document = &mut self.objects.document;
-        write_new_names(document, undo, made_by)?;
+        let functions = self.custom_functions.as_deref();
+        write_new_names(document, undo, made_by, &self.tabs, functions)?;
         match without {
             WithoutTable::ItsCells => {
                 write_cells_of_tables(document, undo, &self.bindings.tables, self.tabs.names())
@@ -570,7 +594,7 @@ impl WorkbookObjects {
     /// Writes the new name of a sheet in the formulas of objects. Its earlier name
     /// undoes that, so [`CellStore::take_side_effects`] gives no undo.
     pub(crate) fn rename_sheet_in_formulas(&mut self, earlier: &str, name: &str) {
-        let rename = |text: &str| rename_formula_sheet(text, earlier, name);
+        let rename = |_: &ObjectScope, text: &str| rename_formula_sheet(text, earlier, name);
         self.side_effect = match self.document.change_formulas(&rename) {
             Ok(previous) => SideEffect::Changed(MovedObjects {
                 previous,
@@ -585,7 +609,7 @@ impl WorkbookObjects {
     pub(crate) fn remove_sheet(&mut self, sheet_id: SheetId, name: &str) {
         self.side_effect = match self.change_tabs(vec![TabChange::Remove { sheet_id }]) {
             Ok(removed) => {
-                let remove = |text: &str| remove_formula_sheet(text, name);
+                let remove = |_: &ObjectScope, text: &str| remove_formula_sheet(text, name);
                 // A formula that would get too long keeps the name, which means `#REF!` too.
                 let changed = self.document.change_formulas(&remove).unwrap_or_default();
                 let undo = removed.joined_with(changed);

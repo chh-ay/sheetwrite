@@ -13,8 +13,10 @@ use crate::types::{AbsCellKey, CellRange, FormulaEntry, ReadSet};
 
 mod dirty_walk;
 
-pub(crate) use dirty_walk::{all_readers, always_calculated_formulas, visit_direct_readers};
-pub(super) use dirty_walk::{collect_affected_formulas, what_leads_to_a_spill};
+pub(super) use dirty_walk::{
+    add_readers, collect_affected_formulas, readers_of_areas, what_leads_to_a_spill,
+};
+pub(crate) use dirty_walk::{all_readers, always_calculated_formulas};
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's
@@ -362,6 +364,39 @@ impl DepIndex {
             |&(row, _)| row,
         )
         .map_or(&[], |source| band.readers_at(source))
+    }
+
+    /// The cells in `rect` that formulas name one by one, each with its readers.
+    fn exact_sources_in(
+        &self,
+        sheet: SheetHandle,
+        rect: DirtyRect,
+    ) -> impl Iterator<Item = (AbsCellKey, &[FormulaId])> + '_ {
+        let start = (sheet, rect.col_start);
+        let first = self
+            .exact
+            .partition_point(|column| (column.sheet, column.column) < start);
+        let columns = self.exact[first..]
+            .iter()
+            .take_while(move |column| column.sheet == sheet && column.column <= rect.col_end);
+        let band_of = |row: u32| row.div_euclid(FORMULA_INDEX_PAGE_ROWS);
+        columns.flat_map(move |column| {
+            let bands = &column.bands;
+            let from = bands.partition_point(|stored| stored.band < band_of(rect.row_start));
+            bands[from..]
+                .iter()
+                .take_while(move |stored| stored.band <= band_of(rect.row_end))
+                .flat_map(move |band| {
+                    let sources = &band.sources;
+                    let first = sources.partition_point(|&(row, _)| row < rect.row_start);
+                    (first..sources.len())
+                        .map(|source| (sources[source].0, band.readers_at(source)))
+                        .take_while(move |&(row, _)| row <= rect.row_end)
+                })
+                .map(move |(row, readers)| {
+                    (AbsCellKey::from_local(sheet, (row, column.column)), readers)
+                })
+        })
     }
 
     fn exact_sources_of(

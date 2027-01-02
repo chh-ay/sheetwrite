@@ -7,13 +7,12 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
 
+use super::replaced;
 use super::trim_refs::Respelled;
-use super::{bindings, identifier, is_local, is_qualified, replaced};
 use crate::calc::{
-    read_brackets, workbook_name_key, write_table_ref, NameKey, TableBrackets, TableColumns,
-    TableRows, TableSpelling, Tok,
+    bindings, identifier, is_declared, is_qualified, read_brackets, workbook_name_key,
+    write_table_ref, NameKey, Spanned, TableBrackets, TableColumns, TableRows, TableSpelling, Tok,
 };
-use crate::formula_tokens::Spanned;
 
 /// The workbook's tables, as a conversion needs them.
 #[derive(Clone, Default)]
@@ -59,7 +58,7 @@ impl<'a> FormulaTables<'a> {
                 !is_qualified(tokens, index)
                     && !calls(index)
                     && self.names.contains(&workbook_name_key(name))
-                    && !is_local(locals.get_or_insert_with(|| bindings(tokens)), index, name)
+                    && !is_declared(locals.get_or_insert_with(|| bindings(tokens)), index, name)
             });
             if is_table {
                 edits.push((token.end, token.end, "[]"));

@@ -15,7 +15,7 @@ use crate::calc::{
     bind_defined_names, for_each_table_ref, is_external_sheet, relative_reach,
     resolve_structured_refs, sheet_name_needs_quotes, translate_name_refs, workbook_name_key,
     write_sheet_name, Ast, NameId, NameKey, NameUse, NamedRangeRef, NodeVisit, RangeFlags,
-    RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
+    RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS, WORKBOOK_QUALIFIER,
 };
 use crate::eval::place::{current_formula_origin, shifted_cell, shifted_range};
 use crate::formula_slots::{FormulaId, FormulaStore};
@@ -43,6 +43,7 @@ mod definition;
 mod from_document;
 mod order;
 mod read;
+mod renamed;
 pub(crate) mod shapes;
 mod sheets;
 mod size;
@@ -54,6 +55,7 @@ mod values;
 pub use defining::{NameInput, NameRefusal, NameTarget, RefusedName};
 pub(super) use definition::DefinedName;
 pub(crate) use definition::NameFacts;
+pub(super) use renamed::{marked, without_marks, RenamedNames};
 pub(crate) use values::{NameValues, NamesByValues, NamesOnSheet};
 
 #[cfg(test)]
@@ -660,7 +662,10 @@ impl NameTable {
     /// workbook definition, else of any definition, else of the first use. A sheet that `sheets`
     /// does not hold is `#REF!`.
     pub(crate) fn write_spelling(&self, used: NameUse, sheets: &[String], out: &mut String) {
-        if !used.sheet.is_none() {
+        if used.sheet == SheetHandle::WORKBOOK {
+            out.push_str(WORKBOOK_QUALIFIER);
+            out.push('!');
+        } else if !used.sheet.is_none() {
             let Some(sheet_name) = sheets.get(used.sheet.index()) else {
                 out.push_str(FormulaError::Ref.shown_text());
                 return;

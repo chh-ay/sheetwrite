@@ -31,6 +31,7 @@ pub(super) struct Sweep {
     /// Row by row, as Excel sweeps them.
     members: Vec<FormulaId>,
     next: usize,
+    limits: IterationLimits,
     rounds_left: u32,
     /// Whether a member moved in this round.
     has_moved: bool,
@@ -295,6 +296,7 @@ impl CellStore {
             results.unfinished.push_sweep(Sweep {
                 members,
                 next: 0,
+                limits,
                 rounds_left: limits.max_iterations(),
                 has_moved: false,
                 is_over: false,
@@ -315,6 +317,7 @@ impl CellStore {
         results.unfinished.push_sweep(Sweep {
             members: open.formulas.clone(),
             next: 0,
+            limits,
             rounds_left,
             has_moved: false,
             is_over: false,
@@ -331,10 +334,10 @@ impl CellStore {
     /// round.
     pub(super) fn advance_sweep(
         &mut self,
-        limits: IterationLimits,
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
+        let limits = results.unfinished.top_sweep().limits;
         self.take_joined(results);
         if self.is_top_sweep_over(results) {
             let place = results.unfinished.stack.len() - 1;
@@ -445,7 +448,11 @@ impl CellStore {
         if let Some(loop_) = sweep.through_spill {
             results.spill_pass().waits.swept = loop_.enclosing;
             self.note_swept(&loop_.open.formulas, results);
-            self.end_spill_loop(loop_.open, affected, results);
+            if self.circular.is_iterating() {
+                self.end_spill_loop(loop_.open, affected, results);
+            } else {
+                self.end_ring(loop_.open, sweep.rounds_left > 0, affected, results);
+            }
             return;
         }
 

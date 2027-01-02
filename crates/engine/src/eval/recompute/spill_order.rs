@@ -9,12 +9,12 @@
 use std::cmp::Reverse;
 
 use super::waits::Waits;
-use crate::convert::usize_from_u32;
-use crate::eval::dependency::visit_direct_readers;
+use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::eval::dependency::{add_readers, readers_of_areas};
 use crate::eval::rectangles::GrowingRectangles;
 use crate::eval::unfinished::CoveredCell;
 use crate::eval::*;
-use crate::formula_slots::FormulaBits;
+use crate::formula_slots::{FormulaBits, FormulaMap};
 use crate::graph::DirtyRect;
 use crate::sorting::{key96, sort_by_key96};
 use crate::spill::SpillState;
@@ -38,6 +38,8 @@ pub(in crate::eval) struct PassSpills {
     /// Those whose size only a run can tell.
     pub(super) unsized_ids: Vec<FormulaId>,
     can_be_one_value: FormulaBits,
+    /// What [`CellStore::reachable_cells`] found, which no calculation changes.
+    reachable: FormulaMap<Option<CellRange>>,
 }
 
 /// The spills that a formula lets go first.
@@ -115,8 +117,7 @@ impl CellStore {
         }
 
         let own = self.held_cells(id);
-        let ranges: Vec<_> = areas.iter().map(|&(area, _)| area).collect();
-        for cell in cells_in(&ranges) {
+        for cell in areas.iter().flat_map(|&(area, _)| cells_of(area)) {
             let cells = &mut self.sheets[cell.sheet].cells;
             let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
             if !cells.contains_cell(row, column) || own.is_some_and(|area| area.contains(cell)) {
@@ -161,21 +162,8 @@ impl CellStore {
     /// Adds what reads the formulas in `affected` from place `first` on, directly or
     /// through others.
     pub(super) fn select_readers(&self, first: usize, affected: &mut FormulaWork) {
-        let Some(index) = self.graph.index() else {
-            return;
-        };
-        let mut place = first;
-        while let Some(id) = affected.id_at(place) {
-            place += 1;
-            let mut cells: Vec<_> = self.formula_slots.location(id).into_iter().collect();
-            let held = self
-                .held_cells(id)
-                .filter(|area| (area.row_start, area.col_start) != (area.row_end, area.col_end));
-            cells.append(&mut cells_in(held.as_slice()));
-            let keys: Vec<_> = cells.into_iter().map(|cell| (cell, 0)).collect();
-            visit_direct_readers(index, &keys, &mut |reader, _| {
-                affected.insert(reader);
-            });
+        if let Some(index) = self.graph.index() {
+            add_readers(&self.sheets, &self.formula_slots, index, affected, first);
         }
     }
 
@@ -206,8 +194,18 @@ impl CellStore {
 
         if bound.is_none_or(|size| size.known().is_none()) {
             spills.unsized_ids.push(id);
+            let reach = array.zip(bound).and_then(|(ast, size)| {
+                let most = self.largest_open_extent(ast, key.sheet, size)?;
+                Some(self.cells_up_to(key, most))
+            });
+            spills.reachable.get_or_insert(id, reach);
         }
-        let cells = self.expected_range(id).map_or_else(
+        // The cells that it wanted last, or can want at most when it hasn't run.
+        let expected = held.or_else(|| {
+            let extent = bound?.largest()?;
+            SpillRange::new(key.local(), extent.rows, extent.columns)
+        });
+        let cells = expected.map_or_else(
             || CellRange::of_cell(key),
             |range| spill_cells(key.sheet, range),
         );
@@ -228,7 +226,7 @@ impl CellStore {
                 let range = self.sheets[key.sheet].spill.attempt(key.local())?;
                 Some(spill_cells(key.sheet, range))
             });
-            if let Some(cells) = wanted {
+            for cells in wanted.into_iter().chain(self.reachable_cells(id, spills)) {
                 spills.reach.push(cells, id);
             }
         }
@@ -256,18 +254,6 @@ impl CellStore {
             || spills.reach.all_meeting(area).next().is_some()
     }
 
-    /// The cells that the spill `id` wanted last, or can want at most when it hasn't run.
-    /// `None` when only its run can tell.
-    fn expected_range(&self, id: FormulaId) -> Option<SpillRange> {
-        let key = self.formula_slots.location(id)?;
-        let last = self.sheets[key.sheet].spill.attempt(key.local());
-        last.or_else(|| {
-            let ast = self.formula_slots.get(id)?.ast.as_ref()?;
-            let extent = self.spill_bound(ast, key.sheet)?.largest()?;
-            SpillRange::new(key.local(), extent.rows, extent.columns)
-        })
-    }
-
     /// The cells that the spill `id` fills whatever it reads, unless a filled cell keeps
     /// it out. `None` when only its run can tell.
     pub(super) fn fillable_cells(&self, id: FormulaId) -> Option<CellRange> {
@@ -278,6 +264,42 @@ impl CellStore {
             key.sheet,
             SpillRange::new(key.local(), size.rows, size.columns)?,
         )
+    }
+
+    /// The cells that the spill `id` could fill at most, when only its run can tell which
+    /// it does. An edited sheet can rest where it fills few of them, and the same sheet
+    /// built anew can pass through a state where it fills more.
+    pub(super) fn reachable_cells(
+        &self,
+        id: FormulaId,
+        spills: &mut PassSpills,
+    ) -> Option<CellRange> {
+        if spills.ids.contains(id) || spills.reachable.get(id).is_some() {
+            return spills.reachable.get(id).copied().flatten();
+        }
+        let key = self.formula_slots.location(id)?;
+        let entry = self.formula_slots.get(id)?;
+        let ast = entry.ast.as_ref().filter(|_| entry.produces_array())?;
+        let bound = self.spill_bound(ast, key.sheet)?;
+        let most = self.largest_open_extent(ast, key.sheet, bound);
+        let reach = most.map(|extent| self.cells_up_to(key, extent));
+        *spills.reachable.get_or_insert(id, reach)
+    }
+
+    /// The cells of `most` rows and columns from `key` on, as far as the sheet goes.
+    fn cells_up_to(&self, key: AbsCellKey, most: Extent) -> CellRange {
+        let cells = &self.sheets[key.sheet].cells;
+        let last = |first: u32, count: usize, size: usize| {
+            let end = usize_from_u32(first) + count.max(1);
+            u32_from_usize(end.min(size).max(1) - 1).max(first)
+        };
+        CellRange {
+            sheet: key.sheet,
+            row_start: key.row,
+            col_start: key.column,
+            row_end: last(key.row, most.rows, cells.row_count()),
+            col_end: last(key.column, most.columns, cells.n_cols()),
+        }
     }
 
     /// The cells of `range`, unless one of them is filled by something other than a
@@ -430,8 +452,8 @@ impl CellStore {
         let spill_pass = results.spill_pass();
         spill_pass.again.clear();
         let changed = std::mem::take(&mut spill_pass.changed);
-        let cells: Vec<AbsCellKey> = changed.into_iter().map(|(cell, _)| cell).collect();
-        for id in self.readers_of(&cells, results.spill_pass()) {
+        let areas: Vec<CellRange> = changed.into_iter().map(|(area, _)| area).collect();
+        for id in self.readers_of(&areas, results.spill_pass()) {
             let is_fixed = results.spill_pass().waits.is_fixed(id);
             if is_fixed || !self.has_used(id, affected, results) {
                 continue;
@@ -462,14 +484,13 @@ impl CellStore {
         let mut may_change = Vec::new();
         for of_owner in changed.chunk_by(|left, right| left.1 == right.1) {
             let owner = of_owner[0].1;
-            let cells: Vec<AbsCellKey> = of_owner.iter().map(|&(cell, _)| cell).collect();
-            let areas = cells.iter().map(|&cell| CellRange::of_cell(cell));
-            let area = areas.reduce(range_union);
-            let readers = self.readers_of(&cells, results.spill_pass()).into_iter();
+            let areas: Vec<CellRange> = of_owner.iter().map(|&(area, _)| area).collect();
+            let around = areas.iter().copied().reduce(range_union);
+            let readers = self.readers_of(&areas, results.spill_pass()).into_iter();
             // A spill that OFFSET or INDIRECT leads to its own cells runs without
             // them.
             let others = readers.filter(|&id| id != owner);
-            may_change.extend(others.filter_map(|id| Some((id, owner, area?))));
+            may_change.extend(others.filter_map(|id| Some((id, owner, around?))));
         }
 
         for (id, owner, area) in may_change {
@@ -502,7 +523,7 @@ impl CellStore {
     ) -> Vec<(FormulaId, FormulaId)> {
         let mut users = Vec::new();
         for &id in formulas {
-            let own = self.formula_slots.location(id);
+            let own = self.formula_slots.location(id).map(CellRange::of_cell);
             let readers = self.readers_of(own.as_slice(), spill_pass).into_iter();
             let all = readers.chain(spill_pass.waits.waiting_for(id));
             users.extend(all.map(|user| (user, id)));
@@ -511,7 +532,7 @@ impl CellStore {
             let Some(area) = self.held_cells(id) else {
                 continue;
             };
-            let mut others = self.readers_of(&cells_in(&[area]), spill_pass);
+            let mut others = self.readers_of(&[area], spill_pass);
             others.retain(|&reader| {
                 reader != id && spill_pass.waits.is_outdated_by(reader, id, area)
             });
@@ -599,15 +620,16 @@ impl CellStore {
         opened
     }
 
+    /// The formulas that read a cell of one of `areas`, each once.
     pub(super) fn readers_of(
         &self,
-        cells: &[AbsCellKey],
+        areas: &[CellRange],
         spill_pass: &mut SpillPass,
     ) -> Vec<FormulaId> {
-        let mut readers = spill_pass.choosers_of(cells);
+        let mut readers = spill_pass.choosers_of(areas);
         if let Some(index) = self.graph.index() {
-            let keys: Vec<_> = cells.iter().map(|&cell| (cell, 0)).collect();
-            visit_direct_readers(index, &keys, &mut |id, _| readers.push(id));
+            let written = readers_of_areas(&self.sheets, &self.formula_slots, index, areas);
+            readers.extend(written.ids());
         }
 
         // The index lists them in the order in which they were typed, and the same
@@ -671,14 +693,10 @@ pub(in crate::eval) const fn spill_cells(sheet: SheetHandle, range: SpillRange) 
     )
 }
 
-/// The cells of `areas`, row by row.
-pub(super) fn cells_in(areas: &[CellRange]) -> Vec<AbsCellKey> {
-    let mut cells = Vec::new();
-    for area in areas {
-        for row in area.row_start..=area.row_end {
-            let columns = area.col_start..=area.col_end;
-            cells.extend(columns.map(|column| AbsCellKey::from_local(area.sheet, (row, column))));
-        }
-    }
-    cells
+/// The cells of `area`, row by row.
+pub(super) fn cells_of(area: CellRange) -> impl Iterator<Item = AbsCellKey> {
+    (area.row_start..=area.row_end).flat_map(move |row| {
+        (area.col_start..=area.col_end)
+            .map(move |column| AbsCellKey::from_local(area.sheet, (row, column)))
+    })
 }

@@ -1,7 +1,7 @@
 import { columnName } from "#grid/address";
 import { type Area, areaBetween } from "#grid/selection";
 import { type Cell, type Draft, type GridState, waitingIn } from "#grid/state";
-import type { Box, Region, Viewport } from "#grid/viewport";
+import type { Box, Region, Size, Viewport } from "#grid/viewport";
 
 import { fitNumbers, type PaintedCell, type ShortenNumbers } from "./paint/fit-numbers.js";
 import { OverPainter, type WaitingText } from "./paint/over.js";
@@ -36,7 +36,10 @@ export class Painter {
   readonly #pen: Pen;
   readonly #over: OverPainter;
   readonly #viewport: Viewport;
-  readonly #looks: Looks;
+  readonly #element: HTMLElement;
+  #looks: Looks;
+  /** The size of the canvases. */
+  #size: Size;
   /** Where the cells stood when they were drawn last; `null` while nothing is drawn. */
   #drawn: { readonly left: number; readonly top: number } | null = null;
   #areCellsOld = false;
@@ -47,7 +50,9 @@ export class Painter {
 
   constructor(element: HTMLElement, viewport: Viewport) {
     const theme = readTheme(element, viewport.pixelRatio);
+    this.#element = element;
     this.#viewport = viewport;
+    this.#size = viewport.size;
     this.#looks = new Looks(theme, viewport.pixelRatio);
     this.#pen = new Pen(element, viewport, false);
     this.#over = new OverPainter(new Pen(element, viewport, true), viewport, this.#looks);
@@ -71,6 +76,10 @@ export class Painter {
    * whether there was an answer.
    */
   read(workbook: PaintedWorkbook, state: GridState): boolean {
+    const { pixelRatio } = this.#viewport;
+    if (this.#looks.pixelRatio !== pixelRatio) {
+      this.#looks = new Looks(readTheme(this.#element, pixelRatio), pixelRatio);
+    }
     const entries = waitingIn(state).filter(({ cell }) => this.#viewport.isInSight(cell));
     this.#waiting = entries.map((entry) => ({
       ...entry,
@@ -170,6 +179,11 @@ export class Painter {
   }
 
   #drawDamages(): void {
+    if (!this.#hasItsSize) {
+      this.#size = this.#viewport.size;
+      this.#pen.resize();
+      this.#over.resize(this.#looks);
+    }
     for (const damage of this.#damages) this.#move(damage);
 
     const cells = this.#cells.values();
@@ -184,9 +198,16 @@ export class Painter {
     this.#areCellsOld = false;
   }
 
+  /** The canvases keep their size and their picture until there's an answer for a new one. */
+  get #hasItsSize(): boolean {
+    const { width, height, pixelRatio } = this.#viewport;
+    const size = this.#size;
+    return size.width === width && size.height === height && size.pixelRatio === pixelRatio;
+  }
+
   #damagesSinceDrawn(): Damage[] {
     const { scrollLeft, scrollTop } = this.#viewport;
-    const drawn = this.#areCellsOld ? null : this.#drawn;
+    const drawn = this.#areCellsOld || !this.#hasItsSize ? null : this.#drawn;
     return this.#viewport.regions().flatMap((region): Damage[] => {
       const { box } = region;
       const movedRight = drawn && region.scrollsColumns ? drawn.left - scrollLeft : 0;

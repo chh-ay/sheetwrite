@@ -1,5 +1,6 @@
 use super::*;
-use crate::calc::DetachedRef;
+use crate::calc::{rewrite_names, DetachedRef};
+use sheetwrite_document::{RenamedName, SheetId};
 
 impl CellStore {
     /// The name of a workbook table becomes a reference to that table, and a call of a name that
@@ -44,6 +45,13 @@ impl CellStore {
     fn name_on_sheet(&self, reference: &DetachedRef, name: &str) -> Option<NameUse> {
         let names = &self.bindings.names;
         let sheet_name = &reference.sheet.name;
+        if sheet_name == WORKBOOK_QUALIFIER {
+            return Some(NameUse {
+                name: names.intern(workbook_name_key(name), name)?,
+                sheet: SheetHandle::WORKBOOK,
+            });
+        }
+
         // A sheet of a linked workbook (`[Budget.xlsx]Annual`) is the link's.
         let own_sheet = (!is_external_sheet(sheet_name))
             .then(|| self.sheet_called(sheet_name))
@@ -99,6 +107,121 @@ impl CellStore {
                 continue;
             };
             if let Some(entry) = self.rebound_entry(formula, at, parse_again) {
+                self.replace_bound_formula(at, entry);
+            }
+        }
+    }
+
+    /// Marks the uses of these names for as long as the formulas follow the tables of the same
+    /// change, see [`marked`].
+    pub(in crate::store) fn mark_names(&mut self, renamed: &[RenamedName], marked: &[RenamedName]) {
+        let with_marks = self.users_rewritten(renamed, |forms, source, sheet| {
+            forms.with_marks(source, Some(sheet), marked)
+        });
+        // A call of a name that isn't known leaves no entry by itself.
+        for mark in marked {
+            let key = workbook_name_key(&mark.old.name);
+            self.bindings.names.settled().intern(key, &mark.old.name);
+        }
+        self.write_formulas_again(with_marks);
+    }
+
+    /// The formulas that use names of `renamed`, with their new texts. The names here have to be
+    /// those from before.
+    pub(super) fn formulas_with_new_names(
+        &self,
+        renamed: &[RenamedName],
+    ) -> Vec<(FormulaId, String)> {
+        self.users_rewritten(renamed, |forms, source, sheet| {
+            forms.rewrite(source, Some(sheet))
+        })
+    }
+
+    fn users_rewritten(
+        &self,
+        renamed: &[RenamedName],
+        rewrite: impl Fn(RenamedNames<'_>, &str, SheetHandle) -> Option<String>,
+    ) -> Vec<(FormulaId, String)> {
+        if renamed.is_empty() {
+            return Vec::new();
+        }
+
+        let names = &self.bindings.names;
+        let spellings = renamed.iter().flat_map(|name| [&name.old, &name.new]);
+        let keys = spellings.map(|spelling| workbook_name_key(&spelling.name));
+        let ids: FxHashSet<NameId> = keys.filter_map(|key| names.id(&key)).collect();
+        let old_names = ChangedNames {
+            ids: &ids,
+            tables: &FxHashSet::default(),
+            table: names,
+        };
+
+        let forms = self.renamed_names(renamed);
+        let sheets = SheetHandle::enumerate(self.sheets.iter());
+        let live_sheets = sheets.filter(|(sheet, _)| self.is_live(*sheet));
+        let users = live_sheets.flat_map(|(sheet, data)| {
+            let family = name_users_family(&data.formulas, &self.formula_slots);
+            family.into_iter().map(move |formula| (sheet, formula))
+        });
+        let rewritten = users.filter_map(|(sheet, formula)| {
+            let entry = self.formula_slots.get(formula)?;
+            let used = name_use(entry.ast.as_ref()?, &old_names, &|_| true);
+            if matches!(used, ChangeEffect::None) {
+                return None;
+            }
+
+            let source = entry.source(&self.written_names());
+            Some((formula, rewrite(forms, &source, sheet)?))
+        });
+        rewritten.collect()
+    }
+
+    fn renamed_names<'a>(&'a self, renamed: &'a [RenamedName]) -> RenamedNames<'a> {
+        RenamedNames::new(renamed, &self.tabs, self.custom_functions.as_deref())
+    }
+
+    /// The formula with the new names, and with what `follow_tables` makes of it.
+    pub(in crate::store) fn with_renamed_names(
+        &self,
+        formula: &str,
+        sheet_id: Option<&SheetId>,
+        renamed: &[RenamedName],
+        follow_tables: impl FnOnce(&str) -> String,
+    ) -> String {
+        let sheet = sheet_id.and_then(|own| self.tabs.with_id(own));
+        let forms = self.renamed_names(renamed);
+        forms.rewrite_around(formula, sheet, &marked(renamed), follow_tables)
+    }
+
+    /// A file's `_xlpm.rate+Rate` reads as `rate+[0]!Rate`. On a sheet with a `Rate` of its own,
+    /// that one was meant. `None` when nothing changes.
+    pub(crate) fn with_own_names_beside_variables(
+        &self,
+        formula: &str,
+        sheet: SheetHandle,
+    ) -> Option<String> {
+        if !formula.contains(WORKBOOK_QUALIFIER) {
+            return None;
+        }
+
+        rewrite_names(formula, &|used| {
+            if used.sheet != Some(WORKBOOK_QUALIFIER) || !used.is_variable(used.name) {
+                return None;
+            }
+
+            let id = self.bindings.names.id(&workbook_name_key(used.name))?;
+            self.bindings.names.defined_at(Some(sheet), id)?;
+            let sheet_name = self.tabs.names().get(sheet.index())?;
+            let mut text = String::new();
+            write_sheet_name(sheet_name, sheet_name_needs_quotes(sheet_name), &mut text);
+            Some(format!("{text}!{}", used.name))
+        })
+    }
+
+    pub(super) fn write_formulas_again(&mut self, rewritten: Vec<(FormulaId, String)>) {
+        for (formula, text) in rewritten {
+            if let Some(at) = self.formula_slots.location(formula) {
+                let entry = self.parse_formula_entry(&text, at.sheet, at.row, at.column);
                 self.replace_bound_formula(at, entry);
             }
         }

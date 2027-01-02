@@ -184,6 +184,15 @@ impl Circular {
         Some(self.spill_loops.remove(at))
     }
 
+    /// Takes the loop that `id` forms with itself off the list.
+    pub(crate) fn forget_loop_of(&mut self, id: FormulaId) {
+        let mut listed = self.spill_loops.iter();
+        if self.in_spill_loops.contains(id) && listed.any(|known| known.formulas == [id]) {
+            self.spill_loops.retain(|known| known.formulas != [id]);
+            self.count_change();
+        }
+    }
+
     pub(crate) fn take_spill_loops(&mut self) -> Vec<SpillLoop> {
         if !self.spill_loops.is_empty() {
             self.count_change();

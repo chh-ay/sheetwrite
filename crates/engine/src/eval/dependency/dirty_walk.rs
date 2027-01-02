@@ -21,7 +21,7 @@ pub(in crate::eval) fn collect_affected_formulas(
         for &seed in seeds {
             walk.seed_sheet(seed);
         }
-        walk.follow_readers(FilledCells::Ignored);
+        walk.follow_readers(0, FilledCells::Ignored);
         walk.affected
     })
 }
@@ -52,7 +52,7 @@ pub(crate) fn always_calculated_formulas(
         for &seed in &seeds {
             walk.select_cell(seed);
         }
-        walk.follow_readers(FilledCells::Followed);
+        walk.follow_readers(0, FilledCells::Followed);
         walk.affected
     })
 }
@@ -70,9 +70,26 @@ pub(crate) fn all_readers(
         for cell in cells {
             walk.readers(cell);
         }
-        walk.follow_readers(FilledCells::Followed);
+        walk.follow_readers(0, FilledCells::Followed);
         walk.affected
     })
+}
+
+/// Adds to `affected` what reads its formulas from place `first` on, or the cells that their
+/// spills fill, directly or through others.
+pub(in crate::eval) fn add_readers(
+    sheets: &[SheetData],
+    slots: &FormulaStore,
+    index: &DepIndex,
+    affected: &mut FormulaWork,
+    first: usize,
+) {
+    with_group_marks(index, |fired| {
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
+        walk.affected = std::mem::take(affected);
+        walk.follow_readers(first, FilledCells::Followed);
+        *affected = walk.affected;
+    });
 }
 
 /// `first` with everything that rests on it, through other formulas and the cells that
@@ -102,6 +119,28 @@ pub(in crate::eval) fn what_leads_to_a_spill(
             }
         }
         reaches_one.then_some(walk.affected)
+    })
+}
+
+/// The formulas that read a cell of one of `areas` directly.
+pub(in crate::eval) fn readers_of_areas(
+    sheets: &[SheetData],
+    slots: &FormulaStore,
+    index: &DepIndex,
+    areas: &[CellRange],
+) -> FormulaWork {
+    with_group_marks(index, |fired| {
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
+        for area in areas {
+            let rect = DirtyRect {
+                row_start: area.row_start,
+                col_start: area.col_start,
+                row_end: area.row_end,
+                col_end: area.col_end,
+            };
+            walk.readers_of_cells_in(area.sheet, rect);
+        }
+        walk.affected
     })
 }
 
@@ -142,10 +181,10 @@ impl<'a> DirtyWalk<'a> {
         }
     }
 
-    /// Selects every formula that reads a selected one, directly or through
-    /// other formulas; the selected ids are the worklist.
-    fn follow_readers(&mut self, filled: FilledCells) {
-        let mut cursor = 0;
+    /// Selects every formula that reads a selected one from place `first` on, directly or
+    /// through other formulas; the selected ids are the worklist.
+    fn follow_readers(&mut self, first: usize, filled: FilledCells) {
+        let mut cursor = first;
         while let Some(id) = self.affected.id_at(cursor) {
             cursor += 1;
             let Some(formula) = self.slots.location(id) else {
@@ -158,10 +197,7 @@ impl<'a> DirtyWalk<'a> {
         }
     }
 
-    /// Looks the cells up one by one, until going through all that is read costs less.
     fn readers_of_filled_cells(&mut self, formula: AbsCellKey) {
-        // Looking up one cell took about 60 ns, and passing one source 1 to 2 ns.
-        const SOURCES_PER_CELL: usize = 32;
         let sheet = self.sheets.get(formula.sheet.index());
         let Some(spill) = sheet.and_then(|data| data.spill.installed(formula.local())) else {
             return;
@@ -173,20 +209,36 @@ impl<'a> DirtyWalk<'a> {
             row_end: spill.row_end,
             col_end: spill.col_end,
         };
-        let sources = self.index.exact_sources + self.index.range_groups.len();
-        let columns = spill.anchor.1..=spill.col_end;
-        let cells = (spill.anchor.0..=spill.row_end)
-            .flat_map(|row| columns.clone().map(move |column| (row, column)));
+        self.readers_of_cells_in(formula.sheet, filled);
+    }
+
+    /// Selects the readers of the cells in `rect`. Looks the cells up one by one, until
+    /// going through all ranges that are read costs less.
+    fn readers_of_cells_in(&mut self, sheet: SheetHandle, rect: DirtyRect) {
+        // Looking up one cell took about 60 ns, and passing one range 1 to 2 ns.
+        const RANGES_PER_CELL: usize = 32;
+        let index = self.index;
+        let in_row = rect.col_start..=rect.col_end;
+        let cells = (rect.row_start..=rect.row_end)
+            .flat_map(|row| in_row.clone().map(move |column| (row, column)));
         let mut passed = 0;
         for cell in cells {
-            if passed > sources {
-                self.readers_in(formula.sheet, &|area| filled.intersects(area));
+            if passed > index.range_groups.len() {
+                self.readers_of_area_at_once(sheet, rect);
                 return;
             }
-            self.readers(AbsCellKey::from_local(formula.sheet, cell));
+            self.readers(AbsCellKey::from_local(sheet, cell));
             // Every range over the cell is passed again for the next one.
-            passed += SOURCES_PER_CELL + self.range_matches.len();
+            passed += RANGES_PER_CELL + self.range_matches.len();
         }
+    }
+
+    fn readers_of_area_at_once(&mut self, sheet: SheetHandle, rect: DirtyRect) {
+        let index = self.index;
+        for (_, readers) in index.exact_sources_in(sheet, rect) {
+            self.select_readers(readers);
+        }
+        self.readers_of_ranges_in(sheet, &|area| rect.intersects(area));
     }
 
     /// Selects the readers of every cell and range of `sheet` that `is_in` holds, by
@@ -204,7 +256,11 @@ impl<'a> DirtyWalk<'a> {
                 self.select_readers(readers);
             }
         }
-        for (group, entry) in index.range_groups.iter().enumerate() {
+        self.readers_of_ranges_in(sheet, is_in);
+    }
+
+    fn readers_of_ranges_in(&mut self, sheet: SheetHandle, is_in: &dyn Fn(DirtyRect) -> bool) {
+        for (group, entry) in self.index.range_groups.iter().enumerate() {
             let range = entry.range;
             if range.sheet == sheet
                 && is_in(DirtyRect {
@@ -352,30 +408,4 @@ impl<'a> DirtyWalk<'a> {
             large.any(|rect| rect.intersects(area))
         });
     }
-}
-
-/// Calls `visit` for each formula that reads one of `cells` directly, with the
-/// number beside that cell. The readers of a range come once, for the first
-/// cell in it. Unlike [`collect_affected_formulas`], it doesn't follow them further.
-pub(crate) fn visit_direct_readers(
-    index: &DepIndex,
-    cells: &[(AbsCellKey, u32)],
-    visit: &mut dyn FnMut(FormulaId, u32),
-) {
-    with_group_marks(index, |fired| {
-        let mut range_matches: Vec<usize> = Vec::new();
-        let mut row_matches: Vec<usize> = Vec::new();
-        for &(cell, number) in cells {
-            let mut visit_all = |ids: &[FormulaId]| ids.iter().for_each(|&id| visit(id, number));
-            visit_all(index.exact_readers(cell));
-            index.collect_matching_range_groups(cell, &mut range_matches, &mut row_matches);
-            // A group visits its readers the first time it fires.
-            let first_fired = range_matches
-                .iter()
-                .filter(|&&group| fired.insert(group).is_some());
-            for &group in first_fired {
-                visit_all(index.group_readers(group));
-            }
-        }
-    });
 }

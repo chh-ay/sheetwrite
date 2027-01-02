@@ -15,7 +15,7 @@
 //! asked again runs within the run, before that is decided. [`super::waits`] says why
 //! each run ends, and its counts start anew with it.
 
-use super::spill_order::{cells_in, spill_cells};
+use super::spill_order::spill_cells;
 use crate::eval::*;
 use crate::formula_slots::FormulaMap;
 use crate::sorting::sort_by_key96;
@@ -84,7 +84,9 @@ impl CellStore {
             formula.is_some_and(FormulaEntry::reads_at_runtime)
         };
         outside.extend(affected.ids().filter(chooses_reads));
-        let joined = self.leads_to_a_spill(outside, &spills, &mut |_| Vec::new());
+        let spill_pass = results.spill_pass();
+        let mut reached_by = |id: FormulaId| self.readers_within_reach(id, spill_pass);
+        let joined = self.leads_to_a_spill(outside, &spills, &mut reached_by);
         affected.extend(joined.iter().flat_map(FormulaWork::ids));
     }
 
@@ -189,7 +191,7 @@ impl CellStore {
         }
     }
 
-    /// What reads `id`, or a cell that its spill fills or wants.
+    /// What reads `id`, or a cell that its spill fills, wants, or could fill.
     fn readers_of_areas(&self, id: FormulaId, spill_pass: &mut SpillPass) -> Vec<FormulaId> {
         let own = self.formula_slots.location(id);
         let attempt = own.and_then(|key| {
@@ -201,9 +203,21 @@ impl CellStore {
             attempt,
             spill_pass.waits.wanted(id),
             self.fillable_cells(id),
+            self.reachable_cells(id, &mut spill_pass.spills),
         ];
-        let cells = areas.map(|area| cells_in(area.as_slice())).concat();
-        self.readers_of(&cells, spill_pass)
+        let mut different: Vec<CellRange> = Vec::new();
+        for area in areas.into_iter().flatten() {
+            if !different.contains(&area) {
+                different.push(area);
+            }
+        }
+        self.readers_of(&different, spill_pass)
+    }
+
+    /// What reads a cell that the spill `id` could fill, as [`Self::reachable_cells`].
+    fn readers_within_reach(&self, id: FormulaId, spill_pass: &mut SpillPass) -> Vec<FormulaId> {
+        let reach = self.reachable_cells(id, &mut spill_pass.spills);
+        self.readers_of(reach.as_slice(), spill_pass)
     }
 
     /// Whether the cells that a spill fills or wants lead back to it, by what the
@@ -233,7 +247,9 @@ impl CellStore {
         let mut choosers_of = |id: FormulaId| {
             let own = self.formula_slots.location(id).map(CellRange::of_cell);
             let area = self.held_cells(id).or(own);
-            spill_pass.choosers_of_area(area)
+            let mut readers = spill_pass.choosers_of(area.as_slice());
+            readers.extend(self.readers_within_reach(id, spill_pass));
+            readers
         };
         if self
             .leads_to_a_spill(first, &reached, &mut choosers_of)

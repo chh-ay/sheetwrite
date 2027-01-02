@@ -17,7 +17,7 @@ use crate::types::{
 pub(super) type Place = (u32, u32);
 
 /// Down each column.
-pub(super) fn cells_of(area: Area) -> impl Iterator<Item = (u32, u32)> {
+pub(super) fn cells_of(area: Area) -> impl Iterator<Item = (u32, u32)> + Clone {
     let rows = area.first().row.index()..=area.last().row.index();
     let columns = area.first().col.index()..=area.last().col.index();
 

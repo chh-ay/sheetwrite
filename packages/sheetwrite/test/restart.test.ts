@@ -31,6 +31,7 @@ const OTHERS = [
   "subscribe",
   "mergesOf",
   "currentRegion",
+  "dataEdge",
   "openReader",
   "closeReader",
   "view",

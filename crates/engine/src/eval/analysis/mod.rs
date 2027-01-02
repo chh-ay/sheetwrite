@@ -735,6 +735,20 @@ pub(super) fn array_hooks(
         .filter(|hooks| (hooks.produces_array)(id, arguments, shapes))
 }
 
+/// Which arguments set the rows and the columns of an array, for a function that takes its
+/// size from numbers.
+pub(super) const fn size_arguments(id: u16) -> Option<[usize; 2]> {
+    const MAKEARRAY: u16 = known_id("MAKEARRAY");
+    const EXPAND: u16 = known_id("EXPAND");
+    const MUNIT: u16 = known_id("MUNIT");
+    match id {
+        RANDARRAY_ID | MAKEARRAY => Some([0, 1]),
+        EXPAND => Some([1, 2]),
+        MUNIT => Some([0, 0]),
+        _ => None,
+    }
+}
+
 pub(super) fn size_bound(
     store: &CellStore,
     id: u16,

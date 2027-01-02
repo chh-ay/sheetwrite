@@ -21,6 +21,14 @@ export interface Box {
   readonly height: number;
 }
 
+/** Of the whole grid, in CSS pixels. */
+export interface Size {
+  readonly width: number;
+  readonly height: number;
+  /** Device pixels for one CSS pixel. */
+  readonly pixelRatio: number;
+}
+
 /** Lines that follow each other, counted from 0. */
 export interface Lines {
   readonly first: number;
@@ -53,19 +61,45 @@ export class Viewport {
   scrollLeft = 0;
   #sheet: Sheet = { id: "", name: "", rowCount: 0, columnCount: 0 };
 
+  #size: Size;
+  /** Waits for the next frame. Until then, presses go by what one sees. */
+  #asked = { right: 0, down: 0 };
+
   constructor(
-    readonly width: number,
-    readonly height: number,
-    /** Device pixels for one CSS pixel. */
-    readonly pixelRatio: number,
+    size: Size,
     readonly frozen: Frozen,
-  ) {}
+  ) {
+    this.#size = size;
+  }
+
+  get size(): Size {
+    return this.#size;
+  }
+
+  get width(): number {
+    return this.#size.width;
+  }
+
+  get height(): number {
+    return this.#size.height;
+  }
+
+  get pixelRatio(): number {
+    return this.#size.pixelRatio;
+  }
+
+  /** The first cell in sight stays, unless the sheet ends before the new edge. */
+  resize(size: Size): void {
+    this.#size = size;
+    this.scrollBy(0, 0);
+  }
 
   /** From its first cell on. */
   showSheet(sheet: Sheet): void {
     this.#sheet = sheet;
     this.scrollTop = 0;
     this.scrollLeft = 0;
+    this.#asked = { right: 0, down: 0 };
   }
 
   /** The shown sheet may have got more or fewer rows. One stays where one is. */
@@ -75,6 +109,20 @@ export class Viewport {
 
   withWholeLines(area: Area): Area {
     return withWholeLines(area, this.#sheet);
+  }
+
+  askToScroll(right: number, down: number): void {
+    this.#asked = { right: this.#asked.right + right, down: this.#asked.down + down };
+  }
+
+  /** The active cell goes as far, so it keeps its place on the screen, as in Excel (recorded). */
+  askForPages(count: number): void {
+    this.askToScroll(0, count * this.pageRows * ROW_HEIGHT);
+  }
+
+  scrollAsAsked(): void {
+    this.scrollBy(this.#asked.right, this.#asked.down);
+    this.#asked = { right: 0, down: 0 };
   }
 
   /**
@@ -107,6 +155,15 @@ export class Viewport {
         ? 0
         : Math.min(y - top, 0) || Math.max(y + height - this.height, 0);
     this.scrollBy(right, down);
+  }
+
+  get firstScrolling(): Cell {
+    return { row: this.frozen.rows, column: this.frozen.columns };
+  }
+
+  /** As many rows as scroll in sight. */
+  get pageRows(): number {
+    return Math.max(Math.floor((this.height - this.#frozenEnd.y) / ROW_HEIGHT), 1);
   }
 
   /** Where the cells begin that scroll. */

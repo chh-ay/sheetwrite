@@ -2,6 +2,7 @@
 //! workbook.
 
 mod carried_along;
+mod cell_writing;
 mod cells_before;
 pub(crate) mod changes_in_steps;
 mod copied_cells;

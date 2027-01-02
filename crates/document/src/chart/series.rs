@@ -152,10 +152,10 @@ record! {
 }
 
 /// Such as following a move.
-type ReferenceChange<'c> = &'c dyn Fn(&CellReference) -> CellReference;
+type ReferenceChange<'c> = dyn FnMut(&CellReference) -> CellReference + 'c;
 
 impl SeriesSource {
-    fn with_reference(&self, change: ReferenceChange<'_>) -> Self {
+    fn with_reference(&self, change: &mut ReferenceChange<'_>) -> Self {
         match self {
             Self::Cells(cells) => Self::Cells(change(cells)),
             Self::Values(_) => self.clone(),
@@ -164,7 +164,7 @@ impl SeriesSource {
 }
 
 impl SeriesList {
-    pub(super) fn with_references(&self, change: ReferenceChange<'_>) -> Self {
+    pub(super) fn with_references(&self, change: &mut ReferenceChange<'_>) -> Self {
         let changed = self.0.iter().map(|series| ChartSeries {
             name: series.name.as_ref().map(|name| match name {
                 SeriesName::Cells(cells) => SeriesName::Cells(change(cells)),

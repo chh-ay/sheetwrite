@@ -1,4 +1,5 @@
-//! I delete cells, somebody else gives a table or a column another name, and I undo.
+//! I delete cells, somebody else gives a table, a column or a defined name another name, and I
+//! undo.
 
 use sheetwrite_document::{edits_from_json, EditOptions};
 
@@ -15,7 +16,10 @@ fn start() -> Workbook {
         r#"{"type":"table","sheetId":"s1","put":{"id":"t2","name":"Other","area":"A5:B7","columns":[{"id":"a","name":"Item"},{"id":"b","name":"Units"}]}}"#,
         r#"{"type":"name","put":{"id":"n1","name":"Total","target":{"formula":"=SUM(Sales[Units])"}}}"#,
     ] {
-        let answer = workbook.store.change_objects(&format!("[{object}]"));
+        let answer = workbook
+            .store
+            .bound()
+            .change_objects(&format!("[{object}]"));
         assert!(!answer.contains("\"code\""), "{answer}");
     }
 
@@ -141,7 +145,7 @@ fn an_undo_after_a_redo_has_the_names_of_now() {
 fn a_table_is_pasted_over_another_one_again() {
     let mut workbook = start();
     let gone = r#"[{"type":"name","put":{"id":"n2","name":"Gone","target":{"formula":"=SUM(Other[Units])"}}}]"#;
-    let answer = workbook.store.change_objects(gone);
+    let answer = workbook.store.bound().change_objects(gone);
     assert!(!answer.contains("\"code\""), "{answer}");
     write(&mut workbook, "Data!D4", r#"[[{"formula":"=Gone+1"}]]"#);
     let before = formulas(&workbook);
@@ -243,8 +247,33 @@ fn formulas_that_come_back_have_the_names_of_now() {
         cases.push((delete("8:8"), theirs.clone(), theirs));
     }
 
+    assert_names_of_now(cases);
+}
+
+/// D3 reads the defined name `Total`.
+#[test]
+fn formulas_that_come_back_read_a_defined_name_by_its_name_of_now() {
+    let rename_name = |name: &str| {
+        format!(r#"{{"action":"setObject","type":"name","id":"n1","object":{{"name":"{name}"}}}}"#)
+    };
+    let [whole, mine_alone] = ["Whole", "Mine"].map(rename_name);
+    let cleared = r#"{"action":"clearCells","target":"Data!D3"}"#.to_owned();
+    let deletions = [cleared, delete("3:3"), delete("D:D"), mine_alone];
+    let mut cases: Vec<_> = deletions
+        .into_iter()
+        .map(|mine| (mine, whole.clone(), whole.clone()))
+        .collect();
+    // The name takes the table's, which has got another one.
+    let passed_on = [rename("t1", "Orders"), rename_name("Sales")].join(",");
+    cases.push((delete("3:3"), passed_on.clone(), passed_on));
+
+    assert_names_of_now(cases);
+}
+
+/// Gets my edit, theirs as it is beside mine, and theirs without mine.
+fn assert_names_of_now(cases: Vec<(String, String, String)>) {
     for (mine, beside_mine, theirs) in cases {
-        let in_place = ["setObject", "removeObject", "writeCells"];
+        let in_place = ["setObject", "removeObject", "writeCells", "clearCells"];
         let moves_cells = !in_place.iter().any(|action| mine.contains(action));
         let mut alone = start();
         make(&mut alone, &theirs);

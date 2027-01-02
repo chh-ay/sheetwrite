@@ -1125,6 +1125,9 @@ pub(crate) fn workbook_name_key(value: &str) -> NameKey {
     external_name_key(value).unwrap_or_else(|| name_key(value))
 }
 
+/// Stands in Excel's files where a name of the workbook itself needs a sheet: `[0]!Rate`.
+pub(crate) const WORKBOOK_QUALIFIER: &str = "[0]";
+
 /// Whether a sheet reference names a sheet of another workbook:
 /// `[Budget.xlsx]Annual` or `C:\Reports\[Budget.xlsx]Annual`. Excel sheet
 /// names cannot hold `[` or `]`, so a bracket marks the workbook.

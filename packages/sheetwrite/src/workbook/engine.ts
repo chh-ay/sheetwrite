@@ -14,6 +14,17 @@ import type { EditOptions, EditResult } from "#workbook/types";
 /** Keeps the texts of one grid's numbers from a frame to the next. */
 export type { GridReader };
 
+export interface CellPlace {
+  readonly row: number;
+  readonly column: number;
+}
+
+/** One of them is 0, and the other 1 or -1. */
+export interface Direction {
+  readonly down: number;
+  readonly right: number;
+}
+
 /** One entry for each number. An empty locale is US English. */
 export interface NumbersToShorten {
   readonly numbers: number[];
@@ -125,6 +136,12 @@ export class Engine {
     const isEmpty = cell.kind === KIND_EMPTY;
     cell.free();
     return isEmpty ? [] : this.store.currentRegion(sheet, row, column);
+  }
+
+  /** The row, or the column, where the data ends or goes on in that direction. */
+  dataEdge(sheetId: string, from: CellPlace, { down, right }: Direction): number {
+    const sheet = this.#sheets.get(sheetId)!;
+    return this.store.dataEdge(sheet, from.row, from.column, down, right);
   }
 
   openReader(): GridReader {
