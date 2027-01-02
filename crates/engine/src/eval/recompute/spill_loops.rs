@@ -7,7 +7,7 @@
 //! with that 0. Spills that form a loop on their own show 0 themselves. That holds
 //! until something outside the group changes what one of the formulas read.
 
-use super::spill_order::{cells_in, PendingAnchor};
+use super::spill_order::{cells_of, PendingAnchor};
 use crate::eval::loop_members::OpenReads;
 use crate::eval::unfinished::LoopStart;
 use crate::eval::*;
@@ -240,8 +240,8 @@ impl CellStore {
         let is_spill = spill_pass.spills.ids.contains(id);
         let can_fill = is_spill.then(|| self.fillable_cells(id)).flatten();
         let areas = [self.result_cells(id), spill_pass.waits.wanted(id), can_fill];
-        let cells = areas.map(|area| cells_in(area.as_slice())).concat();
-        let mut readers = self.readers_of(&cells, spill_pass);
+        let known: Vec<CellRange> = areas.into_iter().flatten().collect();
+        let mut readers = self.readers_of(&known, spill_pass);
         readers.retain(|&reader| !spill_pass.waits.is_fixed(reader));
         readers
     }
@@ -292,11 +292,20 @@ impl CellStore {
         if spill_pass.waits.want(anchor.id, area) {
             spill_pass.spills.reach.push(area, anchor.id);
         }
-        let mut filled = cells_in(&[area]);
-        filled.retain(|&cell| cell != anchor.key);
+        // All but the formula's own cell.
+        let beside = (area.col_start < area.col_end).then(|| CellRange {
+            col_start: area.col_start + 1,
+            row_end: area.row_start,
+            ..area
+        });
+        let below = (area.row_start < area.row_end).then(|| CellRange {
+            row_start: area.row_start + 1,
+            ..area
+        });
+        let filled = beside.into_iter().chain(below);
         spill_pass
             .changed
-            .extend(filled.into_iter().map(|cell| (cell, anchor.id)));
+            .extend(filled.map(|cells| (cells, anchor.id)));
     }
 
     /// The formulas without a result that `id` reads as the loop starts. An empty cell
@@ -673,14 +682,16 @@ impl CellStore {
     /// The cells that the spill `id` fills, and their values.
     pub(in crate::eval) fn spilled_values(&self, id: FormulaId) -> SpilledValues {
         let area = self.result_cells(id);
-        let cells = cells_in(area.as_slice()).into_iter();
+        let cells = area.into_iter().flat_map(cells_of);
         (area, cells.map(|cell| self.starting_value(cell)).collect())
     }
 
     fn note_result_change(&self, id: FormulaId, spill_pass: &mut SpillPass) {
-        spill_pass
-            .changed
-            .extend(self.formula_slots.location(id).map(|key| (key, id)));
+        spill_pass.changed.extend(
+            self.formula_slots
+                .location(id)
+                .map(|key| (CellRange::of_cell(key), id)),
+        );
     }
 
     /// Clears the spill of `id`, whose result is about to be another one or

@@ -315,8 +315,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 }
                 Token::Start(tag) if tag.local_name() == b"sortState" => {
                     let sort = SortTag::parse(tag);
-                    let changes = self.shared.styles.changes();
-                    let written = read_sort(&mut self.xml, sort, changes, &mut self.problems)?;
+                    let colors = self.shared.styles.filter_colors();
+                    let written = read_sort(&mut self.xml, sort, colors, &mut self.problems)?;
                     self.settings.add_sort(written, &mut self.problems);
                 }
                 Token::Start(tag) => {
@@ -346,9 +346,9 @@ impl<'a, I: Input> SheetReader<'a, I> {
     }
 
     fn read_filter(&mut self, area: Option<Area>) -> Result<()> {
-        let changes = self.shared.styles.changes();
-        let written = read_filter(&mut self.xml, changes, &mut self.problems)?;
-        self.filtered_area = area.filter(|_| written.is_active);
+        let colors = self.shared.styles.filter_colors();
+        let written = read_filter(&mut self.xml, colors, &mut self.problems)?;
+        self.filtered_area = area.filter(|_| written.condition_count > 0);
         self.settings.add_filter(area, written, &mut self.problems);
         Ok(())
     }

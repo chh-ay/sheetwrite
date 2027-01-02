@@ -2,7 +2,7 @@ use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{name_key, Area, Axis, NameKey};
 use sheetwrite_document::{
-    ColumnId, ColumnTotal, FileProblems, HeaderText, ObjectId, ProblemCode, ShortText, Style,
+    ColumnId, ColumnTotal, FileProblems, FilterColor, HeaderText, ObjectId, ProblemCode, ShortText,
     Table, TableColumn, TableColumns, TableFilter, TableFilterColumn, TableFilterColumns,
     TableName, TableSortKey, TableSortKeys, TableStyle, TotalsFunction,
 };
@@ -39,11 +39,11 @@ struct Parsed {
 
 impl FileTable {
     /// `None` for a table that a workbook can't have, which is reported: its cells stay, and the
-    /// rest of the file opens. `changes` are the formats that hold the colors of filters and sorts.
+    /// rest of the file opens. `filter_colors` are those of the file's list of changes.
     pub(crate) fn read(
         mut xml: XmlReader<impl Input>,
         sheet: usize,
-        changes: &[Style],
+        filter_colors: &[Option<FilterColor>],
         taken_numbers: &mut TakenNumbers,
         problems: &mut FileProblems,
     ) -> Result<Option<Self>> {
@@ -61,7 +61,7 @@ impl FileTable {
             .map_or("without a name", ShortText::as_str);
         let begun = Parsed::of(root, taken_numbers);
         let read = match begun {
-            Some(table) => table.with_contents(&mut xml, changes, problems)?,
+            Some(table) => table.with_contents(&mut xml, filter_colors, problems)?,
             None => None,
         };
         if read.as_ref().is_some_and(|table| !table.has_data_row()) {
@@ -86,7 +86,7 @@ impl Parsed {
     fn with_contents(
         mut self,
         xml: &mut XmlReader<impl Input>,
-        changes: &[Style],
+        filter_colors: &[Option<FilterColor>],
         problems: &mut FileProblems,
     ) -> Result<Option<Self>> {
         let mut taken_columns = TakenNumbers::default();
@@ -103,13 +103,13 @@ impl Parsed {
                 }
                 Token::Start(tag) if tag.local_name() == b"tableColumns" => {}
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {
-                    let mut filter = read_filter(xml, changes, problems)?;
+                    let mut filter = read_filter(xml, filter_colors, problems)?;
                     self.sorted = filter.sort.take().map_or_else(Vec::new, |sort| sort.keys);
                     self.filter = Some(filter);
                 }
                 Token::Start(tag) if tag.local_name() == b"sortState" => {
                     let sort = SortTag::parse(tag);
-                    self.sorted = read_sort(xml, sort, changes, problems)?.keys;
+                    self.sorted = read_sort(xml, sort, filter_colors, problems)?.keys;
                 }
                 Token::Start(tag) if tag.local_name() == b"tableStyleInfo" => {
                     self.style = Some(style(tag));
@@ -158,12 +158,17 @@ impl Parsed {
 
     /// `None` for a table with which Excel opens no workbook.
     fn finish(self, sheet: usize) -> Option<FileTable> {
-        let is_filtered = self.filter.as_ref().is_some_and(|filter| filter.is_active);
+        let written_count = self
+            .filter
+            .as_ref()
+            .map_or(0, |filter| filter.condition_count);
         let id_at = |place: u32| {
             let column = self.columns.get(usize_from_u32(place));
             column.map(|found| found.id.clone())
         };
-        let filter = self.filter.and_then(|written| {
+        // Its buttons are in the header.
+        let shown_filter = self.filter.filter(|_| !self.hides_header);
+        let filter = shown_filter.and_then(|written| {
             // Of two conditions for one column, the first counts.
             let mut seen = FxHashSet::default();
             let mut columns = written.columns;
@@ -197,6 +202,10 @@ impl Parsed {
             }
         }
 
+        let kept_count = filter.as_ref().map_or(0, |kept| {
+            let columns = kept.columns.as_slice().iter();
+            columns.filter(|column| column.condition.is_some()).count()
+        });
         let table = Table {
             id: self.id,
             name: self.name,
@@ -207,15 +216,15 @@ impl Parsed {
             columns: TableColumns::new(columns)?,
             last_removed_number: None,
             style: self.style,
-            // Its buttons are in the header.
-            filter: filter.filter(|_| !self.hides_header),
+            filter,
             sort_keys: sort_keys.filter(|keys| !keys.as_slice().is_empty()),
         };
         table.fits_with_data().then_some(FileTable {
             sheet,
             table,
             formulas,
-            is_filtered,
+            is_filtered: written_count > 0,
+            has_lost_condition: kept_count < written_count,
         })
     }
 }

@@ -182,7 +182,7 @@ fn tables_need_names_columns_and_cells_of_their_own() {
 #[test]
 fn a_table_whose_filter_was_not_read_whole_is_not_written_without_it() {
     let filtered = FileTable {
-        is_filtered: true,
+        has_lost_condition: true,
         ..table("T", "A1:B3")
     };
     let message = reason(NewWorkbook {
