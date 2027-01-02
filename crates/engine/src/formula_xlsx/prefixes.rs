@@ -2,7 +2,10 @@
 //! `_xlws.` before a future function, `_xlpm.` before a LET or LAMBDA name,
 //! and `_xleta.` before a function passed by its name.
 
-use crate::calc::{lookup_func, parse_a1, Spanned, Tok, OPTIONAL_PREFIX};
+use crate::calc::{
+    identifier, is_qualified, lookup_func, parse_a1, strip_prefix, Spanned, Tok, OPTIONAL_PREFIX,
+};
+use crate::eval::analysis::takes_function;
 
 // MS-XLSX §2.2.3 and §2.2.2 extend ISO/IEC 29500-1 §18.17.2.4:
 // future functions use `_xlfn.`, worksheet-only functions also use `_xlws.`,
@@ -184,6 +187,16 @@ pub(super) fn strip_optional_prefix(name: &str) -> Option<&str> {
     head.eq_ignore_ascii_case(OPTIONAL_PREFIX).then_some(bare)
 }
 
+/// `Sum` in `_xludf.Sum`, as Excel writes the call of a defined name that is spelled like a
+/// function. `None` for a function of the user's own.
+pub(super) fn name_like_a_function(name: &str) -> Option<&str> {
+    const PREFIX: &str = "_xludf.";
+
+    let (head, called) = name.split_at_checked(PREFIX.len())?;
+    let is_one = head.eq_ignore_ascii_case(PREFIX) && lookup_func(called).is_some();
+    is_one.then_some(called)
+}
+
 /// Whether the name at token `index`, `bare` without its prefixes, passes a
 /// built-in function as an argument, as `SUM` in `GROUPBY(A1:A9,B1:B9,SUM)`
 /// or `MAP(A1:A3,ABS)`: a whole argument that names a function and is no
@@ -205,6 +218,27 @@ pub(super) fn is_eta_lambda(tokens: &[Spanned<'_>], index: usize, bare: &str) ->
         && !bare.eq_ignore_ascii_case("FALSE")
         && parse_a1(bare).is_none()
         && lookup_func(bare).is_some()
+}
+
+/// Whether the token at `index` stands where its call takes a function, as `SUM` does in
+/// `GROUPBY(A1:A9,B1:B9,SUM)`. Excel reads the function there, also beside a name `Sum`.
+pub(super) fn is_function_argument(tokens: &[Spanned<'_>], index: usize) -> bool {
+    let mut position = 0;
+    let mut closed = 0;
+    for at in (0..index).rev() {
+        match tokens[at].tok {
+            Ok(Tok::RParen | Tok::RBrace) => closed += 1,
+            Ok(Tok::LParen | Tok::LBrace) if closed > 0 => closed -= 1,
+            Ok(Tok::LParen) => {
+                let before = at.checked_sub(1).filter(|&own| !is_qualified(tokens, own));
+                let called = before.and_then(|own| identifier(&tokens[own]));
+                return called.is_some_and(|name| takes_function(strip_prefix(name), position));
+            }
+            Ok(Tok::Comma | Tok::Semicolon) if closed == 0 => position += 1,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The XLSX prefix of a call of the function `bare`: `_xlfn._xlws.` for a

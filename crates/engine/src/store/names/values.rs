@@ -130,6 +130,10 @@ impl NamesOnSheet<'_> {
         self.sheet
     }
 
+    pub(crate) fn defines(self, name: &str) -> bool {
+        self.names.values(self.sheet, name).is_some()
+    }
+
     /// Returns `None` for a name that isn't defined here. Excel shows `@Other.xlsx!Rate` for every
     /// name of another workbook, even of one cell, though the link keeps the cells.
     pub(crate) fn values(self, operand: &Ast) -> Option<NameValues> {

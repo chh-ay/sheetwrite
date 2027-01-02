@@ -365,6 +365,10 @@ pub fn export_xlsx_formulas(
     )]
     table: &str,
     #[wasm_bindgen(
+        param_description = "The workbook's defined names. One that is spelled like a function, such as `Rate` in `=MAX(Rate,1)`, would otherwise be written as the function."
+    )]
+    defined_names: Vec<String>,
+    #[wasm_bindgen(
         param_description = "Receives each changed formula's input index, from the start; needs a slot per formula."
     )]
     changed_indices: &mut [u32],
@@ -378,6 +382,7 @@ pub fn export_xlsx_formulas(
         ends,
         &table_names,
         table,
+        &defined_names,
         changed_indices,
         dynamic_arrays,
     )

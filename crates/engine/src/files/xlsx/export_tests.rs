@@ -270,6 +270,89 @@ fn a_name_beside_a_variable_in_a_file_is_the_one_of_its_sheet() {
     assert!(tables.contains("=LET(rate,3,rate+Sheet1!Rate)"), "{tables}");
 }
 
+/// As Excel writes them (build 20625), which shows `#VALUE!` for a name with the mark of a
+/// function. `PIVOTBY` and the name of the other sheet aren't recorded.
+#[test]
+fn a_name_that_is_spelled_like_a_function_gets_no_mark() {
+    let names = "<definedName name=\"Rate\">100</definedName>\
+                 <definedName name=\"Sum\">_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)</definedName>\
+                 <definedName name=\"Year\" localSheetId=\"0\">7</definedName>\
+                 <definedName name=\"Abs\" localSheetId=\"1\">5</definedName>";
+    for (text, in_file) in [
+        ("=MAX(Rate,1)", "<f>MAX(Rate,1)</f>"),
+        ("=MAX(1,year)", "<f>MAX(1,year)</f>"),
+        ("=SUM(MAP(A1,ABS))", "_xlfn.MAP(A1,_xleta.ABS))</f>"),
+        (
+            "=MAX(GROUPBY(MAX(A1,1),A1,SUM,0,0))",
+            "_xlfn.GROUPBY(MAX(A1,1),A1,_xleta.SUM,0,0))</f>",
+        ),
+        (
+            "=MAX(PIVOTBY(A1,A1,A1,SUM,0,0))",
+            "_xlfn.PIVOTBY(A1,A1,A1,_xleta.SUM,0,0))</f>",
+        ),
+    ] {
+        let extras = Extras {
+            names,
+            ..Extras::default()
+        };
+        let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>2</v></c></row>";
+        let (mut store, attached) = load(write_workbook_with(&[rows, rows], &extras));
+        let sheet = attached.sheets[0];
+        store.set_formula(sheet, 0, 1, text, 0);
+        store.recompute(sheet);
+
+        let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+
+        assert!(xml.contains(in_file), "{in_file} in {xml}");
+    }
+}
+
+/// As Excel writes it (build 20625) after the name of a `LAMBDA` became `Sum`.
+#[test]
+fn a_call_of_a_name_that_is_spelled_like_a_function_calls_the_name() {
+    let twice = "_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)";
+    let of_workbook = format!("<definedName name=\"Sum\">{twice}</definedName>");
+    let of_sheet = format!("<definedName name=\"Sum\" localSheetId=\"0\">{twice}</definedName>");
+    for (names, in_file, text, value) in [
+        (&of_workbook, "1+_xludf.Sum(3)", "=1+[0]!Sum(3)", "7"),
+        (
+            &of_workbook,
+            "SUM(_xludf.Sum(A2),1)",
+            "=SUM([0]!Sum(A2),1)",
+            "9",
+        ),
+        (&of_sheet, "1+_xludf.Sum(3)", "=1+Sheet1!Sum(3)", "7"),
+        // A function of the user's own keeps its text.
+        (
+            &of_workbook,
+            "SUM(_xludf.Mine(3))",
+            "=SUM(_xludf.Mine(3))",
+            "#NAME?",
+        ),
+        (&of_workbook, "1+SUM(3)", "=1+SUM(3)", "4"),
+    ] {
+        let extras = Extras {
+            names,
+            ..Extras::default()
+        };
+        let rows = format!(
+            "<row r=\"1\"><c r=\"A1\"><f>{in_file}</f></c></row>\
+             <row r=\"2\"><c r=\"A2\"><v>4</v></c></row>"
+        );
+        let (mut store, attached) = load(write_workbook_with(&[&rows], &extras));
+        let sheet = attached.sheets[0];
+        store.recompute_all_sheets();
+
+        assert_eq!(formula(&store, sheet, 0, 0).as_deref(), Some(text));
+        assert_eq!(shown(&store, sheet, 0, 0), value, "{text}");
+        let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+        assert!(
+            xml.contains(&format!("{}</f>", &text[1..])),
+            "{text} in {xml}"
+        );
+    }
+}
+
 /// Every cell's formula and shown value, row by row.
 fn content(store: &CellStore, sheet: u32) -> Vec<String> {
     let columns = store.sheets[SheetHandle::from_raw(sheet)].cells.n_cols();
