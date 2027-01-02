@@ -395,6 +395,26 @@ test("Alt+Enter writes a new line, and the field grows over the next cells", asy
   expect((await field.boundingBox())!.width).toBe(small.width);
 });
 
+test("a long open text goes on in the next line at the grid's right edge", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "F3");
+  const grid = (await page.locator(first).boundingBox())!;
+  const field = page.locator(`${first} textarea`);
+  const left = (await field.boundingBox())!.x;
+  const sizes: number[] = [];
+  for (let turn = 0; turn < 3; turn += 1) {
+    await field.pressSequentially("many words that need more room ".repeat(12));
+    await nextFrame(page);
+    const box = (await field.boundingBox())!;
+    expect(box.x).toBe(left);
+    expect(box.x + box.width).toBeLessThanOrEqual(grid.x + grid.width);
+    expect(await field.evaluate((area) => area.scrollWidth <= area.clientWidth)).toBe(true);
+    sizes.push(box.height);
+  }
+  expect(sizes).toEqual(sizes.toSorted((a, b) => a - b));
+  expect(sizes[2]).toBeGreaterThan(sizes[0]!);
+});
+
 test("Ctrl+Z in an open text never goes into another field of the page", async ({ page }) => {
   await openStory(page);
   const other = page.getByLabel("Text to copy");
@@ -411,13 +431,7 @@ test("Ctrl+Z in an open text never goes into another field of the page", async (
   await expect(other).toHaveValue("mine");
 });
 
-const ONE_STEP = "Playwright's WebKit undoes all typing of the page in one step";
-
-test("redo in an open text never goes into another field of the page", async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName === "webkit", ONE_STEP);
+test("redo in an open text never goes into another field of the page", async ({ page }) => {
   await openStory(page);
   const other = page.getByLabel("Text to copy");
   await other.fill("");
@@ -441,7 +455,10 @@ test("Ctrl+Z brings back a text that was deleted in the open field", async ({
   page,
   browserName,
 }) => {
-  test.skip(browserName === "webkit", ONE_STEP);
+  test.skip(
+    browserName === "webkit",
+    "Playwright's WebKit undoes all typing of the page in one step",
+  );
   await openStory(page);
   await pressCell(page, "D5");
   const field = page.locator(`${first} textarea`);

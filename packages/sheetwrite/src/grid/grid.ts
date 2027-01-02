@@ -5,7 +5,7 @@ import { activeAreaOf, type Selection } from "#grid/selection";
 import { type GridParts, ShownWorkbook } from "#grid/shown-workbook";
 import { type GridState, type Typing, typingIn } from "#grid/state";
 import { TEXTS } from "#grid/texts";
-import { type Frozen, type Size, Viewport } from "#grid/viewport";
+import { type Box, type Frozen, type Size, Viewport } from "#grid/viewport";
 import type { Workbook } from "#workbook/workbook";
 
 const NOTHING_FROZEN: Frozen = { rows: 0, columns: 0 };
@@ -187,7 +187,8 @@ export class Grid implements FramePart {
     field.style.translate = `${x}px ${y}px`;
     field.style.width = `${width}px`;
     field.style.height = `${height}px`;
-    if (isTyping) this.#growField(x + width, y + height);
+    field.style.whiteSpace = "";
+    if (isTyping) this.#growField({ x, y, width, height });
     // Under a header or a frozen pane, it must not lie over their cells.
     const pane = this.#viewport.paneOf(activeCell);
     const left = pane ? Math.max(pane.x - x, 0) : 0;
@@ -196,14 +197,20 @@ export class Grid implements FramePart {
     field.ariaLabel = editor.label;
   }
 
-  /** A text that is wider or higher than its cell lies over the next ones, up to the grid's edge. */
-  #growField(right: number, bottom: number): void {
+  /**
+   * A text that is wider than its cell lies over the next ones. At the grid's right edge it goes on
+   * in the next line, as in Excel (recorded), and so down to the lower edge.
+   */
+  #growField({ x, y, width, height }: Box): void {
     const { field } = this.#parts;
-    const { scrollWidth, clientWidth, scrollHeight, clientHeight } = field;
-    const wider = Math.min(scrollWidth - clientWidth, this.#viewport.width - right);
-    const higher = Math.min(scrollHeight - clientHeight, this.#viewport.height - bottom);
-    if (wider > 0) field.style.width = `${field.offsetWidth + wider}px`;
-    if (higher > 0) field.style.height = `${field.offsetHeight + higher}px`;
+    const wanted = width + field.scrollWidth - field.clientWidth;
+    const room = Math.max(this.#viewport.width - x, width);
+    if (wanted > width) field.style.width = `${Math.min(wanted, room)}px`;
+    if (wanted > room) field.style.whiteSpace = "pre-wrap";
+
+    const higher = height + field.scrollHeight - field.clientHeight;
+    const roomBelow = Math.max(this.#viewport.height - y, height);
+    if (higher > height) field.style.height = `${Math.min(higher, roomBelow)}px`;
   }
 }
 

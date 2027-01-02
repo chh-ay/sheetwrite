@@ -128,7 +128,8 @@ export class Editor {
     this.#reference = null;
     const text = this.#field.value;
     this.#canUndoTyping = !isUndo || text !== this.#filledWith;
-    this.#wasTyped = true;
+    // An undo in another field of the page can reach this one, too.
+    this.#wasTyped ||= !isUndo;
     if (text === "" && !this.openDraft) return;
     this.#state.update((state) => {
       const typing = typingIn(state);
