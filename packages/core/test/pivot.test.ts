@@ -119,6 +119,23 @@ const only_pivot = (grid: Grid, id: string): PivotDefinition => {
 };
 
 describe("pivot definitions in snapshots", () => {
+  it("opens with a pivot whose table is gone, and tells it", () => {
+    const base = snapshot([table_pivot()]);
+    const broken: WorkbookSnapshot = {
+      ...base,
+      sheets: base.sheets.map((sheet) => (sheet.tables ? { ...sheet, tables: [] } : sheet)),
+    };
+
+    const checked = validateWorkbookSnapshot(broken);
+    if (!checked.ok) throw new Error(checked.errors.map(({ message }) => message).join(" "));
+    expect(checked.repairs?.map(({ path }) => path)).toContain("sheets[0].pivots[0].source.table");
+    expect(checked.value.sheets[0]?.pivots?.[0]?.source).toEqual({
+      table: "t-sales",
+      invalid: true,
+    });
+    SheetwriteStore.fromSnapshot(broken).dispose?.();
+  });
+
   it("round-trips forward cross-sheet, table and invalid sources and update options through a store snapshot", () => {
     const invalid = range_pivot({
       id: "p-invalid",
@@ -173,14 +190,6 @@ describe("pivot definitions in snapshots", () => {
         ];
       },
       "sheets[0].pivots[0].source.range.sheet",
-      "missing-reference",
-    ],
-    [
-      "a source table that does not exist",
-      (input: WorkbookSnapshot) => {
-        input.sheets[0]!.pivots = [{ ...table_pivot(), source: { table: "t-gone" } }];
-      },
-      "sheets[0].pivots[0].source.table",
       "missing-reference",
     ],
     [
@@ -446,6 +455,119 @@ describe("pivot structural rewrites", () => {
     expect(only_pivot(grid, "p-table").source).toEqual({ table: "t-sales", invalid: true });
     grid.undo();
     expect(only_pivot(grid, "p-table")).toEqual(table_pivot());
+  });
+
+  describe("when somebody else's edit takes rows of its table", () => {
+    const model_pivot = (): PivotDefinition => ({
+      ...table_pivot(),
+      source: { model: { table: "t-sales", fields: [{ table: "t-sales", column: "region" }] } },
+      values: [{ measure: "m" }],
+    });
+    const measures = [{ id: "m", name: "Sold", table: "t-sales", formula: "=SUM(Sales[Amount])" }];
+    const open = (pivot: PivotDefinition): Grid => {
+      const base = snapshot([pivot]);
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const grid = gridFromSnapshot(host, {
+        ...base,
+        workbook: { ...base.workbook, dataModel: { relationships: [], measures } },
+      });
+      grids.push(grid);
+      return grid;
+    };
+    const tables = (grid: Grid): WorkbookTable[] =>
+      grid.store.getWorkbook().sheets.find(({ id }) => id === "data")?.tables ?? [];
+    const open_again = (grid: Grid): WorkbookSnapshot => {
+      const saved: WorkbookSnapshot = JSON.parse(JSON.stringify(grid.store.exportSnapshot?.()));
+      const again = SheetwriteStore.fromSnapshot(saved);
+      const exported = again.exportSnapshot();
+      again.dispose?.();
+      return exported;
+    };
+    const remove = (at: number, count: number): DocumentOp => ({
+      op: "removeRows",
+      sheet: "data",
+      at,
+      count,
+    });
+    /** Refused, because it isn't at the sheet's end. */
+    const refused: DocumentOp = {
+      op: "addColumns",
+      sheet: "data",
+      at: 1,
+      atEnd: true,
+      columns: [{ key: "refused", header: "refused", width: 80 }],
+    };
+    const header_alone = (): WorkbookTable => ({
+      ...sales_table(),
+      range: { sheet: "data", start: { row: 0, col: 0 }, end: { row: 0, col: 2 } },
+    });
+    const ways: [string, DocumentOp[], WorkbookTable[]][] = [
+      ["all rows in one edit", [remove(1, 4)], [header_alone()]],
+      ["all rows, one edit after the other", [remove(1, 2), remove(1, 2)], [header_alone()]],
+      [
+        "all rows by moving them away",
+        [{ op: "moveRows", sheet: "data", from: 1, count: 4, to: 6 }],
+        [header_alone()],
+      ],
+      ["the header, too", [remove(0, 5)], []],
+      ["the header after all rows", [remove(1, 4), remove(0, 1)], []],
+    ];
+    const sources: [string, () => PivotDefinition][] = [
+      ["a table", table_pivot],
+      ["the data model", model_pivot],
+    ];
+
+    for (const [source_name, pivot] of sources) {
+      it.each(ways)(
+        `a pivot over ${source_name} keeps its source as long as the header is there: %s`,
+        (_name, operations, left) => {
+          const grid = open(pivot());
+          for (const operation of operations) {
+            expect(grid.applyRemoteOperations([operation]).status).toBe("applied");
+          }
+
+          const { source } = pivot();
+          expect(tables(grid)).toEqual(left);
+          expect(only_pivot(grid, "p-table").source).toEqual(
+            left.length > 0 ? source : { ...source, invalid: true },
+          );
+          const again = open_again(grid);
+          expect(again.sheets[0]?.pivots).toHaveLength(1);
+          expect(again.sheets[1]?.tables ?? []).toEqual(left);
+        },
+      );
+
+      it.each(ways)(
+        `table and pivot over ${source_name} are back after a refused edit: %s`,
+        (_name, operations) => {
+          const grid = open(pivot());
+          expect(grid.applyRemoteOperations([...operations, refused]).status).not.toBe("applied");
+
+          expect(tables(grid)).toEqual([sales_table()]);
+          expect(only_pivot(grid, "p-table")).toEqual(pivot());
+        },
+      );
+    }
+  });
+
+  it("gets its table back by an undo when it stands below it on the same sheet", () => {
+    const below: PivotDefinition = { ...table_pivot(), anchor: { row: 7, col: 0 } };
+    const grid = mount_grid([]);
+    expect(
+      grid.applyTransaction({ patches: [{ op: "setPivot", sheet: "data", pivot: below }] }).status,
+    ).toBe("applied");
+    const removed: DocumentOp = { op: "removeRows", sheet: "data", at: 0, count: 5 };
+    expect(grid.applyTransaction({ patches: [removed] }).status).toBe("applied");
+    expect(only_pivot(grid, "p-table")).toEqual({
+      ...below,
+      anchor: { row: 2, col: 0 },
+      source: { table: "t-sales", invalid: true },
+    });
+
+    grid.undo();
+    expect(only_pivot(grid, "p-table")).toEqual(below);
+    expect(grid.store.getWorkbook().sheets[1]?.tables).toEqual([sales_table()]);
   });
 
   it("moves a recorded undo with the pivot when a peer inserts rows above it", () => {

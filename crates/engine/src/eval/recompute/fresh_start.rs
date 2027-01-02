@@ -19,7 +19,6 @@ use super::spill_order::{cells_in, spill_cells};
 use crate::eval::*;
 use crate::formula_slots::FormulaMap;
 use crate::sorting::sort_by_key96;
-use crate::types::FormulaEntry;
 
 impl CellStore {
     /// Runs the spills of the pass.

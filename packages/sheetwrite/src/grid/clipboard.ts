@@ -51,7 +51,7 @@ export class Clipboard {
     const { selection } = typingIn(this.#state.current);
     const area = activeAreaOf(selection);
     const { first } = withWholeLines(area, this.#workbook.sheetWithId(sheetId));
-    const paste = { sheetId, cell: first, revision: selection.chosenAt, block };
+    const paste = { sheetId, cell: first, chosenAt: selection.chosenAt, block };
     this.#editor.inOrder(
       () => void this.#write(paste, {}),
       () => this.#notices.add({ message: TEXTS.notices.notPasted, problems: [] }),
@@ -69,13 +69,13 @@ export class Clipboard {
   }
 
   async #write(paste: NonNullable<Notice["paste"]>, options: EditOptions): Promise<void> {
-    const { sheetId, cell, revision, block } = paste;
+    const { sheetId, cell, chosenAt, block } = paste;
     const sheet = this.#workbook.sheetWithId(sheetId);
     const packed = packCellBlock({
       ...block,
       kinds: Uint8Array.from(block.texts, (text) => (text === "" ? KIND_BLANK : KIND_TEXT)),
     });
-    const chosen = this.#editor.chosen(sheetId, [cellArea(cell)], revision);
+    const chosen = this.#editor.chosen(sheetId, [cellArea(cell)], chosenAt);
     const asked = this.#workbook.editChosen(
       chosen,
       () => [

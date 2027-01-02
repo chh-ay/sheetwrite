@@ -1002,19 +1002,15 @@ function axis_plan(
   anchor_fallback: number,
   span?: PivotAxisEdit["span"],
 ): PivotEditPlan {
-  const removed_tables = new Set<string>();
   const table_columns = new Map<string, { start: number; end: number }>();
-  for (const table of sheet.tables ?? []) {
-    const start = axis === "row" ? table.range.start.row : table.range.start.col;
-    const end = axis === "row" ? table.range.end.row : table.range.end.col;
-    if (!(span ? span(start, end) : remapSpan(start, end, remap))) removed_tables.add(table.id);
-    if (axis === "col") {
-      table_columns.set(table.id, { start: Math.min(start, end), end: Math.max(start, end) });
+  if (axis === "col") {
+    for (const { id, range } of sheet.tables ?? []) {
+      table_columns.set(id, { start: range.start.col, end: range.end.col });
     }
   }
   return {
     axisEdit: { sheet: sheet.id, axis, remap, anchorFallback: anchor_fallback, span },
-    removedTables: removed_tables,
+    removedTables: NO_TABLES,
     tableColumns: table_columns,
   };
 }
@@ -1044,8 +1040,7 @@ export function pivotSpanAfterMove(
 /**
  * The pivot changes `operation` makes, computed from the workbook before it
  * runs. Null when no pivot exists or the operation cannot move a reference.
- * The store applies the result and the undo inverse restores from it, so both
- * use this one rule.
+ * {@link withRemovedTables} adds the tables that went with their cells.
  */
 export function planPivotEdit(
   operation: DocumentOp,
@@ -1266,6 +1261,11 @@ function remap_entries<Entry extends { field: number }>(
 
 function invalidated(source: PivotSource): PivotSource {
   return { ...source, invalid: true };
+}
+
+/** A copy that shows that its source is gone. */
+export function withoutSource(pivot: PivotDefinition): PivotDefinition {
+  return { ...pivot, source: invalidated(pivot.source) };
 }
 
 /**

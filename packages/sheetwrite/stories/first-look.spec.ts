@@ -73,7 +73,9 @@ for (const [what, move] of Object.entries(moves)) {
 
     await page.keyboard.press("Enter");
     const notice = page.locator(first).getByRole("status");
-    await expect(notice).toContainText("“=A1*2” was not entered, because the cells have moved");
+    await expect(notice).toContainText(
+      "“=A1*2” was not entered, because its cell may be another one",
+    );
     expect(
       await page.evaluate(() => Array.from({ length: 21 }, (_, row) => firstLook!.textAt(row, 3))),
     ).toEqual(before);
@@ -88,16 +90,18 @@ for (const [what, move] of Object.entries(moves)) {
 test("a formula whose answer comes late is made once", async ({ page }) => {
   await openStory(page);
   await press(page, first, 5, 3);
-  const revision = await page.evaluate(() => {
-    firstLook!.workbook.holdAnswers();
-    return firstLook!.workbook.revision;
+  await page.evaluate(() => {
+    const { workbook } = firstLook!;
+    workbook.holdAnswers();
+    let changeCount = 0;
+    workbook.subscribe(() => Object.assign(globalThis, { changeCount: ++changeCount }));
   });
   await page.keyboard.type("=1+1");
   await page.keyboard.press("Enter");
   await expect.poll(() => textAt(page, 5, 3)).toBe("2");
   await page.evaluate(() => firstLook!.workbook.releaseAnswers());
   await expect.poll(() => page.evaluate(() => firstLook!.state.draft)).toBeNull();
-  expect(await page.evaluate(() => firstLook!.workbook.revision)).toBe(revision + 1);
+  expect(await page.evaluate(() => Reflect.get(globalThis, "changeCount"))).toBe(1);
 });
 
 test("what is typed in any way while a formula waits goes into the next cells", async ({
@@ -656,21 +660,30 @@ test("a text typed and scrolled away from after the engine has stopped is offere
   await press(page, first, 5, 1);
   await nextFrame(page);
   const picture = await pictureOf(page, first);
-  await page.evaluate(() => firstLook!.workbook.stopEngine());
+  await page.evaluate(() => {
+    firstLook!.workbook.holdEngine();
+    firstLook!.workbook.stopEngine();
+  });
   await page.mouse.wheel(0, 3 * ROW_HEIGHT);
   await nextFrame(page);
 
   await page.keyboard.type("precious");
   await page.keyboard.press("Enter");
-  const notice = page.locator(first).getByRole("status");
-  await expect(notice).toContainText("“precious” was not entered.");
+  await press(page, first, 5, 1);
+  await nextFrame(page);
   expect((await pictureOf(page, first)) === picture).toBe(true);
-
   // One presses the cell that one sees in the old picture.
   await press(page, first, 7, 2);
   const { activeCell } = await page.evaluate(() => firstLook!.state.selection);
   expect(activeCell).toEqual({ row: 7, column: 2 });
-  await notice.getByRole("button", { name: "Edit again" }).click();
+  await page.keyboard.press("Shift+ArrowRight");
+  await press(page, first, 5, 1);
+
+  await page.evaluate(() => firstLook!.workbook.releaseEngine());
+  const notice = page.locator(first).getByRole("status");
+  await expect(notice).toContainText("“precious” was not entered, because its cell may be another");
+  expect(await textAt(page, 5, 1)).toBe("601");
+  await notice.getByRole("button", { name: "Enter in the selected cell" }).click();
   await expect(page.locator(`${first} textarea`)).toHaveValue("precious");
 });
 
@@ -680,6 +693,7 @@ test("a workbook whose engine has stopped doesn't show the cells of the one befo
   await openStory(page);
   const colors = await page.evaluate(async () => {
     const { first, other } = firstLook!;
+    other.holdEngine();
     other.stopEngine();
     await first.show(other);
     await firstLook!.nextFrame();

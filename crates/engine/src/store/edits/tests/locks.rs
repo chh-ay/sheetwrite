@@ -2,7 +2,7 @@
 
 use sheetwrite_document::{
     apply_edits, edits_from_json, from_json, Change, DocumentChanges, EditOptions, EditStatus,
-    NewIds, OnRefusedCell, ProblemCode, SettingsChange, SheetId,
+    NewIds, OnRefusedCell, Opening, ProblemCode, SettingsChange, SheetId,
 };
 
 use super::{apply, codes, open, put, store, write};
@@ -68,7 +68,7 @@ fn a_broken_formula_is_refused_also_beside_a_skipped_cell() {
             on_refused_cell: OnRefusedCell::Skip,
             ..EditOptions::default()
         };
-        let (result, _) = open(&mut store, &NewIds::new(1), |workbook| {
+        let (result, _) = open(&mut store, &NewIds::new(Opening::new(1)), |workbook| {
             apply_edits(list, workbook, &options)
         });
         assert_eq!(codes(&result)[0].0, ProblemCode::FormulaSyntax, "{edit}");

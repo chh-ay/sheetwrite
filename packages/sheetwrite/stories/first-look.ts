@@ -6,10 +6,15 @@ import { KIND_NUMBER, KIND_TEXT, ShownCells } from "#grid/paint/shown-cells";
 import type { PaintedStyle } from "#grid/paint/theme";
 import { type GridState, typingIn } from "#grid/state";
 import type { Edit } from "#workbook/edit";
-import { Engine, type GridReader } from "#workbook/engine";
-import type { Sheet } from "#workbook/sheet";
+import { Engine } from "#workbook/engine";
 import type { EditResult } from "#workbook/types";
-import { type PlannedEdit, Workbook } from "#workbook/workbook";
+import {
+  type Beginning,
+  type ChangeListener,
+  type PlannedEdit,
+  Workbook,
+  type WorkbookReader,
+} from "#workbook/workbook";
 
 const address = new URLSearchParams(location.search);
 const ROW_COUNT = Number(address.get("rows") ?? 2_000);
@@ -32,29 +37,45 @@ class StoryWorkbook extends Workbook {
   /** How many grids hold on to this workbook. */
   readers = 0;
   listeners = 0;
-  readonly #stop: () => void;
-  readonly #merge: (area: string) => void;
+  /** How many engines it has had. */
+  engineCount = 1;
+  #newest: Engine;
+  #mayOpen = Promise.withResolvers<void>();
   #answers = Promise.withResolvers<void>();
 
-  constructor(engine: Engine, sheets: readonly Sheet[]) {
-    super(engine, sheets);
-    this.#stop = () => engine.store.free();
-    this.#merge = (area) => {
-      const put = { id: `merge-${area}`, area };
-      const change = { type: "merge", sheetId: SHEET.id, put };
-      const answer = engine.store.changeObjects(JSON.stringify([change]), false);
-      if (JSON.parse(answer).refused) throw new Error(answer);
-    };
+  constructor(engine: Engine, beginning: Beginning) {
+    super(engine, {
+      ...beginning,
+      open: async () => {
+        await this.#mayOpen.promise;
+        this.#newest = await beginning.open();
+        this.engineCount += 1;
+        return this.#newest;
+      },
+    });
+    this.#newest = engine;
+    this.#mayOpen.resolve();
   }
 
   /** Until an edit can do it. One sees it after the next change. */
   merge(area: string): void {
-    this.#merge(area);
+    const change = { type: "merge", sheetId: SHEET.id, put: { id: `merge-${area}`, area } };
+    const answer = this.#newest.store.changeObjects(JSON.stringify([change]), false);
+    if (JSON.parse(answer).refused) throw new Error(answer);
   }
 
-  /** As after a fault in Rust: every call throws from now on. */
+  /** The next call reads far beyond the engine's memory, which is a real fault in WebAssembly. */
   stopEngine(): void {
-    this.#stop();
+    Reflect.set(this.#newest.store, "__wbg_ptr", 0xffff_fff0);
+  }
+
+  /** From now on, no new engine is ready before `releaseEngine`. */
+  holdEngine(): void {
+    this.#mayOpen = Promise.withResolvers<void>();
+  }
+
+  releaseEngine(): void {
+    this.#mayOpen.resolve();
   }
 
   /** From now on, real answers reach whoever waits only after `releaseAnswers`. */
@@ -73,18 +94,18 @@ class StoryWorkbook extends Workbook {
     return result;
   }
 
-  override openReader(): GridReader {
+  override openReader(): WorkbookReader {
     const reader = super.openReader();
     this.readers += 1;
     return reader;
   }
 
-  override closeReader(reader: GridReader): void {
+  override closeReader(reader: WorkbookReader): void {
     this.readers -= 1;
     super.closeReader(reader);
   }
 
-  override subscribe(listener: () => void): () => void {
+  override subscribe(listener: ChangeListener): () => void {
     const stop = super.subscribe(listener);
     this.listeners += 1;
     return () => {
@@ -93,15 +114,15 @@ class StoryWorkbook extends Workbook {
     };
   }
 
-  override view(reader: GridReader, sheetId: string, parts: Uint32Array): Uint8Array {
+  override view(reader: WorkbookReader, sheetId: string, parts: Uint32Array): Uint8Array | null {
     const packed = super.view(reader, sheetId, parts);
     this.counts.views += 1;
-    this.counts.bytes += packed.byteLength;
+    this.counts.bytes += packed?.byteLength ?? 0;
     return packed;
   }
 }
 
-async function openFilledWorkbook(): Promise<StoryWorkbook> {
+async function openFilledEngine(): Promise<Engine> {
   const engine = await Engine.start();
   engine.addSheet(SHEET);
 
@@ -133,7 +154,12 @@ async function openFilledWorkbook(): Promise<StoryWorkbook> {
   const answer = engine.store.changeObjects(JSON.stringify([lock]), false);
   if (JSON.parse(answer).refused) throw new Error(answer);
 
-  const workbook = new StoryWorkbook(engine, [SHEET]);
+  return engine;
+}
+
+async function openFilledWorkbook(): Promise<StoryWorkbook> {
+  const beginning = { sheets: [SHEET], writtenAt: new Date(), open: openFilledEngine };
+  const workbook = new StoryWorkbook(await openFilledEngine(), beginning);
   workbook.releaseAnswers();
   return workbook;
 }
@@ -173,11 +199,9 @@ declare global {
 
 function shownAt(workbook: Workbook, row: number, column: number): ShownCells | undefined {
   const reader = workbook.openReader();
-  const [cells] = ShownCells.read(
-    workbook.view(reader, SHEET.id, Uint32Array.of(1, 1, row, column)),
-  );
-  reader.free();
-  return cells;
+  const packed = workbook.view(reader, SHEET.id, Uint32Array.of(1, 1, row, column));
+  workbook.closeReader(reader);
+  return packed ? ShownCells.read(packed)[0] : undefined;
 }
 
 /** After this, whatever was ordered before has been drawn. */

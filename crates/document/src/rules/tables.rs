@@ -39,6 +39,24 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
     Ok(())
 }
 
+/// As in Excel, a person's own change leaves every table a row for data. One that has lost
+/// its rows by somebody else's edit can still be changed.
+pub(crate) fn check_that_rows_stay(
+    objects: &Objects,
+    previous: &ObjectChanges,
+) -> Result<(), ObjectRefusal> {
+    let has_no_rows = |object: &DocumentObject| matches!(object, DocumentObject::Table(table) if table.cells().data_rows().is_none());
+
+    for (key, before) in previous.iter() {
+        let loses_them = objects.object(key).is_some_and(has_no_rows);
+        if loses_them && !before.is_some_and(has_no_rows) {
+            return Err(ObjectRefusal::TableDoesntFitItsArea(key.clone()));
+        }
+    }
+
+    Ok(())
+}
+
 /// The merges that meet a table, whichever of the two has changed. Their cells keep what
 /// they hold.
 pub(crate) fn merges_on_tables(objects: &Objects, changed: &ObjectChanges) -> BTreeSet<ObjectKey> {

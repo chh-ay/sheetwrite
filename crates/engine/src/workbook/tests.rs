@@ -1,16 +1,20 @@
 mod beside_others;
 mod copies;
+mod emptied_tables;
 mod locked_by_status;
+mod moved_places;
 mod opened_locks;
 mod undo;
 mod undone_objects;
+mod version;
 mod whole_edits;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     edits_from_json, CellChange, Change, DocumentChanges, EditOptions, EditResult, EditStatus,
-    MoveChange, NewIds, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
-    OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId, UndoOptions,
+    MoveChange, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
+    OnRefusedCell, Opening, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId,
+    UndoOptions,
 };
 
 use super::steps::Finished;
@@ -27,7 +31,7 @@ const SORT_DOWN: &str = r#"{"action":"sortRows","target":"Data!A1:B2","keys":[{"
 const STATUS_OF_FIRST_ROW: &str = r#"{"id":"r2","areas":["B1"]}"#;
 
 fn workbook_of(store: CellStore) -> Workbook {
-    Workbook::new(store, NewIds::new(1))
+    Workbook::new(store, Opening::new(1))
 }
 
 fn empty() -> Workbook {
@@ -53,7 +57,7 @@ fn make(workbook: &mut Workbook, edit: &str) -> EditResult {
 fn complete(workbook: &mut Workbook, first: &EditResult, cell: &str) -> EditResult {
     let edits = format!(r#"[{{"action":"writeCells","target":"Data!{cell}","values":[[5]]}}]"#);
     let options = EditOptions {
-        completes: Some(first.local_revision),
+        completes: Some(first.version),
         ..EditOptions::default()
     };
     workbook.edit(edits_from_json(&edits).unwrap(), &options)
@@ -779,7 +783,7 @@ fn a_late_completing_edit_moves_the_steps_before_it() {
     let first = write(&mut workbook, "Data!B1", "[[1]]");
     write(&mut workbook, "Data!A1", "[[2]]");
     let options = EditOptions {
-        completes: Some(first.local_revision),
+        completes: Some(first.version),
         ..EditOptions::default()
     };
     insert_row_with(&mut workbook, &options);
@@ -796,7 +800,7 @@ fn a_completing_edit_moves_what_can_be_done_again() {
     write(&mut workbook, "Data!A1", "[[2]]");
     workbook.undo(&UndoOptions::default());
     let options = EditOptions {
-        completes: Some(first.local_revision),
+        completes: Some(first.version),
         ..EditOptions::default()
     };
     insert_row_with(&mut workbook, &options);
@@ -807,11 +811,12 @@ fn a_completing_edit_moves_what_can_be_done_again() {
 }
 
 #[test]
-fn an_undo_for_another_revision_changes_nothing_and_can_be_repeated() {
+fn an_undo_for_another_version_changes_nothing_and_can_be_repeated() {
     let mut workbook = empty();
+    let before = workbook.version();
     write(&mut workbook, "Data!A1", "[[1]]");
     let options = UndoOptions {
-        expected_local_revision: Some(0),
+        expected_version: Some(before),
         ..UndoOptions::default()
     };
 

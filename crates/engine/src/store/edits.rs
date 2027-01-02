@@ -25,4 +25,4 @@ pub(crate) mod confirmed_changes;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
-mod whole_store;
+pub(crate) mod whole_store;

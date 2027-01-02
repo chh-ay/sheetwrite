@@ -179,8 +179,23 @@ impl<'a> WrittenTableRef<'a> {
     }
 }
 
+impl TableRows {
+    /// Whether the section reads the rows between header and totals.
+    pub(crate) const fn has_data(self) -> bool {
+        match self {
+            Self::Unwritten
+            | Self::Data
+            | Self::All
+            | Self::HeadersAndData
+            | Self::DataAndTotals => true,
+            Self::Headers | Self::Totals | Self::ThisRow => false,
+        }
+    }
+}
+
 /// The rows a bound reference covers, from the first on. None when the table
-/// has no such rows: no totals row, or a formula beside no data row.
+/// has no such rows: no totals row, or a formula beside no data row. `first` is
+/// then where Excel would keep a blank row for data, or 0 if that row is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RowSpan {
     pub(crate) first: u32,
@@ -189,6 +204,13 @@ pub(crate) struct RowSpan {
 
 impl RowSpan {
     pub(crate) const NONE: Self = Self { first: 0, count: 0 };
+
+    pub(crate) const fn blank_at(row: u32) -> Self {
+        Self {
+            first: row,
+            count: 0,
+        }
+    }
 
     pub(crate) const fn through(first: u32, last: u32) -> Self {
         Self {
@@ -249,32 +271,99 @@ pub(crate) struct StructuredRef {
     pub(crate) form: TableRefForm,
 }
 
+impl CellRange {
+    /// The blank row that an emptied table reads as, see [`StructuredRef::cells`].
+    pub(crate) const fn is_row_of_emptied_table(self) -> bool {
+        self.row_start >= Axis::Row.length()
+    }
+
+    /// Where the cells are, for whoever tells or moves their place. `#REF!` when an emptied
+    /// table has no place for a row, because its totals stand right below its header.
+    #[inline]
+    pub(crate) const fn in_place(self) -> Result<Self, FormulaError> {
+        if !self.is_row_of_emptied_table() {
+            return Ok(self);
+        }
+
+        let row = self.row_start - Axis::Row.length();
+        if row == 0 {
+            return Err(FormulaError::Ref);
+        }
+        Ok(Self {
+            row_start: row,
+            row_end: row,
+            ..self
+        })
+    }
+
+    /// The cells that both have. Where one is the row of an emptied table, they're still blank,
+    /// whatever stands in its place.
+    pub(crate) fn shared_with(self, other: Self) -> Result<Option<Self>, FormulaError> {
+        if self.sheet != other.sheet {
+            return Ok(None);
+        }
+
+        let (one, two) = (self.in_place()?, other.in_place()?);
+        let (row_start, row_end) = (
+            one.row_start.max(two.row_start),
+            one.row_end.min(two.row_end),
+        );
+        let (col_start, col_end) = (
+            one.col_start.max(two.col_start),
+            one.col_end.min(two.col_end),
+        );
+        if row_start > row_end || col_start > col_end {
+            return Ok(None);
+        }
+
+        let blank = [self, other]
+            .into_iter()
+            .find(|range| range.is_row_of_emptied_table());
+        let (first, last) = blank.map_or((row_start, row_end), |row| (row.row_start, row.row_end));
+        Ok(Some(Self::new(self.sheet, first, col_start, last, col_end)))
+    }
+}
+
 impl StructuredRef {
     /// The cells the reference covers, or the error it reads as when the
     /// table has none of its rows.
     pub(crate) fn cells(&self) -> Result<CellRange, FormulaError> {
-        if self.rows.count == 0 {
-            return Err(if self.section == TableRows::ThisRow {
-                FormulaError::Value
-            } else {
-                FormulaError::Ref
-            });
-        }
+        let rows = self.covered_rows()?;
         Ok(CellRange::new(
             self.sheet,
-            self.rows.first,
+            rows.first,
             u32::from(self.col_start.min(self.col_end)),
-            self.rows.first + self.rows.count - 1,
+            rows.first + rows.count - 1,
             u32::from(self.col_start.max(self.col_end)),
         ))
+    }
+
+    /// A table whose last row somebody else deleted reads like Excel's, which keeps one
+    /// blank row: a sum is 0. Ours has no cells for it, and a stranger's can stand there. So
+    /// the row lies behind a sheet's last one, where all cells are blank, as far as it would
+    /// be from the sheet's start. [`CellRange::in_place`] turns it back.
+    const fn covered_rows(&self) -> Result<RowSpan, FormulaError> {
+        match self.section {
+            _ if self.rows.count > 0 => Ok(self.rows),
+            TableRows::ThisRow => Err(FormulaError::Value),
+            TableRows::Headers | TableRows::Totals => Err(FormulaError::Ref),
+            TableRows::Unwritten
+            | TableRows::Data
+            | TableRows::All
+            | TableRows::HeadersAndData
+            | TableRows::DataAndTotals => Ok(RowSpan {
+                first: Axis::Row.length() + self.rows.first,
+                count: 1,
+            }),
+        }
     }
 
     /// The same cells without the table: `Data!$B$2:$B$4`, and `Data!$B2` for `[@Units]`.
     /// Recorded in Excel 16.0 (build 20625).
     pub(crate) fn as_plain(&self) -> Ast {
         let cells = match self.cells() {
-            Ok(cells) => cells,
-            Err(FormulaError::Ref) => return Ast::InvalidRef,
+            Ok(cells) if self.rows.count > 0 => cells,
+            Ok(_) | Err(FormulaError::Ref) => return Ast::InvalidRef,
             Err(error) => return Ast::Error(error),
         };
 
@@ -310,7 +399,10 @@ impl StructuredRef {
 
     /// Whether the reference covers more than one cell.
     pub(crate) const fn covers_many(&self) -> bool {
-        self.rows.count > 1 || (self.rows.count == 1 && self.col_start != self.col_end)
+        match self.covered_rows() {
+            Ok(rows) => rows.count > 1 || self.col_start != self.col_end,
+            Err(_) => false,
+        }
     }
 }
 

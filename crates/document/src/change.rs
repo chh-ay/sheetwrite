@@ -135,7 +135,7 @@ pub enum CellChange {
 }
 
 /// Afterwards, other cells are in the places of the sheet.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MoveChange {
     Shift {
         sheet: SheetId,

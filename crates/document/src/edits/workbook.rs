@@ -27,6 +27,7 @@ use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::undo_step::table_names::{NewNames, SavedTables};
+use crate::version::Version;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoCells {
@@ -199,7 +200,8 @@ pub enum RuleAnswer {
 
 #[derive(Debug)]
 pub struct FinishedEdit {
-    pub local_revision: u32,
+    /// Of the workbook with the edit.
+    pub version: Version,
     /// Those that changed, as they are now.
     pub changed_objects: ObjectChanges,
 }
@@ -280,7 +282,8 @@ pub trait ProtectedWorkbook {
 
 /// What planning asks of a workbook. It changes nothing.
 pub trait EditedWorkbook: ProtectedWorkbook {
-    fn local_revision(&self) -> u32;
+    /// Before the edit that is being planned.
+    fn version(&self) -> Version;
 
     /// By the name as someone typed it, in capital or small letters.
     ///

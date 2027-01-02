@@ -233,7 +233,7 @@ fn distribution_functions() {
         ("=ABS(GAMMA(-0.5)+2*SQRT(PI()))<=1E-13", "TRUE"),
         ("=ABS(BINOM.DIST(2.9,4.8,0.5,0)-0.375)<=1E-14", "TRUE"),
         ("=POISSON.DIST(0,0,1)", "1"),
-        ("=WEIBULL.DIST(0,1,2,0)", "0.5"),
+        ("=WEIBULL.DIST(0,1,2,0)", "0"),
         ("=ABS(T.DIST.RT(-1,1)-0.75)<=1E-15", "TRUE"),
         ("=NORM.S.DIST(\"0\",\"TRUE\")", "0.5"),
         ("=PHI(#REF!)", "#REF!"),

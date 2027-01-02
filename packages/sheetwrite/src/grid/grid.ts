@@ -110,8 +110,7 @@ export class Grid implements FramePart {
     this.#shown.pointer.scrollAtEdge();
     const typing = typingIn(this.state);
     this.#reveal(typing);
-    this.#painter.read(this.#shown, this.state);
-    this.#shown.notePicture();
+    if (this.#painter.read(this.#shown, this.state)) this.#shown.notePicture();
     this.#lastSelection = typing.selection;
     this.#lastDraftId = typing.draft?.id ?? null;
   }
@@ -166,15 +165,27 @@ export class Grid implements FramePart {
     const { editor } = this.#shown;
     const { field } = this.#parts;
     const { x, y, width, height } = this.#viewport.boxOfBlock(activeBlock);
+    const isTyping = editor.openDraft !== null;
+    field.classList.toggle("sheetwrite-is-typing", isTyping);
     field.style.translate = `${x}px ${y}px`;
     field.style.width = `${width}px`;
     field.style.height = `${height}px`;
+    if (isTyping) this.#growField(x + width, y + height);
     // Under a header or a frozen pane, it must not lie over their cells.
     const pane = this.#viewport.paneOf(activeCell);
     const left = pane ? Math.max(pane.x - x, 0) : 0;
     const top = pane ? Math.max(pane.y - y, 0) : 0;
     field.style.clipPath = left > 0 || top > 0 ? `inset(${top}px 0 0 ${left}px)` : "";
-    field.classList.toggle("sheetwrite-is-typing", editor.openDraft !== null);
     field.ariaLabel = editor.label;
+  }
+
+  /** A text that is wider or higher than its cell lies over the next ones, up to the grid's edge. */
+  #growField(right: number, bottom: number): void {
+    const { element, field } = this.#parts;
+    const { scrollWidth, clientWidth, scrollHeight, clientHeight } = field;
+    const wider = Math.min(scrollWidth - clientWidth, element.clientWidth - right);
+    const higher = Math.min(scrollHeight - clientHeight, element.clientHeight - bottom);
+    if (wider > 0) field.style.width = `${field.offsetWidth + wider}px`;
+    if (higher > 0) field.style.height = `${field.offsetHeight + higher}px`;
   }
 }

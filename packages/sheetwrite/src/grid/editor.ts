@@ -18,7 +18,7 @@ import {
 import { type Draft, type GridState, type Place, typingIn, type WatchedState } from "#grid/state";
 import { fillText, TEXTS } from "#grid/texts";
 import type { Problem } from "#workbook/types";
-import type { ChosenCells, Workbook } from "#workbook/workbook";
+import type { ChosenCells, Moment, Workbook } from "#workbook/workbook";
 
 interface Entry {
   readonly draft: Draft;
@@ -37,7 +37,7 @@ interface Request {
 
 /** What one sees, and so what a press or a key chooses from. The workbook may be newer. */
 export interface Picture {
-  readonly revision: number;
+  readonly moment: Moment;
   readonly merges: readonly Area[];
 }
 
@@ -56,6 +56,11 @@ export class Editor {
   #later: (Entry | Request)[] = [];
   /** An input method has the field until its word is taken. */
   #word: PromiseWithResolvers<void> | null = null;
+  /** What the field began with. */
+  #filledWith = "";
+  #canUndoTyping = false;
+  /** Since the field was filled, also if it's undone by now. */
+  #wasTyped = false;
   /** The reference that the pointer put into the field last; the next one takes its place. */
   #reference: { readonly start: number; readonly end: number } | null = null;
   #lastId = 0;
@@ -102,6 +107,14 @@ export class Editor {
     return this.#reference !== null;
   }
 
+  /**
+   * Whether the browser may undo or redo in the field. Chromium and WebKit go on with the last
+   * change in any other field of the page when this one has none.
+   */
+  mayGoBack(direction: "undo" | "redo"): boolean {
+    return direction === "undo" ? this.#canUndoTyping : this.#wasTyped;
+  }
+
   /** What a screen reader says about the field. */
   get label(): string {
     const { selection } = typingIn(this.#state.current);
@@ -112,9 +125,11 @@ export class Editor {
   }
 
   /** The field's text has changed, by a key, an input method, a dictation or a command. */
-  takeTyped(): void {
+  takeTyped(isUndo: boolean): void {
     this.#reference = null;
     const text = this.#field.value;
+    this.#canUndoTyping = !isUndo || text !== this.#filledWith;
+    this.#wasTyped = true;
     if (text === "" && !this.openDraft) return;
     this.#state.update((state) => {
       const typing = typingIn(state);
@@ -155,9 +170,19 @@ export class Editor {
   insertReference(name: string): void {
     const { selectionStart, selectionEnd } = this.#field;
     const { start, end } = this.#reference ?? { start: selectionStart, end: selectionEnd };
-    this.#field.setRangeText(name, start, end, "end");
-    this.takeTyped();
+    this.#field.setSelectionRange(start, end);
+    this.#type(name);
     this.#reference = { start, end: start + name.length };
+  }
+
+  insertLineBreak(): void {
+    this.#type("\n");
+  }
+
+  /** As if somebody typed it, so that the browser can undo it and tells `takeTyped`. */
+  #type(text: string): void {
+    this.#field.focus({ preventScroll: true });
+    document.execCommand("insertText", false, text);
   }
 
   cancel(): void {
@@ -172,8 +197,8 @@ export class Editor {
     if (this.openDraft) return;
 
     this.#state.update((state) => {
-      const { revision } = this.#picture();
-      const selection = step(typingIn(state).selection, this.#sheet, revision);
+      const { moment } = this.#picture();
+      const selection = step(typingIn(state).selection, this.#sheet, moment);
       return state.next ? { next: { selection, draft: null } } : { selection };
     });
   }
@@ -191,7 +216,7 @@ export class Editor {
    */
   enter(step: Step = stay, fills = false): Promise<boolean> {
     const { selection, draft } = typingIn(this.#state.current);
-    const after = step(selection, this.#sheet, this.#picture().revision);
+    const after = step(selection, this.#sheet, this.#picture().moment);
     const entry = draft && { draft, selection, fills: fills && !isOneCell(selection) };
     if (this.#waiting) {
       this.#enterLater(entry, after);
@@ -238,15 +263,15 @@ export class Editor {
    * Cells that were chosen in a picture stay the same until one may have moved, or until merged
    * cells lie across them: nobody may write where one sees nothing of it.
    */
-  chosen(sheetId: string, areas: readonly Area[], revision: number): ChosenCells {
+  chosen(sheetId: string, areas: readonly Area[], chosenAt: Moment): ChosenCells {
     const areSame = (): boolean =>
-      this.#workbook.keepsPlacesSince(revision) && !cutsMerges(areas, this.mergesOf(sheetId));
-    return { revision, areSame };
+      this.#workbook.keepsPlacesSince(chosenAt) && !cutsMerges(areas, this.mergesOf(sheetId));
+    return { chosenAt, areSame };
   }
 
   /** Whether a cell that was chosen earlier surely is the same cell now. */
-  isSameCell({ sheetId, cell, revision }: Place): boolean {
-    return this.chosen(sheetId, [cellArea(cell)], revision).areSame();
+  isSameCell({ sheetId, cell, chosenAt }: Place): boolean {
+    return this.chosen(sheetId, [cellArea(cell)], chosenAt).areSame();
   }
 
   /** Opens a refused text again: in its own cell, or in the selected one if the cells have moved. */
@@ -257,10 +282,10 @@ export class Editor {
 
     // Noted now, because the selection goes on while the open text is entered.
     const { activeCell } = typingIn(this.#state.current).selection;
-    const { revision, merges } = this.#picture();
+    const { moment, merges } = this.#picture();
     const place = this.isSameCell(draft)
-      ? { sheetId: draft.sheetId, selection: oneCell(draft.cell, merges, draft.revision) }
-      : { sheetId, selection: oneCell(activeCell, merges, revision) };
+      ? { sheetId: draft.sheetId, selection: oneCell(draft.cell, merges, draft.chosenAt) }
+      : { sheetId, selection: oneCell(activeCell, merges, moment) };
     while (this.#state.current.draft || this.#word) {
       await this.#word?.promise;
       if (!(await this.#enterOpen()) && this.#state.current.draft) return;
@@ -286,6 +311,9 @@ export class Editor {
 
   #fill(text: string): void {
     this.#field.value = text;
+    this.#filledWith = text;
+    this.#canUndoTyping = false;
+    this.#wasTyped = false;
     this.#reference = null;
   }
 
@@ -388,8 +416,8 @@ export class Editor {
     return status !== "refused";
   }
 
-  #cellsOf({ draft: { sheetId, cell, revision }, selection, fills }: Entry): ChosenCells {
-    return this.chosen(sheetId, fills ? selection.areas : [cellArea(cell)], revision);
+  #cellsOf({ draft: { sheetId, cell, chosenAt }, selection, fills }: Entry): ChosenCells {
+    return this.chosen(sheetId, fills ? selection.areas : [cellArea(cell)], chosenAt);
   }
 
   #send(
@@ -421,7 +449,7 @@ export class Editor {
     const { activeCell, chosenAt } = typingIn(state).selection;
     const { sheetId } = state;
     this.#lastId += 1;
-    return { id: this.#lastId, sheetId, cell: activeCell, text, revision: chosenAt };
+    return { id: this.#lastId, sheetId, cell: activeCell, text, chosenAt };
   }
 }
 
