@@ -73,6 +73,7 @@ mod model_axis_tests;
 mod model_items;
 mod model_layout;
 mod model_source;
+pub(crate) mod row_sizes;
 #[cfg(test)]
 mod time_intelligence_tests;
 pub(crate) use model_source::model_error;

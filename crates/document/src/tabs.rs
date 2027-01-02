@@ -59,6 +59,10 @@ impl TabIndex {
 ///
 /// The list is shared, as each undo step keeps the one of its time.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::rc_buffer,
+    reason = "a file adds thousands of sheets one by one, and a slice would be copied for each"
+)]
 pub struct Tabs(Rc<Vec<Tab>>);
 
 /// `place` counts from 0, among all tabs, hidden ones too.

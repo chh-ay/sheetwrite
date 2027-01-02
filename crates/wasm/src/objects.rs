@@ -1,7 +1,8 @@
 //! Notes, links, merges and protected ranges, as JSON.
 
 use sheetwrite_base::{Axis, Lines};
-use sheetwrite_document::{to_json, SheetId, SheetSettings};
+use sheetwrite_document::{to_json, HeightSource, SheetId, SheetSettings};
+use sheetwrite_engine::RowSize;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -48,14 +49,40 @@ impl CellStore {
             .map_or_else(|| "[]".to_owned(), |(all, asked)| all.json_of(asked))
     }
 
-    /// All settings of a sheet, as a saved document has them: those of its rows and columns in
-    /// runs of lines that are alike. The default ones for a missing sheet.
+    /// The settings of a sheet, as a saved document has them, but without `rows`, which can be
+    /// very long: `rowSizes` has their heights. The default ones for a missing sheet.
+    ///
+    /// @enginePublic The grid that will draw from it isn't published yet.
     #[wasm_bindgen(js_name = sheetSettings)]
     #[must_use]
     pub fn settings_of(&self, sheet_id: &str) -> String {
         let known = SheetId::new(sheet_id);
         let settings = known.as_ref().and_then(|own| self.0.settings_of(own));
-        settings.map_or_else(|| to_json(&SheetSettings::default()), to_json)
+        to_json(&settings.map_or_else(SheetSettings::default, SheetSettings::without_rows))
+    }
+
+    /// The rows that are shown differently than the `lineDefaults` of the sheet say, in order, as
+    /// four numbers for each run of them: the first and the last row, the height in points, and 1
+    /// if somebody has set that height, so that it doesn't fit its texts. Rows that are hidden,
+    /// for whatever reason, have the height 0. Where `hidesRows` is on, these are all rows that are
+    /// shown, and the height is -1 for the default one.
+    ///
+    /// @enginePublic The grid that will draw from it isn't published yet.
+    #[wasm_bindgen(js_name = rowSizes)]
+    #[must_use]
+    pub fn row_sizes(&self, sheet_id: &str) -> Vec<f64> {
+        let known = SheetId::new(sheet_id);
+        let sizes = known.map_or_else(Vec::new, |own| self.0.row_sizes(&own));
+        let runs = sizes.into_iter().flat_map(|(lines, size)| {
+            let (height, is_set) = match size {
+                RowSize::Hidden => (0.0, false),
+                RowSize::AsByDefault => (-1.0, false),
+                RowSize::Own(own) => (own.points.get(), own.source == HeightSource::Set),
+            };
+            let (first, last) = (f64::from(lines.first()), f64::from(lines.last()));
+            [first, last, height, f64::from(u8::from(is_set))]
+        });
+        runs.collect()
     }
 
     /// How many rows and columns of a sheet stay in sight, as `{"rowCount", "columnCount"}`.
@@ -68,6 +95,8 @@ impl CellStore {
 
     /// All sheets in the order of their tabs, hidden ones too, as a list of
     /// `{"sheetId", "name", "visibility", "kind", "color"}`.
+    ///
+    /// @enginePublic The grid that will draw from it isn't published yet.
     #[wasm_bindgen(js_name = tabs)]
     #[must_use]
     pub fn tabs(&self) -> String {

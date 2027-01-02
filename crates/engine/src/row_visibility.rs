@@ -44,6 +44,11 @@ pub(crate) struct HiddenRowCursor {
 }
 
 impl HiddenRowCursor {
+    /// The first and the last row of each run.
+    pub(crate) fn into_runs(self) -> impl Iterator<Item = (u32, u32)> {
+        self.runs.into_iter().map(|run| (run.start, run.end))
+    }
+
     /// Whether `row` is hidden. Rows must come in ascending order.
     #[inline]
     pub(crate) fn skips(&mut self, row: u32) -> bool {

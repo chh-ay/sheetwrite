@@ -28,6 +28,35 @@ record! {
     }
 }
 
+impl SheetSettings {
+    /// A sheet can have hundreds of thousands of runs of rows, and everything else is short.
+    #[must_use]
+    pub fn without_rows(&self) -> Self {
+        let Self {
+            rows: _,
+            columns,
+            column_names,
+            line_defaults,
+            view,
+            frozen,
+            filter,
+            page_setup,
+            protection,
+        } = self;
+        Self {
+            rows: LineRuns::default(),
+            columns: columns.clone(),
+            column_names: column_names.clone(),
+            line_defaults: line_defaults.clone(),
+            view: view.clone(),
+            frozen: *frozen,
+            filter: filter.clone(),
+            page_setup: page_setup.clone(),
+            protection: protection.clone(),
+        }
+    }
+}
+
 record! {
     /// For the rows and columns without settings of their own.
     #[derive(Default)]
