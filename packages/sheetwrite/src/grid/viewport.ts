@@ -21,6 +21,14 @@ export interface Box {
   readonly height: number;
 }
 
+/** Of the whole grid, in CSS pixels. */
+export interface Size {
+  readonly width: number;
+  readonly height: number;
+  /** Device pixels for one CSS pixel. */
+  readonly pixelRatio: number;
+}
+
 /** Lines that follow each other, counted from 0. */
 export interface Lines {
   readonly first: number;
@@ -53,13 +61,36 @@ export class Viewport {
   scrollLeft = 0;
   #sheet: Sheet = { id: "", name: "", rowCount: 0, columnCount: 0 };
 
+  #size: Size;
+
   constructor(
-    readonly width: number,
-    readonly height: number,
-    /** Device pixels for one CSS pixel. */
-    readonly pixelRatio: number,
+    size: Size,
     readonly frozen: Frozen,
-  ) {}
+  ) {
+    this.#size = size;
+  }
+
+  get size(): Size {
+    return this.#size;
+  }
+
+  get width(): number {
+    return this.#size.width;
+  }
+
+  get height(): number {
+    return this.#size.height;
+  }
+
+  get pixelRatio(): number {
+    return this.#size.pixelRatio;
+  }
+
+  /** The first cell in sight stays, unless the sheet ends before the new edge. */
+  resize(size: Size): void {
+    this.#size = size;
+    this.scrollBy(0, 0);
+  }
 
   /** From its first cell on. */
   showSheet(sheet: Sheet): void {

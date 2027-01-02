@@ -5,7 +5,7 @@ import { activeAreaOf, type Selection } from "#grid/selection";
 import { type GridParts, ShownWorkbook } from "#grid/shown-workbook";
 import { type GridState, type Typing, typingIn } from "#grid/state";
 import { TEXTS } from "#grid/texts";
-import { type Frozen, Viewport } from "#grid/viewport";
+import { type Frozen, type Size, Viewport } from "#grid/viewport";
 import type { Workbook } from "#workbook/workbook";
 
 const NOTHING_FROZEN: Frozen = { rows: 0, columns: 0 };
@@ -22,6 +22,8 @@ export class Grid implements FramePart {
   #lastDraftId: number | null = null;
   /** What the wheel has asked for since the last frame. Until then, presses go by what one sees. */
   #wheel = { right: 0, down: 0 };
+  readonly #sizeObserver = new ResizeObserver(() => orderFrame(this));
+  readonly #end = new AbortController();
 
   constructor(host: HTMLElement, workbook: Workbook, frozen: Frozen = NOTHING_FROZEN) {
     const element = document.createElement("div");
@@ -29,9 +31,10 @@ export class Grid implements FramePart {
     element.role = "group";
     element.ariaLabel = TEXTS.grid.label;
     host.append(element);
-    const { clientWidth, clientHeight } = element;
-    this.#viewport = new Viewport(clientWidth, clientHeight, devicePixelRatio, frozen);
+    this.#viewport = new Viewport(sizeOf(element), frozen);
     this.#painter = new Painter(element, this.#viewport);
+    this.#sizeObserver.observe(element);
+    this.#watchScreen();
 
     const field = document.createElement("textarea");
     field.rows = 1;
@@ -101,10 +104,24 @@ export class Grid implements FramePart {
     void this.#shown.editor.enter();
     this.#shown.end();
     cancelFrame(this);
+    this.#sizeObserver.disconnect();
+    this.#end.abort();
     this.#parts.element.remove();
   }
 
+  /** Another screen or another zoom has other pixels, also when the grid's size stays the same. */
+  #watchScreen(): void {
+    const sameScreen = matchMedia(`(resolution: ${this.#viewport.pixelRatio}dppx)`);
+    sameScreen.addEventListener("change", () => orderFrame(this), {
+      once: true,
+      signal: this.#end.signal,
+    });
+  }
+
   read(): void {
+    const { pixelRatio } = this.#viewport;
+    this.#viewport.resize(sizeOf(this.#parts.element));
+    if (this.#viewport.pixelRatio !== pixelRatio) this.#watchScreen();
     this.#viewport.scrollBy(this.#wheel.right, this.#wheel.down);
     this.#wheel = { right: 0, down: 0 };
     this.#shown.pointer.scrollAtEdge();
@@ -181,11 +198,15 @@ export class Grid implements FramePart {
 
   /** A text that is wider or higher than its cell lies over the next ones, up to the grid's edge. */
   #growField(right: number, bottom: number): void {
-    const { element, field } = this.#parts;
+    const { field } = this.#parts;
     const { scrollWidth, clientWidth, scrollHeight, clientHeight } = field;
-    const wider = Math.min(scrollWidth - clientWidth, element.clientWidth - right);
-    const higher = Math.min(scrollHeight - clientHeight, element.clientHeight - bottom);
+    const wider = Math.min(scrollWidth - clientWidth, this.#viewport.width - right);
+    const higher = Math.min(scrollHeight - clientHeight, this.#viewport.height - bottom);
     if (wider > 0) field.style.width = `${field.offsetWidth + wider}px`;
     if (higher > 0) field.style.height = `${field.offsetHeight + higher}px`;
   }
+}
+
+function sizeOf({ clientWidth, clientHeight }: HTMLElement): Size {
+  return { width: clientWidth, height: clientHeight, pixelRatio: devicePixelRatio };
 }

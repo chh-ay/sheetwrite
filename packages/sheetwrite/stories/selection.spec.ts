@@ -8,6 +8,7 @@ import {
   nextFrame,
   NUMBER_WIDTH,
   openStory,
+  pictureOf,
   ROW_HEIGHT,
   textAt,
   TITLE_HEIGHT,
@@ -311,6 +312,64 @@ test("a far key enters the typed text first, and Home stops at the frozen column
   expect((await selected(page))[1]).toMatch(/^B\d+$/);
   await page.keyboard.press("ControlOrMeta+Home");
   expect(await selected(page)).toEqual(["B3", "B3"]);
+});
+
+test("the grid follows each change of the screen's pixels", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium lets a test change the screen");
+  await openStory(page);
+  const session = await page.context().newCDPSession(page);
+  const canvas = page.locator(`${first} canvas`).first();
+  const ratio = () =>
+    canvas.evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.clientWidth);
+  const screen = { width: 1280, height: 720, deviceScaleFactor: 2, mobile: false };
+  await session.send("Emulation.setDeviceMetricsOverride", screen);
+  await expect.poll(ratio).toBeCloseTo(2, 2);
+  await session.send("Emulation.clearDeviceMetricsOverride");
+  await expect.poll(ratio).toBeCloseTo(1, 2);
+});
+
+test("the grid follows the size of its place, and keeps its picture without an engine", async ({
+  page,
+}) => {
+  await openStory(page);
+  const canvas = page.locator(`${first} canvas`).first();
+  const resize = async (width: number, height: number) => {
+    await page.evaluate(
+      ([width, height]) => {
+        const host = document.querySelector<HTMLElement>("#first")!;
+        host.style.width = `${width}px`;
+        host.style.height = `${height}px`;
+      },
+      [width, height],
+    );
+    await nextFrame(page);
+    await nextFrame(page);
+  };
+  for (const [width, height] of [
+    [700, 500],
+    [320, 180],
+  ] as const) {
+    await resize(width, height);
+    const box = (await canvas.boundingBox())!;
+    expect([box.width, box.height]).toEqual([width, height]);
+    const followed = await pictureOf(page, first);
+    await page.evaluate(async () => {
+      await firstLook!.first.show(firstLook!.other);
+      await firstLook!.first.show(firstLook!.workbook);
+    });
+    await nextFrame(page);
+    expect(await pictureOf(page, first)).toBe(followed);
+  }
+
+  await pressCell(page, "A5");
+  await page.evaluate(() => {
+    firstLook!.workbook.holdEngine();
+    firstLook!.workbook.stopEngine();
+  });
+  await resize(600, 400);
+  expect((await canvas.boundingBox())!.width).toBe(320);
+  await page.evaluate(() => firstLook!.workbook.releaseEngine());
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBe(600);
 });
 
 test("Alt+Enter writes a new line, and the field grows over the next cells", async ({ page }) => {

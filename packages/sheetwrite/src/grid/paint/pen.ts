@@ -23,17 +23,23 @@ export class Pen {
 
   constructor(element: HTMLElement, viewport: Viewport, isOver: boolean) {
     this.#viewport = viewport;
-    const { width, height, pixelRatio } = viewport;
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(width * pixelRatio);
-    canvas.height = Math.round(height * pixelRatio);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
     element.append(canvas);
 
     const paint = canvas.getContext("2d", { alpha: isOver });
     if (!paint) throw new Error("This browser gives no canvas to draw on.");
     this.paint = paint;
+    this.resize();
+  }
+
+  /** Takes the size of the grid, and loses what was drawn. */
+  resize(): void {
+    const { width, height, pixelRatio } = this.#viewport;
+    const { canvas } = this.paint;
+    canvas.width = Math.round(width * pixelRatio);
+    canvas.height = Math.round(height * pixelRatio);
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
   }
 
   clear(): void {
