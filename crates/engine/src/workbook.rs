@@ -89,14 +89,14 @@ impl Workbook {
         store.input_text(sheet_id, cell, numbers.locales(), &read_typing)
     }
 
-    /// Where the data of a sheet ends, for Ctrl+End: the last row and the last column with a
-    /// value, each for itself. A1 for a sheet without values.
+    /// Where the used part of a sheet ends, for Ctrl+End: the last row and the last column with
+    /// a value or a format, each for itself. A1 for an unused sheet.
     ///
     /// # Errors
     ///
     /// A sheet that doesn't exist.
-    pub fn last_filled_cell(&mut self, sheet_id: &SheetId) -> Result<CellPos, Problem> {
-        self.store.bound().last_filled_cell(sheet_id)
+    pub fn last_used_cell(&mut self, sheet_id: &SheetId) -> Result<CellPos, Problem> {
+        self.store.bound().last_used_cell(sheet_id)
     }
 
     /// Ends the editing and keeps the calculated cells.

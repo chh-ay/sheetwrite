@@ -66,7 +66,7 @@ const places = [
 ] as const;
 const editor_texts = places.map(([row, column]) => store.inputText("s", row, column));
 steps.length = 0;
-const last_filled = [...store.lastFilledCell("s")];
+const last_used = [...store.lastUsedCell("s")];
 store.setLocales([]);
 let refused_table = "";
 try {
@@ -88,5 +88,5 @@ tell(store.redo(undo_options));
 const loaded = (["objects", "lambda", "pivot"] as const).filter((name) =>
   families.isResident(name),
 );
-const texts = { editor_texts, last_filled, refused_table };
+const texts = { editor_texts, last_used, refused_table };
 console.log(JSON.stringify({ paste: written.status, pasted, ...texts, steps, loaded }));

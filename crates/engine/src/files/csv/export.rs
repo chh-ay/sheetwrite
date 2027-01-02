@@ -11,7 +11,9 @@ use crate::query::find::formats::{FindFormats, FormatTable, FormattedText};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{FormulaError, KIND_BOOL, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING};
+use crate::types::{
+    FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+};
 use sheetwrite_base::format_code::NumberForm;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +52,7 @@ pub fn used_size(
     let cells = &data.cells;
     let chosen = columns.iter().map(|&column| usize_from_u32(column));
     let Some(order) = rows else {
-        return cells.filled_size(chosen);
+        return cells.used_size(chosen, |cell| cell.kind != KIND_EMPTY);
     };
 
     let is_filled = |column: usize| {

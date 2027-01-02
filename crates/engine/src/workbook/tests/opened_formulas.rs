@@ -122,7 +122,7 @@ fn the_data_ends_behind_a_formula_that_waits() {
         (Saved::Number(2.0), None),
         (Saved::Nothing, fills_two),
     ]));
-    let last = workbook.last_filled_cell(&SheetId::new("s1").unwrap());
+    let last = workbook.last_used_cell(&SheetId::new("s1").unwrap());
     let found = last.map(|cell| (cell.row.index(), cell.col.index()));
     assert_eq!(found.unwrap(), (0, 2));
 }

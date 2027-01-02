@@ -145,7 +145,7 @@ export class Engine {
 
   /** In the last filled row and the last filled column, so it can be empty itself. */
   lastFilledCell(sheetId: string): CellPlace {
-    const [row = 0, column = 0] = this.store.lastFilledCell(sheetId);
+    const [row = 0, column = 0] = this.store.lastUsedCell(sheetId);
     return { row, column };
   }
 

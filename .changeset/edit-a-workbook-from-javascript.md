@@ -14,7 +14,7 @@ Three more calls are for a grid with a cell editor:
 
 - **`inputText`** gives the text that somebody would type to get a cell again, such as `1/15/2026`, `12%` or `'007`. It is `undefined` while the cell isn't loaded.
 - **`setLocales`** passes the number locales of the columns, so that numbers can be typed and shown in other languages than English, German and French.
-- **`lastFilledCell`** gives the row and the column where the data of a sheet ends, for Ctrl+End. Empty cells with a format don't count.
+- **`lastUsedCell`** gives the row and the column where the used part of a sheet ends, for Ctrl+End. As in Excel, cells and columns count that only have a format.
 
 An entered text with a line break turns on Wrap Text for its cell, as in Excel.
 

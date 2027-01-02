@@ -69,7 +69,7 @@ fn rows_that_are_not_loaded_can_hold_the_last_value() {
     let mut workbook = half_loaded();
     let sheet_id = SheetId::new("s1").unwrap();
     workbook.store_for_old_calls().clear_cell(0, 3, 3, 0);
-    let last = workbook.last_filled_cell(&sheet_id).unwrap();
+    let last = workbook.last_used_cell(&sheet_id).unwrap();
     assert_eq!((last.row.index(), last.col.index()), (7, 3));
 }
 

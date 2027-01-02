@@ -83,17 +83,26 @@ impl CellStorage {
             .map(|(row, _)| row)
     }
 
-    /// How many rows, and how many of `columns`, there are up to the last one with a value, each
-    /// for itself. `(0, 0)` without values. Cells that aren't loaded count as blank.
-    pub(crate) fn filled_size(&self, columns: impl Iterator<Item = usize>) -> (usize, usize) {
+    /// How many rows, and how many of `columns`, there are up to the last one with a cell of
+    /// [`Self::used_cells`] that `counts`, each for itself. `(0, 0)` without any. Cells that
+    /// aren't loaded count as blank.
+    pub(crate) fn used_size(
+        &self,
+        columns: impl Iterator<Item = usize>,
+        counts: impl Fn(&StyledCell) -> bool,
+    ) -> (usize, usize) {
+        let counted = |column: usize, rows: Range<usize>| {
+            let used = self.used_cells(column, rows);
+            used.filter(|(_, cell)| counts(cell)).map(|(row, _)| row)
+        };
+
         let numbered = (1..).zip(columns);
         numbered.fold((0, 0), |(row_count, column_count), (place, column)| {
-            let below = self.filled_rows(column, row_count..self.row_count());
-            if let Some(last) = below.last() {
+            if let Some(last) = counted(column, row_count..self.row_count()).last() {
                 return (last + 1, place);
             }
-            let has_value = self.filled_rows(column, 0..row_count).next().is_some();
-            (row_count, if has_value { place } else { column_count })
+            let has_any = counted(column, 0..row_count).next().is_some();
+            (row_count, if has_any { place } else { column_count })
         })
     }
 

@@ -304,23 +304,33 @@ impl CellStore {
         })
     }
 
-    /// The last row and the last column with a value, each for itself, so the cell can be blank.
-    /// A format alone doesn't count. A1 for a sheet without values. Nobody knows what rows hold
-    /// that aren't loaded, so with some of them it is the sheet's last cell.
-    pub(crate) fn last_filled_cell(&self, sheet_id: &SheetId) -> Result<CellPos, Problem> {
+    /// The last row and the last column with a value or a format, each for itself, so the cell
+    /// can be blank. As in Excel, the format of a whole column counts for the column and not for
+    /// its rows. A1 for an unused sheet. Nobody knows what rows hold that aren't loaded, so with
+    /// some of them it is the sheet's last cell.
+    pub(crate) fn last_used_cell(&self, sheet_id: &SheetId) -> Result<CellPos, Problem> {
         let sheet = self.sheet_with_id(sheet_id)?;
         let Some(end) = self.last_stored_cell(sheet.raw()) else {
             return Ok(CellPos::A1);
         };
         let cells = &self.sheets[sheet].cells;
         let (row_count, column_count) = (cells.row_count(), cells.n_cols());
-        if !cells.range_fully_loaded(0, 0, row_count - 1, column_count - 1) {
-            return Ok(end);
-        }
+        let (used_rows, used_columns) =
+            if cells.range_fully_loaded(0, 0, row_count - 1, column_count - 1) {
+                cells.used_size(0..column_count, |_| true)
+            } else {
+                (row_count, column_count)
+            };
 
-        let (filled_rows, filled_columns) = cells.filled_size(0..column_count);
+        let settings = self.objects.document().settings(sheet_id);
+        let columns = settings.into_iter().flat_map(|own| own.columns.iter());
+        let last_format = columns
+            .filter(|(_, column)| column.format.is_some())
+            .map(|(lines, _)| lines.last())
+            .last();
         let last = |count: usize| u32_from_usize(count.saturating_sub(1));
-        Ok(cell_at(last(filled_rows), last(filled_columns)).unwrap_or(end))
+        let column = last(used_columns).max(last_format.unwrap_or_default());
+        Ok(cell_at(last(used_rows), column).unwrap_or(end))
     }
 
     /// 0 for a sheet that doesn't exist.

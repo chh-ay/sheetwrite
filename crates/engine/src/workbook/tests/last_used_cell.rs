@@ -6,7 +6,7 @@ use super::*;
 
 fn last(workbook: &mut Workbook) -> (u32, u32) {
     let sheet_id = SheetId::new("s1").unwrap();
-    let cell = workbook.last_filled_cell(&sheet_id).unwrap();
+    let cell = workbook.last_used_cell(&sheet_id).unwrap();
     (cell.row.index(), cell.col.index())
 }
 
@@ -28,25 +28,40 @@ fn the_last_row_and_the_last_column_count_each_for_itself() {
     assert_eq!(last(&mut workbook), (5, 3));
 }
 
+/// Excel goes back only when the workbook is saved.
 #[test]
-fn an_emptied_row_of_a_list_with_formats_is_not_the_end() {
-    let mut workbook = empty();
-    write(&mut workbook, "Data!A1:B3", "1");
-    make_bold(&mut workbook, "A1:B3");
-    make(
-        &mut workbook,
-        r#"{"action":"clearCells","target":"Data!A3:B3"}"#,
-    );
-    assert_eq!(last(&mut workbook), (1, 1));
+fn an_emptied_cell_counts_only_with_a_format() {
+    let empty_last_row = r#"{"action":"clearCells","target":"Data!A3:B3"}"#;
+    let mut plain = empty();
+    write(&mut plain, "Data!A1:B3", "1");
+    make(&mut plain, empty_last_row);
+    assert_eq!(last(&mut plain), (1, 1));
+
+    let mut formatted = empty();
+    write(&mut formatted, "Data!A1:B3", "1");
+    make_bold(&mut formatted, "A1:B3");
+    make(&mut formatted, empty_last_row);
+    assert_eq!(last(&mut formatted), (2, 1));
 }
 
+/// Recorded in Excel, as the next one.
 #[test]
-fn a_format_alone_does_not_count() {
+fn a_blank_cell_with_a_format_counts() {
     let mut workbook = empty();
-    write(&mut workbook, "Data!A1", "1");
-    make_bold(&mut workbook, "C5");
-    let columns =
-        r#"[{"firstIndex":3,"lastIndex":3,"settings":{"format":{"font":{"bold":true}}}}]"#;
+    write(&mut workbook, "Data!A1:B3", "1");
+    make_bold(&mut workbook, "C8");
+    assert_eq!(last(&mut workbook), (7, 2));
+}
+
+/// E is also past the columns that the sheet has cells for.
+#[test]
+fn a_format_of_a_whole_column_counts_for_the_column_and_not_for_its_rows() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1:B3", "1");
+    let columns = r#"[
+        {"firstIndex":4,"lastIndex":4,"settings":{"format":{"font":{"bold":true}}}},
+        {"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"de-DE"}}
+    ]"#;
     let of_sheet = DocumentChanges {
         settings: vec![(
             SheetId::new("s1").unwrap(),
@@ -57,7 +72,7 @@ fn a_format_alone_does_not_count() {
     workbook
         .make_confirmed(vec![Change::Document(of_sheet)])
         .unwrap();
-    assert_eq!(last(&mut workbook), (0, 0));
+    assert_eq!(last(&mut workbook), (2, 4));
 }
 
 #[test]
@@ -70,6 +85,6 @@ fn cells_that_a_formula_fills_count() {
 #[test]
 fn a_missing_sheet_is_told() {
     let sheet_id = SheetId::new("s9").unwrap();
-    let problem = empty().last_filled_cell(&sheet_id).unwrap_err();
+    let problem = empty().last_used_cell(&sheet_id).unwrap_err();
     assert_eq!(problem.code, ProblemCode::SheetNotFound);
 }

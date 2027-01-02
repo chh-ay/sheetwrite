@@ -91,14 +91,14 @@ impl CellStore {
         text.map_err(|problem| javascript_error(problem.message))
     }
 
-    /// Where the data of a sheet ends, for Ctrl+End: the last row and the last column with a
-    /// value, counted from 0. A format alone doesn't count, and a sheet without values gives
-    /// `[0, 0]`.
-    #[wasm_bindgen(js_name = lastFilledCell)]
-    pub fn last_filled_cell(&mut self, sheet_id: &str) -> Result<Vec<u32>, JsError> {
+    /// Where the used part of a sheet ends, for Ctrl+End: the last row and the last column with
+    /// a value or a format, counted from 0. The format of a whole column counts for the column
+    /// only, and an unused sheet gives `[0, 0]`.
+    #[wasm_bindgen(js_name = lastUsedCell)]
+    pub fn last_used_cell(&mut self, sheet_id: &str) -> Result<Vec<u32>, JsError> {
         let sheet =
             SheetId::new(sheet_id).ok_or_else(|| javascript_error("malformed id of a sheet"))?;
-        let found = self.0.for_change().last_filled_cell(&sheet);
+        let found = self.0.for_change().last_used_cell(&sheet);
         let cell = found.map_err(|problem| javascript_error(problem.message))?;
         Ok(vec![cell.row.index(), cell.col.index()])
     }
