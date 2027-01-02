@@ -268,7 +268,7 @@ test("with merged cells, drags take them whole and Enter meets them once", async
   expect(seen.join()).toBe("B3,B4,B5,B6,C2,C3,C6,D2,D6,E2,E3,E4,E5,E6,B2,B3");
 });
 
-/** A1:T2000 is filled. Row 9 gets a gap in D9:F9, and B3 is locked. */
+/** A1:T2000 is filled. Row 9 gets a gap in D9:F9 and column E one in E7, and B3 is locked. */
 const farKeys: readonly [string, readonly string[], readonly [string, string]][] = [
   ["D5", ["Mod+ArrowDown"], ["D8", "D8"]],
   ["D5", ["Mod+ArrowDown", "Mod+ArrowDown"], ["D10", "D10"]],
@@ -277,6 +277,9 @@ const farKeys: readonly [string, readonly string[], readonly [string, string]][]
   ["D5", ["Mod+Shift+ArrowDown"], ["D5:D8", "D5"]],
   ["D5", ["Mod+Shift+ArrowDown", "Mod+Shift+ArrowLeft"], ["A5:D8", "D5"]],
   ["D5", ["Shift+ArrowDown", "Mod+Shift+ArrowUp"], ["D1:D5", "D5"]],
+  ["D5", ["Shift+ArrowRight", "Mod+Shift+ArrowDown"], ["D5:E8", "D5"]],
+  ["E5", ["Shift+ArrowLeft", "Mod+Shift+ArrowDown"], ["D5:E6", "E5"]],
+  ["D5", ["Shift+ArrowDown", "Shift+ArrowDown", "Mod+Shift+ArrowRight"], ["D5:T7", "D5"]],
   ["D5", ["Home"], ["A5", "A5"]],
   ["D5", ["Shift+Home"], ["A5:D5", "D5"]],
   ["D5", ["Mod+Home"], ["A1", "A1"]],
@@ -288,7 +291,7 @@ const farKeys: readonly [string, readonly string[], readonly [string, string]][]
 test("the far keys go where Excel's do, also with Shift", async ({ page }) => {
   await openStory(page);
   await page.evaluate(() =>
-    firstLook!.workbook.edit([{ action: "clearCells", target: "Data!D9:F9" }]),
+    firstLook!.workbook.edit([{ action: "clearCells", target: "Data!D9:F9,E7" }]),
   );
   for (const [from, keys, expected] of farKeys) {
     await page.evaluate(() => firstLook!.first.run("selectAll"));

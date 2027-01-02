@@ -159,13 +159,16 @@ export function arrow(down: number, right: number): Step {
     oneCell(nearestOnSheet(beside(selection, down, right), sheet), sheet.merges, shownAt);
 }
 
-/** Where a key goes that goes far. */
-export type Target = (from: Cell, sheet: SheetWithMerges) => Cell;
+/** Where a key goes that goes far. An area is extended from its far corner. */
+export type Target = (from: Cell, sheet: SheetWithMerges, activeCell: Cell) => Cell;
 
+/** The data of the active cell's column or row counts, also for a wider area (recorded). */
 export const dataEdge =
   (down: number, right: number): Target =>
-  (from, sheet) =>
-    sheet.dataEdge(from, down, right);
+  ({ row, column }, sheet, activeCell) =>
+    down === 0
+      ? { row, column: sheet.dataEdge({ row: activeCell.row, column }, down, right).column }
+      : { row: sheet.dataEdge({ row, column: activeCell.column }, down, right).row, column };
 
 export const rowStart: Target = ({ row }, { firstScrolling }) => ({
   row,
@@ -179,13 +182,14 @@ export const page =
   ({ row, column }, { pageRows }) => ({ row: row + direction * pageRows, column });
 
 export function goTo(target: Target): Step {
-  return (selection, sheet, shownAt) =>
-    oneCell(nearestOnSheet(target(selection.cameTo, sheet), sheet), sheet.merges, shownAt);
+  return ({ cameTo }, sheet, shownAt) =>
+    oneCell(nearestOnSheet(target(cameTo, sheet, cameTo), sheet), sheet.merges, shownAt);
 }
 
 export function extendToTarget(target: Target): Step {
   return (selection, sheet, shownAt) => {
-    const cell = nearestOnSheet(target(farCell(selection), sheet), sheet);
+    const far = target(farCell(selection), sheet, selection.activeCell);
+    const cell = nearestOnSheet(far, sheet);
     return extendTo(cell)(selection, sheet, shownAt);
   };
 }
