@@ -1,6 +1,20 @@
 import { commandOfKey, keyName } from "#grid/commands";
 import type { Editor } from "#grid/editor";
-import { arrow, enter, extendBy, type Step, tab } from "#grid/selection";
+import {
+  arrow,
+  dataEdge,
+  enter,
+  extendBy,
+  extendToTarget,
+  goTo,
+  page,
+  rowStart,
+  sheetStart,
+  type Step,
+  tab,
+  type Target,
+} from "#grid/selection";
+import type { Viewport } from "#grid/viewport";
 
 /** Safari ends the word before it sends the Enter that took it, and only this number tells. */
 const KEY_OF_INPUT_METHOD = 229;
@@ -29,16 +43,39 @@ const EXTENSIONS: Readonly<Record<string, Step>> = {
   "Shift+ArrowLeft": extendBy(0, -1),
 };
 
+/** With Shift, they extend the selection that far. */
+const TARGETS: Readonly<Record<string, Target>> = {
+  "Mod+ArrowDown": dataEdge(1, 0),
+  "Mod+ArrowUp": dataEdge(-1, 0),
+  "Mod+ArrowRight": dataEdge(0, 1),
+  "Mod+ArrowLeft": dataEdge(0, -1),
+  Home: rowStart,
+  "Mod+Home": sheetStart,
+  PageDown: page(1),
+  PageUp: page(-1),
+};
+
+const PAGES: Readonly<Record<string, number>> = { PageDown: 1, PageUp: -1 };
+
 /** Gives keys to the editor or to the grid. What is only typed stays the browser's. */
 export class Keyboard {
   readonly #editor: Editor;
+  readonly #viewport: Viewport;
   readonly #run: (commandId: string) => void;
   readonly #endPress: () => void;
   /** An Escape that had nothing to end lets the next Tab leave the grid. */
   #mayLeave = false;
+  /** End makes the next arrow go to the edge of the data. */
+  #isAfterEnd = false;
 
-  constructor(editor: Editor, run: (commandId: string) => void, endPress: () => void) {
+  constructor(
+    editor: Editor,
+    viewport: Viewport,
+    run: (commandId: string) => void,
+    endPress: () => void,
+  ) {
     this.#editor = editor;
+    this.#viewport = viewport;
     this.#run = run;
     this.#endPress = endPress;
   }
@@ -48,17 +85,28 @@ export class Keyboard {
     if (event.isComposing || event.keyCode === KEY_OF_INPUT_METHOD) return;
 
     const mayLeave = this.#mayLeave;
-    if (event.key !== "Shift") this.#mayLeave = false;
+    const isAfterEnd = this.#isAfterEnd;
+    if (event.key !== "Shift") {
+      this.#mayLeave = false;
+      this.#isAfterEnd = false;
+    }
     if (event.key === "Tab" && mayLeave) return;
 
-    if (this.#isTaken(event)) event.preventDefault();
+    if (this.#isTaken(event, isAfterEnd)) event.preventDefault();
   }
 
-  #isTaken(event: KeyboardEvent): boolean {
+  #isTaken(event: KeyboardEvent, isAfterEnd: boolean): boolean {
     const editor = this.#editor;
     const isTyping = editor.openDraft !== null;
     const name = keyName(event);
 
+    const farName = name.replace("Shift+", "");
+    const target = TARGETS[isAfterEnd ? `Mod+${farName}` : farName];
+    if (target && !event.shiftKey && !editor.keepsArrows) {
+      void editor.enter(goTo(target));
+      this.#viewport.askForPages(PAGES[farName] ?? 0);
+      return true;
+    }
     const move = MOVES[name] ?? (editor.keepsArrows ? undefined : ARROWS[name]);
     if (move) {
       void editor.enter(move);
@@ -81,10 +129,16 @@ export class Keyboard {
       return event.key === "Enter" || (isHistory && !editor.mayGoBack(command));
     }
 
-    const extension = EXTENSIONS[name];
+    if (name === "End") {
+      this.#isAfterEnd = true;
+      return true;
+    }
+    const extension = target ? extendToTarget(target) : EXTENSIONS[name];
     const command = commandOfKey(event);
-    if (extension) editor.extend(extension);
-    else if (command) this.#run(command);
+    if (extension) {
+      editor.extend(extension);
+      if (target) this.#viewport.askForPages(PAGES[farName] ?? 0);
+    } else if (command) this.#run(command);
     else if (name === "Backspace") editor.openEmpty();
     return extension !== undefined || command !== undefined || event.key === "Enter";
   }

@@ -43,6 +43,9 @@ const sheetOf = (
   columnCount,
   merges,
   currentRegion: cellArea,
+  dataEdge: (cell) => cell,
+  firstScrolling: { row: 0, column: 0 },
+  pageRows: 10,
 });
 
 const sets: readonly (readonly Area[])[] = [

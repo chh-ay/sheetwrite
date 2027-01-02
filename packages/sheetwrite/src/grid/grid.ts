@@ -5,7 +5,7 @@ import { activeAreaOf, type Selection } from "#grid/selection";
 import { type GridParts, ShownWorkbook } from "#grid/shown-workbook";
 import { type GridState, type Typing, typingIn } from "#grid/state";
 import { TEXTS } from "#grid/texts";
-import { type Frozen, Viewport } from "#grid/viewport";
+import { type Box, type Frozen, type Size, Viewport } from "#grid/viewport";
 import type { Workbook } from "#workbook/workbook";
 
 const NOTHING_FROZEN: Frozen = { rows: 0, columns: 0 };
@@ -20,8 +20,10 @@ export class Grid implements FramePart {
   #newestCall = 0;
   #lastSelection: Selection | null = null;
   #lastDraftId: number | null = null;
-  /** What the wheel has asked for since the last frame. Until then, presses go by what one sees. */
-  #wheel = { right: 0, down: 0 };
+  /** Waits for the next frame. Until then, presses go by what one sees. */
+  #newSize: Size | null = null;
+  readonly #sizeObserver = new ResizeObserver(() => this.#noteSize());
+  readonly #end = new AbortController();
 
   constructor(host: HTMLElement, workbook: Workbook, frozen: Frozen = NOTHING_FROZEN) {
     const element = document.createElement("div");
@@ -29,9 +31,10 @@ export class Grid implements FramePart {
     element.role = "group";
     element.ariaLabel = TEXTS.grid.label;
     host.append(element);
-    const { clientWidth, clientHeight } = element;
-    this.#viewport = new Viewport(clientWidth, clientHeight, devicePixelRatio, frozen);
+    this.#viewport = new Viewport(sizeOf(element), frozen);
     this.#painter = new Painter(element, this.#viewport);
+    this.#sizeObserver.observe(element);
+    this.#watchScreen();
 
     const field = document.createElement("textarea");
     field.rows = 1;
@@ -101,12 +104,30 @@ export class Grid implements FramePart {
     void this.#shown.editor.enter();
     this.#shown.end();
     cancelFrame(this);
+    this.#sizeObserver.disconnect();
+    this.#end.abort();
     this.#parts.element.remove();
   }
 
+  #noteSize(): void {
+    this.#newSize = sizeOf(this.#parts.element);
+    orderFrame(this);
+  }
+
+  /** Another screen or another zoom has other pixels, also when the grid's size stays the same. */
+  #watchScreen(): void {
+    const sameScreen = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    const noteOther = (): void => {
+      this.#noteSize();
+      this.#watchScreen();
+    };
+    sameScreen.addEventListener("change", noteOther, { once: true, signal: this.#end.signal });
+  }
+
   read(): void {
-    this.#viewport.scrollBy(this.#wheel.right, this.#wheel.down);
-    this.#wheel = { right: 0, down: 0 };
+    if (this.#newSize) this.#viewport.resize(this.#newSize);
+    this.#newSize = null;
+    this.#viewport.scrollAsAsked();
     this.#shown.pointer.scrollAtEdge();
     const typing = typingIn(this.state);
     this.#reveal(typing);
@@ -135,7 +156,6 @@ export class Grid implements FramePart {
     });
     this.#lastSelection = null;
     this.#lastDraftId = null;
-    this.#wheel = { right: 0, down: 0 };
     orderFrame(this);
     return shown;
   }
@@ -154,8 +174,7 @@ export class Grid implements FramePart {
 
   #scroll(event: WheelEvent): void {
     event.preventDefault();
-    const { right, down } = this.#wheel;
-    this.#wheel = { right: right + event.deltaX, down: down + event.deltaY };
+    this.#viewport.askToScroll(event.deltaX, event.deltaY);
     orderFrame(this);
   }
 
@@ -170,7 +189,8 @@ export class Grid implements FramePart {
     field.style.translate = `${x}px ${y}px`;
     field.style.width = `${width}px`;
     field.style.height = `${height}px`;
-    if (isTyping) this.#growField(x + width, y + height);
+    field.style.whiteSpace = "";
+    if (isTyping) this.#growField({ x, y, width, height });
     // Under a header or a frozen pane, it must not lie over their cells.
     const pane = this.#viewport.paneOf(activeCell);
     const left = pane ? Math.max(pane.x - x, 0) : 0;
@@ -179,13 +199,23 @@ export class Grid implements FramePart {
     field.ariaLabel = editor.label;
   }
 
-  /** A text that is wider or higher than its cell lies over the next ones, up to the grid's edge. */
-  #growField(right: number, bottom: number): void {
-    const { element, field } = this.#parts;
-    const { scrollWidth, clientWidth, scrollHeight, clientHeight } = field;
-    const wider = Math.min(scrollWidth - clientWidth, element.clientWidth - right);
-    const higher = Math.min(scrollHeight - clientHeight, element.clientHeight - bottom);
-    if (wider > 0) field.style.width = `${field.offsetWidth + wider}px`;
-    if (higher > 0) field.style.height = `${field.offsetHeight + higher}px`;
+  /**
+   * A text that is wider than its cell lies over the next ones. At the grid's right edge it goes on
+   * in the next line, as in Excel (recorded), and so down to the lower edge.
+   */
+  #growField({ x, y, width, height }: Box): void {
+    const { field } = this.#parts;
+    const wanted = width + field.scrollWidth - field.clientWidth;
+    const room = Math.max(this.#viewport.width - x, width);
+    if (wanted > width) field.style.width = `${Math.min(wanted, room)}px`;
+    if (wanted > room) field.style.whiteSpace = "pre-wrap";
+
+    const higher = height + field.scrollHeight - field.clientHeight;
+    const roomBelow = Math.max(this.#viewport.height - y, height);
+    if (higher > height) field.style.height = `${Math.min(higher, roomBelow)}px`;
   }
+}
+
+function sizeOf({ clientWidth, clientHeight }: HTMLElement): Size {
+  return { width: clientWidth, height: clientHeight, pixelRatio: devicePixelRatio };
 }
