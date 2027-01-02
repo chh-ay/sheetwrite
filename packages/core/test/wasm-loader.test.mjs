@@ -387,6 +387,7 @@ describe("plain-value engine functions", () => {
 
     const { answer, store } = open();
     const clicked = open().store;
+    const pressed = open().store;
     try {
       expect(answer).toMatchObject({ status: "opened", savedResultsHold: false, problems: [] });
       expect(answer.sheets).toEqual([
@@ -409,12 +410,14 @@ describe("plain-value engine functions", () => {
       expect(copy.formulaSource(0, 0, 1)).toBe("=A1*2");
       copy.free();
 
-      // Somebody clicks before the page has read the formulas.
+      // Somebody presses a key or clicks before the page has read the formulas.
+      expect(pressed.dataEdge(0, 0, 0, 0, 1)).toBe(1);
       expect([...clicked.currentRegion(0, 0, 0)]).toEqual([0, 0, 0, 1]);
       const cell = clicked.getCell(0, 0, 1);
       expect(cell.num).toBe(8);
       cell.free();
     } finally {
+      pressed.free();
       clicked.free();
       store.free();
     }

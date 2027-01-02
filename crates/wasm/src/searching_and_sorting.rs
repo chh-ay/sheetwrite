@@ -153,8 +153,16 @@ impl CellStore {
     /// - otherwise → the next non-empty cell in that direction;
     /// - nothing ahead → the sheet edge.
     #[wasm_bindgen(js_name = dataEdge)]
-    pub fn data_edge(&self, sheet: u32, row: usize, column: usize, d_row: i32, d_col: i32) -> u32 {
-        self.0.data_edge(sheet, row, column, d_row, d_col)
+    pub fn data_edge(
+        &mut self,
+        sheet: u32,
+        row: usize,
+        column: usize,
+        d_row: i32,
+        d_col: i32,
+    ) -> u32 {
+        let store = self.0.with_formulas();
+        store.data_edge(sheet, row, column, d_row, d_col)
     }
 
     /// `dataEdge` in a view order, where `order[i]` is the data row shown at
