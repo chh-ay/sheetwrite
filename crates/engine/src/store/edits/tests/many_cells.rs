@@ -61,3 +61,28 @@ fn whole_columns_with_and_without_gaps_are_cleared_and_come_back() {
         assert_eq!(numbers(&store), [2.0, 2.0, 0.0, 0.0, 0.0], "gap {gap}");
     }
 }
+
+/// Each column begins in the row below the last one of the column before, so only the column tells
+/// where a run ends.
+#[test]
+fn columns_like_stairs_are_cleared_and_come_back() {
+    const STEP: usize = 700;
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(5, 2 * STEP);
+    store.set_sheet_name(sheet, "s1", "Data");
+    for row in 0..2 * STEP {
+        store.set_number(sheet, row, row.div_euclid(STEP), 1.0, 0);
+    }
+    for (row, source) in ["=SUM(A:A)", "=SUM(B:B)", "=B701*5"].iter().enumerate() {
+        store.set_formula(sheet, row, 4, source, 0);
+    }
+    store.commit_sources();
+    let sums = |store: &CellStore| [0, 1, 2].map(|row| store.get_cell(0, row, 4).num());
+    assert_eq!(sums(&store), [700.0, 700.0, 5.0]);
+
+    let (_, made) = apply(&mut store, &clear("Data!A:B"));
+    assert_eq!(sums(&store), [0.0; 3], "cleared");
+
+    store.make_undo(&made.unwrap().changes.undo).unwrap();
+    assert_eq!(sums(&store), [700.0, 700.0, 5.0], "undone");
+}

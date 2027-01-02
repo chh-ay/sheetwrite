@@ -79,6 +79,8 @@ pub(crate) mod statistics;
 mod subtotal;
 #[cfg(test)]
 mod subtotal_tests;
+#[cfg(test)]
+mod sum_of_calls_tests;
 mod text;
 #[cfg(test)]
 mod text_tests;
