@@ -313,18 +313,18 @@ fn meets(mine: &MoveChange, theirs: &MoveChange) -> bool {
 /// Cells that come back with lines of mine, where somebody has sorted the rows around them
 /// meanwhile: each goes to where its row is now. `None` when the sort reaches none of them.
 pub(crate) fn brought_back_after(
-    cells: &CellChange,
+    change: &CellChange,
     sort: &RowSort,
     formulas: &dyn FormulaReferences,
 ) -> Result<Option<Vec<CellChange>>, BlockError> {
     let sorted = sort.areas();
-    let mut written = cells.written_areas().into_iter();
+    let mut written = change.written_areas().into_iter();
     let is_met = written.any(|own| sorted.iter().any(|area| area.intersects(own)));
-    if !is_met || cells.sheet_id() != sort.sheet_id() {
+    if !is_met || change.sheet_id() != sort.sheet_id() {
         return Ok(None);
     }
 
-    let (sheet, scattered) = match cells {
+    let (sheet, scattered) = match change {
         CellChange::Block { sheet, cells } => (sheet, Cow::Owned(one_by_one(cells)?)),
         CellChange::ScatteredCells { sheet, cells } => (sheet, Cow::Borrowed(cells)),
         // Those follow by themselves, and the others bring nothing back.
@@ -338,7 +338,8 @@ pub(crate) fn brought_back_after(
     Ok(Some(changes.collect()))
 }
 
-/// Down one column after the other.
+/// Down one column after the other. A sort can take each row to another place, so an area
+/// doesn't stay one.
 fn one_by_one(cells: &BlockCells) -> Result<ScatteredCells, BlockError> {
     let size = cells.block().size();
     let columns = 0..size.columns.get();
@@ -346,12 +347,13 @@ fn one_by_one(cells: &BlockCells) -> Result<ScatteredCells, BlockError> {
         .flat_map(|column| (0..size.rows.get()).map(move |row| CellOffset { row, column }))
         .collect();
     let first = cells.area().first();
-    let places = offsets.iter().map(|own| {
-        let row = Row::new(first.row.index() + own.row)?;
-        let col = Col::new(first.col.index() + own.column)?;
-        Some(CellPos { row, col })
-    });
-    let places = places.collect::<Option<Vec<_>>>();
+    let place_of = |own: &CellOffset| {
+        Some(CellPos {
+            row: Row::new(first.row.index() + own.row)?,
+            col: Col::new(first.col.index() + own.column)?,
+        })
+    };
+    let places = offsets.iter().map(place_of).collect::<Option<Vec<_>>>();
     let count = u32_from_usize(offsets.len());
     let in_one_column = BlockSize::new(count, 1).ok_or(BlockError::TooLarge)?;
     let mut same = |_: usize, text: &str| text.to_owned();
