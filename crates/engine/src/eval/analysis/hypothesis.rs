@@ -4,6 +4,7 @@ use super::super::functions::{
 };
 use super::super::lift::ValueArgs;
 use super::distributions::{f_probability, gamma_probability, normal_cdf, student_tail};
+use super::{check_errors, check_lone_errors};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
 family_functions! {
@@ -146,10 +147,16 @@ fn paired_numbers(left: &[FuncValue], right: &[FuncValue]) -> FormulaResult<Vec<
     Ok(pairs)
 }
 
-/// The ranges must have the same shape.
+/// The ranges must have the same shape. An error in the first list wins over one in the second.
 fn chi_squared_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
+    check_lone_errors(values)?;
     let (rows, columns) = values.arg_shape(0).ok_or(FormulaError::Value)?;
+    let [left, right] = [0, 1].map(|index| values.arg(index).unwrap_or_default());
+    if left.len() != right.len() {
+        return Err(FormulaError::Na);
+    }
+    check_errors(left.iter().chain(right))?;
 
     if values.arg_shape(1) != Some((rows, columns)) || rows * columns == 1 {
         return Err(FormulaError::Na);
@@ -162,10 +169,7 @@ fn chi_squared_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     } else {
         (rows - 1) * (columns - 1)
     } as f64;
-    let pairs = paired_numbers(
-        values.arg(0).unwrap_or_default(),
-        values.arg(1).unwrap_or_default(),
-    )?;
+    let pairs = paired_numbers(left, right)?;
     let mut statistic = 0.0;
 
     for NumberPair {
@@ -201,6 +205,7 @@ fn f_test(values: &FuncAccumulator) -> FormulaResult<f64> {
 /// Type 1 is a paired test, 2 a two-sample test with equal variances, 3 with unequal variances.
 fn t_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 4)?;
+    check_lone_errors(values)?;
     let left = values.arg(0).unwrap_or_default();
     let right = values.arg(1).unwrap_or_default();
     let tails = almost_whole(number_arg(values, 2, None)?);

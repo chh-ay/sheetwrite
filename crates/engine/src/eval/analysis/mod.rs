@@ -190,9 +190,9 @@ use crate::calc::{profile_of, Ast};
 use crate::families::Module;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-use super::functions::FuncAccumulator;
+use super::functions::{FuncAccumulator, FuncValue};
 use super::lift::ValueArgs;
 use super::matrix::EvalMatrix;
 use super::read_size::Pairing;
@@ -799,8 +799,31 @@ pub(super) fn pairing(id: u16) -> Pairing {
     }
 }
 
+/// For functions that compare the sizes of two lists before an error in one of them decides.
 pub(super) fn keeps_errors(id: u16) -> bool {
-    is_seasonal_forecast(id) || is_paired_sum(id)
+    is_seasonal_forecast(id)
+        || is_paired_sum(id)
+        || matches!(
+            id,
+            CHISQ_TEST_ID | CHITEST_ID | T_TEST_ID | TTEST_ID | XIRR_ID | XNPV_ID
+        )
+}
+
+/// An argument that is one error decides before the sizes of the lists do.
+fn check_lone_errors(values: &FuncAccumulator) -> FormulaResult<()> {
+    let mut arguments = (0..values.arg_count()).filter_map(|index| values.arg(index));
+    arguments.try_for_each(|argument| match argument {
+        [only] => check_errors([only]),
+        _ => Ok(()),
+    })
+}
+
+fn check_errors<'a>(entries: impl IntoIterator<Item = &'a FuncValue>) -> FormulaResult<()> {
+    let mut entries = entries.into_iter();
+    entries.try_for_each(|entry| match entry.value {
+        Value::Error(error) => Err(error),
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => Ok(()),
+    })
 }
 
 /// The sort is stable. Families sort positions through the engine's shared sort, so they add no
