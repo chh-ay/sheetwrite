@@ -22,6 +22,7 @@ mod copies;
 mod fills;
 mod header_names;
 mod locks;
+mod many_cells;
 mod moves;
 mod new_tables;
 mod object_edits;

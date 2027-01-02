@@ -171,23 +171,175 @@ test.each([
   remote.store.dispose();
 });
 
-test("a workbook whose table was saved without a row for data opens without that table", () => {
-  const { store } = table_document(true);
-  const snapshot = store.exportSnapshot();
-  const [sheet] = snapshot.sheets;
-  const table = { ...sheet!.tables![0]!, range: area("a", TOP, 1, TOP, 2), totalsRow: false };
-  const saved = { ...snapshot, sheets: snapshot.sheets.with(0, { ...sheet!, tables: [table] }) };
+describe.each([
+  ["without a totals row", false],
+  ["with a totals row", true],
+])("a table %s whose rows somebody else deleted", (_name, totals) => {
+  const remove = (first: number, count: number): DocumentOp => ({
+    op: "removeRows",
+    sheet: "a",
+    at: first,
+    count,
+  });
+  const header_alone = area("a", TOP, 1, TOP + Number(totals), 2);
+  const read = (store: SheetwriteStore) =>
+    [0, 1].map((row) => store.getCell(at("b", row, 0)).resolved);
+  /** As over the one blank row that Excel keeps. */
+  const AS_ONE_BLANK_ROW = [0, 1];
 
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
-  const opened = SheetwriteStore.fromSnapshot(saved);
-  expect(warn).toHaveBeenCalledTimes(1);
-  expect(warn.mock.calls[0]?.join(" ")).toContain("Sales");
-  expect(opened.getWorkbook().sheets[0]!.tables ?? []).toEqual([]);
-  expect(opened.getCell(at("a", TOP, 1)).resolved).toBe("Item");
+  test("keeps its header, its name and its formulas, also in the saved document", () => {
+    const { store, controller } = table_document(totals);
+    expect(controller.applyRemoteOperations([remove(TOP + 1, 3)]).status).toBe("applied");
 
-  warn.mockRestore();
-  opened.dispose();
-  store.dispose();
+    const [table] = store.getWorkbook().sheets[0]!.tables!;
+    expect(table).toMatchObject({ name: "Sales", range: header_alone, totalsRow: totals });
+    expect(store.getFormula(at("b", 0, 0))).toBe("=SUM(Sales[Qty])");
+    expect(read(store)).toEqual(AS_ONE_BLANK_ROW);
+
+    const opened = SheetwriteStore.fromSnapshot(store.exportSnapshot());
+    expect(opened.getWorkbook().sheets[0]!.tables).toEqual([table!]);
+    expect(read(opened)).toEqual(read(store));
+    opened.dispose();
+    controller.destroy();
+    store.dispose();
+  });
+
+  test("reads like one with a blank row, which a person's own delete leaves", () => {
+    const sources = [
+      "=SUM(Sales[Qty])",
+      "=AVERAGE(Sales[Qty])",
+      "=MAX(Sales[Qty])",
+      "=ROWS(Sales)",
+      "=COLUMNS(Sales)",
+      "=COUNTA(Sales)",
+      "=COUNTBLANK(Sales[Qty])",
+      '=SUMIFS(Sales[Qty],Sales[Item],"pen")',
+      '=COUNTIF(Sales[Item],"pen")',
+      "=SUBTOTAL(109,Sales[Qty])",
+      "=SUMPRODUCT(Sales[Qty]*2)",
+      "=INDEX(Sales[Qty],1)",
+      '=XLOOKUP("pen",Sales[Item],Sales[Qty],"none")',
+      '=VLOOKUP("pen",Sales,2,FALSE)',
+      "=Sales[Qty]",
+      "=Sales[Qty]+1",
+      "=Sales",
+      '=TEXTJOIN(",",TRUE,Sales)',
+      '=FILTER(Sales[Qty],Sales[Qty]>0,"none")',
+      "=COUNTA(Sales[[#Data],[#Totals]])",
+    ];
+    const place = (index: number) => at("c", index % ROWS, Math.floor(index / ROWS) * 3);
+    const answers_after = (who: "this person" | "somebody else") => {
+      const { store, controller, edit } = table_document(totals);
+      const written = sources.map((source, index) => formula(place(index), source));
+      expect(edit(...written)).toBe("applied");
+
+      const sheet = store.getWorkbook().sheets[0]!;
+      const status =
+        who === "this person"
+          ? edit(...deleteRowsOperations(sheet, TOP + 1, 3))
+          : controller.applyRemoteOperations([remove(TOP + 1, 3)]).status;
+      expect(status).toBe("applied");
+
+      const shown = sources.map((source, index) => [source, store.getCell(place(index)).resolved]);
+      controller.destroy();
+      store.dispose();
+      return shown;
+    };
+
+    expect(answers_after("somebody else")).toEqual(answers_after("this person"));
+  });
+
+  test("names the row below its header as its place, and never a row that doesn't exist", () => {
+    const sources = [
+      "=ROW(Sales[Qty])",
+      "=ROW(Sales)",
+      "=ROW(INDEX(Sales[Qty],1))",
+      "=ROWS(Sales[Qty])",
+      "=COLUMN(Sales[Qty])",
+      "=MAX(ROW(Sales[Qty]))-ROW(Sales[[#Headers],[Qty]])",
+      "=ADDRESS(ROW(Sales[Qty]),3)",
+      '=CELL("address",Sales[Qty])',
+      '=CELL("row",Sales[Qty])',
+      '=CELL("col",Sales[Qty])',
+      '=CELL("contents",Sales[Qty])',
+      "=ROW(OFFSET(Sales[Qty],0,0))",
+      "=SUM(OFFSET(Sales[Qty],0,1))",
+      "=SUM(OFFSET(Sales[Qty],1,0))",
+      '=SUM(INDIRECT("Sales[Qty]"))',
+      '=ROW(INDIRECT("Sales[Qty]"))',
+      `=ROWS(Sales[Qty]:One!C${TOP + 1})`,
+      `=ROWS(INDEX(Sales[Qty],1):One!C${TOP + 1})`,
+    ];
+    const place = (index: number) => at("c", index % ROWS, Math.floor(index / ROWS) * 3);
+    const { store, controller, edit } = table_document(totals);
+    const written = sources.map((source, index) => formula(place(index), source));
+    expect(edit(...written)).toBe("applied");
+    expect(controller.applyRemoteOperations([remove(TOP + 1, 3)]).status).toBe("applied");
+    const shown = () => sources.map((_source, index) => store.getCell(place(index)).resolved);
+
+    // Counted from 1, the header stands in row TOP + 1.
+    const places_from = (row: number) => {
+      const cell = `$C$${row}`;
+      return [row, row, row, 1, 3, 1, cell, `One!${cell}`, row, 3, 0, row, 0, 0, 0, row, 2, 2];
+    };
+    // The totals stand right below the header, so there is no place for a row of data.
+    const no_place = ["#REF!", "#REF!", "#REF!", 1, 3, "#REF!", "#REF!", "#REF!", "#REF!", 3, 0];
+    const not_from_it = ["#REF!", "#REF!", "#REF!", 0, "#REF!", "#REF!", "#REF!"];
+    const expected = (row: number) => (totals ? [...no_place, ...not_from_it] : places_from(row));
+    const as_text = (values: readonly unknown[]) =>
+      values.map((value) =>
+        typeof value === "object" && value !== null ? Object.values(value).join() : value,
+      );
+    expect(as_text(shown())).toEqual(expected(TOP + 2));
+
+    // A stranger's cell right below the header belongs to nobody's table.
+    const below = at("a", TOP + 1 + Number(totals), 2);
+    const value = { kind: "literal", value: 700 } as const;
+    expect(edit({ op: "set", addr: below, value })).toBe("applied");
+    expect(read(store)).toEqual(AS_ONE_BLANK_ROW);
+    expect(store.getCell(place(14)).resolved).toBe(0);
+    expect(store.getCell(place(10)).resolved).toBe(0);
+    controller.undo();
+
+    expect(edit({ op: "addRows", sheet: "a", at: 0, count: 1 })).toBe("applied");
+    expect(as_text(shown()).slice(0, 16)).toEqual(expected(TOP + 3).slice(0, 16));
+    controller.destroy();
+    store.dispose();
+  });
+
+  test("gets its row back when a person undoes his own delete", () => {
+    const { store, controller, edit } = table_document(totals);
+    expect(edit(remove(TOP + 3, 1))).toBe("applied");
+    expect(controller.applyRemoteOperations([remove(TOP + 1, 2)]).status).toBe("applied");
+    expect(store.getWorkbook().sheets[0]!.tables![0]!.range).toEqual(header_alone);
+
+    controller.undo();
+    expect(store.getWorkbook().sheets[0]!.tables![0]!.range).toEqual(
+      area("a", TOP, 1, TOP + 1 + Number(totals), 2),
+    );
+    expect(store.getCell(at("a", TOP + 1, 1)).resolved).toBe("pad");
+    expect(read(store)).toEqual([5, 1]);
+    controller.destroy();
+    store.dispose();
+  });
+
+  test("can be renamed and removed, but a person can't make one like it", () => {
+    const { store, controller, edit } = table_document(totals);
+    expect(edit(remove(TOP + 1, 3))).toBe("rejected");
+    const shrink = { op: "updateTable", sheet: "a", tableId: "sales" } as const;
+    expect(edit({ ...shrink, patch: { range: header_alone } })).toBe("rejected");
+
+    expect(controller.applyRemoteOperations([remove(TOP + 1, 3)]).status).toBe("applied");
+    expect(edit({ ...shrink, patch: { name: "Orders" } })).toBe("applied");
+    expect(store.getFormula(at("b", 0, 0))).toBe("=SUM(Orders[Qty])");
+    const table = { ...store.getWorkbook().sheets[0]!.tables![0]!, id: "other", name: "Other" };
+    expect(edit({ op: "removeTable", sheet: "a", tableId: "sales" })).toBe("applied");
+    expect(edit({ op: "addTable", table })).toBe("rejected");
+    controller.undo();
+    expect(store.getWorkbook().sheets[0]!.tables![0]!.range).toEqual(header_alone);
+    controller.destroy();
+    store.dispose();
+  });
 });
 
 test("a development build reports a saved workbook that can't be opened again", () => {

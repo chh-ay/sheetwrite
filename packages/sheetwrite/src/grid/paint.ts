@@ -26,7 +26,8 @@ interface Damage {
 
 /** What the painter asks the workbook. */
 export interface PaintedWorkbook {
-  view(parts: Uint32Array): Uint8Array;
+  /** `null` when its engine has stopped. */
+  view(parts: Uint32Array): Uint8Array | null;
   readonly shortenNumbers: ShortenNumbers;
 }
 
@@ -65,10 +66,11 @@ export class Painter {
   }
 
   /**
-   * Asks the engine for what the next picture needs. If that fails, the old picture stays, and the
-   * viewport goes back to it, because a press must select the cell that one sees.
+   * Asks the workbook for what the next picture needs. Without an answer, the old picture stays,
+   * and the viewport goes back to it, because a press must select the cell that one sees. Tells
+   * whether there was an answer.
    */
-  read(workbook: PaintedWorkbook, state: GridState): void {
+  read(workbook: PaintedWorkbook, state: GridState): boolean {
     const entries = waitingIn(state).filter(({ cell }) => this.#viewport.isInSight(cell));
     this.#waiting = entries.map((entry) => ({
       ...entry,
@@ -78,25 +80,36 @@ export class Painter {
     this.#damages = [];
     const damages = this.#damagesSinceDrawn();
     const withCells = damages.filter(({ region }) => region.holds === "cells");
-    try {
-      const parts = this.#partsOf(withCells, entries);
-      const shown = parts.length > 0 ? ShownCells.read(workbook.view(parts)) : [];
-      this.#waiting = entries.map((entry, index) => {
-        const cell = shown[withCells.length + index]!;
-        const block = cell.merges[0]?.area ?? areaBetween(entry.cell, entry.cell, null);
-        return { ...entry, look: this.#looks.of(cell.lookAt(0)), block };
-      });
-      this.#cells = withCells.map((damage, index) => {
-        const cells = this.#cellsOf(damage, shown[index]!);
-        return fitNumbers(cells, this.#pen, workbook.shortenNumbers);
-      });
-      this.#damages = damages;
-    } catch (error) {
-      const { scrollLeft, scrollTop } = this.#viewport;
-      const { left, top } = this.#drawn ?? { left: scrollLeft, top: scrollTop };
-      this.#viewport.scrollBy(left - scrollLeft, top - scrollTop);
-      throw error;
+    const parts = this.#partsOf(withCells, entries);
+    const packed = parts.length > 0 ? workbook.view(parts) : null;
+    if (parts.length > 0 && !packed) return this.#goBack();
+
+    const shown = packed ? ShownCells.read(packed) : [];
+    const cells: PaintedCell[][] = [];
+    for (const [index, damage] of withCells.entries()) {
+      const fitted = fitNumbers(
+        this.#cellsOf(damage, shown[index]!),
+        this.#pen,
+        workbook.shortenNumbers,
+      );
+      if (!fitted) return this.#goBack();
+      cells.push(fitted);
     }
+    this.#waiting = entries.map((entry, index) => {
+      const cell = shown[withCells.length + index]!;
+      const block = cell.merges[0]?.area ?? areaBetween(entry.cell, entry.cell, null);
+      return { ...entry, look: this.#looks.of(cell.lookAt(0)), block };
+    });
+    this.#cells = cells;
+    this.#damages = damages;
+    return true;
+  }
+
+  #goBack(): false {
+    const { scrollLeft, scrollTop } = this.#viewport;
+    const { left, top } = this.#drawn ?? { left: scrollLeft, top: scrollTop };
+    this.#viewport.scrollBy(left - scrollLeft, top - scrollTop);
+    return false;
   }
 
   draw(state: GridState): void {

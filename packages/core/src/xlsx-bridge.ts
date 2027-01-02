@@ -34,6 +34,7 @@ import type {
   XlsxWorkbookExportContext,
   XlsxWorkbookOptions,
 } from "./types/xlsx.js";
+import { tableHasDataRow } from "./workbook-table.js";
 import {
   xlsxTableExportBackend,
   xlsxTableImportBackend,
@@ -217,7 +218,9 @@ function cells_read_from(store: SheetwriteStore): (sheet: Sheet) => boolean {
     (!hasAdmittedXlsxSource(store) || source.graphs.some(({ dataModel: kept }) => kept));
   // A pivot table's part lists the values of its source, which may be another sheet.
   const has_pivot = sheets.some(({ pivots }) => (pivots?.length ?? 0) > 0);
-  if (model !== undefined || has_pivot || is_checked) return () => true;
+  // The file gives such a table a row if its cells are free, or the workbook without the table.
+  const has_empty_table = sheets.some(({ tables }) => tables?.some((one) => !tableHasDataRow(one)));
+  if (model !== undefined || has_pivot || is_checked || has_empty_table) return () => true;
 
   return (sheet) =>
     isDashboard(sheet) ||
