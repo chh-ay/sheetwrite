@@ -374,11 +374,11 @@ dependencies = [
 
 [[package]]
 name = "sheetwrite-base"
-version = "0.8.1"
+version = "0.9.0"
 
 [[package]]
 name = "sheetwrite-command-line"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "clap",
  "jiff",
@@ -393,14 +393,14 @@ dependencies = [
 
 [[package]]
 name = "sheetwrite-delimited"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "sheetwrite-base",
 ]
 
 [[package]]
 name = "sheetwrite-document"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "rustc-hash",
  "sheetwrite-base",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "sheetwrite-engine"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "rustc-hash",
  "sheetwrite-base",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "sheetwrite-history"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "sheetwrite-base",
  "sheetwrite-document",
@@ -427,7 +427,7 @@ dependencies = [
 
 [[package]]
 name = "sheetwrite-queries"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "sheetwrite-base",
  "sheetwrite-delimited",
@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "sheetwrite-wasm"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "js-sys",
  "sheetwrite-base",
@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "sheetwrite-wasm-history"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "sheetwrite-base",
  "sheetwrite-document",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "sheetwrite-wasm-queries"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "sheetwrite-base",
  "sheetwrite-document",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "sheetwrite-xlsx"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "des",
  "miniz_oxide",
