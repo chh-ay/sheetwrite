@@ -1,4 +1,6 @@
 mod beside_others;
+mod challenge_clears;
+mod challenge_tables;
 mod copies;
 mod locked_by_status;
 mod opened_locks;
