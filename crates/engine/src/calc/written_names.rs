@@ -2,15 +2,15 @@
 
 use sheetwrite_base::same_local_name;
 
-use super::{
-    bindings, identifier, is_declared, lex_tolerant, lookup_func, parse, Ast, Binding, Spanned, Tok,
-};
+use super::{bindings, identifier, is_declared, lex_tolerant, parse, Ast, Binding, Spanned, Tok};
 
 /// A use of a name that LET and LAMBDA don't declare.
 pub(crate) struct WrittenUse<'a> {
     pub(crate) name: &'a str,
     /// As in `Notes!Rate`, without its quotes.
     pub(crate) sheet: Option<&'a str>,
+    /// As in `Rate(3)`.
+    pub(crate) is_called: bool,
     declared: &'a [Binding<'a>],
     index: usize,
 }
@@ -44,6 +44,7 @@ pub(crate) fn rewrite_names(
         let used = WrittenUse {
             name: place.name,
             sheet: place.sheet.as_deref(),
+            is_called: place.is_called,
             declared: &declared,
             index,
         };
@@ -61,19 +62,21 @@ struct NamePlace<'a> {
     name: &'a str,
     sheet: Option<String>,
     start: usize,
+    is_called: bool,
 }
 
 impl<'a> NamePlace<'a> {
-    /// `None` unless the token at `index` is the last one of a name of this workbook.
+    /// `None` unless the token at `index` is the last one of a name of this workbook, or of a
+    /// function.
     fn at(source: &str, tokens: &'a [Spanned<'_>], index: usize) -> Option<Self> {
         let token = &tokens[index];
         let name = identifier(token)?;
         let is_before = |tok: &Tok<'_>| matches!(tokens.get(index + 1), Some(next) if next.tok.as_ref() == Ok(tok));
         let is_table = matches!(tokens.get(index + 1), Some(next) if matches!(next.tok, Ok(Tok::Structured(_))));
-        let is_function = is_before(&Tok::LParen) && lookup_func(name).is_some();
-        if is_before(&Tok::Bang) || is_table || is_function {
+        if is_before(&Tok::Bang) || is_table {
             return None;
         }
+        let is_called = is_before(&Tok::LParen);
 
         let before = |distance: usize| index.checked_sub(distance).map(|at| &tokens[at]);
         if !matches!(before(1), Some(mark) if matches!(mark.tok, Ok(Tok::Bang))) {
@@ -81,6 +84,7 @@ impl<'a> NamePlace<'a> {
                 name,
                 sheet: None,
                 start: token.start,
+                is_called,
             });
         }
 
@@ -96,6 +100,7 @@ impl<'a> NamePlace<'a> {
             name,
             sheet: Some(reference.sheet.name.clone()),
             start: qualifier.start,
+            is_called,
         })
     }
 }

@@ -8,7 +8,12 @@ import {
   pivotDerivedFieldsExist,
   pivotGroupBaseFields,
 } from "./pivot-calculations.js";
-import { MAX_PIVOTS_PER_WORKBOOK, type PivotIssue, type PivotIssueSink } from "./pivot.js";
+import {
+  MAX_PIVOTS_PER_WORKBOOK,
+  type PivotIssue,
+  type PivotIssueSink,
+  withoutSource,
+} from "./pivot.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DataModel, StoredTable } from "./types/data-model.js";
 import type { Sheet, SheetSnapshot } from "./types/document.js";
@@ -115,11 +120,7 @@ export function validatePivotReferences(
 
     width = range.end.col - range.start.col + 1;
   } else {
-    const table_width =
-      "model" in pivot.source
-        ? (scope.tableWidth(pivot.source.model.table) ??
-          scope.storedTableWidth(pivot.source.model.table))
-        : scope.tableWidth(pivot.source.table);
+    const table_width = width_of_table(pivot, scope);
     if (table_width === undefined) {
       issue(
         issues,
@@ -139,6 +140,16 @@ export function validatePivotReferences(
   if (!pivotDerivedFieldsExist(pivot)) {
     issue(issues, path, "Pivot names a grouped or calculated field it does not define");
   }
+}
+
+/** 0 for a source that isn't a table, and nothing for a table that doesn't exist. */
+function width_of_table(
+  { source }: PivotDefinition,
+  scope: PivotReferenceScope,
+): number | undefined {
+  if ("range" in source) return 0;
+  if ("table" in source) return scope.tableWidth(source.table);
+  return scope.tableWidth(source.model.table) ?? scope.storedTableWidth(source.model.table);
 }
 
 /** Reference scope over live workbook sheets and their data model `model`. */
@@ -169,13 +180,18 @@ export function sheetPivotScope(
  * limit, and references. Pivot references may point at any sheet or table,
  * including ones listed later, so they are checked after every sheet and
  * table is known.
+ *
+ * Returns the pivots whose table is gone. They don't keep the document from
+ * opening: they show that they have no source, as after deleting the table.
  */
 export function validateSnapshotPivots(
   sheets: readonly SheetSnapshot[],
   tables: readonly WorkbookTable[],
   stored: readonly StoredTable[],
   errors: DocumentValidationError[],
-): void {
+  repairs: DocumentValidationError[],
+): ReadonlySet<string> {
+  const without_source = new Set<string>();
   const sheet_sizes = new Map(
     sheets.map((sheet) => [sheet.id, { rows: sheet.rowCount, cols: sheet.columns.length }]),
   );
@@ -210,9 +226,21 @@ export function validateSnapshotPivots(
           code: "resource-limit",
           message: `Workbook pivot limit ${MAX_PIVOTS_PER_WORKBOOK} exceeded`,
         });
-        return;
+        return without_source;
       }
-      validatePivotReferences(pivot, owner_size, scope, path, errors);
+
+      const lacks_table = !pivot.source.invalid && width_of_table(pivot, scope) === undefined;
+      if (lacks_table) {
+        without_source.add(pivot.id);
+        repairs.push({
+          path: `${path}.source.table`,
+          code: "missing-reference",
+          message: `The table of ${pivot.name} is gone, so this PivotTable has no source now`,
+        });
+      }
+      const checked = lacks_table ? withoutSource(pivot) : pivot;
+      validatePivotReferences(checked, owner_size, scope, path, errors);
     }
   }
+  return without_source;
 }

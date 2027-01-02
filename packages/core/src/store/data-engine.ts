@@ -146,6 +146,7 @@ import {
   pivotLabelIndent,
 } from "../pivot-buttons.js";
 import { automaticDateGroups } from "../pivot-calculations.js";
+import { pivotRestores, tableIds, withRemovedTables } from "../pivot-follows-tables.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
 import { sheetPivotScope, validatePivotReferences } from "../pivot-references.js";
 import {
@@ -155,6 +156,7 @@ import {
   isPivotShape,
   MAX_PIVOTS_PER_WORKBOOK,
   type PivotIssue,
+  type PivotRewrite,
   pivotOwner,
   pivotRewrites,
   planPivotEdit,
@@ -3435,7 +3437,7 @@ export class StoreDataEngine {
         }
 
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
-        const rewrites = pivot_plan ? pivotRewrites(this.workbook.sheets, pivot_plan) : [];
+        const tables_before = pivot_plan && tableIds(this.workbook.sheets);
         this.refusal = null;
         this.object_restores = NO_RESTORES;
         this.undo_record = afterApply && isRecorded(patch) ? new UndoRecord(this.workbook) : null;
@@ -3452,8 +3454,12 @@ export class StoreDataEngine {
           };
           break;
         }
-        if (rewrites.length > 0) {
-          applyPivotRewrites(this.workbook.sheets, rewrites);
+        let rewrites: readonly PivotRewrite[] = [];
+        if (pivot_plan && tables_before) {
+          const { sheets } = this.workbook;
+          const plan = withRemovedTables(pivot_plan, tables_before, tableIds(sheets));
+          rewrites = pivotRewrites(sheets, plan);
+          applyPivotRewrites(sheets, rewrites);
           for (const rewrite of rewrites) {
             this.pivot_sheets_dirty.add(rewrite.owner);
             this.mark_reading_sheets(rewrite.after.id);
@@ -3472,7 +3478,15 @@ export class StoreDataEngine {
           const of_settings = settings.flatMap((lost) =>
             settingsOperations(lost, this.undo_record?.groupsOf(lost.sheetId) ?? []),
           );
-          afterApply(patch, [...tables, ...restores_around, ...others, ...of_settings]);
+          // Last, because a pivot needs its table and the cells around its anchor.
+          const pivots = pivotRestores(rewrites);
+          afterApply(patch, [
+            ...tables,
+            ...restores_around,
+            ...others,
+            ...of_settings,
+            ...pivots,
+          ]);
         }
       }
 

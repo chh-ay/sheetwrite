@@ -62,7 +62,7 @@ import {
   sanitizePicture,
 } from "./picture.js";
 import { validateSnapshotPivots } from "./pivot-references.js";
-import { clonePivot, validatePivotShape } from "./pivot.js";
+import { clonePivot, validatePivotShape, withoutSource } from "./pivot.js";
 import {
   compareCodeUnits,
   isPlainRecord,
@@ -119,7 +119,6 @@ import {
   MAX_TABLE_NAME_LENGTH,
   MAX_TOTALS_LABEL_LENGTH,
   tableFitsSnapshot,
-  tableHasDataRow,
   validWorkbookTableXmlElement,
 } from "./workbook-table.js";
 
@@ -3531,16 +3530,9 @@ function validate_json_safe_snapshot(
       );
     }
 
-    // Sheetwrite 0.8.1 let people delete all rows of data.
-    const tables = sheet.tables?.filter(tableHasDataRow);
-    for (const [index, table] of (sheet.tables ?? []).entries()) {
-      if (!tableHasDataRow(table)) {
-        invalid(
-          repairs,
-          `${path}.tables[${index}]`,
-          `Table ${table.name} had no row for data, so its cells are an ordinary range now`,
-        );
-      } else if (!tableFitsSnapshot(table, sheet, accepted_tables)) {
+    const { tables } = sheet;
+    for (const [index, table] of (tables ?? []).entries()) {
+      if (!tableFitsSnapshot(table, sheet, accepted_tables)) {
         invalid(
           errors,
           `${path}.tables[${index}]`,
@@ -3582,8 +3574,10 @@ function validate_json_safe_snapshot(
       autoFilter: sheet.autoFilter ? structuredClone(sheet.autoFilter) : undefined,
       rowMeta: sheet.rowMeta ? [...sheet.rowMeta].sort((a, b) => a[0] - b[0]) : undefined,
       tables: tables
-        ?.sort((a, b) => compareCodeUnits(a.id, b.id))
-        .map((table) => structuredClone(table)),
+        ? [...tables]
+            .sort((a, b) => compareCodeUnits(a.id, b.id))
+            .map((table) => structuredClone(table))
+        : undefined,
       charts: sheet.charts?.map((chart) => structuredClone(chart)),
       dashboard: sheet.dashboard ? cloneDashboard(sheet.dashboard) : undefined,
       pivots: sheet.pivots
@@ -3723,14 +3717,23 @@ function validate_json_safe_snapshot(
     }
   }
 
-  validateSnapshotPivots(
+  const without_source = validateSnapshotPivots(
     validated.sheets,
     accepted_tables,
     validated.workbook.dataModel?.storedTables ?? [],
     errors,
+    repairs,
   );
 
   if (errors.length > 0) return { ok: false, errors };
+  if (without_source.size > 0) {
+    for (const sheet of normalized_sheets) {
+      if (!sheet.pivots) continue;
+      sheet.pivots = sheet.pivots.map((pivot) =>
+        without_source.has(pivot.id) ? withoutSource(pivot) : pivot,
+      );
+    }
+  }
   return {
     ok: true,
     value: {

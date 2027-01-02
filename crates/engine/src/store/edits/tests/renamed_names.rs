@@ -1,15 +1,19 @@
 //! Formulas follow a defined name to its new spelling. Recorded in Excel 16.0 (build 20625), but
 //! for a formula beside a sheet's own name: there Excel keeps a text that means the sheet's name.
 
+use std::rc::Rc;
+
 use sheetwrite_document::{
     from_json, Change, DocumentObject, ObjectChange, ObjectChanges, ObjectScope, SheetId, Table,
     Undo,
 };
 
 use super::{apply, clear, codes, store, write};
+use crate::eval::custom::CustomFunction;
 use crate::store::edits::confirmed_changes::changes_of;
 use crate::store::CellStore;
-use crate::tests::support::{formula_text, number};
+use crate::tests::support::{formula_text, number, shown as value_shown};
+use crate::types::Value;
 
 /// `Data` and `Notes`, with the names of the workbook `Total` (100) and `Extra` (99).
 fn workbook() -> CellStore {
@@ -187,6 +191,109 @@ fn a_call_goes_on_running_the_function_of_the_workbook() {
     assert_eq!(first_cell(&store, 0), shown("=Double(3)+1", 7.0));
 }
 
+/// A word before a bracket means the function, whatever names there are.
+#[test]
+fn a_called_name_can_get_the_name_of_a_function() {
+    let of_data = r#""sheetId":"s1","#;
+    for (of_sheet, typed, new_name, expected, value) in [
+        ("", "=Twice(3)+1", "Sum", "=[0]!Sum(3)+1", 7.0),
+        ("", "=Twice(3)+1", "TextJoin", "=[0]!TextJoin(3)+1", 7.0),
+        (
+            "",
+            "=Twice(Total)+Total",
+            "Let",
+            "=[0]!Let(Total)+Total",
+            300.0,
+        ),
+        (
+            "",
+            "=SUM(MAP(D1:D2,Twice))",
+            "Abs",
+            "=SUM(MAP(D1:D2,Abs))",
+            6.0,
+        ),
+        (of_data, "=Twice(3)+1", "Sum", "=Data!Sum(3)+1", 7.0),
+    ] {
+        let mut store = workbook();
+        define(&mut store, of_sheet, "f", "Twice", "=LAMBDA(x,x*2)");
+        make(&mut store, &write("Data!D1:D2", "[[1],[2]]"));
+        type_formula(&mut store, "Data!A1", typed);
+        let before = first_cell(&store, 0);
+        let edit = if of_sheet.is_empty() {
+            rename(&[("f", new_name)])
+        } else {
+            format!(
+                r#"[{{"action":"setObject","sheetName":"Data","type":"name","id":"f","object":{{"name":"{new_name}"}}}}]"#
+            )
+        };
+
+        let undo = make(&mut store, &edit);
+
+        assert_eq!(first_cell(&store, 0), shown(expected, value), "{typed}");
+        let redo = store.make_undo(&undo).unwrap().undo;
+        assert_eq!(first_cell(&store, 0), before, "undo of {new_name}");
+        store.make_undo(&redo).unwrap();
+        assert_eq!(first_cell(&store, 0), shown(expected, value), "redo");
+    }
+}
+
+/// While the name exists, the engine lets it come before the app's function.
+#[test]
+fn a_call_of_the_apps_function_keeps_its_text_when_a_name_gets_its_spelling() {
+    let mut store = workbook();
+    let own = CustomFunction {
+        implementation: Rc::new(|_, _| Value::Number(50.0)),
+        volatile: false,
+    };
+    assert!(store.install_custom_function("Own", own));
+    define(&mut store, "", "f", "Twice", "=LAMBDA(x,x*2)");
+    type_formula(&mut store, "Data!A1", "=Twice(3)");
+    type_formula(&mut store, "Notes!A1", "=Own(3)");
+
+    let undo = make(&mut store, &rename(&[("f", "Own")]));
+
+    assert_eq!(first_cell(&store, 0), shown("=[0]!Own(3)", 6.0));
+    assert_eq!(formula_text(&store, 1, 0, 0), "=Own(3)");
+    let redo = store.make_undo(&undo).unwrap().undo;
+    assert_eq!(first_cell(&store, 0), shown("=Twice(3)", 6.0));
+    assert_eq!(first_cell(&store, 1), shown("=Own(3)", 50.0));
+    store.make_undo(&redo).unwrap();
+    assert_eq!(first_cell(&store, 0), shown("=[0]!Own(3)", 6.0));
+}
+
+/// Many everyday names are spelled like a function.
+#[test]
+fn a_name_that_is_not_called_needs_no_form_of_its_own() {
+    for (typed, expected) in [
+        ("=Total*2", "=Rate*2"),
+        ("=MAX(Total,1)*2", "=MAX(Rate,1)*2"),
+    ] {
+        let mut store = workbook();
+        type_formula(&mut store, "Data!A1", typed);
+
+        let undo = make(&mut store, &rename(&[("n1", "Rate")]));
+
+        assert_eq!(first_cell(&store, 0), shown(expected, 200.0));
+        let redo = store.make_undo(&undo).unwrap().undo;
+        assert_eq!(first_cell(&store, 0), shown(typed, 200.0));
+        store.make_undo(&redo).unwrap();
+        assert_eq!(first_cell(&store, 0), shown(expected, 200.0));
+    }
+}
+
+/// `[0]!Let(Total,3)` is a call of the name, so it declares no variable `Total`.
+#[test]
+fn a_name_called_let_declares_no_variables() {
+    let mut store = workbook();
+    define(&mut store, "", "f", "Let", "=LAMBDA(x,y,z,x+y+z)");
+    type_formula(&mut store, "Data!A1", "=[0]!Let(Total,1,Total)");
+
+    make(&mut store, &rename(&[("n1", "Orders")]));
+
+    let expected = shown("=[0]!Let(Orders,1,Orders)", 201.0);
+    assert_eq!(first_cell(&store, 0), expected);
+}
+
 /// A formula of the workbook is read on every sheet, also on the one with a `Rate` of its own.
 #[test]
 fn formulas_of_names_and_rules_follow_too() {
@@ -218,9 +325,10 @@ fn formulas_of_names_and_rules_follow_too() {
     assert_eq!(first_cell(&store, 0), shown("=Twice+1", 201.0));
 }
 
-/// The same when the sheet's own name gets the name of the workbook's.
+/// The formula of `Twice` means another name on each sheet then, as when a name is added. A rule
+/// belongs to one sheet, so it goes on reading the same name.
 #[test]
-fn formulas_of_names_and_rules_go_on_reading_the_name_of_the_workbook() {
+fn a_sheets_own_name_comes_first_in_a_formula_of_the_workbook() {
     let mut store = with_own_rate();
     define(&mut store, "", "twice", "Twice", "=Total*2");
     let rule = r#"[{"type":"validationRule","sheetId":"s1","put":{"id":"v1","areas":["C1"],"condition":{"formula":"=Total>Rate"},"alert":{"style":"stop"}}}]"#;
@@ -236,15 +344,50 @@ fn formulas_of_names_and_rules_go_on_reading_the_name_of_the_workbook() {
 
     let undo = make(&mut store, edit);
 
-    assert_eq!(first_cell(&store, 0), shown("=Twice+1", 201.0));
+    assert_eq!(first_cell(&store, 0), shown("=Twice+1", 15.0));
     let (name, rules) = texts(&store);
-    assert!(name.contains("=[0]!Total*2"), "{name}");
+    assert!(name.contains("=Total*2"), "{name}");
     assert!(rules.contains("=[0]!Total>Total"), "{rules}");
     store.make_undo(&undo).unwrap();
     assert_eq!(texts(&store), before);
     assert_eq!(first_cell(&store, 0), shown("=Twice+1", 201.0));
 }
 
+/// No text of `Twice` could keep both sheets, so it stays, and the undo brings everything back.
+#[test]
+fn a_formula_that_means_another_name_on_each_sheet_keeps_its_text() {
+    let own = r#"[{"action":"setObject","sheetName":"Data","type":"name","id":"own","object":{"name":"Local"}}]"#;
+    let of_workbook = rename(&[("n1", "Factor")]);
+    for (formula, edit, on_data, on_notes) in [
+        ("=Rate*2", own, "201", "201"),
+        ("=Rate*2", &of_workbook, "15", "#NAME?"),
+        ("=[0]!Rate*2", own, "201", "201"),
+        ("=[0]!Rate*2", &of_workbook, "201", "201"),
+    ] {
+        let mut store = with_own_rate();
+        make(&mut store, &rename(&[("n1", "Rate")]));
+        define(&mut store, "", "twice", "Twice", formula);
+        type_formula(&mut store, "Data!A1", "=Twice+1");
+        type_formula(&mut store, "Notes!A1", "=Twice+1");
+        let state = |store: &CellStore| {
+            let name = store.document().own_name(&ObjectScope::Workbook, "Twice");
+            let text = format!("{:?}", name.unwrap().target);
+            (text, [0, 1].map(|sheet| value_shown(store, sheet, 0, 0)))
+        };
+        let before = state(&store);
+
+        let undo = make(&mut store, edit);
+
+        let after = state(&store);
+        assert_eq!(after.1, [on_data, on_notes], "{formula}, {edit}");
+        let redo = store.make_undo(&undo).unwrap().undo;
+        assert_eq!(state(&store), before, "undo of {formula}, {edit}");
+        store.make_undo(&redo).unwrap();
+        assert_eq!(state(&store), after, "redo of {formula}, {edit}");
+    }
+}
+
+/// They hold the name alone, as a text that is no formula.
 /// They hold the name alone, as a text that is no formula.
 #[test]
 fn charts_and_sparklines_follow_the_name_that_they_read() {

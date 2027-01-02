@@ -11,5 +11,5 @@ More everyday formulas give Excel's result:
 - `LAMBDA` takes optional parameters in brackets: `=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(1)`. XLSX files keep them.
 - `TEXTJOIN` takes turns with several delimiters, `REGEXEXTRACT` puts all matches in one row instead of a column, and `INDEX` gives a whole row of a calculated table with one index.
 - `LARGE` and `AGGREGATE` 14 round a fraction up. The field number of `DSUM` and its relatives can be a fraction or `TRUE`.
-- `FREQUENCY` ignores bins that are no numbers, `XIRR` takes dates before the first one and any first guess, and `FACTDOUBLE(-1)` is 1.
+- `FREQUENCY` ignores bins that are no numbers, `XIRR` takes dates before the first one, and `FACTDOUBLE(-1)` is 1.
 - `NEGBINOM.DIST` with a probability of 0 or 1 is `#NUM!`, `SUMX2MY2` and its relatives without a pair of numbers are `#DIV/0!`, `SHEETS` of a value is `#N/A`, `BYROW` without a `LAMBDA` is `#CALC!`, and `TYPE` of a `LAMBDA` is 128.

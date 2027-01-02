@@ -484,7 +484,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
 fn written_range_operator(operands: &[Ast], names: NameScope<'_>) -> Option<CellRange> {
     let mut covered: Option<CellRange> = None;
     for operand in operands {
-        let range = range_from_ast(operand, names)?;
+        let range = range_from_ast(operand, names)?.in_place().ok()?;
         covered = Some(match covered {
             Some(so_far) if so_far.sheet != range.sheet => return None,
             Some(so_far) => super::range_union(so_far, range),
@@ -542,20 +542,9 @@ pub(crate) fn intersection_range(
             common = Some(range);
             continue;
         };
-        let overlap = CellRange::new(
-            range.sheet,
-            current.row_start.max(range.row_start),
-            current.col_start.max(range.col_start),
-            current.row_end.min(range.row_end),
-            current.col_end.min(range.col_end),
-        );
-        if current.sheet != range.sheet
-            || overlap.row_start > overlap.row_end
-            || overlap.col_start > overlap.col_end
-        {
-            empty = true;
-        } else {
-            common = Some(overlap);
+        match current.shared_with(range)? {
+            Some(shared) => common = Some(shared),
+            None => empty = true,
         }
     }
 

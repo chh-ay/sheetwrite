@@ -646,7 +646,10 @@ impl Document {
     ) -> Result<ObjectChanges, ObjectRefusal> {
         let applied = self.take_in(changes, made_by);
         let replaced = self.without_those_giving_way(applied, made_by);
-        let outcome = rules::check(&self.objects, &self.images, &replaced);
+        let mut outcome = rules::check(&self.objects, &self.images, &replaced);
+        if made_by == MadeBy::ThisPerson {
+            outcome = outcome.and_then(|()| rules::check_that_rows_stay(&self.objects, &replaced));
+        }
         let previous = moved.joined_with(replaced);
         if let Err(refusal) = outcome {
             self.objects.apply(previous);

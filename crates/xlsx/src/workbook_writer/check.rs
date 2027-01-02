@@ -106,7 +106,7 @@ fn check_tables(workbook: &NewWorkbook) -> Result<()> {
         });
 
         let own = &table.table;
-        if !own.fits_its_area() || !is_apart || !taken_names.take(&own.name) {
+        if !own.fits_with_data() || !is_apart || !taken_names.take(&own.name) {
             let subject = format!("the table \"{}\"", own.name.as_str());
             return Err(refused(SheetFault::Table, subject));
         }

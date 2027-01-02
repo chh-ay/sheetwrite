@@ -1,7 +1,7 @@
 import type { Edit } from "#workbook/edit";
 import { Engine, type GridReader, type NumbersToShorten } from "#workbook/engine";
 import type { Sheet } from "#workbook/sheet";
-import type { EditOptions, EditResult } from "#workbook/types";
+import type { EditOptions, EditResult, Problem } from "#workbook/types";
 
 /** What stood in a cell may stand in another one afterwards. */
 const MOVES_CELLS: Readonly<Record<Edit["action"], boolean>> = {
@@ -15,6 +15,14 @@ const MOVES_CELLS: Readonly<Record<Edit["action"], boolean>> = {
 
 /** As many as Rust keeps. */
 const UNDO_STEPS_MAX = 200;
+
+const NOT_MADE: Problem = {
+  code: "internal-fault",
+  severity: "error",
+  count: 1,
+  message: "The change was not made.",
+  hint: "",
+};
 
 /** When somebody chose cells. Whoever keeps a cell for later keeps this with it. */
 export interface Moment {
@@ -36,30 +44,67 @@ export interface ChosenCells {
   areSame(): boolean;
 }
 
+/** What a workbook is opened from, and opened from again when its engine has stopped. */
+export interface Beginning {
+  readonly sheets: readonly Sheet[];
+  readonly writtenAt: Date;
+  /** Each time a new engine. */
+  open(): Promise<Engine>;
+}
+
+/** Told when the engine had stopped. `null` in place of a date: it isn't opened again. */
+export interface Reopened {
+  readonly writtenAt: Date | null;
+  /** All changes since then that are gone, also those from before an earlier stop. */
+  readonly missingCount: number;
+}
+
+/** Told after each change, and with its argument after a stop. A listener must not throw. */
+export type ChangeListener = (reopened?: Reopened) => void;
+
+/** The texts of one grid's numbers, kept from a frame to the next. A new engine makes its own. */
+export interface WorkbookReader {
+  made: { readonly by: Engine; readonly reader: GridReader } | null;
+}
+
+/** An engine that stops in a call from before this has failed to start, whatever it still answered. */
+const START_MS = 1_000;
+const FAILED_STARTS_MAX = 3;
+
 export async function openWorkbook(content: {
   readonly sheets: readonly Omit<Sheet, "id">[];
 }): Promise<Workbook> {
-  const engine = await Engine.start();
   const sheets = content.sheets.map((sheet, index) => ({ ...sheet, id: `sheet-${index + 1}` }));
-  for (const sheet of sheets) engine.addSheet(sheet);
-  return new Workbook(engine, sheets);
+  const open = async (): Promise<Engine> => {
+    const engine = await Engine.start();
+    for (const sheet of sheets) engine.addSheet(sheet);
+    return engine;
+  };
+  return new Workbook(await open(), { sheets, writtenAt: new Date(), open });
 }
 
 export class Workbook {
-  readonly #engine: Engine;
-  readonly #listeners = new Set<() => void>();
+  #engine: Engine;
+  readonly #beginning: Beginning;
+  /** What would be missing if the engine stopped now. */
+  #changeCount = 0;
+  #openedAt = performance.now();
+  #failedStarts = 0;
+  #hasGivenUp = false;
+  readonly #listeners = new Set<ChangeListener>();
   #lastTurn: Promise<unknown> = Promise.resolve();
   #isClosed = false;
   #moment: Moment;
-  /** For each edit that can be undone or redone, whether it moves cells. */
+  /** For each edit that can be undone or redone, whether that may move cells. */
   #undoable: boolean[] = [];
   #redoable: boolean[] = [];
   readonly #merges = new Map<string, { version: string; areas: readonly string[] }>();
   #sheets: readonly Sheet[];
 
-  constructor(engine: Engine, sheets: readonly Sheet[]) {
+  constructor(engine: Engine, beginning: Beginning) {
     this.#engine = engine;
-    this.#sheets = sheets;
+    this.#beginning = beginning;
+    this.#sheets = beginning.sheets;
     this.#moment = { version: engine.version, moveCount: 0 };
   }
 
@@ -114,40 +159,61 @@ export class Workbook {
   protected editInTurn(plan: () => PlannedEdit): Promise<EditResult> {
     return this.#inTurn(() => {
       const { edits, options, blocks } = plan();
-      const result = this.#engine.edit(edits, options, blocks);
+      const result = this.#make((engine) => engine.edit(edits, options, blocks));
       const movesCells = edits.some(({ action }) => MOVES_CELLS[action]);
       if (result.status === "changed") {
-        // With one of these, Rust makes no undo step for it. What isn't listed counts as a move.
+        // With one of these, Rust makes no undo step for it, or joins it to an earlier one.
         const hasOwnStep = options.completes === undefined && options.permissions === undefined;
-        if (hasOwnStep) this.#undoable.push(movesCells);
-        else this.#undoable = [];
-        if (this.#undoable.length > UNDO_STEPS_MAX) this.#undoable.shift();
-        this.#redoable = [];
+        if (hasOwnStep) {
+          this.#undoable.push(movesCells);
+          if (this.#undoable.length > UNDO_STEPS_MAX) this.#undoable.shift();
+          this.#redoable = [];
+        } else {
+          this.#undoable.fill(true);
+          this.#redoable.fill(true);
+        }
       }
-      this.#announce(result, movesCells);
+      this.#announce(result, movesCells, 1);
       return result;
     });
   }
 
   undo(): Promise<EditResult> {
-    return this.#inTurn(() => this.#step(this.#engine.undo(), this.#undoable, this.#redoable));
+    return this.#inTurn(() =>
+      this.#step((engine) => engine.undo(), this.#undoable, this.#redoable, -1),
+    );
   }
 
   redo(): Promise<EditResult> {
-    return this.#inTurn(() => this.#step(this.#engine.redo(), this.#redoable, this.#undoable));
+    return this.#inTurn(() =>
+      this.#step((engine) => engine.redo(), this.#redoable, this.#undoable, 1),
+    );
   }
 
-  #step(result: EditResult, from: boolean[], to: boolean[]): EditResult {
+  /** What was done while the workbook was being filled is no step of the person's. */
+  #step(
+    take: (engine: Engine) => EditResult,
+    from: boolean[],
+    to: boolean[],
+    countBy: 1 | -1,
+  ): EditResult {
+    const movesCells = from.at(-1);
+    if (movesCells === undefined) return this.#notMade("unchanged");
+
+    const result = this.#make(take);
     if (result.status === "changed") {
-      // An edit from before this workbook was opened may have moved cells.
-      const movesCells = from.pop() ?? true;
+      from.pop();
       to.push(movesCells);
-      this.#announce(result, movesCells);
+      // An undo with a problem has left something of the change in the workbook.
+      const isWhole = countBy === 1 || result.problems.length === 0;
+      this.#announce(result, movesCells, isWhole ? countBy : 0);
     }
+    // Rust may have dropped the step, and then the next one stands in its place.
+    else from.fill(true);
     return result;
   }
 
-  subscribe(listener: () => void): () => void {
+  subscribe(listener: ChangeListener): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
@@ -158,75 +224,155 @@ export class Workbook {
     const { version } = this.#moment;
     if (known?.version === version) return known.areas;
 
-    let areas = known?.areas ?? [];
-    try {
-      areas = this.#engine.mergesOf(sheetId);
-    } catch (error) {
-      // Without the engine, one still selects in the last picture, with the last list.
-      if (!this.#isClosed) reportError(error);
-    }
+    const areas = this.#ask((engine) => engine.mergesOf(sheetId));
+    // Without the engine, one still selects in the last picture, with the last list.
+    if (!areas) return known?.areas ?? [];
+
     this.#merges.set(sheetId, { version, areas });
     return areas;
   }
 
   /** The edges of the filled block around a cell: first row and column, last row and column. */
   currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
-    try {
-      return this.#engine.currentRegion(sheetId, row, column);
-    } catch (error) {
-      // Without the engine, one still selects, as with the merged cells above.
-      if (!this.#isClosed) reportError(error);
-      return [];
-    }
+    return this.#ask((engine) => engine.currentRegion(sheetId, row, column)) ?? [];
   }
 
-  openReader(): GridReader {
-    return this.#engine.openReader();
+  openReader(): WorkbookReader {
+    if (this.#isClosed) throw new Error("The workbook is closed.");
+    return { made: null };
   }
 
-  /** The reader of a closed workbook has gone with its engine. */
-  closeReader(reader: GridReader): void {
-    if (this.#isClosed) return;
-    // The engine can have stopped while it used the reader, and the grid still has to let go of it.
-    try {
-      reader.free();
-    } catch (error) {
-      reportError(error);
-    }
+  /** What a closed or stopped engine has made has gone with it. */
+  closeReader({ made }: WorkbookReader): void {
+    if (made && !this.#isClosed && !made.by.hasStopped) made.reader.free();
   }
 
-  /** What is in sight, at once, also where a value isn't there yet. */
-  view(reader: GridReader, sheetId: string, parts: Uint32Array): Uint8Array {
-    return this.#engine.view(reader, sheetId, parts);
-  }
-
-  /** For General numbers that are wider than their cells. */
-  shortenNumbers(asked: NumbersToShorten): string[] {
-    return this.#engine.shortenNumbers(asked);
-  }
-
-  async close(): Promise<void> {
-    await this.#inTurn(() => {
-      this.#isClosed = true;
-      this.#engine.close();
+  /** What is in sight, at once. `null` while the engine has stopped. */
+  view(own: WorkbookReader, sheetId: string, parts: Uint32Array): Uint8Array | null {
+    return this.#ask((engine) => {
+      if (own.made?.by !== engine) own.made = { by: engine, reader: engine.openReader() };
+      return engine.view(own.made.reader, sheetId, parts);
     });
   }
 
+  /** For General numbers that are wider than their cells. `null` while the engine has stopped. */
+  shortenNumbers(asked: NumbersToShorten): string[] | null {
+    return this.#ask((engine) => engine.shortenNumbers(asked));
+  }
+
+  /** In its turn, too, but it needs no new engine in place of a stopped one. */
+  close(): Promise<void> {
+    const turn = this.#lastTurn.then(() => {
+      this.#isClosed = true;
+      this.#engine.close();
+    });
+    this.#lastTurn = turn;
+    return turn;
+  }
+
   #inTurn<Answer>(call: () => Answer): Promise<Answer> {
-    const turn = this.#lastTurn.then(call);
+    const turn = this.#lastTurn.then(() => {
+      const isReady = !this.#engine.hasStopped || this.#isClosed || this.#hasGivenUp;
+      return isReady ? call() : this.#reopen().then(call);
+    });
     this.#lastTurn = turn.catch(() => undefined);
     return turn;
   }
 
-  #announce({ status, version }: EditResult, movesCells: boolean): void {
+  /** An opening that fails is a failed start, too. */
+  async #reopen(): Promise<void> {
+    // First of all, because the new one may need its memory.
+    this.#engine.close();
+    while (this.#engine.hasStopped && this.#failedStarts <= FAILED_STARTS_MAX) {
+      try {
+        await this.#swapEngine(this.#beginning);
+      } catch (error) {
+        this.#failedStarts += 1;
+        reportError(error);
+      }
+    }
+    if (!this.#engine.hasStopped) return;
+
+    this.#hasGivenUp = true;
+    this.#tell({ writtenAt: null, missingCount: this.#changeCount });
+  }
+
+  /**
+   * The one place for questions. Without an engine the answer is `null`, and the next turn opens a
+   * new one. Whoever asked keeps what he has.
+   */
+  #ask<Answer>(question: (engine: Engine) => Answer): Answer | null {
+    if (this.#isClosed || this.#engine.hasStopped) return null;
+
+    const calledAt = performance.now();
+    try {
+      return question(this.#engine);
+    } catch (error) {
+      this.#noteStop(error, calledAt);
+      return null;
+    }
+  }
+
+  /** The one place for changes. The one in which the engine stops isn't made, and never again. */
+  #make(change: (engine: Engine) => EditResult): EditResult {
+    // It can also have stopped a moment ago, while this change was being planned.
+    if (this.#engine.hasStopped) return this.#notMade("refused", [NOT_MADE]);
+
+    const calledAt = performance.now();
+    try {
+      return change(this.#engine);
+    } catch (error) {
+      this.#noteStop(error, calledAt);
+      return this.#notMade("refused", [NOT_MADE]);
+    }
+  }
+
+  #notMade(status: "refused" | "unchanged", problems: readonly Problem[] = []): EditResult {
+    const { version } = this.#moment;
+    return { status, version, writtenCells: [], movedCells: [], problems };
+  }
+
+  /** Any other error is a wrong call, and goes on to its caller. */
+  #noteStop(error: unknown, calledAt: number): void {
+    if (!this.#engine.hasStopped) throw error;
+
+    const hadStarted = calledAt - this.#openedAt > START_MS;
+    this.#failedStarts = hadStarted ? 0 : this.#failedStarts + 1;
+    reportError(error);
+    void this.#inTurn(() => undefined);
+  }
+
+  /**
+   * Opens the workbook again in a new engine. All calls wait for it. Cells that were chosen before
+   * count as moved, because what stood in them may be gone.
+   */
+  async #swapEngine({ open, sheets, writtenAt }: Beginning): Promise<void> {
+    this.#engine = await open();
+    this.#openedAt = performance.now();
+    this.#sheets = sheets;
+    this.#merges.clear();
+    this.#undoable = [];
+    this.#redoable = [];
+    this.#moment = { version: this.#engine.version, moveCount: this.#moment.moveCount + 1 };
+    this.#tell({ writtenAt, missingCount: this.#changeCount });
+  }
+
+  #announce({ status, version }: EditResult, movesCells: boolean, countBy: number): void {
     if (status !== "changed") return;
 
+    this.#changeCount += countBy;
     this.#moment = { version, moveCount: this.#moment.moveCount + Number(movesCells) };
-    this.#sheets = this.#sheets.map((sheet) => this.#engine.withSize(sheet));
+    this.#sheets = this.#sheets.map(
+      (sheet) => this.#ask((engine) => engine.withSize(sheet)) ?? sheet,
+    );
+    this.#tell();
+  }
+
+  #tell(reopened?: Reopened): void {
     for (const listener of this.#listeners) {
-      // The edit is made, so a listener that throws must not look like a refusal to its caller.
+      // What is told has happened, so a listener that throws must not look like a refusal of it.
       try {
-        listener();
+        listener(reopened);
       } catch (error) {
         reportError(error);
       }
