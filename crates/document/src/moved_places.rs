@@ -86,17 +86,18 @@ fn read_address(input: &mut Input<'_, '_>) -> A1Reference {
 /// `None` when the place was scattered.
 fn place_after(areas: Vec<SheetArea>, followers: &[Follower<'_>]) -> Option<Vec<SheetArea>> {
     let count_max = areas.len() + ADDED_AREAS_MAX;
-    let mut after = areas;
+    let mut places = areas;
     for follower in followers {
-        after = after
-            .into_iter()
-            .flat_map(|cells| follower.follow(cells))
-            .collect();
+        let mut after = Vec::with_capacity(places.len());
+        for cells in places {
+            follower.follow(cells, count_max, &mut after)?;
+        }
         if after.len() > count_max {
             return None;
         }
+        places = after;
     }
-    Some(after)
+    Some(places)
 }
 
 enum Follower<'m> {
@@ -140,30 +141,37 @@ impl<'m> Follower<'m> {
         }
     }
 
-    fn follow(&self, cells: SheetArea) -> Vec<SheetArea> {
+    /// `None` when a sort scatters them over more than `count_max` areas.
+    fn follow(&self, cells: SheetArea, count_max: usize, after: &mut Vec<SheetArea>) -> Option<()> {
         let SheetArea { sheet_id, area } = &cells;
-        let on_own_sheet = |areas: Vec<Area>| {
-            let places = areas.into_iter().map(|own| on_sheet(sheet_id, own));
-            places.collect()
-        };
-
         match self {
             Self::Shift(sheet, shift) if *sheet == sheet_id => {
-                on_own_sheet(after_shift(*shift, *area))
+                let places = after_shift(*shift, *area).into_iter();
+                after.extend(places.map(|own| on_sheet(sheet_id, own)));
             }
             Self::Cut {
                 source,
                 target,
                 cut,
-            } if *source == sheet_id => vec![match cut.cut_away(*area) {
+            } if *source == sheet_id => after.push(match cut.cut_away(*area) {
                 CutAway::Taken(moved) => on_sheet(target, moved),
                 CutAway::Left(left) => on_sheet(sheet_id, left),
-            }],
-            Self::Sort { sort, new_rows } if sort.sheet_id() == sheet_id => {
-                on_own_sheet(after_sort(sort, new_rows, *area))
+            }),
+            Self::Sort { sort, new_rows }
+                if sort.sheet_id() == sheet_id && !stays_in_sort(sort, *area) =>
+            {
+                let sorted = sort.areas();
+                for own in sorted.iter().filter_map(|own| own.intersection(*area)) {
+                    let pieces_max = count_max.saturating_sub(after.len());
+                    let places = sort.pieces_after(own, new_rows, pieces_max)?;
+                    after.extend(places.into_iter().map(|own| on_sheet(sheet_id, own)));
+                }
+                let beside = area.without_all(&sorted).into_iter();
+                after.extend(beside.map(|own| on_sheet(sheet_id, own)));
             }
-            Self::Shift(..) | Self::Cut { .. } | Self::Sort { .. } => vec![cells],
+            Self::Shift(..) | Self::Cut { .. } | Self::Sort { .. } => after.push(cells),
         }
+        Some(())
     }
 }
 
@@ -180,20 +188,14 @@ fn after_shift(shift: Shift, area: Area) -> Vec<Area> {
 }
 
 /// Each row goes with its record. Whole rows only do so when whole rows were sorted.
-fn after_sort(sort: &RowSort, new_rows: &RowOrder, area: Area) -> Vec<Area> {
-    let sorted = sort.areas();
-    let is_whole_rows = |own: Area| own.lines(Axis::Column).is_whole_sheet();
-    let holds_all = area.lines(Axis::Row).covers(sort.rows());
-    if holds_all || (is_whole_rows(area) && !sorted.iter().any(|&own| is_whole_rows(own))) {
-        return vec![area];
-    }
-
-    let moved = sorted.iter().filter_map(|own| own.intersection(area));
-    let mut after: Vec<_> = moved
-        .flat_map(|own| sort.pieces_after(own, new_rows))
-        .collect();
-    after.extend(area.without_all(&sorted));
-    after
+fn stays_in_sort(sort: &RowSort, area: Area) -> bool {
+    let is_whole_rows = area.lines(Axis::Column).is_whole_sheet();
+    let sorts_whole_rows = || {
+        sort.columns()
+            .iter()
+            .any(|columns| columns.is_whole_sheet())
+    };
+    area.lines(Axis::Row).covers(sort.rows()) || (is_whole_rows && !sorts_whole_rows())
 }
 
 #[cfg(test)]

@@ -70,8 +70,13 @@ impl RowSort {
     }
 
     /// Where the rows of `own`, some of the sorted cells, are afterwards. `new_rows` is the
-    /// order reversed.
-    pub(crate) fn pieces_after(&self, own: Area, new_rows: &RowOrder) -> Vec<Area> {
+    /// order reversed. `None` when they lie in more than `pieces_max` pieces.
+    pub(crate) fn pieces_after(
+        &self,
+        own: Area,
+        new_rows: &RowOrder,
+        pieces_max: usize,
+    ) -> Option<Vec<Area>> {
         let first_row = self.rows.first();
         let rows = own.lines(Axis::Row);
         let start = usize_from_u32(rows.first() - first_row);
@@ -85,7 +90,8 @@ impl RowSort {
             let lines = Lines::between(Axis::Row, first_row + first, first_row + last)?;
             Some(own.with_lines(lines))
         });
-        pieces.collect()
+        let found: Vec<_> = pieces.take(pieces_max.saturating_add(1)).collect();
+        (found.len() <= pieces_max).then_some(found)
     }
 
     pub(super) fn with_rows(&self, rows: Lines, order: RowOrder) -> Self {

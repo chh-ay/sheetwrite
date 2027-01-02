@@ -297,12 +297,8 @@ fn follow_sort(
 
         let moved = sorted.iter().filter_map(|part| part.intersection(area));
         let new_places = moved.flat_map(|own| {
-            let pieces = sort.pieces_after(own, &back);
-            if pieces.len() > pieces_max {
-                vec![own.with_lines(sort.rows())]
-            } else {
-                pieces
-            }
+            sort.pieces_after(own, &back, pieces_max)
+                .unwrap_or_else(|| vec![own.with_lines(sort.rows())])
         });
         for place in area.without_all(&sorted).into_iter().chain(new_places) {
             after.add(sheet_id.clone(), place);
