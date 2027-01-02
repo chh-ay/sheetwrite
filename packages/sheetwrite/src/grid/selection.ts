@@ -191,7 +191,10 @@ export const lastFilled: Target = (from, sheet) => sheet.lastFilledCell() ?? fro
 
 export const page =
   (direction: 1 | -1): Target =>
-  ({ row, column }, { pageRows }) => ({ row: row + direction * pageRows, column });
+  (from, { pageRows }, extended) => {
+    const { row, column } = extended ? farCell(extended, direction) : from;
+    return { row: row + direction * pageRows, column };
+  };
 
 export function goTo(target: Target): Step {
   return ({ cameTo }, sheet, shownAt) =>
