@@ -4,6 +4,7 @@ mod copies;
 mod newer_errors;
 mod pieces;
 mod refusals;
+mod sorted_tables;
 
 use std::io::Cursor;
 
