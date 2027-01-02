@@ -42,6 +42,8 @@ export interface SheetWithMerges extends Sheet {
   currentRegion(cell: Cell): Area;
   /** The last filled cell before a gap in that direction, or the next filled one behind it. */
   dataEdge(cell: Cell, down: number, right: number): Cell;
+  /** `null` while there is no engine to name it. */
+  lastFilledCell(): Cell | null;
   /** The first cell that isn't frozen. */
   readonly firstScrolling: Cell;
   /** As many rows as scroll in sight. */
@@ -183,6 +185,9 @@ export const rowStart: Target = ({ row }, { firstScrolling }) => ({
 });
 
 export const sheetStart: Target = (_from, { firstScrolling }) => firstScrolling;
+
+/** Without an answer one stays where one is. */
+export const lastFilled: Target = (from, sheet) => sheet.lastFilledCell() ?? from;
 
 export const page =
   (direction: 1 | -1): Target =>

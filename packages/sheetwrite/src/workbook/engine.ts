@@ -143,6 +143,12 @@ export class Engine {
     return this.store.inputText(sheetId, row, column);
   }
 
+  /** In the last filled row and the last filled column, so it can be empty itself. */
+  lastFilledCell(sheetId: string): CellPlace {
+    const [row = 0, column = 0] = this.store.lastFilledCell(sheetId);
+    return { row, column };
+  }
+
   /** The row, or the column, where the data ends or goes on in that direction. */
   dataEdge(sheetId: string, from: CellPlace, { down, right }: Direction): number {
     const sheet = this.#sheets.get(sheetId)!;

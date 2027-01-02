@@ -354,6 +354,7 @@ export class Editor {
       merges,
       firstScrolling,
       pageRows,
+      lastFilledCell: () => this.#workbook.lastFilledCell(sheetId),
       dataEdge: (cell, down, right) => {
         const line = this.#workbook.dataEdge(sheetId, cell, { down, right });
         if (line === null) return cell;

@@ -7,6 +7,7 @@ import {
   extendBy,
   extendToTarget,
   goTo,
+  lastFilled,
   page,
   rowStart,
   sheetStart,
@@ -51,11 +52,21 @@ const TARGETS: Readonly<Record<string, Target>> = {
   "Mod+ArrowLeft": dataEdge(0, -1),
   Home: rowStart,
   "Mod+Home": sheetStart,
+  "Mod+End": lastFilled,
   PageDown: page(1),
   PageUp: page(-1),
 };
 
 const PAGES: Readonly<Record<string, number>> = { PageDown: 1, PageUp: -1 };
+
+/** What a key does after the End key. */
+const AFTER_END: Readonly<Record<string, string>> = {
+  ArrowDown: "Mod+ArrowDown",
+  ArrowUp: "Mod+ArrowUp",
+  ArrowRight: "Mod+ArrowRight",
+  ArrowLeft: "Mod+ArrowLeft",
+  Home: "Mod+End",
+};
 
 /** They leave on what the End key has begun, as Ctrl with an arrow does (recorded). */
 const KEEPS_END: Readonly<Record<string, true>> = {
@@ -116,9 +127,7 @@ export class Keyboard {
     const name = keyName(event);
 
     const farName = name.replace("Shift+", "");
-    // Excel goes to the last used cell, which the engine doesn't name yet.
-    if (isAfterEnd && farName === "Home" && !isTyping) return true;
-    const target = TARGETS[isAfterEnd && farName in ARROWS ? `Mod+${farName}` : farName];
+    const target = TARGETS[isAfterEnd ? (AFTER_END[farName] ?? farName) : farName];
     if (target && !event.shiftKey && !editor.keepsArrows) {
       void editor.enter(goTo(target));
       this.#viewport.askForPages(PAGES[farName] ?? 0);

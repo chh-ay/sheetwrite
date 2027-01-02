@@ -44,6 +44,7 @@ const sheetOf = (
   merges,
   currentRegion: cellArea,
   dataEdge: (cell) => cell,
+  lastFilledCell: () => null,
   firstScrolling: { row: 0, column: 0 },
   pageRows: 10,
 });

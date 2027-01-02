@@ -33,6 +33,7 @@ const OTHERS = [
   "inputText",
   "currentRegion",
   "dataEdge",
+  "lastFilledCell",
   "openReader",
   "closeReader",
   "view",

@@ -251,6 +251,11 @@ export class Workbook {
     return this.#ask((engine) => engine.currentRegion(sheetId, row, column)) ?? [];
   }
 
+  /** In the last filled row and the last filled column. `null` while the engine has stopped. */
+  lastFilledCell(sheetId: string): CellPlace | null {
+    return this.#ask((engine) => engine.lastFilledCell(sheetId));
+  }
+
   /** The row, or the column, where the data ends or goes on. `null` while the engine has stopped. */
   dataEdge(sheetId: string, from: CellPlace, direction: Direction): number | null {
     return this.#ask((engine) => engine.dataEdge(sheetId, from, direction));
