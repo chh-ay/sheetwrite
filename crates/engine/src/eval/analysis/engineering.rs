@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use super::super::functions::{require_arity, FuncAccumulator};
-use super::super::lift::LiftedArgs;
+use super::super::lift::ValueArgs;
 use super::super::value::text_from_value;
 use super::arguments::number_arg;
 use super::distributions::gamma_probability;
@@ -39,13 +39,13 @@ family_functions! {
 }
 
 /// Every function but the BIT ones came from the Analysis ToolPak, so a range there is refused.
-pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
+pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::BITAND
         | Function::BITLSHIFT
         | Function::BITOR
         | Function::BITRSHIFT
-        | Function::BITXOR => LiftedArgs::ALL,
+        | Function::BITXOR => ValueArgs::ALL,
         Function::BIN2DEC
         | Function::BIN2HEX
         | Function::BIN2OCT
@@ -63,7 +63,7 @@ pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
         | Function::HEX2OCT
         | Function::OCT2BIN
         | Function::OCT2DEC
-        | Function::OCT2HEX => LiftedArgs::ALL.of_tool_pak(),
+        | Function::OCT2HEX => ValueArgs::ALL.of_tool_pak(),
     }
 }
 

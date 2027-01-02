@@ -5,16 +5,16 @@ use crate::calc::Ast;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
-use super::super::{EvalAt, EvalPass, LiftedArgs};
+use super::super::{EvalAt, EvalPass, ValueArgs};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     PHONETIC,
 }
 
-pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
+pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::PHONETIC => LiftedArgs::NONE,
+        Function::PHONETIC => ValueArgs::NONE,
     }
 }
 

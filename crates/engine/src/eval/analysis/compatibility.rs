@@ -3,7 +3,7 @@
 
 use super::super::almost_whole::almost_whole;
 use super::super::functions::{apply_func, ensure, require_arity, FuncAccumulator};
-use super::super::lift::LiftedArgs;
+use super::super::lift::ValueArgs;
 use super::arguments::number_arg;
 use super::discrete;
 use super::distributions::{self, beta_probability, degrees_arg, normal_cdf, student_tail};
@@ -46,11 +46,11 @@ family_functions! {
 
 /// Every argument of the distributions takes one value, none of those of the functions over number
 /// lists.
-pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
+pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::COVAR | Function::MODE => LiftedArgs::NONE,
+        Function::COVAR | Function::MODE => ValueArgs::NONE,
         Function::STDEV | Function::STDEVP | Function::VAR | Function::VARP => {
-            LiftedArgs::NONE.reading_first_cells()
+            ValueArgs::NONE.reading_first_cells()
         }
         Function::BETADIST
         | Function::BETAINV
@@ -75,7 +75,7 @@ pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
         | Function::POISSON
         | Function::TDIST
         | Function::TINV
-        | Function::WEIBULL => LiftedArgs::ALL,
+        | Function::WEIBULL => ValueArgs::ALL,
     }
 }
 

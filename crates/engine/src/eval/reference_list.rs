@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use crate::calc::{lifted_args, ArrayLiteral, Ast, Func, ReferenceEntries, Shape, LAMBDA_CALL};
+use crate::calc::{value_args, ArrayLiteral, Ast, Func, ReferenceEntries, Shape, LAMBDA_CALL};
 use crate::convert::{f64_from_usize, u32_from_usize, usize_from_f64, usize_from_u32};
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
@@ -385,7 +385,7 @@ impl CellStore {
 
 /// Whether an argument of `func` that takes references may be a list of them.
 pub(super) fn takes_reference_list(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
-    let lifted = lifted_args(func);
+    let lifted = value_args(func);
     arguments.iter().enumerate().any(|(index, argument)| {
         lifted.takes_reference(index) && may_be_reference_list(argument, shapes)
     })

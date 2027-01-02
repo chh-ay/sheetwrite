@@ -9,7 +9,7 @@ use crate::types::{
 
 use super::super::almost_whole::almost_whole;
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
-use super::super::lift::LiftedArgs;
+use super::super::lift::ValueArgs;
 use super::super::math::nearby_multiple;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::range_reader::RangeReader;
@@ -42,20 +42,20 @@ family_functions! {
 
 /// The number lists and the coefficients of SERIESSUM are arrays. FACTDOUBLE, MULTINOMIAL,
 /// SERIESSUM and SQRTPI came from the Analysis ToolPak.
-pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
+pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::SERIESSUM => LiftedArgs::at(&[0, 1, 2]).of_tool_pak(),
-        Function::MULTINOMIAL => LiftedArgs::NONE.of_tool_pak(),
-        Function::SUMSQ => LiftedArgs::NONE.reading_first_cells(),
-        Function::SUMX2MY2 | Function::SUMX2PY2 | Function::SUMXMY2 => LiftedArgs::NONE,
-        Function::FACTDOUBLE | Function::SQRTPI => LiftedArgs::ALL.of_tool_pak(),
+        Function::SERIESSUM => ValueArgs::at(&[0, 1, 2]).of_tool_pak(),
+        Function::MULTINOMIAL => ValueArgs::NONE.of_tool_pak(),
+        Function::SUMSQ => ValueArgs::NONE.reading_first_cells(),
+        Function::SUMX2MY2 | Function::SUMX2PY2 | Function::SUMXMY2 => ValueArgs::NONE,
+        Function::FACTDOUBLE | Function::SQRTPI => ValueArgs::ALL.of_tool_pak(),
         Function::CEILING_MATH
         | Function::COMBIN
         | Function::COMBINA
         | Function::FACT
         | Function::FLOOR_MATH
         | Function::PERMUT
-        | Function::PERMUTATIONA => LiftedArgs::ALL,
+        | Function::PERMUTATIONA => ValueArgs::ALL,
     }
 }
 

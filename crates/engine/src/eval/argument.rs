@@ -2,7 +2,7 @@
 //! value, not on how it is written: `INDEX(A1:B4,0,1)`, `IF(TRUE,A1:A4)` and a
 //! LAMBDA parameter bound to a range are, `+A1:A4` and `IFERROR(A1:A4,0)` aren't.
 
-use crate::calc::{lifted_args, Ast, Func, LAMBDA_CALL};
+use crate::calc::{value_args, Ast, Func, LAMBDA_CALL};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
@@ -264,7 +264,7 @@ impl CellStore {
         }
 
         let is_read_as_reference =
-            treats_cell_as_reference(slot.func) && !lifted_args(slot.func).takes(slot.index);
+            treats_cell_as_reference(slot.func) && !value_args(slot.func).takes(slot.index);
         if is_read_as_reference {
             self.push_returned(slot, at, pass, list)
         } else {
@@ -321,7 +321,7 @@ impl CellStore {
                 .push_value(value, ValueSource::Typed)
                 .map(|()| Extent::CELL),
             Argument::Array(matrix) => list.push_matrix(&matrix),
-            Argument::References(references) if lifted_args(func).reads_first_cells() => {
+            Argument::References(references) if value_args(func).reads_first_cells() => {
                 list.push_matrix(&self.first_cells(&references, at, pass))
             }
             Argument::References(references) => list.push_matrix(&references.values()),
@@ -330,7 +330,7 @@ impl CellStore {
             }
             // Every other list takes several areas from a call, also where it
             // refuses them written: `=SUMSQ(5,IF(TRUE,(A1:A2,A2:A3)))`.
-            Argument::Reference(Reference::Union(_)) if lifted_args(func).is_from_tool_pak() => {
+            Argument::Reference(Reference::Union(_)) if value_args(func).is_from_tool_pak() => {
                 Err(FormulaError::Value)
             }
             Argument::Reference(Reference::Union(areas)) => areas

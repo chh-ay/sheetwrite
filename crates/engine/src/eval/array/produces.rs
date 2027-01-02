@@ -306,7 +306,7 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
                 .first()
                 .map(reference_list_shape)
                 .into_iter()
-                .chain([lifted_args_shape(func, arguments)]),
+                .chain([value_args_shape(func, arguments)]),
         ),
         // An edit can change how many rows the range has.
         Func::ToNumber | Func::ToText if reads_first_cell(func, arguments) => {
@@ -317,13 +317,13 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
             reference => reference.map_or(Shape::Scalar, node_shape),
         },
         // An edit can shrink its list to one cell, which returns more cells.
-        Func::XLookup => Shape::any([lifted_args_shape(func, arguments), Shape::Dynamic]),
+        Func::XLookup => Shape::any([value_args_shape(func, arguments), Shape::Dynamic]),
         // One result for each cell of the reference, or of a union's first
         // area.
         Func::FormulaText | Func::IsFormula => arguments
             .first()
             .map_or(Shape::Scalar, |reference| node_shape(first_area(reference))),
-        _ => lifted_args_shape(func, arguments),
+        _ => value_args_shape(func, arguments),
     }
 }
 
@@ -337,12 +337,12 @@ fn gives_list(func: Func, reference: &Ast, shapes: Shapes<'_>) -> bool {
 }
 
 /// An array when an argument of `func` that takes one value is.
-fn lifted_args_shape(func: Func, arguments: &[Ast]) -> Shape {
-    let lifted_args = crate::calc::lifted_args(func);
+fn value_args_shape(func: Func, arguments: &[Ast]) -> Shape {
+    let value_args = crate::calc::value_args(func);
     Shape::any(arguments.iter().enumerate().map(|(index, argument)| {
-        if lifted_args.takes(index) {
+        if value_args.takes(index) {
             node_shape(argument)
-        } else if lifted_args.takes_reference(index) {
+        } else if value_args.takes_reference(index) {
             reference_list_shape(argument)
         } else {
             Shape::Scalar

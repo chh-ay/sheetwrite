@@ -132,7 +132,7 @@ pub(crate) use kept_ranges::{KeptRanges, RangeStores};
 pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name};
 pub(crate) use let_slots::{resolve_let_names, CallId, KeptBinding, LetFrame};
-pub(crate) use lift::LiftedArgs;
+pub(crate) use lift::ValueArgs;
 pub(crate) use lookup::lookup_result_extent;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{

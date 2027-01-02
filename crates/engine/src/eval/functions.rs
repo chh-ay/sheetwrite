@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::mem::MaybeUninit;
 
 use crate::calc::{
-    is_left_out_when_empty, is_required_argument, lifted_args, needs_list_values, Ast, Func,
+    is_left_out_when_empty, is_required_argument, needs_list_values, value_args, Ast, Func,
 };
 use crate::cells::payload_num;
 use crate::convert::excel_integer;
@@ -325,7 +325,7 @@ pub(super) fn empty_is_left_out(func: Func, index: usize) -> Result<bool, Formul
         return Ok(true);
     }
 
-    let arguments = lifted_args(func);
+    let arguments = value_args(func);
     if !arguments.is_from_tool_pak() {
         let is_list = !arguments.takes(index);
         return if is_list && needs_list_values(func) {
@@ -348,7 +348,7 @@ pub(super) fn empty_is_left_out(func: Func, index: usize) -> Result<bool, Formul
 #[cold]
 #[inline(never)]
 pub(super) fn refuses_logical_value(func: Func, index: usize) -> bool {
-    lifted_args(func).refuses_logical(index)
+    value_args(func).refuses_logical(index)
 }
 
 #[derive(Clone, Copy)]

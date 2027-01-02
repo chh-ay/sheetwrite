@@ -2,7 +2,7 @@ use super::super::almost_whole::almost_whole;
 use super::super::functions::{
     ensure, number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
 };
-use super::super::lift::LiftedArgs;
+use super::super::lift::ValueArgs;
 use super::distributions::{f_probability, gamma_probability, normal_cdf, student_tail};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
@@ -23,13 +23,13 @@ family_functions! {
 }
 
 /// The samples are ranges or arrays.
-pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
+pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::CHISQ_TEST | Function::CHITEST | Function::F_TEST | Function::FTEST => {
-            LiftedArgs::NONE
+            ValueArgs::NONE
         }
-        Function::T_TEST | Function::TTEST => LiftedArgs::at(&[2, 3]),
-        Function::Z_TEST | Function::ZTEST => LiftedArgs::at(&[1, 2]),
+        Function::T_TEST | Function::TTEST => ValueArgs::at(&[2, 3]),
+        Function::Z_TEST | Function::ZTEST => ValueArgs::at(&[1, 2]),
     }
 }
 

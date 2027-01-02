@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use crate::calc::{lifted_args, ArrayLiteral, Ast, Func, Shape};
+use crate::calc::{value_args, ArrayLiteral, Ast, Func, Shape};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
@@ -37,7 +37,7 @@ const FIRST_REPEATED: usize = u16::BITS as usize - 2;
 /// call once for each. A list anywhere else is only its values, or the first cell
 /// of each reference with `reads_first_cells`.
 #[derive(Clone, Copy)]
-pub(crate) struct LiftedArgs {
+pub(crate) struct ValueArgs {
     positions: u16,
     refused_ranges: u16,
     refused_logicals: u16,
@@ -46,7 +46,7 @@ pub(crate) struct LiftedArgs {
     from_tool_pak: bool,
 }
 
-impl LiftedArgs {
+impl ValueArgs {
     /// No argument: the function is never lifted.
     pub(crate) const NONE: Self = Self::of(0);
     /// Every argument, however many the call has.
@@ -219,7 +219,7 @@ pub(super) fn lifts(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
     arguments
         .iter()
         .position(|argument| ast_produces_array(argument, shapes))
-        .is_some_and(|first| array_at_lifted_arg(func, arguments, first, shapes))
+        .is_some_and(|first| array_at_value_arg(func, arguments, first, shapes))
 }
 
 /// Whether `func` is N or T and its argument may be a reference, of which they
@@ -245,7 +245,7 @@ pub(super) const fn reads_first_cell(func: Func, arguments: &[Ast]) -> bool {
 /// that the argument at `first` is the first array argument. Out of line,
 /// so the common case stays small.
 #[inline(never)]
-fn array_at_lifted_arg(func: Func, arguments: &[Ast], first: usize, shapes: Shapes<'_>) -> bool {
+fn array_at_value_arg(func: Func, arguments: &[Ast], first: usize, shapes: Shapes<'_>) -> bool {
     if takes_reference_list(func, arguments, shapes) {
         return true;
     }
@@ -253,15 +253,15 @@ fn array_at_lifted_arg(func: Func, arguments: &[Ast], first: usize, shapes: Shap
         return false;
     }
 
-    let lifted_args = lifted_args(func);
-    lifted_args.takes(first)
-        || (!lifted_args.is_none()
+    let value_args = value_args(func);
+    value_args.takes(first)
+        || (!value_args.is_none()
             && arguments
                 .iter()
                 .enumerate()
                 .skip(first + 1)
                 .any(|(index, argument)| {
-                    lifted_args.takes(index) && ast_produces_array(argument, shapes)
+                    value_args.takes(index) && ast_produces_array(argument, shapes)
                 }))
 }
 
@@ -498,11 +498,11 @@ impl CellStore {
         arguments: &[Ast],
         sheet: SheetHandle,
     ) -> SizeBound {
-        let lifted_args = lifted_args(func);
+        let value_args = value_args(func);
         let lifted = arguments
             .iter()
             .enumerate()
-            .filter(|(index, _)| lifted_args.takes(*index))
+            .filter(|(index, _)| value_args.takes(*index))
             .map(|(_, argument)| argument);
         let bound = self.broadcast_bound(lifted, sheet);
 
@@ -576,9 +576,9 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<LiftedOperand> {
-        let lifted_args = lifted_args(slot.func);
-        let refuses_range = lifted_args.refuses_range(slot.index);
-        let reads_cells = lifted_args.takes_reference(slot.index);
+        let value_args = value_args(slot.func);
+        let refuses_range = value_args.refuses_range(slot.index);
+        let reads_cells = value_args.takes_reference(slot.index);
 
         let values = match self.eval_argument(slot.argument, at.deeper(), pass) {
             Argument::Value(value) => Operand::Scalar(value),
@@ -644,20 +644,20 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<LiftedOperands> {
-        let lifted_args = lifted_args(func);
+        let value_args = value_args(func);
         let mut operands = Vec::with_capacity(arguments.len());
         let mut bytes = 0_usize;
         for (index, argument) in arguments.iter().enumerate() {
             let operand = if matches!(argument, Ast::Missing) {
                 None
-            } else if lifted_args.takes(index) {
+            } else if value_args.takes(index) {
                 let slot = ArgumentSlot {
                     func,
                     index,
                     argument,
                 };
                 Some(self.lifted_operand(slot, at, pass)?)
-            } else if lifted_args.takes_reference(index) {
+            } else if value_args.takes_reference(index) {
                 self.reference_operand(argument, at, pass)
             } else {
                 None
@@ -915,11 +915,11 @@ impl CellStore {
                 _,
             ) => arguments.iter().all(one),
             Ast::Func(func, arguments, _) => {
-                let lifted_args = lifted_args(*func);
-                !lifted_args.is_none()
+                let value_args = value_args(*func);
+                !value_args.is_none()
                     && !returns_array(*func, arguments, pass.shapes(self.name_scope(at.sheet)))
                     && arguments.iter().enumerate().all(|(index, inner)| {
-                        !lifted_args.takes(index) || self.gives_one_value(inner, at.deeper(), pass)
+                        !value_args.takes(index) || self.gives_one_value(inner, at.deeper(), pass)
                     })
             }
             _ => false,

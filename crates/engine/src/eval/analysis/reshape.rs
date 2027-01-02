@@ -3,7 +3,7 @@ use super::super::array::sort_keys::order_by_keys;
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::calc_reason::CalcReason;
 use super::super::cells::{cut_groups, Cells, RowGroup, ValueList};
-use super::super::lift::LiftedArgs;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{
     optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_CELLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS,
@@ -31,15 +31,15 @@ family_functions! {
 }
 
 /// EXPAND's padding is not lifted.
-pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
+pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::EXPAND
         | Function::TOCOL
         | Function::TOROW
         | Function::WRAPCOLS
-        | Function::WRAPROWS => LiftedArgs::at(&[1, 2]),
-        Function::SORTBY => LiftedArgs::every_second_from(2),
-        Function::HSTACK | Function::VSTACK => LiftedArgs::NONE,
+        | Function::WRAPROWS => ValueArgs::at(&[1, 2]),
+        Function::SORTBY => ValueArgs::every_second_from(2),
+        Function::HSTACK | Function::VSTACK => ValueArgs::NONE,
     }
 }
 
