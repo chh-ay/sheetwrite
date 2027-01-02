@@ -117,6 +117,7 @@ fn words_behind_a_sign_calculate_when_the_workbook_knows_each() {
         ("+Other!Local", "=+Other!Local"),
         ("+[Budget.xlsx]!Rate", "=+[Budget.xlsx]!Rate"),
         ("+SUM(Sales[Price])", "=+SUM(Sales[Price])"),
+        ("+SUM(Sales)", "=+SUM(Sales)"),
         ("+LET(own,2,own*B1)", "=+LET(own,2,own*B1)"),
         (r#"+B1&\" kg\""#, "=+B1&\" kg\""),
         ("@SUM(B1)", "=SUM(B1)"),
@@ -128,6 +129,7 @@ fn words_behind_a_sign_calculate_when_the_workbook_knows_each() {
         ("+#N/A", "=+#N/A"),
         ("+{1,2}", "=+{1,2}"),
         ("-4:31", "=-4:31"),
+        ("-4:31 ", "=-4:31"),
         ("+(4:31)", "=+(4:31)"),
         ("+$4:$31", "=+$4:$31"),
         ("+SUM(4:31)", "=+SUM(4:31)"),
@@ -334,19 +336,23 @@ fn only_what_looks_like_a_phone_number_is_named() {
     let (_, result) = after(&crossing);
     assert_eq!(result.problems[0].count, 3);
 
-    // Both notes of one paste, each with its own cells.
-    let both = r#"[["+49-170-1234567","4111111111111111"],["+49-170-1234568","1"]]"#;
+    // Both notes of one paste, each with its own cells, also one below the other.
+    let both = r#"[["+49-170-1234567","4111111111111111"],["4111111111111111","1"],
+        ["+49-170-1234568","1"]]"#;
     let (_, result) = after(&paste(both, ""));
     let places: Vec<_> = result
         .problems
         .iter()
-        .map(|note| (note.code, note.location.as_ref().unwrap().to_string()))
+        .map(|note| {
+            let first = note.location.as_ref().unwrap().to_string();
+            (note.code, first, note.count)
+        })
         .collect();
     assert_eq!(
         places,
         [
-            (ProblemCode::LostDigits, "Data!B1".to_owned()),
-            (ProblemCode::CalculatedLikeASum, "Data!A1:A2".to_owned()),
+            (ProblemCode::LostDigits, "Data!A2".to_owned(), 2),
+            (ProblemCode::CalculatedLikeASum, "Data!A1".to_owned(), 2),
         ]
     );
 }
