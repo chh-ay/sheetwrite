@@ -212,7 +212,7 @@ fn copy_calculated_column(
 }
 
 /// [`CellStorage::write_literal_block`] on paged storage: false for a
-/// revisioned write to a datasource sheet.
+/// revisioned write to cells of a datasource.
 fn write_paged_block(
     paged: &mut PagedStorage,
     start: (usize, usize),
@@ -220,7 +220,8 @@ fn write_paged_block(
     revision: Option<u64>,
     cell: &impl Fn(usize, usize) -> StyledCell,
 ) -> bool {
-    if revision.is_some() && !paged.local {
+    let end = (start.0 + rows, start.1 + columns);
+    if revision.is_some() && paged.to_come.meets(start, end) {
         return false;
     }
     for col_offset in 0..columns {
@@ -483,16 +484,20 @@ impl CellStorage {
         self.paged.is_some()
     }
 
-    /// Whether the sheet loads its cells from a datasource. A local sheet is
+    /// Whether the sheet loads cells from a datasource. A local sheet is
     /// paged but owns every cell, like a dense one.
     pub(crate) fn is_datasource_paged(&self) -> bool {
-        self.paged.as_ref().is_some_and(|paged| !paged.local)
+        self.paged
+            .as_ref()
+            .is_some_and(|paged| !paged.to_come.is_empty())
     }
 
     /// Whether the sheet keeps its cells in local pages, because it did not
     /// fit the store's dense-cell limit when it was added or grew.
     pub(crate) fn is_local_paged(&self) -> bool {
-        self.paged.as_ref().is_some_and(|paged| paged.local)
+        self.paged
+            .as_ref()
+            .is_some_and(|paged| paged.to_come.is_empty())
     }
 
     /// The row and the column of [`Self::index`].
@@ -784,13 +789,14 @@ impl CellStorage {
         writes: impl Fn(&Self, usize, usize) -> bool,
     ) -> bool {
         self.changed();
-        let Some(paged) = self.paged.as_ref().filter(|paged| !paged.local) else {
+        let Some(paged) = self.paged.as_ref().filter(|own| !own.to_come.is_empty()) else {
             return true;
         };
 
         let (mut additional, mut written) = (0usize, 0usize);
         for column in start.1..=end.1 {
-            let written_rows = (start.0..=end.0).filter(|&row| writes(self, row, column));
+            let written_rows = (start.0..=end.0)
+                .filter(|&row| paged.to_come.contains(row, column) && writes(self, row, column));
             for row in written_rows {
                 written += 1;
                 additional += usize::from(!paged.is_dirty(row, column));
@@ -810,7 +816,7 @@ impl CellStorage {
     ) -> bool {
         self.paged
             .as_mut()
-            .filter(|paged| !paged.local)
+            .filter(|paged| !paged.to_come.is_empty())
             .is_none_or(|paged| paged.reserve_dirty(additional, written, revision))
     }
 
@@ -911,7 +917,7 @@ impl CellStorage {
     /// sheet without that limit.
     pub(crate) fn unsaved_cells_max(&self) -> Option<usize> {
         let paged = self.paged.as_ref()?;
-        (!paged.local).then_some(paged.max_dirty_cells)
+        (!paged.to_come.is_empty()).then_some(paged.max_dirty_cells)
     }
 
     /// The cells that a data source hasn't saved yet, in no order.
@@ -1033,13 +1039,9 @@ impl CellStorage {
     }
 
     pub(crate) fn is_fully_loaded(&self) -> bool {
-        self.paged.as_ref().is_none_or(|paged| {
-            paged.local
-                || self
-                    .row_count
-                    .checked_mul(self.n_cols)
-                    .is_some_and(|cells| paged.loaded_cells() >= cells)
-        })
+        self.paged
+            .as_ref()
+            .is_none_or(|paged| paged.is_fully_loaded(self.row_count, self.n_cols))
     }
 
     pub(crate) fn range_fully_loaded(&self, r0: usize, c0: usize, r1: usize, c1: usize) -> bool {
@@ -1480,7 +1482,7 @@ impl CellStorage {
             styles: view.styles,
             loaded: view.loaded,
             is_dense: false,
-            is_local: paged.local,
+            is_local: view.is_known,
             dirty: view.dirty,
             calculated: view.calculated,
         }

@@ -27,7 +27,7 @@ impl CellStorage {
     /// a cell that isn't loaded may hold something.
     pub(crate) fn held_end(&self, columns: Range<usize>, rows: Range<usize>) -> usize {
         match &self.paged {
-            Some(paged) if !paged.local => rows.end,
+            Some(paged) if !paged.to_come.is_empty() => rows.end,
             Some(paged) => columns
                 .map(|column| paged.pages_end(column))
                 .max()
@@ -43,7 +43,7 @@ impl CellStorage {
     /// nothing in `rows`.
     pub(crate) fn held_columns_end(&self, columns: Range<usize>, rows: Range<usize>) -> usize {
         let last = match &self.paged {
-            Some(paged) if !paged.local => return columns.end,
+            Some(paged) if !paged.to_come.is_empty() => return columns.end,
             Some(paged) => columns.end.min(paged.columns_end()).max(columns.start),
             None => columns.end,
         };

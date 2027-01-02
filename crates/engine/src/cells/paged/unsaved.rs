@@ -25,8 +25,8 @@ pub(crate) struct UnsavedCell {
 
 impl PagedStorage {
     /// How many more cells an edit with `revision` may leave unsaved.
-    pub(super) const fn room_for(&self, revision: u64) -> usize {
-        if self.local || revision & NEEDS_NO_ROOM != 0 {
+    pub(super) fn room_for(&self, revision: u64) -> usize {
+        if self.to_come.is_empty() || revision & NEEDS_NO_ROOM != 0 {
             return usize::MAX;
         }
 
@@ -39,7 +39,9 @@ impl PagedStorage {
         column: usize,
         revision: u64,
     ) -> bool {
-        self.is_dirty(row, column) || self.room_for(revision) > 0
+        self.is_dirty(row, column)
+            || self.room_for(revision) > 0
+            || !self.to_come.contains(row, column)
     }
 
     pub(in crate::cells) fn unsaved_cells(&self) -> Vec<UnsavedCell> {

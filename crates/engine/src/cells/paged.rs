@@ -15,7 +15,7 @@
 //! their memory follows the edits and results rather than the sheet extent.
 
 use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
-use crate::convert::u32_from_usize;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
 use crate::graph::DirtyRect;
 use crate::slab_id::{allocate, sort_dedup, SlabId};
@@ -29,8 +29,11 @@ mod directory;
 mod room;
 mod rows;
 mod styles;
+mod to_come;
 mod transfer;
 mod unsaved;
+
+use to_come::ToCome;
 
 pub(crate) use unsaved::{UnsavedCell, NEEDS_NO_ROOM, TAKEN_BACK};
 
@@ -42,6 +45,8 @@ const NONE: u32 = u32::MAX;
 const READ_PIN: u8 = 1 << 0;
 /// A rendered viewport band pins the page.
 const VIEWPORT_PIN: u8 = 1 << 1;
+/// The page holds cells of the document.
+const OWN_PIN: u8 = 1 << 2;
 
 /// The column of a free dirty or calculated block.
 const FREE_ENTRY: u32 = u32::MAX;
@@ -498,6 +503,8 @@ pub(super) struct RunView<'a> {
     pub(super) calculated_first_row: usize,
     /// The first row after every part's block.
     pub(super) end_row: usize,
+    /// The run's cells belong to the document, so those without a page are blank.
+    pub(super) is_known: bool,
 }
 
 /// The loaded bit of a run that reads one lone edit.
@@ -542,10 +549,10 @@ pub(super) struct PagedStorage {
     clock: Cell<u64>,
     eviction_candidate_checks: u64,
     evictions: u64,
-    /// A local sheet: one that does not fit the store's dense-cell limit. It has no
-    /// datasource, so it never evicts, keeps no dirty overlay and counts
-    /// every cell as loaded.
-    pub(super) local: bool,
+    /// The cells of a data source. Only they can be not loaded, wait to be saved, or be
+    /// dropped and asked for again. A local sheet has none: it's paged because it does not fit
+    /// the store's dense-cell limit.
+    pub(super) to_come: ToCome,
 }
 
 impl PagedStorage {
@@ -596,16 +603,53 @@ impl PagedStorage {
             clock: Cell::new(0),
             eviction_candidate_checks: 0,
             evictions: 0,
-            local: false,
+            to_come: ToCome::whole_sheet(),
         })
     }
 
     /// Local storage with chunks of `chunk_rows` rows; see
-    /// [`Self::local`].
+    /// [`Self::to_come`].
     pub(super) fn new_local(chunk_rows: usize) -> Result<Self, String> {
         let mut storage = Self::new(chunk_rows, 0, 0)?;
-        storage.local = true;
+        storage.to_come = ToCome::default();
         Ok(storage)
+    }
+
+    /// The rows of a page.
+    const fn page_rows(&self, page: usize) -> std::ops::Range<usize> {
+        let first = page << self.page_shift;
+        first..first + self.chunk_rows
+    }
+
+    /// The cells keep what they hold. The ones that are to come now, and aren't loaded, stop
+    /// being blank.
+    pub(super) fn set_to_come(&mut self, to_come: ToCome) {
+        self.to_come = to_come;
+        for id in SlabId::all(&self.records) {
+            let record = &self.records[id];
+            if record.state != PageState::Resident {
+                continue;
+            }
+
+            let was_evictable = record.is_evictable();
+            let own_pin = self.own_pin(record.column as usize, record.page as usize);
+            let record = &mut self.records[id];
+            record.pins = record.pins & !OWN_PIN | own_pin;
+            match (was_evictable, record.is_evictable()) {
+                (true, false) => self.lru_unlink(id),
+                (false, true) => self.lru_queue(id),
+                _ => {}
+            }
+        }
+    }
+
+    /// A page with cells of the document is never dropped: nobody could bring them back.
+    fn own_pin(&self, column: usize, page: usize) -> u8 {
+        if self.to_come.covers(column, self.page_rows(page)) {
+            0
+        } else {
+            OWN_PIN
+        }
     }
 
     #[inline]
@@ -664,6 +708,7 @@ impl PagedStorage {
         self.free_clean.push(record.clean);
         record.clean = SlabId::NONE;
         record.state = PageState::Pinned;
+        record.pins &= !OWN_PIN;
         self.release_if_empty(id);
     }
 
@@ -672,9 +717,12 @@ impl PagedStorage {
     #[inline(always)]
     fn attach_clean(&mut self, id: SlabId<PageRecord>, clean: SlabId<CleanPage>) {
         let access = self.next_access();
+        let (column, page) = (self.records[id].column, self.records[id].page);
+        let own_pin = self.own_pin(column as usize, page as usize);
         let record = &mut self.records[id];
         record.clean = clean;
         record.state = PageState::Resident;
+        record.pins |= own_pin;
         record.last_access.set(stamp(access));
 
         if record.is_evictable() {
@@ -856,7 +904,7 @@ impl PagedStorage {
 
     pub(super) fn clean_loaded(&self, row: usize, column: usize) -> bool {
         let (clean, offset) = self.clean_page(row, column);
-        self.local || clean.is_some_and(|page| bit(&page.loaded, offset))
+        clean.is_some_and(|page| bit(&page.loaded, offset)) || !self.to_come.contains(row, column)
     }
 
     #[inline]
@@ -898,19 +946,19 @@ impl PagedStorage {
         let (page, offset) = self.split(row);
         let id = self.page_id(column, page);
         if id.is_none() {
-            return PagedCell::empty(self.local);
+            return PagedCell::empty(!self.to_come.contains(row, column));
         }
 
         let clean = self.records[id].clean;
         if clean.is_none() {
-            return PagedCell::empty(self.local);
+            return PagedCell::empty(!self.to_come.contains(row, column));
         }
 
         self.touch(id);
         let clean_page = &self.clean[clean];
 
         if !bit(&clean_page.loaded, offset) {
-            return PagedCell::empty(self.local);
+            return PagedCell::empty(!self.to_come.contains(row, column));
         }
 
         PagedCell {
@@ -946,7 +994,8 @@ impl PagedStorage {
         let calculated_first_row = row - calculated_offset;
         let end_row = (clean_first_row + self.chunk_rows)
             .min(dirty_first_row + DIRTY_BLOCK_ROWS)
-            .min(calculated_first_row + self.calculated_rows());
+            .min(calculated_first_row + self.calculated_rows())
+            .min(self.to_come.same_until(row, column));
 
         let mut view = RunView {
             kinds: &[],
@@ -963,6 +1012,7 @@ impl PagedStorage {
             },
             calculated_first_row,
             end_row,
+            is_known: !self.to_come.contains(row, column),
         };
         if clean.is_some() {
             let page = &self.clean[clean];
@@ -1090,7 +1140,7 @@ impl PagedStorage {
     }
 
     pub(super) fn prepare_dirty_rects(&mut self, rects: &[DirtyRect], revision: u64) -> bool {
-        if self.local {
+        if self.to_come.is_empty() {
             return true;
         }
 
@@ -1098,6 +1148,10 @@ impl PagedStorage {
             (rect.col_start..=rect.col_end)
                 .flat_map(|column| (rect.row_start..=rect.row_end).map(move |row| (row, column)))
                 .filter(move |&cell| !rects[..index].iter().any(|seen| seen.contains(cell)))
+        });
+        let cells = cells.filter(|&(row, column)| {
+            self.to_come
+                .contains(usize_from_u32(row), usize_from_u32(column))
         });
         let (mut additional, mut written) = (0usize, 0usize);
         for (row, column) in cells {
@@ -1109,15 +1163,18 @@ impl PagedStorage {
     }
 
     pub(super) fn prepare_dirty_cells(&mut self, cells: &[(usize, usize)], revision: u64) -> bool {
-        if self.local {
+        if self.to_come.is_empty() {
             return true;
         }
 
-        let additional = cells
-            .iter()
-            .filter(|&&(row, column)| !self.is_dirty(row, column))
-            .count();
-        self.reserve_dirty(additional, cells.len(), revision)
+        let (mut additional, mut written) = (0, 0);
+        for &(row, column) in cells {
+            if self.to_come.contains(row, column) {
+                written += 1;
+                additional += usize::from(!self.is_dirty(row, column));
+            }
+        }
+        self.reserve_dirty(additional, written, revision)
     }
 
     /// The index of `revision`'s slot list, inserting an empty one when absent.
@@ -1345,8 +1402,8 @@ impl PagedStorage {
         source: SourceCell,
         dirty_revision: Option<u64>,
     ) -> bool {
-        // A local sheet has no datasource to acknowledge an edit against.
-        if let Some(revision) = dirty_revision.filter(|_| !self.local) {
+        // Nobody confirms the save of a cell that belongs to the document.
+        if let Some(revision) = dirty_revision.filter(|_| self.to_come.contains(row, column)) {
             return self.write_dirty(row, column, source, revision);
         }
 

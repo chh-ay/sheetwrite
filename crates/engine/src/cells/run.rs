@@ -26,7 +26,7 @@ pub(crate) struct CellRun<'a> {
     /// Paged load bits; `None` with empty slices is a page without clean values.
     pub(super) loaded: Option<&'a [u64]>,
     pub(super) is_dense: bool,
-    /// A local sheet's run: every cell is loaded, absent pages read empty.
+    /// Cells of the document: every cell is loaded, absent pages read empty.
     pub(super) is_local: bool,
     pub(super) dirty: Option<DirtyView<'a>>,
     /// The page's calculated values; empty when it has none.

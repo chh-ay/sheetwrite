@@ -3,16 +3,35 @@
 
 use std::cell::Cell;
 
+use sheetwrite_base::{Area, CellPos, Col, Row};
+
 use super::super::transfer::{all_source_kinds, source_kind, INVALID_SOURCE_KIND};
 use super::{
     CalculatedBlock, CleanPage, Directory, DirtyBlock, DirtySlot, PageRecord, PageState,
-    PagedStorage, RevisionSlots, SingleBlock, BITS_PER_WORD, FREE_ENTRY,
+    PagedStorage, RevisionSlots, SingleBlock, ToCome, BITS_PER_WORD, FREE_ENTRY,
 };
 use crate::slab_id::SlabId;
 use crate::transfer::{Reader, TransferResult, Writer};
 
 /// The transfer error of a dirty row offset past a page.
 const INVALID_DIRTY_ROW: &str = "invalid transferred dirty row";
+
+/// First and last row, first and last column of each area.
+fn read_areas(numbers: &[u32]) -> TransferResult<ToCome> {
+    let (corners, []) = numbers.as_chunks::<4>() else {
+        return Err("invalid transferred areas of a source".into());
+    };
+    let areas = corners.iter().map(|&[top, bottom, left, right]| {
+        let first = Row::new(top).zip(Col::new(left))?;
+        let last = Row::new(bottom).zip(Col::new(right))?;
+        let [first, last] = [first, last].map(|(row, col)| CellPos { row, col });
+        Some(Area::new(first, last))
+    });
+    let areas = areas.collect::<Option<Vec<_>>>();
+    Ok(ToCome::of(
+        areas.ok_or("invalid transferred areas of a source")?,
+    ))
+}
 
 impl PagedStorage {
     fn write_record_transfer(&self, out: &mut Writer) {
@@ -120,7 +139,13 @@ impl PagedStorage {
         out.u64(self.clock.get());
         out.u64(self.eviction_candidate_checks);
         out.u64(self.evictions);
-        out.u32(u32::from(self.local));
+        let corners = self.to_come.areas().into_iter().flat_map(|area| {
+            let (first, last) = (area.first(), area.last());
+            let rows = [first.row.index(), last.row.index()];
+            rows.into_iter()
+                .chain([first.col.index(), last.col.index()])
+        });
+        out.ints(&corners.collect::<Vec<u32>>());
     }
 
     pub(in crate::cells) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
@@ -138,11 +163,7 @@ impl PagedStorage {
         paged.clock.set(input.u64()?);
         paged.eviction_candidate_checks = input.u64()?;
         paged.evictions = input.u64()?;
-        paged.local = match input.u32()? {
-            0 => false,
-            1 => true,
-            _ => return Err("invalid transferred page storage mode".into()),
-        };
+        paged.to_come = read_areas(&input.ints()?)?;
 
         Ok(paged)
     }

@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::convert::usize_from_u32;
 use crate::sorting::{key96, sort_by_key96};
 
 use super::{CleanPage, Directory, PagedStorage, BITS_PER_WORD, FREE_SLOT};
@@ -264,7 +265,29 @@ impl PagedStorage {
         r1: usize,
         c1: usize,
     ) -> bool {
-        self.local || (c0..=c1).all(|column| self.column_loaded(column, r0, r1))
+        self.to_come.is_empty() || (c0..=c1).all(|column| self.column_loaded(column, r0, r1))
+    }
+
+    /// Whether every cell that comes from a source is here, in a sheet of this size.
+    pub(in crate::cells) fn is_fully_loaded(&self, row_count: usize, column_count: usize) -> bool {
+        if self.to_come.is_whole_sheet() {
+            let cells = row_count.checked_mul(column_count);
+            return cells.is_some_and(|all| self.loaded_cells() >= all);
+        }
+
+        self.to_come.areas().into_iter().all(|area| {
+            let (first, last) = (area.first(), area.last());
+            let (top, left) = (
+                usize_from_u32(first.row.index()),
+                usize_from_u32(first.col.index()),
+            );
+            if top >= row_count || left >= column_count {
+                return true;
+            }
+            let bottom = usize_from_u32(last.row.index()).min(row_count - 1);
+            let right = usize_from_u32(last.col.index()).min(column_count - 1);
+            self.range_loaded(top, left, bottom, right)
+        })
     }
 
     fn column_loaded(&self, column: usize, start: usize, end: usize) -> bool {
@@ -277,7 +300,7 @@ impl PagedStorage {
                 let take = (length - done).min(BITS_PER_WORD);
                 let loaded =
                     clean.map_or(0, |source| read_bits(&source.loaded, offset + done, take));
-                self.rows_dirty(column, row + done, !loaded & mask(take))
+                self.rows_known(column, row + done, !loaded & mask(take))
             });
             if !page_loaded {
                 return false;
@@ -291,10 +314,11 @@ impl PagedStorage {
     }
 
     /// Whether every row of `column` that bit `i` of `missing` marks, row
-    /// `first_row + i`, holds a dirty edit.
-    fn rows_dirty(&self, column: usize, first_row: usize, mut missing: u64) -> bool {
+    /// `first_row + i`, holds a dirty edit or belongs to the document.
+    fn rows_known(&self, column: usize, first_row: usize, mut missing: u64) -> bool {
         while missing != 0 {
-            if !self.is_dirty(first_row + missing.trailing_zeros() as usize, column) {
+            let row = first_row + missing.trailing_zeros() as usize;
+            if !self.is_dirty(row, column) && self.to_come.contains(row, column) {
                 return false;
             }
             missing &= missing - 1;
