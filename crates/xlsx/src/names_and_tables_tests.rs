@@ -8,7 +8,7 @@ use crate::{
     LinkedValue, LinkedWorkbook, ObjectFormula, PackageWriter, Result, SheetFault, Target,
     WorkbookReader,
 };
-use sheetwrite_document::{from_json, ProblemCode};
+use sheetwrite_document::{from_json, to_json, ProblemCode};
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -23,6 +23,8 @@ struct Parts<'a> {
     after_sheets: &'a str,
     /// Attributes and content of a `<table>`, from after its namespace.
     table: &'a str,
+    /// What a `<styleSheet>` holds.
+    styles: &'a str,
     link: &'a str,
 }
 
@@ -40,6 +42,7 @@ impl Parts<'_> {
         let mut workbook = package.start_part("workbook.xml", "")?;
         workbook.relate(&office("worksheet"), part("sheet.xml"))?;
         workbook.relate(&office("externalLink"), part("link.xml"))?;
+        workbook.relate(&office("styles"), part("styles.xml"))?;
         let sheets = "<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/></sheets>";
         let listed = format!("{sheets}{}", self.after_sheets);
         workbook.write(xml("workbook", &listed).as_bytes())?;
@@ -53,7 +56,10 @@ impl Parts<'_> {
         let mut table = sheet.finish()?.start_part("table.xml", "")?;
         table.write(format!("<table xmlns=\"{MAIN}\" {}</table>", self.table).as_bytes())?;
 
-        let mut link = table.finish()?.start_part("link.xml", "")?;
+        let mut styles = table.finish()?.start_part("styles.xml", "")?;
+        styles.write(xml("styleSheet", self.styles).as_bytes())?;
+
+        let mut link = styles.finish()?.start_part("link.xml", "")?;
         let file = Target::External("Budget%202024.xlsx".to_owned());
         link.relate(&office("externalLinkPath"), file)?;
         link.write(xml("externalLink", self.link).as_bytes())?;
@@ -229,6 +235,104 @@ fn reads_the_sort_inside_the_filter_of_a_table() {
         .map(|key| (key.column_id.as_str(), key.is_descending))
         .collect();
     assert_eq!(shown, [("xlsx-table-1-column-2", true)]);
+}
+
+/// The formats are Excel's. It has the wanted color as the first one of a fill, also in a filter by
+/// the color of letters, but in a sort by it in a font. In a conditional format, a fill's second
+/// color counts.
+#[test]
+fn a_filter_and_a_sort_want_the_color_that_excel_wrote() {
+    let solid = |colors: &str| {
+        format!("<fill><patternFill patternType=\"solid\">{colors}</patternFill></fill>")
+    };
+    let yellow = solid("<fgColor rgb=\"FFFFFF00\"/><bgColor rgb=\"FFFFFFFF\"/>");
+    let red = solid("<fgColor rgb=\"FFFF0000\"/><bgColor rgb=\"FFFFFFFF\"/>");
+    let yellow_of_sort = solid("<fgColor rgb=\"FFFFFF00\"/><bgColor indexed=\"65\"/>");
+    let automatic = solid("<fgColor auto=\"1\"/><bgColor indexed=\"65\"/>");
+    let no_fill = "<fill><patternFill patternType=\"none\"><fgColor indexed=\"64\"/>\
+                   <bgColor indexed=\"65\"/></patternFill></fill>";
+    let of_another_program = "<fill><patternFill><bgColor rgb=\"FFFFCC00\"/></patternFill></fill>";
+    let red_letters = "<font><b val=\"0\"/><sz val=\"11\"/><color rgb=\"FFFF0000\"/>\
+                       <name val=\"Aptos Narrow\"/><family val=\"2\"/></font>";
+
+    let filter = |attribute: &str| {
+        format!(
+            "<autoFilter ref=\"A1:A9\"><filterColumn colId=\"0\">\
+             <colorFilter dxfId=\"0\" {attribute}/></filterColumn></autoFilter>"
+        )
+    };
+    let sort = |by: &str| {
+        format!(
+            "<sortState ref=\"A2:A9\">\
+             <sortCondition sortBy=\"{by}\" ref=\"A2:A9\" dxfId=\"0\"/></sortState>"
+        )
+    };
+    let of_letters = filter("cellColor=\"0\"");
+
+    for (format, element, kind, color) in [
+        (yellow.as_str(), &filter(""), "fillColor", "#ffff00"),
+        (&red, &of_letters, "fontColor", "#ff0000"),
+        (&automatic, &of_letters, "fontColor", ""),
+        (no_fill, &filter(""), "fillColor", ""),
+        (of_another_program, &filter(""), "fillColor", "#ffcc00"),
+        (&yellow_of_sort, &sort("cellColor"), "fillColor", "#ffff00"),
+        (red_letters, &sort("fontColor"), "fontColor", "#ff0000"),
+    ] {
+        let workbook = Parts {
+            table: &format!(
+                "id=\"1\" displayName=\"Sales\" ref=\"A1:A9\">{element}<tableColumns>\
+                 <tableColumn id=\"1\" name=\"Item\"/></tableColumns>"
+            ),
+            styles: &format!("<dxfs><dxf>{format}</dxf></dxfs>"),
+            ..Parts::default()
+        }
+        .open()
+        .unwrap();
+
+        let table = &workbook.tables()[0].table;
+        let condition = table.filter.as_ref().and_then(|filter| {
+            let column = filter.columns.as_slice().first()?;
+            column.condition.as_ref().map(to_json)
+        });
+        let order = table.sort_keys.as_ref();
+        let found = condition.or_else(|| Some(to_json(&order?.as_slice()[0].by)));
+        let expected = if color.is_empty() {
+            format!(r#"{{"{kind}":{{}}}}"#)
+        } else {
+            format!(r#"{{"{kind}":{{"color":"{color}"}}}}"#)
+        };
+        assert_eq!(found, Some(expected), "{element} {format}");
+    }
+}
+
+/// The rows are hidden by both, so the table can't be written with one of them.
+#[test]
+fn a_table_knows_that_one_of_its_conditions_was_not_read() {
+    for (first, second, has_lost) in [
+        (0, "<iconFilter iconSet=\"3Arrows\" iconId=\"1\"/>", true),
+        (0, "<top10 val=\"3\"/>", false),
+        // There is no such column.
+        (7, "<top10 val=\"3\"/>", true),
+    ] {
+        let table = format!(
+            "id=\"1\" displayName=\"Sales\" ref=\"A1:B9\"><autoFilter ref=\"A1:B9\">\
+             <filterColumn colId=\"{first}\"><filters><filter val=\"x\"/></filters></filterColumn>\
+             <filterColumn colId=\"1\">{second}</filterColumn></autoFilter><tableColumns>\
+             <tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns>"
+        );
+        let workbook = Parts {
+            table: &table,
+            ..Parts::default()
+        }
+        .open()
+        .unwrap();
+
+        let [found] = workbook.tables() else {
+            panic!("one table is in the file")
+        };
+        assert!(found.is_filtered, "{first} {second}");
+        assert_eq!(found.has_lost_condition, has_lost, "{first} {second}");
+    }
 }
 
 /// XML spells a truth value in two ways, and programs other than Excel use the words.
