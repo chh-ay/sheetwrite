@@ -69,6 +69,35 @@ fn a_cleared_formula_does_not_come_back_into_a_closed_cell() {
     assert_eq!(shown(&workbook), ["", "", "", ""]);
 }
 
+/// My edit had closed both rows itself. Row 2 is closed by somebody else's value now.
+#[test]
+fn a_cell_that_somebody_elses_value_closes_stays_as_it_is() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A2:C3", "[[1,2,0],[3,4,0]]");
+    protect(
+        &mut workbook,
+        r#"{"id":"r1","areas":["A2:C3"],"lockedWhen":"=$C2>5"}"#,
+    );
+    write(&mut workbook, "Data!A2:C3", "[[5,6,7],[5,6,7]]");
+    write_as_other(&mut workbook, (1, 2), Content::Number(9.0));
+
+    let refused = workbook.undo(&UndoOptions::default());
+    assert_eq!(refused.status, EditStatus::Refused, "{refused:?}");
+
+    let undone = workbook.undo(&UndoOptions {
+        on_refused_cell: OnRefusedCell::Skip,
+        ..UndoOptions::default()
+    });
+    assert!(codes(&undone).contains(&ProblemCode::Locked), "{undone:?}");
+    let rows = [1, 2].map(|row| {
+        [0, 1, 2].map(|column| workbook.store().get_cell(0, row, column).num().to_bits())
+    });
+    assert_eq!(
+        rows,
+        [[5.0, 6.0, 9.0], [3.0, 4.0, 0.0]].map(|row| row.map(f64::to_bits))
+    );
+}
+
 #[test]
 fn a_joined_edit_leaves_somebody_elses_value() {
     let mut workbook = empty();

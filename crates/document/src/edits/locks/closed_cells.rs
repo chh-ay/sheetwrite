@@ -51,6 +51,18 @@ impl<'a> Asked<'a> {
         }
     }
 
+    /// Those of the cells that somebody else's content closes now, whatever the edit had closed.
+    fn closed_by_others(
+        &self,
+        sheet_id: &SheetId,
+        cells: Area,
+        lock: &[ReferenceFromCell],
+    ) -> Vec<Area> {
+        self.already.map_or_else(Vec::new, |already| {
+            already.closed_by_others(sheet_id, cells, lock)
+        })
+    }
+
     /// The parts of the areas that count. For an undo, those that were closed right after
     /// its edit don't.
     pub(in crate::edits) fn closed_since(
@@ -327,11 +339,18 @@ pub(in crate::edits) fn closed_cells(
 ) -> Vec<ClosedCells> {
     let closer = Closer::Range(range.id.clone());
     let closed = closed_cells_now(workbook, sheet_id, range, areas).into_iter();
+    let lock = range
+        .locked_when
+        .as_ref()
+        .filter(|_| asked.already.is_some());
+    let read = lock.map_or_else(Vec::new, |own| lock_references(workbook, range, own));
     let since = closed.flat_map(|ClosedCells { area, reason }| {
-        let left = asked
-            .closed_since(&closer, sheet_id, vec![area])
-            .into_iter();
-        left.map(move |area| ClosedCells { area, reason })
+        let mut left = asked.closed_since(&closer, sheet_id, vec![area]);
+        for own in area.without_all(&left) {
+            left.extend(asked.closed_by_others(sheet_id, own, &read));
+        }
+        left.into_iter()
+            .map(move |area| ClosedCells { area, reason })
     });
     since.collect()
 }

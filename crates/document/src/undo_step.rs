@@ -750,6 +750,7 @@ impl UndoOfEdit {
             };
             let mut when_made = own.when_made.clone();
             when_made.forget_own_move(by_others);
+            when_made.note_written_since(&theirs.content);
             let part = left_of(&own.part, &mut theirs, &mut left.cells)?;
             let hidden = hidden_by_merges(after, &theirs);
             left.held_by.extend(places_before(&moves, hidden));

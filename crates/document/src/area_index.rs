@@ -3,12 +3,12 @@
 use sheetwrite_base::{Area, Axis};
 
 /// Areas of one sheet.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct AreaIndex(Vec<OfOneHeight>);
 
 /// Areas of about the same height, by their first row. One tall area would otherwise make every
 /// question go through all the low ones below its first row.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct OfOneHeight {
     /// Of the tallest that belongs here. The next lower heights go to half of it.
     rows_max: u32,

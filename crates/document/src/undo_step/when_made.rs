@@ -67,6 +67,10 @@ impl WhenMade {
         &self.closed
     }
 
+    pub(super) fn note_written_since(&mut self, content: &MarkedAreas) {
+        self.closed.note_written_since(content);
+    }
+
     pub fn add_closed_by_own_move(&mut self, cells: &[SheetArea]) {
         for SheetArea { sheet_id, area } in cells {
             self.closed_by_own_move.add(sheet_id.clone(), *area);
