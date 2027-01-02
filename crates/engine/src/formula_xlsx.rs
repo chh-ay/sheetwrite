@@ -1780,6 +1780,42 @@ mod tests {
         ]);
     }
 
+    /// They came after the array mark, so only another program writes them without it.
+    #[test]
+    fn array_functions_take_a_calculation_whole() {
+        let whole = [
+            "=SUM(SORTBY(A1:A4,B1:B4*1))",
+            "=SUM(SORTBY(A1:A4*1,B1:B4))",
+            "=SUM(SORTBY(A1:A4,B1:B4,1,C1:C4*1,1))",
+            "=SUM(HSTACK(A1:A3*1,B1:B3))",
+            "=SUM(HSTACK(A1:A3,B1:B3*1))",
+            "=SUM(DROP(A1:A4*1,2))",
+            "=SUM(TOCOL(A1:B3*1))",
+            "=SUM(TOROW(A1:B3*1))",
+            "=SUM(WRAPROWS(A1:A4*1,2))",
+            "=SUM(WRAPCOLS(A1:A4*1,2))",
+            "=SUM(EXPAND(A1:A3*1,5,1,0))",
+            "=SUM(CHOOSECOLS(A1:B3*1,1))",
+            "=SUM(CHOOSEROWS(A1:B3*1,1))",
+            "=SUM(GROUPBY(A1:A4,B1:B4*1,SUM))",
+            "=SUM(GROUPBY(A1:A4*1,B1:B4,SUM))",
+            "=SUM(PIVOTBY(A1:A4*1,C1:C4,B1:B4,SUM))",
+            "=SUM(PIVOTBY(A1:A4,C1:C4*1,B1:B4,SUM))",
+            "=SUM(PIVOTBY(A1:A4,C1:C4,B1:B4*1,SUM))",
+        ];
+        assert_shown_as_recorded(&whole.map(|formula| (formula, formula)));
+        assert_shown_as_recorded(&[
+            (
+                "=SUM(FILTER(A1:A4,B1:B4>1,C1:C4*1))",
+                "=SUM(FILTER(A1:A4,B1:B4>1,@C1:C4*1))",
+            ),
+            (
+                "=SUM(SORTBY(A1:A4,B1:B4,C1:C4*1))",
+                "=SUM(SORTBY(A1:A4,B1:B4,@C1:C4*1))",
+            ),
+        ]);
+    }
+
     #[test]
     fn a_formula_needs_the_mark_where_excel_shows_an_intersection() {
         assert_shown_as_recorded(&[
