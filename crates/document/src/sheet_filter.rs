@@ -3,15 +3,13 @@ use sheetwrite_base::{Area, Axis, Carried, Col, LineShift, PartShift, Shift};
 
 use crate::filter::FilterCondition;
 use crate::record::{checked_list, record, Fields, Input, ObjectWriter, Record};
-use crate::sort_keys::{column_after_shift, insert_by_column, SortKeys};
+use crate::sort_keys::{column_after_shift, insert_by_column};
 
-/// Buttons on the first row of an area, and the rows below it that they hide or
-/// order.
+/// Buttons on the first row of an area, and the rows below it that they hide.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetFilter {
     area: Area,
     columns: FilterColumns,
-    sort_keys: SortKeys,
 }
 
 record! {
@@ -33,22 +31,13 @@ fn are_in_order(columns: &[FilterColumn]) -> bool {
 }
 
 impl SheetFilter {
-    /// `None` when a column with a condition or a sort key isn't in `area`.
+    /// `None` when a column with a condition isn't in `area`.
     #[must_use]
-    pub fn new(area: Area, columns: FilterColumns, sort_keys: SortKeys) -> Option<Self> {
+    pub fn new(area: Area, columns: FilterColumns) -> Option<Self> {
         let own_columns = area.lines(Axis::Column);
-        let is_inside = |column: Col| {
-            own_columns.first() <= column.index() && column.index() <= own_columns.last()
-        };
-
-        let is_valid = columns.as_slice().iter().all(|one| is_inside(one.column))
-            && sort_keys.as_slice().iter().all(|key| is_inside(key.column));
-
-        is_valid.then_some(Self {
-            area,
-            columns,
-            sort_keys,
-        })
+        let mut all = columns.as_slice().iter();
+        let is_valid = all.all(|one| own_columns.contains(one.column.index()));
+        is_valid.then_some(Self { area, columns })
     }
 
     #[must_use]
@@ -61,18 +50,13 @@ impl SheetFilter {
         &self.columns
     }
 
-    #[must_use]
-    pub const fn sort_keys(&self) -> &SortKeys {
-        &self.sort_keys
-    }
-
     /// Where the filter is after an edit on its sheet, as in Excel: it goes with
     /// its header row, and a condition goes with its column. It stays where it is
     /// when cells are cut, shift sideways, or shift in a part of its columns.
     pub(crate) fn after_shift(&self, shift: Shift) -> Option<Self> {
         let lines = match shift {
             Shift::Lines(lines) => lines,
-            Shift::Part(part) if self.has_all_columns_in(part) => part.shift(),
+            Shift::Part(part) if shifts_all_columns(part, self.area) => part.shift(),
             Shift::Part(_) | Shift::Cut(_) => return Some(self.clone()),
         };
 
@@ -100,14 +84,14 @@ impl SheetFilter {
         Some(Self {
             area,
             columns: self.columns.after_shift(lines, area),
-            sort_keys: self.sort_keys.after_shift(lines, Some(area)),
         })
     }
+}
 
-    fn has_all_columns_in(&self, part: PartShift) -> bool {
-        let across = part.across();
-        across.axis() == Axis::Column && across.covers(self.area.lines(Axis::Column))
-    }
+/// Whether the cells of a whole row of `area` move up or down together.
+pub(crate) fn shifts_all_columns(part: PartShift, area: Area) -> bool {
+    let across = part.across();
+    across.axis() == Axis::Column && across.covers(area.lines(Axis::Column))
 }
 
 impl FilterColumns {
@@ -129,13 +113,12 @@ impl FilterColumns {
 
 impl Record for SheetFilter {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        let fields = Fields::open(input, &["area", "columns", "sortKeys"]);
+        let fields = Fields::open(input, &["area", "columns"]);
         let area: Area = fields.field("area");
-        let filter = Self::new(area, fields.field("columns"), fields.field("sortKeys"));
+        let filter = Self::new(area, fields.field("columns"));
         input.checked(filter, || Self {
             area,
             columns: FilterColumns::default(),
-            sort_keys: SortKeys::default(),
         })
     }
 
@@ -143,7 +126,6 @@ impl Record for SheetFilter {
         let mut object = ObjectWriter::open(out);
         object.field("area", &self.area);
         object.field("columns", &self.columns);
-        object.field("sortKeys", &self.sort_keys);
         object.close();
     }
 }

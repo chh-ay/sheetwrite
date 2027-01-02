@@ -619,6 +619,41 @@ fn a_filter_and_a_sort_key_go_with_their_column_as_in_excel() {
     }
 }
 
+/// Excel's recordings have one key each. `edit` checks the undo, too.
+#[test]
+fn a_sort_by_two_columns_goes_with_either_of_them() {
+    for (words, stays_sorted) in [
+        ("delete columns C:C", false),
+        ("delete columns D:D", false),
+        ("delete D2:D8 left", false),
+        ("delete columns B:B", true),
+        ("insert columns D:D", true),
+        // As recorded above, a column that is moved leaves its key behind.
+        ("move columns D:D before C", false),
+    ] {
+        let mut start = table("T", "s1 B2:D8 H1,H2,H3");
+        let ObjectChange::Put {
+            object: DocumentObject::Table(sorted),
+            ..
+        } = &mut start
+        else {
+            unreachable!()
+        };
+        let keys = r#"[{"columnId":"c1","by":{"value":{}}},{"columnId":"c2","by":{"value":{}}}]"#;
+        sorted.sort_keys = Some(crate::from_json(keys).unwrap());
+
+        let mut document = with(vec![start]);
+        edit(&mut document, words).unwrap();
+
+        let all = objects(&document);
+        let DocumentObject::Table(after) = &all[0].1 else {
+            unreachable!()
+        };
+        let count = after.sort_keys.as_ref().map(|own| own.as_slice().len());
+        assert_eq!(count, stays_sorted.then_some(2), "{words}");
+    }
+}
+
 /// An edit, the formula of the column and the hidden total afterwards.
 type EditOfFormulas = (&'static str, &'static str, &'static str);
 

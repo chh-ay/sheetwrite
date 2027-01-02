@@ -311,7 +311,7 @@ impl CellStore {
         if shows_other {
             spill_pass
                 .changed
-                .extend(self.formula_id(key).map(|id| (key, id)));
+                .extend(self.formula_id(key).map(|id| (CellRange::of_cell(key), id)));
         }
     }
 
@@ -369,9 +369,10 @@ impl CellStore {
         let keys = cells
             .iter()
             .map(|&cell| AbsCellKey::from_local(sheet, cell));
-        spill_pass
-            .changed
-            .extend(keys.chain([anchor]).map(|key| (key, id)));
+        spill_pass.changed.extend(
+            keys.chain([anchor])
+                .map(|key| (CellRange::of_cell(key), id)),
+        );
     }
 
     /// Whether the workbook has room for `cells` more spilled cells once `freed`

@@ -171,9 +171,10 @@ export async function exportWorkbookFormulas(snapshot: WorkbookSnapshot): Promis
   const refused_formulas = new Map<string, string>();
   if (pending.length > 0) {
     const names = snapshot.sheets.flatMap((sheet) => sheet.tables?.map(({ name }) => name) ?? []);
+    const definedNames = (snapshot.workbook.namedRanges ?? []).map(({ name }) => name);
     await withXlsxFormulaEngine((engine) => {
       for (const [table, sources] of pending) {
-        const exported = engine.exportFormulas(sources, { names, holder: table });
+        const exported = engine.exportFormulas(sources, { names, holder: table, definedNames });
         const spelled = formulas.get(table);
         for (const [source, result] of paired(sources, exported.formulas)) {
           spelled?.set(source, result);

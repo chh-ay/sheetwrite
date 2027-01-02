@@ -376,6 +376,12 @@ export interface FormulaTables {
    * `Sales[[#This Row],[Price]]` there.
    */
   readonly holder?: string;
+  /**
+   * The workbook's defined names, for {@link formulasForXlsxExport}. A file marks a function that
+   * is handed on by its name, as in `=MAP(A1:A3, ABS)`, and only this tells a name such as `Rate`
+   * in `=MAX(Rate, 1)` from the function.
+   */
+  readonly definedNames?: readonly string[];
 }
 
 /**

@@ -77,10 +77,6 @@ pub(crate) fn add_rich_value(problems: &mut FileProblems) {
     problems.report(loss, None);
 }
 
-pub(crate) fn add_filter_settings(problems: &mut FileProblems) {
-    add(problems, Some(&subjects::FILTER_SETTINGS), String::new);
-}
-
 pub(crate) fn add_workbook_element(problems: &mut FileProblems, tag: StartTag<'_>) -> Rest {
     match tag.local_name() {
         b"extLst" => return Rest::Extensions,

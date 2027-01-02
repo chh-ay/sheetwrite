@@ -36,6 +36,8 @@ pub struct FileTable {
     pub formulas: Vec<ColumnFormulas>,
     /// Whether its filter hides rows, also by a condition that can't be read here.
     pub is_filtered: bool,
+    /// Whether the file's filter has a condition that `table` is without.
+    pub has_lost_condition: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -64,6 +66,7 @@ impl FileTable {
             table,
             formulas,
             is_filtered: false,
+            has_lost_condition: false,
         }
     }
 

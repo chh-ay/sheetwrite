@@ -32,6 +32,7 @@ use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
 use crate::sheet_settings::SettingsChange;
+use crate::sheet_sort::SheetSort;
 use crate::sheet_view::SheetView;
 use crate::short_text::ShortText;
 use crate::sort_keys::{SortBy, SortKey, SortKeys, ValueOrder};
@@ -345,7 +346,7 @@ impl Random {
     }
 
     fn settings(&mut self) -> SettingsChange {
-        match self.below(8) {
+        match self.below(9) {
             0 => {
                 let points = HeightInPoints::new([12.5, 40.0][usize::from(self.may())]).unwrap();
                 let height = RowHeight {
@@ -373,6 +374,7 @@ impl Random {
             2 => frozen(self.below(5), self.below(4)),
             3 => SettingsChange::PageSetup(Box::new(self.page_setup())),
             4 | 5 => SettingsChange::ColumnNames(self.column_name()),
+            6 => SettingsChange::Sort(Some(self.sort())),
             _ => SettingsChange::Filter(Some(self.filter())),
         }
     }
@@ -402,7 +404,7 @@ impl Random {
             });
         let sheet = SheetViewFilter {
             conditions: SheetConditions::new(conditions.collect()).unwrap(),
-            sort_keys: filter.sort_keys().clone(),
+            sort_keys: self.sort().keys().clone(),
         };
 
         OnDemandObject::NamedView(NamedView {
@@ -437,21 +439,21 @@ impl Random {
             condition: None,
             hides_button: true,
         });
-        let key = SortKey {
-            column: last.col,
+        let filtered = FilterColumns::new(columns.to_vec()).unwrap();
+        SheetFilter::new(Area::new(first, last), filtered).unwrap()
+    }
+
+    fn sort(&mut self) -> SheetSort {
+        let area = self.filter().area();
+        let keys = [area.last().col, area.first().col].map(|column| SortKey {
+            column,
             by: SortBy::Value(ValueOrder {
                 custom_list: None,
                 is_case_sensitive: false,
             }),
             is_descending: true,
-        };
-
-        SheetFilter::new(
-            Area::new(first, last),
-            FilterColumns::new(columns.to_vec()).unwrap(),
-            SortKeys::new(vec![key]).unwrap(),
-        )
-        .unwrap()
+        });
+        SheetSort::new(area, SortKeys::new(keys.to_vec()).unwrap()).unwrap()
     }
 
     /// Often of whole rows or columns, which take their settings along.

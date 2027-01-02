@@ -1,7 +1,6 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, PartShift, Row, Shift};
 
 use super::{FilterColumn, FilterColumns, SheetFilter};
-use crate::sort_keys::SortKeys;
 
 fn cell(row: u32, column: u32) -> CellPos {
     CellPos {
@@ -18,12 +17,7 @@ fn recorded_filter() -> SheetFilter {
         hides_button: true,
     };
     let columns = FilterColumns::new(vec![column]).unwrap();
-    SheetFilter::new(
-        Area::new(cell(1, 1), cell(14, 3)),
-        columns,
-        SortKeys::default(),
-    )
-    .unwrap()
+    SheetFilter::new(Area::new(cell(1, 1), cell(14, 3)), columns).unwrap()
 }
 
 /// The first and last cell, then the filtered columns, each counted from 1.
@@ -105,6 +99,5 @@ fn cells_that_shift_move_a_filter_only_across_its_whole_width() {
 fn a_column_outside_the_area_is_refused() {
     let own = recorded_filter();
     let narrow = Area::new(cell(1, 3), cell(14, 3));
-    let filter = SheetFilter::new(narrow, own.columns().clone(), SortKeys::default());
-    assert_eq!(filter, None);
+    assert_eq!(SheetFilter::new(narrow, own.columns().clone()), None);
 }

@@ -313,11 +313,11 @@ pub(crate) const LINKED_WORKBOOKS: Subject = Subject {
     handling: Handling::Read,
     ..NOTHING
 };
-/// The rows that a filter hides are read, but not its conditions.
-pub(crate) const FILTER_SETTINGS: Subject = Subject {
+/// Those of newer versions of Excel, and those that a damaged file has before its cells.
+const FILTER_SETTINGS: Subject = Subject {
     sheet_elements: &[b"autoFilter", b"sortState"],
     extensions: &["{1AD28BCE-077C-4C59-8B6E-1921CE8616D4}"],
-    handling: kept("Filter and sort settings can't be read here."),
+    handling: kept("A newer kind of filter or sort can't be read here."),
     ..NOTHING
 };
 

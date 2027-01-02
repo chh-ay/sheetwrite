@@ -21,7 +21,8 @@ fn subtotals_leave_out_hidden_rows() {
 fn the_document_gets_the_settings_of_a_file() {
     let filter =
         "<sheetProtection sheet=\"1\"/><autoFilter ref=\"A1:A4\"><filterColumn colId=\"0\">\
-        <filters><filter val=\"1\"/></filters></filterColumn></autoFilter>";
+        <filters><filter val=\"1\"/></filters></filterColumn>\
+        <sortState ref=\"A2:A4\"><sortCondition ref=\"A2:A4\"/></sortState></autoFilter>";
     let extras = Extras {
         before_cells: "<sheetPr><tabColor rgb=\"FF00FF00\"/></sheetPr><cols>\
             <col min=\"1\" max=\"5000\" width=\"5\" customWidth=\"1\"/>\
@@ -42,6 +43,8 @@ fn the_document_gets_the_settings_of_a_file() {
         "height":{"points":30,"source":"set"}}}],"columns":[
         {"firstIndex":0,"lastIndex":4999,"settings":{"width":5}},
         {"firstIndex":5000,"lastIndex":16383,"settings":{"width":7}}],
+        "filter":{"area":"A1:A4","columns":[{"column":"A","condition":{"values":{"texts":["1"],"periods":[]}}}]},
+        "sort":{"area":"A2:A4","keys":[{"column":"A","by":{"value":{}}}]},
         "protection":{"allowsEditingObjects":true,"allowsEditingScenarios":true}}"#;
     assert_eq!(*settings, from_json(expected).unwrap());
 }

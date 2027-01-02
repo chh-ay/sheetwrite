@@ -7,18 +7,22 @@
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
+use rustc_hash::FxHashSet;
 use sheetwrite_base::{same_local_name, sheet_name_key};
 
 use crate::calc::{
     bindings, identifier, is_declared, is_qualified, lex_tolerant, optional_parameter, parse,
-    parse_a1, strip_prefix, Binding, Spanned, Tok, TokenSpan, OPTIONAL_PREFIX, WORKBOOK_QUALIFIER,
+    parse_a1, strip_prefix, workbook_name_key, Binding, NameKey, Spanned, Tok, TokenSpan,
+    OPTIONAL_PREFIX, WORKBOOK_QUALIFIER,
 };
 use crate::eval::{gives_several, Shapes};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
 use name_uses::{NameUses, OtherNames};
 use old_style_reading::LegacyReading;
-use prefixes::{future_prefix, is_eta_lambda, strip_optional_prefix};
+use prefixes::{
+    future_prefix, is_eta_lambda, is_function_argument, name_like_a_function, strip_optional_prefix,
+};
 use table_references::{
     bare_table_at, row_of_column, table_ref_from_xlsx, table_ref_to_xlsx, FormulaTables,
 };
@@ -579,6 +583,14 @@ fn changed_names_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<S
             previous = token.end;
             continue;
         }
+        if let Some(called) = name_like_a_function(name) {
+            let output = changed_output(&mut result, source, previous, token.start);
+            output.push_str(WORKBOOK_QUALIFIER);
+            output.push('!');
+            output.push_str(called);
+            previous = token.end;
+            continue;
+        }
         let bare = strip_prefix(name);
         if bare.len() == name.len() {
             if is_name_beside_variable(&tokens, &bindings, index, name) {
@@ -654,6 +666,7 @@ fn changed_names_in(
     source: &str,
     tokens: &[Spanned<'_>],
     tables: &FormulaTables<'_>,
+    cell: FormulaCell<'_>,
 ) -> Option<String> {
     let bindings = bindings(tokens);
     let mut result = None;
@@ -711,7 +724,9 @@ fn changed_names_in(
             "_xlpm."
         } else if calls {
             future_prefix(bare)
-        } else if is_eta_lambda(tokens, index, bare) {
+        } else if is_eta_lambda(tokens, index, bare)
+            && (!cell.defines(bare) || is_function_argument(tokens, index))
+        {
             "_xleta."
         } else {
             ""
@@ -907,6 +922,8 @@ pub(crate) fn with_intersections(source: &str, names: NamesOnSheet<'_>) -> Optio
 struct FormulaCell<'a> {
     shapes: Shapes<'a>,
     names: OtherNames<'a>,
+    /// What `names` leaves open: the spelling of every defined name.
+    defined_names: Option<&'a FxHashSet<NameKey>>,
     /// Whether the result fills more cells, or would with room for it.
     fills_area: bool,
 }
@@ -916,7 +933,18 @@ impl<'a> FormulaCell<'a> {
         Self {
             shapes,
             names: OtherNames::Unknown,
+            defined_names: None,
             fills_area: false,
+        }
+    }
+
+    fn defines(self, name: &str) -> bool {
+        match self.names {
+            OtherNames::Of(names) => names.defines(name),
+            OtherNames::One | OtherNames::Unknown => {
+                let known = self.defined_names;
+                known.is_some_and(|names| names.contains(&workbook_name_key(name)))
+            }
         }
     }
 }
@@ -1056,6 +1084,7 @@ impl FileSpelling {
         let cell = FormulaCell {
             shapes: Shapes::top(NameScope::new(&self.bindings, place.sheet)),
             names: OtherNames::Of(self.names.on_sheet(place.sheet)),
+            defined_names: None,
             fills_area: place.fills_area,
         };
         let tables = self.tables.inside(place.table);
@@ -1081,9 +1110,9 @@ fn export_tokens(
     let changed = match changed_singles_in(source, &view, &reading) {
         // The `@` spellings changed the text, so its names are found in the new text.
         Some(singles) => {
-            changed_names_in(&singles, &lex_tolerant(&singles), tables).or(Some(singles))
+            changed_names_in(&singles, &lex_tolerant(&singles), tables, cell).or(Some(singles))
         }
-        None => changed_names_in(source, tokens, tables),
+        None => changed_names_in(source, tokens, tables, cell),
     };
     (changed, reading.is_dynamic())
 }
@@ -1096,6 +1125,7 @@ fn export_formula_batch(
     joined: &str,
     ends: &[u32],
     tables: &FormulaTables<'_>,
+    defined_names: &FxHashSet<NameKey>,
     changed_indices: &mut [u32],
     dynamic_arrays: &mut [u8],
 ) -> Result<Vec<String>, &'static str> {
@@ -1109,7 +1139,10 @@ fn export_formula_batch(
         for ((index, &end), dynamic_slot) in ends.iter().enumerate().zip(dynamic_arrays.iter_mut())
         {
             let source = batch_source(joined, &mut previous, end, ascii)?;
-            let cell = FormulaCell::outside_workbook(shapes);
+            let cell = FormulaCell {
+                defined_names: Some(defined_names),
+                ..FormulaCell::outside_workbook(shapes)
+            };
             let (changed, dynamic) = export_formula(source, tables, cell);
             *dynamic_slot = u8::from(dynamic);
             let Some(converted) = changed else {
@@ -1157,11 +1190,20 @@ pub fn export_xlsx_formulas(
     ends: &[u32],
     table_names: &[String],
     table: &str,
+    defined_names: &[String],
     changed_indices: &mut [u32],
     dynamic_arrays: &mut [u8],
 ) -> Result<Vec<String>, &'static str> {
     let tables = FormulaTables::new(table_names, table);
-    export_formula_batch(joined, ends, &tables, changed_indices, dynamic_arrays)
+    let names = defined_names.iter().map(|name| workbook_name_key(name));
+    export_formula_batch(
+        joined,
+        ends,
+        &tables,
+        &names.collect(),
+        changed_indices,
+        dynamic_arrays,
+    )
 }
 
 #[cfg(test)]
@@ -1172,6 +1214,7 @@ mod tests {
         without_workbook, Conversion, FormulaTables,
     };
     use crate::calc::{read_brackets, TableSpelling};
+    use rustc_hash::FxHashSet;
 
     fn formula_from_xlsx(source: &str) -> String {
         changed_formula_from_xlsx(source, &FormulaTables::default())
@@ -1811,6 +1854,7 @@ mod tests {
             &joined,
             &ends,
             &FormulaTables::default(),
+            &FxHashSet::default(),
             &mut changed_indices,
             &mut dynamic_arrays,
         )
@@ -1851,6 +1895,7 @@ mod tests {
                 source,
                 &ends,
                 &FormulaTables::default(),
+                &FxHashSet::default(),
                 &mut changed_indices,
                 &mut dynamic_arrays
             )
@@ -1868,6 +1913,7 @@ mod tests {
             "=IFNA(1,2)",
             &[10],
             &FormulaTables::default(),
+            &FxHashSet::default(),
             &mut [0],
             &mut []
         )

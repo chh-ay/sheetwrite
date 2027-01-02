@@ -6,7 +6,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
     BlockCell, CellOffset, ColumnId, FormatCode, NumberFormat, ObjectId, Style, Table, TableColumn,
-    TableColumns,
+    TableColumns, TableFilter, TableFilterColumn, TableFilterColumns, TableSortKey, TableSortKeys,
 };
 
 use super::shown;
@@ -138,27 +138,45 @@ fn is_something(cell: &Cell) -> bool {
     cell.formula.is_some() || cell.value != Value::Blank || cell.style != 0
 }
 
-/// The tables with new ids, because a new file counts them anew, and without their style, filter
-/// and sort keys, with which the writer refuses them.
-fn written_part(workbook: &OpenWorkbook<'_>) -> Vec<FileTable> {
+/// The tables with new ids, because a new file counts them anew.
+fn renumbered(workbook: &OpenWorkbook<'_>) -> Vec<FileTable> {
     let tables = workbook.tables().iter().map(|own| {
-        let columns = (0..).zip(own.table.columns.as_slice());
-        let renumbered = columns.map(|(place, column)| TableColumn {
-            id: ColumnId::new(&format!("column-{place}")).unwrap(),
+        let listed = own.table.columns.as_slice();
+        let new_id = |id: &ColumnId| {
+            let place = listed.iter().position(|column| column.id == *id).unwrap();
+            ColumnId::new(&format!("column-{place}")).unwrap()
+        };
+        let columns = listed.iter().map(|column| TableColumn {
+            id: new_id(&column.id),
             ..column.clone()
+        });
+        let filter = own.table.filter.as_ref().map(|filter| {
+            let columns = filter.columns.as_slice().iter();
+            let filtered = columns.map(|column| TableFilterColumn {
+                column_id: new_id(&column.column_id),
+                ..column.clone()
+            });
+            TableFilter {
+                columns: TableFilterColumns::new(filtered.collect()).unwrap(),
+            }
+        });
+        let sort_keys = own.table.sort_keys.as_ref().map(|keys| {
+            let sorted = keys.as_slice().iter().map(|key| TableSortKey {
+                column_id: new_id(&key.column_id),
+                ..key.clone()
+            });
+            TableSortKeys::new(sorted.collect()).unwrap()
         });
         let table = Table {
             id: ObjectId::new("table").unwrap(),
-            columns: TableColumns::new(renumbered.collect()).unwrap(),
-            style: None,
-            filter: None,
-            sort_keys: None,
+            columns: TableColumns::new(columns.collect()).unwrap(),
+            filter,
+            sort_keys,
             ..own.table.clone()
         };
 
         FileTable {
             table,
-            is_filtered: false,
             ..own.clone()
         }
     });
@@ -261,7 +279,7 @@ fn copy(workbook: &OpenWorkbook<'_>, sheets: &[ReadSheet], formats: NewFormats) 
         formats,
         date_system: workbook.date_system(),
         names: workbook.names().to_vec(),
-        tables: written_part(workbook),
+        tables: renumbered(workbook),
         linked_workbooks: workbook.linked_workbooks().to_vec(),
         ..NewWorkbook::default()
     };
@@ -323,7 +341,7 @@ fn a_copy_of_every_workbook_reads_the_same() {
                 let written = &written_formats[usize_from_u32(*place)];
                 assert_eq!(by_code(written), by_code(&expected), "{name}");
             }
-            assert_eq!(written_part(&read), written_part(&original), "{name}");
+            assert_eq!(renumbered(&read), renumbered(&original), "{name}");
             assert_eq!(read.names(), original.names(), "{name}");
             assert_eq!(
                 read.linked_workbooks(),

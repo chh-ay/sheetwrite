@@ -83,15 +83,12 @@ fn are_different_in_table(keys: &[TableSortKey]) -> bool {
 }
 
 impl TableSortKeys {
-    /// `None` when no key is left.
+    /// `None` when a key goes with its column: the others alone would claim an order that the rows
+    /// don't have.
     pub(crate) fn without_columns(&self, gone: &[ColumnId]) -> Option<Self> {
-        let keys = self.as_slice().iter();
-        let left: Vec<_> = keys
-            .filter(|key| !gone.contains(&key.column_id))
-            .cloned()
-            .collect();
-
-        (!left.is_empty()).then_some(Self(left))
+        let mut keys = self.as_slice().iter();
+        let keeps_all = keys.all(|key| !gone.contains(&key.column_id));
+        keeps_all.then(|| self.clone())
     }
 }
 

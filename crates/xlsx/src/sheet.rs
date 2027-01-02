@@ -18,7 +18,6 @@ pub(crate) use self::written_cell::{write_cell, write_end_tag, write_row_tag, wr
 pub use self::written_cell::{
     ErrorReason, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
 };
-use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
 use crate::columns::Columns;
 use crate::date_system::DateSystem;
@@ -26,6 +25,7 @@ use crate::date_text::parse_date;
 use crate::defined_names::DefinedName;
 use crate::error::{Result, SheetFault};
 use crate::escaped_text::decode_escapes;
+use crate::filters::{read_filter, read_sort, written_area, SortTag};
 use crate::formats::{Palette, Styles};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
@@ -310,8 +310,14 @@ impl<'a, I: Input> SheetReader<'a, I> {
         loop {
             match self.xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {
-                    let area = filter_area(tag);
+                    let area = written_area(tag);
                     self.read_filter(area)?;
+                }
+                Token::Start(tag) if tag.local_name() == b"sortState" => {
+                    let sort = SortTag::parse(tag);
+                    let colors = self.shared.styles.filter_colors();
+                    let written = read_sort(&mut self.xml, sort, colors, &mut self.problems)?;
+                    self.settings.add_sort(written, &mut self.problems);
                 }
                 Token::Start(tag) => {
                     let element = Element::open(tag, &mut self.settings, &mut self.problems);
@@ -340,11 +346,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
     }
 
     fn read_filter(&mut self, area: Option<Area>) -> Result<()> {
-        skipped::add_filter_settings(&mut self.problems);
-        if has_condition(&mut self.xml)? {
-            self.filtered_area = area;
-        }
-
+        let colors = self.shared.styles.filter_colors();
+        let written = read_filter(&mut self.xml, colors, &mut self.problems)?;
+        self.filtered_area = area.filter(|_| written.condition_count > 0);
+        self.settings.add_filter(area, written, &mut self.problems);
         Ok(())
     }
 

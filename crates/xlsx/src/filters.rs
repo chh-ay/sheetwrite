@@ -1,12 +1,14 @@
-//! The filters and sort settings of tables; those of sheets have the same form.
+//! The filters and sort settings of tables and sheets, which have the same form.
 
 mod read;
+mod write;
 
-pub(crate) use read::read_filter;
-pub(crate) use read::read_sort;
-pub(crate) use read::FileFilter;
-pub(crate) use read::SortedColumn;
+pub(crate) use read::{
+    read_filter, read_sort, written_area, FileFilter, FileSort, FilteredColumn, SortTag,
+    SortedColumn,
+};
 use sheetwrite_document::{ComparisonOperator, DynamicFilter};
+pub(crate) use write::{write_filter, write_sort, NewFilterColumn, NewSort, NewSortKey};
 
 use crate::file_words::file_words;
 

@@ -1,16 +1,12 @@
-use sheetwrite_document::{from_json, to_json, ProblemCode, ProblemSeverity};
+use sheetwrite_document::{from_json, to_json, Color, ProblemCode, ProblemSeverity};
 
 use super::*;
 
-/// The first one fills with red, the second one has red text, the third one changes neither.
-fn changes() -> Vec<Style> {
-    [
-        r##"{"fill":{"solid":"#ff0000"}}"##,
-        r##"{"font":{"color":"#ff0000"}}"##,
-        "{}",
-    ]
-    .map(|style| from_json(style).unwrap())
-    .into()
+/// Red, no color, and a format that is no single color.
+fn colors() -> [Option<FilterColor>; 3] {
+    let red: Color = from_json(r##""#ff0000""##).unwrap();
+    let of = |color| Some(FilterColor { color });
+    [of(Some(red)), of(None), None]
 }
 
 fn filtered(columns: &str) -> (FileFilter, Vec<ProblemCode>) {
@@ -19,7 +15,7 @@ fn filtered(columns: &str) -> (FileFilter, Vec<ProblemCode>) {
     xml.next_token().unwrap();
 
     let mut problems = FileProblems::default();
-    let filter = read_filter(&mut xml, &changes(), &mut problems).unwrap();
+    let filter = read_filter(&mut xml, &colors(), &mut problems).unwrap();
     let codes = problems.as_slice().iter().map(|problem| problem.code);
     (filter, codes.collect())
 }
@@ -65,10 +61,10 @@ fn reads_every_kind_of_condition() {
             r##"{"fillColor":{"color":"#ff0000"}}"##,
         ),
         (
-            r#"<colorFilter dxfId="1" cellColor="0"/>"#,
+            r#"<colorFilter dxfId="0" cellColor="0"/>"#,
             r##"{"fontColor":{"color":"#ff0000"}}"##,
         ),
-        (r#"<colorFilter dxfId="2"/>"#, r#"{"fillColor":{}}"#),
+        (r#"<colorFilter dxfId="1"/>"#, r#"{"fillColor":{}}"#),
     ] {
         let (filter, problems) = filtered(&format!(
             r#"<filterColumn colId="3">{written}</filterColumn>"#
@@ -93,7 +89,7 @@ fn a_column_with_only_a_hidden_button_has_no_condition() {
         let (filter, problems) = filtered(&format!(r#"<filterColumn colId="1" {attribute}/>"#));
 
         assert!(filter.columns[0].hides_button && filter.columns[0].condition.is_none());
-        assert!(!filter.is_active, "{attribute}");
+        assert_eq!(filter.condition_count, 0, "{attribute}");
         assert_eq!(problems, [], "{attribute}");
     }
 }
@@ -105,9 +101,11 @@ fn a_condition_that_cannot_be_read_whole_is_left_out_and_reported() {
         r#"<iconFilter iconSet="3Arrows" iconId="1"/>"#,
         r#"<dynamicFilter type="null"/>"#,
         r#"<top10 val="0"/>"#,
+        r#"<colorFilter dxfId="2"/>"#,
         r#"<colorFilter dxfId="9"/>"#,
         r#"<customFilters><customFilter operator="like" val="1"/></customFilters>"#,
         "<customFilters/>",
+        r#"<extLst><ext uri="{1AD28BCE-077C-4C59-8B6E-1921CE8616D4}"/></extLst>"#,
         r#"<filters><filter val="1"/><dateGroupItem year="2024" dateTimeGrouping="day"/></filters>"#,
     ] {
         let next = r#"<filterColumn colId="2" hiddenButton="1"/>"#;
@@ -117,7 +115,7 @@ fn a_condition_that_cannot_be_read_whole_is_left_out_and_reported() {
 
         let places: Vec<_> = filter.columns.iter().map(|column| column.place).collect();
         assert_eq!(places, [2], "{written}");
-        assert!(filter.is_active, "it hides rows: {written}");
+        assert_eq!(filter.condition_count, 1, "it hides rows: {written}");
         assert_eq!(problems, [ProblemCode::ContentNotRead], "{written}");
         assert_eq!(problems[0].severity(), ProblemSeverity::Warning);
     }
@@ -128,8 +126,8 @@ fn sorted(conditions: &str) -> (Vec<SortedColumn>, Vec<ProblemCode>) {
     let (filter, problems) = filtered(&format!(
         r#"<sortState caseSensitive="1">{conditions}</sortState>"#
     ));
-    assert!(!filter.is_active, "a sort hides no rows");
-    (filter.sorted, problems)
+    assert_eq!(filter.condition_count, 0, "a sort hides no rows");
+    (filter.sort.unwrap().keys, problems)
 }
 
 #[test]
@@ -137,7 +135,7 @@ fn reads_the_keys_of_a_sort() {
     let (keys, problems) = sorted(
         r#"<sortCondition ref="C2:C9" descending="1"/>
            <sortCondition ref="B2:B9" customList="low,high"/>
-           <sortCondition ref="D2:D9" sortBy="fontColor" dxfId="1"/>"#,
+           <sortCondition ref="D2:D9" sortBy="fontColor" dxfId="0"/>"#,
     );
 
     assert_eq!(problems, []);

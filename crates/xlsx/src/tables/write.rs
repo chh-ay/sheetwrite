@@ -3,16 +3,18 @@
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Row};
-use sheetwrite_document::{ColumnTotal, TotalsFunction};
+use sheetwrite_document::{ColumnTotal, ShortText, Table, TableStyle, TotalsFunction};
 
 use super::{FileTable, ObjectFormula};
 use crate::error::{Error, Result, SheetFault};
 use crate::escaped_text::CellText;
 use crate::file_words::FileWord;
+use crate::filters::{write_filter, write_sort, NewFilterColumn, NewSort, NewSortKey};
+use crate::formats::NewFormats;
 use crate::sheet::{WrittenCell, WrittenFormula, WrittenValue};
 use crate::spreadsheet::spreadsheet_part;
 use crate::subjects::TABLES;
-use crate::xml::writer::Element;
+use crate::xml::writer::{Element, OpenTag};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TableRow {
@@ -101,7 +103,8 @@ impl NewTable {
         Ok(())
     }
 
-    pub(crate) fn xml(&self, id: u32) -> Result<String> {
+    /// The colours of its filter and its sort are in `formats`.
+    pub(crate) fn xml(&self, id: u32, formats: &mut NewFormats) -> Result<String> {
         let table = &self.table.table;
         let columns = table.columns.as_slice();
         if !table.hides_header && self.written_header_count != columns.len() {
@@ -122,6 +125,7 @@ impl NewTable {
                 (!table.has_totals && !table.had_totals).then_some(false),
             )
             .content();
+        write_filter_and_sort(&mut root, table, formats);
         let mut list = root
             .child("tableColumns")
             .attribute("count", columns.len())
@@ -139,9 +143,68 @@ impl NewTable {
         }
 
         list.end();
+        if let Some(style) = &table.style {
+            write_style(root.child("tableStyleInfo"), style);
+        }
         root.end();
         Ok(xml)
     }
+}
+
+/// In the order of the file format. Each column is found by its id, and one that the table doesn't
+/// have is without effect.
+fn write_filter_and_sort(root: &mut Element<'_>, table: &Table, formats: &mut NewFormats) {
+    let Some(with_cells) = table.columns_with_cells() else {
+        return;
+    };
+    let columns: Vec<_> = (0..).zip(with_cells).collect();
+    let (Some((_, (_, first))), Some((_, (_, last)))) = (columns.first(), columns.last()) else {
+        return;
+    };
+    let data = Area::new(first.first(), last.last());
+
+    if let Some(filter) = &table.filter {
+        let own = filter.columns.as_slice();
+        let in_order = columns.iter().filter_map(|(place, (column, _))| {
+            let filtered = own.iter().find(|one| one.column_id == column.id)?;
+            Some(NewFilterColumn {
+                place: *place,
+                condition: filtered.condition.as_ref(),
+                hides_button: filtered.hides_button,
+            })
+        });
+        let filtered: Vec<_> = in_order.collect();
+        let with_buttons = Area::new(table.area.first(), data.last());
+        let tag = root.child("autoFilter");
+        write_filter(tag, with_buttons, &filtered, None, formats);
+    }
+
+    let keys = table.sort_keys.iter().flat_map(|keys| keys.as_slice());
+    let found_keys = keys.filter_map(|key| {
+        let mut all = columns.iter().map(|(_, its)| its);
+        let (_, cells) = all.find(|(column, _)| column.id == key.column_id)?;
+        Some(NewSortKey {
+            cells: *cells,
+            by: &key.by,
+            is_descending: key.is_descending,
+        })
+    });
+    let sort = NewSort {
+        area: data,
+        keys: found_keys.collect(),
+    };
+    if !sort.keys.is_empty() {
+        write_sort(root.child("sortState"), &sort, formats);
+    }
+}
+
+fn write_style(tag: OpenTag<'_>, style: &TableStyle) {
+    let name = style.name.as_ref().map(ShortText::as_str);
+    tag.optional_attribute("name", name.map(CellText))
+        .attribute("showFirstColumn", style.shows_first_column)
+        .attribute("showLastColumn", style.shows_last_column)
+        .attribute("showRowStripes", style.shows_row_stripes)
+        .attribute("showColumnStripes", style.shows_column_stripes);
 }
 
 fn total_of(

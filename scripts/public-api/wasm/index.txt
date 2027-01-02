@@ -347,6 +347,7 @@ interface FormulaTables
   export interface FormulaTables {
     readonly names?: readonly string[];
     readonly holder?: string;
+    readonly definedNames?: readonly string[];
   }
 
 class GridReader
@@ -736,7 +737,7 @@ interface InitOutput
     readonly excelmodeltable_rowCount: (a: number) => number;
     readonly excelmodeltables_add: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
     readonly excelmodeltables_new: () => number;
-    readonly exportXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: any, l: number, m: number, n: any) => [number,
+    readonly exportXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any, n: number, o: number, p: any) => [number,
       number,
       number,
       number];
@@ -1245,7 +1246,7 @@ function csvUsedSize
   (store: CellStore, sheet: number, columns: Uint32Array | number[], rows?: Uint32Array | number[] | null): Uint32Array
 
 function exportXlsxFormulas
-  (joined: string, ends: Uint32Array | number[], table_names: string[], table: string, changed_indices: Uint32Array, dynamic_arrays: Uint8Array): string[]
+  (joined: string, ends: Uint32Array | number[], table_names: string[], table: string, defined_names: string[], changed_indices: Uint32Array, dynamic_arrays: Uint8Array): string[]
 
 variable families
   {

@@ -10,6 +10,7 @@ use crate::page_setup::PageSetup;
 use crate::record::{record, Fields, Input, ObjectWriter, Record};
 use crate::sheet_filter::SheetFilter;
 use crate::sheet_protection::SheetProtection;
+use crate::sheet_sort::SheetSort;
 use crate::sheet_view::SheetView;
 
 record! {
@@ -23,6 +24,7 @@ record! {
         view: SheetView = "view",
         frozen: FrozenPanes = "frozen",
         filter: Option<SheetFilter> = "filter",
+        sort: Option<SheetSort> = "sort",
         page_setup: PageSetup = "pageSetup",
         protection: Option<SheetProtection> = "protection",
     }
@@ -40,6 +42,7 @@ impl SheetSettings {
             view,
             frozen,
             filter,
+            sort,
             page_setup,
             protection,
         } = self;
@@ -51,6 +54,7 @@ impl SheetSettings {
             view: view.clone(),
             frozen: *frozen,
             filter: filter.clone(),
+            sort: sort.clone(),
             page_setup: page_setup.clone(),
             protection: protection.clone(),
         }
@@ -82,6 +86,7 @@ pub enum SettingsChange {
     View(SheetView),
     Frozen(FrozenPanes),
     Filter(Option<SheetFilter>),
+    Sort(Option<SheetSort>),
     PageSetup(Box<PageSetup>),
     Protection(Option<Box<SheetProtection>>),
 }
@@ -111,13 +116,20 @@ impl SettingsChange {
                 let is_gone = after.is_none();
                 (after.map(|left| Self::Filter(Some(left))), is_gone)
             }
+            Self::Sort(Some(sort)) => {
+                let after = sort.after_shift(Shift::Lines(shift));
+                let is_gone = after.is_none();
+                (after.map(|left| Self::Sort(Some(left))), is_gone)
+            }
             Self::PageSetup(setup) => {
                 let after = setup.after_shift(Shift::Lines(shift));
                 (Some(Self::PageSetup(Box::new(after))), false)
             }
-            Self::Filter(None) | Self::LineDefaults(_) | Self::View(_) | Self::Protection(_) => {
-                (Some(self.clone()), false)
-            }
+            Self::Filter(None)
+            | Self::Sort(None)
+            | Self::LineDefaults(_)
+            | Self::View(_)
+            | Self::Protection(_) => (Some(self.clone()), false),
         }
     }
 
@@ -153,7 +165,8 @@ impl SettingsChange {
             | Self::ColumnNames(_)
             | Self::LineDefaults(_)
             | Self::Frozen(_)
-            | Self::Filter(_) => true,
+            | Self::Filter(_)
+            | Self::Sort(_) => true,
             Self::View(_) | Self::PageSetup(_) | Self::Protection(_) => false,
         }
     }
@@ -215,6 +228,9 @@ impl SheetSettings {
             SettingsChange::Filter(filter) => {
                 replace_if_new(&mut self.filter, filter).map(SettingsChange::Filter)
             }
+            SettingsChange::Sort(sort) => {
+                replace_if_new(&mut self.sort, sort).map(SettingsChange::Sort)
+            }
             SettingsChange::PageSetup(setup) => replace_if_new(&mut self.page_setup, *setup)
                 .map(|before| SettingsChange::PageSetup(Box::new(before))),
             SettingsChange::Protection(protection) => {
@@ -234,6 +250,7 @@ impl SheetSettings {
             SettingsChange::View(view) => self.view == *view,
             SettingsChange::Frozen(frozen) => self.frozen == *frozen,
             SettingsChange::Filter(filter) => self.filter == *filter,
+            SettingsChange::Sort(sort) => self.sort == *sort,
             SettingsChange::PageSetup(setup) => self.page_setup == **setup,
             SettingsChange::Protection(protection) => {
                 self.protection.as_ref() == protection.as_deref()
@@ -268,6 +285,7 @@ impl SheetSettings {
                 SettingsChange::Frozen(self.frozen),
             ),
             differs(self.filter.is_some(), SettingsChange::Filter(self.filter)),
+            differs(self.sort.is_some(), SettingsChange::Sort(self.sort)),
             differs(
                 self.page_setup != plain.page_setup,
                 SettingsChange::PageSetup(Box::new(self.page_setup)),
@@ -296,15 +314,18 @@ impl SheetSettings {
         self.column_names = column_names;
         undo.extend((!lost_names.is_empty()).then_some(SettingsChange::ColumnNames(lost_names)));
 
-        let filter = self
-            .filter
-            .as_ref()
-            .and_then(|filter| filter.after_shift(shift));
-        let filter_back = filter.as_ref().and_then(|after| after.after_shift(back));
-        let filter_before = std::mem::replace(&mut self.filter, filter);
-        if filter_back != filter_before {
-            undo.push(SettingsChange::Filter(filter_before));
-        }
+        undo.extend(follow(
+            &mut self.filter,
+            |own| own.after_shift(shift),
+            |own| own.after_shift(back),
+            SettingsChange::Filter,
+        ));
+        undo.extend(follow(
+            &mut self.sort,
+            |own| own.after_shift(shift),
+            |own| own.after_shift(back),
+            SettingsChange::Sort,
+        ));
 
         let page_setup = self.page_setup.after_shift(shift);
         let page_setup_back = page_setup.after_shift(back);
@@ -421,12 +442,25 @@ impl SheetSettings {
     }
 }
 
+/// Returns what an undo has to put back, when moving the cells back doesn't restore it.
+fn follow<T: PartialEq>(
+    own: &mut Option<T>,
+    shift: impl Fn(&T) -> Option<T>,
+    back: impl Fn(&T) -> Option<T>,
+    change: impl FnOnce(Option<T>) -> SettingsChange,
+) -> Option<SettingsChange> {
+    let after = own.as_ref().and_then(shift);
+    let restored = after.as_ref().and_then(back);
+    let before = std::mem::replace(own, after);
+    (restored != before).then(|| change(before))
+}
+
 /// Returns the value from before, or `None` when nothing changes.
 fn replace_if_new<T: PartialEq>(value: &mut T, new_value: T) -> Option<T> {
     (*value != new_value).then(|| std::mem::replace(value, new_value))
 }
 
-const CHANGE_NAMES: [&str; 9] = [
+const CHANGE_NAMES: [&str; 10] = [
     "rows",
     "columns",
     "columnNames",
@@ -434,12 +468,13 @@ const CHANGE_NAMES: [&str; 9] = [
     "view",
     "frozen",
     "filter",
+    "sort",
     "pageSetup",
     "protection",
 ];
 
 /// An object with the one setting that changes, such as `{"frozen":{"rowCount":2}}`.
-/// `null` takes a filter or a protection away.
+/// `null` takes a filter, a sort or a protection away.
 impl Record for SettingsChange {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let fields = Fields::open(input, &CHANGE_NAMES);
@@ -456,6 +491,7 @@ impl Record for SettingsChange {
             Some("view") => Self::View(fields.field("view")),
             Some("frozen") => Self::Frozen(fields.field("frozen")),
             Some("filter") => Self::Filter(fields.field("filter")),
+            Some("sort") => Self::Sort(fields.field("sort")),
             Some("pageSetup") => Self::PageSetup(Box::new(fields.field("pageSetup"))),
             Some("protection") => {
                 let protection: Option<SheetProtection> = fields.field("protection");
@@ -479,6 +515,7 @@ impl Record for SettingsChange {
             Self::View(view) => object.field_always("view", view),
             Self::Frozen(frozen) => object.field_always("frozen", frozen),
             Self::Filter(filter) => object.field_always("filter", filter),
+            Self::Sort(sort) => object.field_always("sort", sort),
             Self::PageSetup(setup) => object.field_always("pageSetup", &**setup),
             Self::Protection(protection) => match protection {
                 Some(own) => object.field_always("protection", &**own),
