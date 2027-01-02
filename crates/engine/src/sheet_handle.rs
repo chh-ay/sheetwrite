@@ -20,6 +20,10 @@ impl SheetHandle {
     /// references that name their sheet. Serializes as `u32::MAX`.
     pub(crate) const NONE: Self = Self(u32::MAX);
 
+    /// What `[0]!Rate` reads the name on: no sheet has this handle, so none has a name of its own
+    /// there, and the workbook's counts.
+    pub(crate) const WORKBOOK: Self = Self(u32::MAX - 1);
+
     /// The handle JavaScript, transfer bytes or a packed key hold as a `u32`.
     #[inline]
     #[must_use]

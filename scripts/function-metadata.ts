@@ -20,11 +20,8 @@ const FUNCTION_METADATA_PATH = "packages/core/src/generated/function-metadata.ts
 
 /** The functions the engine source marks volatile. */
 export async function engineVolatileFunctions(repositoryRoot: string): Promise<Set<string>> {
-  const [engine_types, engine_calc] = await Promise.all([
-    readFile(join(repositoryRoot, "crates/engine/src/types.rs"), "utf8"),
-    readFile(join(repositoryRoot, "crates/engine/src/calc/functions.rs"), "utf8"),
-  ]);
-  return new Set(extractVolatileFunctions(engine_types, engine_calc));
+  const functions = join(repositoryRoot, "crates/engine/src/calc/functions.rs");
+  return new Set(extractVolatileFunctions(await readFile(functions, "utf8")));
 }
 
 /** Renders the table from the formula contract inventory, the engine's volatile functions and Excel's syntax lines. */

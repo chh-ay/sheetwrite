@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::sheet_name_key;
 
 use super::{DefinedName, NameEntry, NameFacts};
-use crate::calc::{workbook_name_key, Ast, NameKey, SheetNameKey};
+use crate::calc::{workbook_name_key, Ast, NameKey, SheetNameKey, WORKBOOK_QUALIFIER};
 use crate::eval::{gives_several, written_extent, Shapes};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -143,8 +143,12 @@ impl NamesOnSheet<'_> {
             return None;
         };
 
-        let sheet_key = sheet_name_key(&reference.sheet.name);
-        let sheet = self.names.sheets.get(&sheet_key)?;
-        self.names.values(*sheet, name)
+        let sheet_name = &reference.sheet.name;
+        let sheet = if sheet_name == WORKBOOK_QUALIFIER {
+            SheetHandle::WORKBOOK
+        } else {
+            *self.names.sheets.get(&sheet_name_key(sheet_name))?
+        };
+        self.names.values(sheet, name)
     }
 }

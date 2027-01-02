@@ -3,8 +3,8 @@
 //! of such a file writes it.
 
 use super::name_uses::NameUses;
-use super::{add_edit, text_gives_several, Edit, TokenSpan, TokenView};
-use crate::calc::{lookup_func, value_args, Func, Tok, PARSE_RECURSION_LIMIT};
+use super::{add_edit, text_gives_several, Edit, TokenView};
+use crate::calc::{lookup_func, value_args, Func, Tok, TokenSpan, PARSE_RECURSION_LIMIT};
 use crate::eval::Shapes;
 
 /// Where an operand stands for Excel's legacy evaluation, which reads a

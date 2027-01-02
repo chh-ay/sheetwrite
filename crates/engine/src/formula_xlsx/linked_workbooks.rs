@@ -4,8 +4,7 @@
 use sheetwrite_base::a1_notation::excel_quotes_sheet_name;
 
 use super::{replaced, Edit};
-use crate::calc::Tok;
-use crate::formula_tokens::{lex_tolerant, Spanned};
+use crate::calc::{lex_tolerant, Spanned, Tok};
 
 /// `source` with the workbook of each reference as `renamed` gives it, or `None` when nothing
 /// changes.

@@ -597,22 +597,44 @@ impl CellStore {
                 lookup.value(self, lookup.number)
             }
             Func::XLookup => {
-                let found = self.xlookup_position(arguments, at, pass)?;
-                let result = self.lookup_arg(&arguments[2], at.deeper(), ListPart::Whole, pass)?;
-                let WrittenShape { rows, columns, .. } = result.written();
-
-                Ok(match found.block(rows, columns)? {
-                    Some(block) => result
-                        .cell(self, block.rows.start, block.columns.start)
-                        .unwrap_or(Value::Error(FormulaError::Ref)),
-                    None => optional_ast(arguments, 3)
-                        .map_or(Value::Error(FormulaError::Na), |argument| {
-                            scalar(argument, pass)
-                        }),
-                })
+                let found = self.xlookup_value(arguments, at, pass)?;
+                // One value is asked for, so an area as the fourth argument is `#VALUE!`.
+                let fallback = || optional_ast(arguments, 3).map(|argument| scalar(argument, pass));
+                found.or_else(fallback).ok_or(FormulaError::Na)
             }
             _ => Err(FormulaError::Value),
         }
+    }
+
+    /// The first value that XLOOKUP returns, none for a missing key. Reads no other cell of
+    /// the return range.
+    fn xlookup_value(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Option<Value>, FormulaError> {
+        let written = arguments.get(2).ok_or(FormulaError::Value)?;
+        // A LAMBDA that isn't called holds nothing to return.
+        let returned = if matches!(written, Ast::Lambda(_)) {
+            Argument::Value(Value::Blank)
+        } else {
+            self.eval_argument(written, at.deeper(), pass)
+        };
+        let Argument::Reference(Reference::Range(range)) = returned else {
+            let found = self.xlookup_position(arguments, at, pass)?;
+            let source = self.argument_matrix(returned, at, pass)?;
+            let block = found.block(source.rows, source.columns)?;
+            return Ok(block.map(|cells| source.value(cells.rows.start, cells.columns.start)));
+        };
+
+        let Some(cells) = self.xlookup_cells(arguments, range, at, pass)? else {
+            return Ok(None);
+        };
+        let (row, column) = (cells.row_start, cells.col_start);
+        let first = CellRange::new(cells.sheet, row, column, row, column);
+        let value = self.argument_matrix(Argument::Reference(Reference::Range(first)), at, pass)?;
+        Ok(Some(value.value(0, 0)))
     }
 
     /// Gives `#N/A` when the table lacks the key. Excel reads the number after the table and before

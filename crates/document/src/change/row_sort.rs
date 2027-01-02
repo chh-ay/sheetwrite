@@ -7,7 +7,7 @@ use crate::sorted_rows::RowOrder;
 
 /// Rows in a new order, in some columns. It stays one sort when others move its columns
 /// apart, so that each column is sorted once.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowSort {
     sheet_id: SheetId,
     rows: Lines,
@@ -67,6 +67,31 @@ impl RowSort {
             order: self.order.reversed(),
             ..self.clone()
         }
+    }
+
+    /// Where the rows of `own`, some of the sorted cells, are afterwards. `new_rows` is the
+    /// order reversed. `None` when they lie in more than `pieces_max` pieces.
+    pub(crate) fn pieces_after(
+        &self,
+        own: Area,
+        new_rows: &RowOrder,
+        pieces_max: usize,
+    ) -> Option<Vec<Area>> {
+        let first_row = self.rows.first();
+        let rows = own.lines(Axis::Row);
+        let start = usize_from_u32(rows.first() - first_row);
+        let end = start + usize_from_u32(rows.count());
+        let mut places = new_rows.as_slice()[start..end].to_vec();
+        places.sort_unstable();
+
+        let runs = places.chunk_by(|&row, &next| row + 1 == next);
+        let pieces = runs.filter_map(|run| {
+            let (first, last) = (run.first()?, run.last()?);
+            let lines = Lines::between(Axis::Row, first_row + first, first_row + last)?;
+            Some(own.with_lines(lines))
+        });
+        let found: Vec<_> = pieces.take(pieces_max.saturating_add(1)).collect();
+        (found.len() <= pieces_max).then_some(found)
     }
 
     pub(super) fn with_rows(&self, rows: Lines, order: RowOrder) -> Self {

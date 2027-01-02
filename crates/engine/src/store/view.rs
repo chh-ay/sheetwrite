@@ -218,6 +218,7 @@ impl<'w, 'r> Reader<'w, 'r> {
             .collect();
         let is_linked = self.linked_cells(bounds, rows, columns);
 
+        let first_cell = self.view.cells.len();
         let columns_of_cells = rows.iter().flat_map(|_| &shown_columns);
         for (slot, column) in columns_of_cells.enumerate() {
             let own = own_looks[stored.style_index(slot)];
@@ -226,6 +227,23 @@ impl<'w, 'r> Reader<'w, 'r> {
             let look = shown_look(own, of_link, column.look);
             let format = self.format_of(look, column);
             self.add_cell(&stored, slot, look, format);
+        }
+        self.mark_unread_cells(first_cell, &row_indexes, &column_indexes);
+    }
+
+    /// The file has no result for some formulas, and nobody has read them yet.
+    fn mark_unread_cells(&mut self, first_cell: usize, rows: &[u32], columns: &[u32]) {
+        let Some(unread) = self.store.unread_formulas_on(self.sheet) else {
+            return;
+        };
+
+        let places = rows
+            .iter()
+            .flat_map(|row| columns.iter().map(|column| (*row, *column)));
+        for (cell, at) in self.view.cells[first_cell..].iter_mut().zip(places) {
+            if cell.value == ViewedValue::Blank && unread.has(at) {
+                cell.value = ViewedValue::Waiting;
+            }
         }
     }
 

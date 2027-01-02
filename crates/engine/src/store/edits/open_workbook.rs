@@ -8,12 +8,13 @@ use sheetwrite_document::{
     cells_of_object, covered_cells, merges_beside, objects_that_hold, AllowedChange, AllowedUndo,
     AlreadyClosed, AreaIndex, BlockError, BlockSize, BroughtStyles, CalculatedCells, CellBlock,
     ChangeRefusal, Compared, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
-    EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, LockState, MadeBy, MoveChange, NewIds, NewNames, NoCells, NoOrder, NoTyping,
+    EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaPlace, FormulaReference,
+    FormulaReferences, LockState, MadeBy, MoveChange, NewIds, NoCells, NoOrder, NoTyping,
     ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
-    ProtectedWorkbook, ReadTexts, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SavedTables,
-    SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
-    TypedCells, UndoList, UndoPart, UndoableWorkbook, UnreadTexts, Version, WhenMade,
+    ProtectedWorkbook, ReadTexts, RenamedSince, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
+    SavedNames, SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns,
+    Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook, UnreadTexts, Version,
+    WhenMade,
 };
 
 use super::header_names::with_new_names;
@@ -613,17 +614,26 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         self.read(|store| merges_beside(store.objects.document().objects(), moved))
     }
 
-    fn saved_tables(&self) -> SavedTables {
-        self.read(CellStore::saved_tables)
+    fn saved_names(&self) -> SavedNames {
+        self.read(|store| store.document().objects().saved_names())
     }
 
     fn with_new_names(
         &self,
         formula: &str,
-        cell: Option<(&SheetId, CellPos)>,
-        renamed: &[NewNames],
+        place: FormulaPlace<'_>,
+        renamed: &RenamedSince,
     ) -> String {
-        with_new_names(formula, cell, renamed)
+        let follow_tables = |text: &str| {
+            if renamed.tables.is_empty() {
+                return text.to_owned();
+            }
+            let cell = place.sheet_id.zip(place.cell);
+            with_new_names(text, cell, &renamed.tables)
+        };
+        self.read(|store| {
+            store.with_renamed_names(formula, place.sheet_id, &renamed.names, follow_tables)
+        })
     }
 
     fn make_undo(&mut self, compared: Compared<AllowedUndo>) -> Result<(), ChangeRefusal> {
@@ -655,10 +665,6 @@ const fn table(object: &DocumentObject) -> Option<&Table> {
 }
 
 impl CellStore {
-    pub(crate) fn saved_tables(&self) -> SavedTables {
-        SavedTables::of(self.objects.document().objects())
-    }
-
     fn edited_sheet(&self, handle: SheetHandle) -> Result<EditedSheet, NoCells> {
         let cells = &self.sheets[handle].cells;
         let is_fixed = cells.is_datasource_paged();

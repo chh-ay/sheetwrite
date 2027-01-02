@@ -36,14 +36,17 @@ pub(crate) struct AloneCheck {
 }
 
 impl CellStore {
-    /// Whether `id` shows 0 because of a circular reference. A spill whose loop
-    /// closes through another formula shows its own result beside that 0.
+    /// Whether `id` shows 0 because of a circular reference, or read its own cells as
+    /// empty. A spill whose loop closes through another formula shows its own result
+    /// beside that 0.
     fn is_0_of_a_loop(&self, id: FormulaId, key: AbsCellKey) -> bool {
         let spills = &self.sheets[key.sheet].spill;
-        let loops = self.circular.spill_loops().iter();
-        let mut through_spills = loops.flat_map(|known| &known.formulas);
+        let mut loops = self.circular.spill_loops().iter();
+        let fills_cells = spills.installed(key.local()).is_some();
         self.circular.formulas().contains(id)
-            || (spills.installed(key.local()).is_none() && through_spills.any(|&other| other == id))
+            || loops.any(|known| {
+                known.formulas == [id] || (!fills_cells && known.formulas.contains(&id))
+            })
     }
 
     /// Checks every formula but those that show 0 because of a circular

@@ -296,6 +296,20 @@ impl Func {
         }
         matches!(self, Self::Rand | Self::RandBetween)
     }
+
+    /// Whether a call can give another result without a change of what it reads.
+    pub(crate) const fn changes_by_itself(self) -> bool {
+        matches!(
+            self,
+            Self::Today
+                | Self::Now
+                | Self::Offset
+                | Self::Indirect
+                | Self::Sheet
+                | Self::Sheets
+                | Self::Info
+        ) || self.draws_random()
+    }
 }
 
 const fn ascii_upper(byte: u8) -> u8 {

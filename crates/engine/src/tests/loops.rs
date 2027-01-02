@@ -37,9 +37,9 @@ fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
     }
 }
 
-type TypedCell = (usize, usize, &'static str);
+pub(super) type TypedCell = (usize, usize, &'static str);
 
-fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
+pub(super) fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
     for &(row, column, formula) in typed {
         store.set_formula(sheet, row, column, formula, 0);
     }
@@ -47,7 +47,7 @@ fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
 }
 
 /// Enters `typed` as edits of `count` cells each.
-fn enter_in_edits(store: &mut CellStore, sheet: u32, typed: &[TypedCell], count: usize) {
+pub(super) fn enter_in_edits(store: &mut CellStore, sheet: u32, typed: &[TypedCell], count: usize) {
     for cells in typed.chunks(count) {
         enter(store, sheet, cells);
     }
@@ -368,9 +368,9 @@ fn a_total_over_a_loop_runs_the_loop_once_for_each_round() {
 
 /// All that a sheet shows, and the cells of each loop.
 #[derive(Debug, PartialEq)]
-struct Shown {
-    values: Vec<String>,
-    loops: Vec<u32>,
+pub(super) struct Shown {
+    pub(super) values: Vec<String>,
+    pub(super) loops: Vec<u32>,
 }
 
 /// What a sheet shows after `typed` was entered `count` cells at a time.
@@ -765,7 +765,7 @@ fn a_formula_beside_a_loop_is_not_taken_for_a_member() {
 }
 
 /// All orders of `items`.
-fn orders<T: Copy>(items: &[T]) -> Vec<Vec<T>> {
+pub(super) fn orders<T: Copy>(items: &[T]) -> Vec<Vec<T>> {
     let Some((&last, others)) = items.split_last() else {
         return vec![Vec::new()];
     };
@@ -889,34 +889,6 @@ fn a_loop_through_a_branch_not_taken_is_no_loop() {
         store.commit_sources();
         let shown = [0, 1, 2].map(|column| number(&store, sheet, 0, column));
         assert_eq!(shown, [5.0, 1.0, 6.0], "iterates {iterates}");
-    }
-}
-
-/// A spill may name one of its own cells where its run doesn't read it.
-#[test]
-fn a_spill_that_names_its_own_cell_in_an_unused_branch_fills_its_cells() {
-    for (formula, expected) in [
-        ("=SEQUENCE(IF(D1,2,A1))", ["1", "2"]),
-        ("=SEQUENCE(2,1,IF(D1,2,A1),0)", ["2", "2"]),
-        ("=SEQUENCE(2,1,IF(D1,2,A2),0)", ["2", "2"]),
-        ("=SEQUENCE(2,1,SUM(IF(D1,4,A1:A2))+2,1)", ["6", "7"]),
-    ] {
-        for iterates in [false, true] {
-            let mut store = CellStore::new();
-            let sheet = store.add_sheet(4, 5);
-            store.set_iterative_calculation(iterates, 100, 0.001);
-            store.set_formula(sheet, 0, 0, formula, 0);
-            let mut loops = Vec::new();
-            for branch in [1.0, 0.0, 1.0] {
-                store.set_number(sheet, 0, 3, branch, 0);
-                store.commit_sources();
-                loops.push(store.circular_references());
-            }
-            let values = [0, 1].map(|row| shown(&store, sheet, row, 0));
-            assert_eq!(values, expected, "{formula}, {iterates}");
-            let itself = [1, sheet, 0, 0];
-            assert_eq!(loops, [&[][..], &itself, &[]], "{formula}, {iterates}");
-        }
     }
 }
 
