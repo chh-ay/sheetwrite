@@ -2,6 +2,7 @@ mod beside_others;
 mod copies;
 mod emptied_tables;
 mod locked_by_status;
+mod moved_places;
 mod opened_locks;
 mod others_document;
 mod undo;

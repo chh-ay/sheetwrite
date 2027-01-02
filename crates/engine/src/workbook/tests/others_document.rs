@@ -121,7 +121,7 @@ fn an_answer_names_the_sheets_whose_settings_changed_or_moved() {
     assert!(make(&mut workbook, remove).changed_settings.is_empty());
     let back = workbook.undo(&options);
     assert_eq!(back.changed_settings, [plan]);
-    assert!(back.to_json().contains(r#""changedSettings":["s2"]"#));
+    assert!(back.to_json(None).contains(r#""changedSettings":["s2"]"#));
 
     let add = r#"{"action":"addSheet","sheetName":"New","settings":{"frozenRowCount":1}}"#;
     let added = make(&mut workbook, add).changed_settings;

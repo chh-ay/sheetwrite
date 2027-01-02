@@ -1,10 +1,12 @@
 use crate::address::A1Reference;
+use crate::change::MoveChange;
 use crate::edits::plan::PlannedList;
 use crate::edits::workbook::FinishedEdit;
 use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
 use crate::problem::Problem;
-use crate::record::{choice, record, ObjectWriter};
+use crate::record::{choice, record, ObjectWriter, RecordError};
+use crate::tabs::Tabs;
 use crate::version::Version;
 
 choice! {
@@ -39,6 +41,11 @@ pub struct EditResult {
     /// The sheets whose settings changed, or moved with rows or columns. Without sheets that are
     /// gone, and empty for a check.
     pub changed_settings: Vec<SheetId>,
+    /// In the order in which they were made, also where no cell was stored. They aren't in the
+    /// JSON: [`places_after`](crate::places_after) uses them.
+    pub moves: Vec<MoveChange>,
+    /// Those from before it, if it was made. For the same use.
+    pub tabs_before: Option<Tabs>,
     /// In the order of the edits.
     pub problems: Vec<Problem>,
 }
@@ -68,12 +75,15 @@ impl EditResult {
             moved_cells: Vec::new(),
             changed_objects: ObjectChanges::default(),
             changed_settings: Vec::new(),
+            moves: Vec::new(),
+            tabs_before: None,
             problems,
         }
     }
 
+    /// `places` are what [`places_after`](crate::places_after) gives.
     #[must_use]
-    pub fn to_json(&self) -> String {
+    pub fn to_json(&self, places: Option<&Result<String, RecordError>>) -> String {
         let mut out = String::new();
         let mut object = ObjectWriter::open(&mut out);
         object.field("status", &self.status);
@@ -82,6 +92,14 @@ impl EditResult {
         object.list("movedCells", &self.moved_cells);
         object.list("changedSettings", &self.changed_settings);
         object.list("problems", &self.problems);
+        match places {
+            None => {}
+            Some(Ok(now)) => object.json("places", now),
+            Some(Err(error)) => {
+                let position = error.field().unwrap_or("the text");
+                object.string("placesError", &format!("{} at {position}", error.code()));
+            }
+        }
         object.close();
         out
     }
@@ -106,6 +124,8 @@ impl EditResult {
             moved_cells,
             changed_objects: ObjectChanges::default(),
             changed_settings: Vec::new(),
+            moves: Vec::new(),
+            tabs_before: None,
             problems: list.problems,
         }
     }

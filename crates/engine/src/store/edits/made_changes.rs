@@ -13,9 +13,10 @@ use super::room::{NeededRoom, UnsavedLimit};
 use crate::cell_area::area_between;
 use crate::cells::{encode_num, encode_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::graph::{DirtyRect, MAX_DIRTY_RECTS};
 use crate::sheet_handle::SheetHandle;
 use crate::store::edit_state::WriteMode;
-use crate::store::{CellSourceWrite, CellStore, RangeWriteAt};
+use crate::store::{prepare_rect_write, CellSourceWrite, CellStore, RangeWriteAt};
 use crate::types::{
     FormulaEntry, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
 };
@@ -54,6 +55,28 @@ struct CellWrite<'c> {
 }
 
 type PlacesOnSheet = (SheetHandle, Vec<Place>);
+
+/// Fewer cells are marked one by one. After one marked area, the sheet's other marks are areas
+/// too, and more than [`MAX_DIRTY_RECTS`] of them are joined over cells that haven't changed.
+const CELLS_IN_RUNS_MIN: usize = 1_000;
+
+/// Cells that lie one below the other, each run as one area. `None` for too many runs.
+fn runs_down(places: impl Iterator<Item = Place>) -> Option<Vec<DirtyRect>> {
+    let mut runs: Vec<DirtyRect> = Vec::new();
+    for (row, column) in places {
+        let above = |run: &&mut DirtyRect| run.col_end == column && run.row_end + 1 == row;
+        if let Some(run) = runs.last_mut().filter(above) {
+            run.row_end = row;
+            continue;
+        }
+        if runs.len() == MAX_DIRTY_RECTS {
+            return None;
+        }
+        runs.push(DirtyRect::cell((row, column)));
+    }
+
+    Some(runs)
+}
 
 enum WrittenCells<'c> {
     Block(Area, &'c CellBlock),
@@ -423,13 +446,14 @@ impl CellStore {
             }
             WrittenCells::Cleared(area) => {
                 let filled: Vec<Place> = self.filled_cells(write.sheet_id, area).collect();
+                let mode = self.mark_runs(write.sheet, filled.len(), filled.iter().copied());
 
                 for at in filled {
                     let cell = StyledCell {
                         style: self.held_style(write.sheet, at),
                         ..StyledCell::EMPTY
                     };
-                    self.write_one(write.sheet, at, cell, None);
+                    self.write_one(write.sheet, at, cell, None, mode);
                 }
             }
         }
@@ -481,10 +505,36 @@ impl CellStore {
         self.unload(sheet, &not_loaded);
     }
 
+    /// Marks many cells as changed with a few areas, and says how they are then written.
+    /// Otherwise each cell is marked when it is written.
+    fn mark_runs(
+        &mut self,
+        sheet: SheetHandle,
+        count: usize,
+        places: impl Iterator<Item = Place>,
+    ) -> WriteMode {
+        let revision = self.edit.next_cell_revision();
+        let found = (count >= CELLS_IN_RUNS_MIN).then(|| runs_down(places));
+        let Some(runs) = found.flatten() else {
+            return WriteMode::Edit { revision };
+        };
+
+        for run in runs {
+            prepare_rect_write(&mut self.sheets[sheet], run);
+        }
+        WriteMode::RangeEdit { revision }
+    }
+
     fn write_scattered(&mut self, sheet: SheetHandle, cells: &ScatteredCells) {
         let mut not_loaded = Vec::new();
+        let places = cells.places();
+        let loaded = (0..).zip(places).filter_map(|(row, &cell_pos)| {
+            let offset = CellOffset { row, column: 0 };
+            (!is_not_loaded(cells.block(), offset)).then(|| place(cell_pos))
+        });
+        let mode = self.mark_runs(sheet, places.len(), loaded);
 
-        for (row, &cell_pos) in (0..).zip(cells.places()) {
+        for (row, &cell_pos) in (0..).zip(places) {
             let at = place(cell_pos);
             let offset = CellOffset { row, column: 0 };
             if is_not_loaded(cells.block(), offset) {
@@ -493,7 +543,7 @@ impl CellStore {
             }
 
             let (cell, source) = self.stored_cell(sheet, at, cells.block(), offset);
-            self.write_one(sheet, at, cell, source);
+            self.write_one(sheet, at, cell, source, mode);
         }
 
         self.unload(sheet, &not_loaded);
@@ -505,8 +555,8 @@ impl CellStore {
         at: Place,
         cell: StyledCell,
         source: Option<FormulaEntry>,
+        mode: WriteMode,
     ) {
-        let revision = self.edit.next_cell_revision();
         let is_written = self.replace_cell_source(CellSourceWrite {
             sheet,
             row: usize_from_u32(at.0),
@@ -515,7 +565,7 @@ impl CellStore {
             payload: cell.payload,
             style: cell.style,
             source,
-            mode: WriteMode::Edit { revision },
+            mode,
         });
         assert!(is_written, "room for the cell is reserved");
     }

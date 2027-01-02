@@ -154,7 +154,7 @@ pub(super) struct ArgumentSlot<'a> {
     pub(super) argument: &'a Ast,
 }
 
-const fn may_pass_reference(argument: &Ast) -> bool {
+pub(super) const fn may_pass_reference(argument: &Ast) -> bool {
     if let Ast::Func(called, ..) = argument {
         return can_return_reference(*called);
     }
@@ -254,7 +254,7 @@ impl CellStore {
 
     /// Out of line: each caller is one of the engine's largest functions.
     #[inline(never)]
-    fn push_returned(
+    pub(super) fn push_returned(
         &self,
         slot: ArgumentSlot<'_>,
         at: EvalAt,
@@ -279,6 +279,7 @@ impl CellStore {
                 );
             }
             Some(Ok(Ast::Missing)) => Argument::Value(Value::Blank),
+            Some(Ok(Ast::Num(number))) => Argument::Value(Value::number(*number)),
             Some(Ok(chosen)) => {
                 let evaluated = self.eval_argument(chosen, at, pass);
                 let is_empty = matches!(evaluated, Argument::Value(Value::Blank));
