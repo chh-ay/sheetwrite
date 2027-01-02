@@ -1,4 +1,5 @@
 import { areasName, areaWithName, onSheet } from "#grid/address";
+import { choose } from "#grid/choose";
 import { Clipboard } from "#grid/clipboard";
 import { type Command, commandWithId } from "#grid/commands";
 import { Editor, type Picture } from "#grid/editor";
@@ -8,11 +9,12 @@ import { Notices } from "#grid/notices";
 import { ShownCells } from "#grid/paint/shown-cells";
 import type { PaintedStyle } from "#grid/paint/theme";
 import { Pointer } from "#grid/pointer";
-import { type Area, oneCell, withoutOverlaps } from "#grid/selection";
+import { type Area, oneCell, type Selection, type Whole, withoutOverlaps } from "#grid/selection";
 import { type Cell, type GridState, typingIn, WatchedState } from "#grid/state";
 import { fillText, TEXTS } from "#grid/texts";
 import type { Viewport } from "#grid/viewport";
 import type { NumbersToShorten } from "#workbook/engine";
+import type { EditResult } from "#workbook/types";
 import type { Reopened, Workbook, WorkbookReader } from "#workbook/workbook";
 
 export interface GridParts {
@@ -31,6 +33,7 @@ export class ShownWorkbook {
   readonly editor: Editor;
   readonly notices: Notices;
   readonly pointer: Pointer;
+  readonly #parts: GridParts;
   readonly #viewport: Viewport;
   #picture: Picture;
   readonly #edits: Edits;
@@ -40,7 +43,7 @@ export class ShownWorkbook {
 
   constructor(
     readonly workbook: Workbook,
-    { element, field, notices }: GridParts,
+    parts: GridParts,
     viewport: Viewport,
     cellsChanged: () => void,
   ) {
@@ -48,7 +51,9 @@ export class ShownWorkbook {
     if (!sheet) throw new Error("A workbook has at least one sheet.");
     // A closed workbook throws here, before anything of the grid has changed.
     this.#reader = workbook.openReader();
+    this.#parts = parts;
     this.#viewport = viewport;
+    const { element, field, notices } = parts;
 
     this.#picture = this.#pictureWith(workbook.mergesOf(sheet.id).map(areaWithName));
     this.state = new WatchedState<GridState>({
@@ -127,9 +132,20 @@ export class ShownWorkbook {
   }
 
   /** Keys, menus and the app all come through here. What is being typed is entered first. */
-  run(commandId: string, value?: unknown): Promise<CommandResult> {
+  async run(commandId: string, value?: unknown): Promise<CommandResult> {
     const command = commandWithId(commandId);
-    if (this.hasEnded) return Promise.resolve(UNCHANGED);
+    if (this.hasEnded) return UNCHANGED;
+
+    const { areas } = typingIn(this.state.current).selection;
+    const question = "edits" in command ? command.question : undefined;
+    if (question && value === undefined && !areas.every(({ whole }) => whole)) {
+      const { element, field } = this.#parts;
+      const chosen = await choose(question, element, this.#end.signal);
+      if (this.hasEnded) return UNCHANGED;
+      // The keys go on in the cells, whatever was chosen.
+      field.focus({ preventScroll: true });
+      return chosen === null ? UNCHANGED : this.run(commandId, chosen);
+    }
 
     const entered = this.editor.enter();
     if ("select" in command) {
@@ -159,13 +175,33 @@ export class ShownWorkbook {
     const { sheetId } = this.state.current;
     const { selection } = typingIn(this.state.current);
     const chosen = this.editor.chosen(sheetId, selection.areas, selection.chosenAt);
-    const cells = areasName(withoutOverlaps(selection.areas));
-    const target = onSheet(workbook.sheetWithId(sheetId), cells);
-    const look = (): PaintedStyle => lookOf(workbook, sheetId, selection.activeCell);
+    const nameOf = (areas: readonly Area[]): string =>
+      onSheet(workbook.sheetWithId(sheetId), areasName(withoutOverlaps(areas)));
+    const cells = {
+      target: nameOf(selection.areas),
+      linesOf: (whole: Whole) => nameOf(selection.areas.map((area) => ({ ...area, whole }))),
+      look: (): PaintedStyle => lookOf(workbook, sheetId, selection.activeCell),
+      value,
+    };
     return () => {
-      const asked = workbook.editChosen(chosen, () => command.edits({ target, value, look }));
+      const asked = workbook
+        .editChosen(chosen, () => command.edits(cells))
+        .then((result) => {
+          this.#chooseAgain(selection, result);
+          return result;
+        });
       return this.#edits.make(asked, (result) => problemsOfSelection(result, !chosen.areSame()));
     };
+  }
+
+  /** What one's own command has moved is seen, so the same addresses are a new choice. */
+  #chooseAgain(before: Selection, { status, version }: EditResult): void {
+    const { moment } = this.workbook;
+    if (status !== "changed" || moment.version !== version) return;
+
+    this.state.update(({ selection }) =>
+      selection === before ? { selection: { ...selection, chosenAt: moment } } : {},
+    );
   }
 
   view(parts: Uint32Array): Uint8Array | null {

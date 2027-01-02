@@ -130,7 +130,7 @@ it("counts one stop once when the engine stops while an edit is being planned", 
   const { workbook, told, stop } = await openStoppable();
   const areSame = () => {
     stop();
-    return workbook.currentRegion("data", 0, 0).length === 0;
+    return workbook.currentRegion("data", 0, 0) === null;
   };
   const planned = workbook.editChosen({ chosenAt: workbook.moment, areSame }, () => write("A1"));
   expect((await planned).status).toBe("refused");
@@ -145,7 +145,7 @@ it("tries again when a new engine can't be opened", async () => {
   const { workbook, told, stop } = await openStoppable({ failures: 2 });
   await workbook.edit(write("A1"));
   stop();
-  expect(workbook.currentRegion("data", 0, 0)).toHaveLength(0);
+  expect(workbook.currentRegion("data", 0, 0)).toBeNull();
   expect((await workbook.edit(write("A2"))).status).toBe("changed");
   expect(told).toEqual([{ writtenAt: WRITTEN_AT, missingCount: 1 }]);
   expect(reported).toHaveBeenCalledTimes(3);

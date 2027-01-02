@@ -383,6 +383,7 @@ export class Editor {
       },
       currentRegion: ({ row, column }) => {
         const region = this.#workbook.currentRegion(sheetId, row, column);
+        if (!region) return null;
         const [top = row, left = column, bottom = row, right = column] = Array.from(region);
         return areaBetween({ row: top, column: left }, { row: bottom, column: right }, null);
       },

@@ -425,9 +425,74 @@ test("Alt+Enter writes a new line, and the field grows over the next cells", asy
   expect((await field.boundingBox())!.width).toBe(small.width);
 });
 
+test("Ctrl++ and Ctrl+- insert and delete whole lines at once, and ask for cells", async ({
+  page,
+}) => {
+  await openStory(page);
+  const texts = (...cells: string[]) => Promise.all(cells.map((cell) => cellText(page, cell)));
+  await pressCell(page, "D5");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+Space");
+  await page.keyboard.press("ControlOrMeta++");
+  await expect.poll(() => texts("D5", "D6", "D7")).toEqual(["", "", "503"]);
+  expect((await selected(page))[0]).toBe("5:6");
+  // Again at once: one's own insert is no reason to choose anew.
+  await page.keyboard.press("ControlOrMeta+-");
+  await expect.poll(() => texts("D5", "D6", "D7")).toEqual(["503", "603", "703"]);
+  await expect(page.locator(first).getByRole("status")).toBeEmpty();
+
+  const question = page.getByRole("dialog");
+  await pressCell(page, "D5");
+  await page.keyboard.press("ControlOrMeta++");
+  await expect(question.getByLabel("Shift cells right")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(question).toHaveCount(0);
+  expect(await cellText(page, "D5")).toBe("503");
+
+  await page.keyboard.press("ControlOrMeta++");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => texts("D5", "E5", "D6")).toEqual(["", "503", "603"]);
+  await page.keyboard.press("ControlOrMeta+-");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => texts("D5", "E5")).toEqual(["503", "504"]);
+
+  await pressCell(page, "D8", ["ControlOrMeta"]);
+  await page.keyboard.press("ControlOrMeta+-");
+  await question.getByLabel("Entire row").check();
+  await question.getByRole("button", { name: "OK" }).click();
+  await expect.poll(() => texts("D5", "D6", "D7")).toEqual(["603", "703", "903"]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => texts("D5", "D8")).toEqual(["503", "803"]);
+
+  await pressCell(page, "D5");
+  await page.keyboard.press("Control+Space");
+  await page.keyboard.press("ControlOrMeta+-");
+  await expect.poll(() => texts("D5", "D8")).toEqual(["504", "804"]);
+  await expect(question).toHaveCount(0);
+});
+
+test("an open question goes away with its workbook, and nothing is deleted", async ({ page }) => {
+  await openStory(page);
+  const question = page.getByRole("dialog");
+  await pressCell(page, "D5");
+  await page.keyboard.press("ControlOrMeta+-");
+  await expect(question).toBeVisible();
+  await page.evaluate(() => firstLook!.first.show(firstLook!.other));
+  await expect(question).toHaveCount(0);
+
+  await page.evaluate(() => firstLook!.first.show(firstLook!.workbook));
+  expect(await cellText(page, "D5")).toBe("503");
+  await pressCell(page, "D5");
+  await page.keyboard.press("ControlOrMeta+-");
+  await expect(question).toBeVisible();
+  await page.evaluate(() => firstLook!.first.close());
+  await expect(question).toHaveCount(0);
+});
+
 test("a long open text goes on in the next line at the grid's right edge", async ({ page }) => {
   await openStory(page);
   await pressCell(page, "F3");
+  await nextFrame(page);
   const grid = (await page.locator(first).boundingBox())!;
   const field = page.locator(`${first} textarea`);
   const left = (await field.boundingBox())!.x;

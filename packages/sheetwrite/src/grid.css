@@ -55,6 +55,35 @@
   background: var(--sheetwrite-header-bg, #f6f8fa);
 }
 
+.sheetwrite-question {
+  padding: 16px;
+  border: 1px solid var(--sheetwrite-grid-line, #e1e4e8);
+  border-radius: 6px;
+  color: var(--sheetwrite-fg, #1f2328);
+  background: var(--sheetwrite-bg, #ffffff);
+  font:
+    13px system-ui,
+    sans-serif;
+}
+
+.sheetwrite-question fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.sheetwrite-question legend {
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.sheetwrite-question button {
+  margin-inline-end: 8px;
+  font: inherit;
+}
+
 .sheetwrite-notices button {
   margin-inline-start: 8px;
   font: inherit;

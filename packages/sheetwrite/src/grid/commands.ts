@@ -1,6 +1,8 @@
+import type { Question } from "#grid/choose";
 import type { CommandResult } from "#grid/edits";
 import type { PaintedStyle } from "#grid/paint/theme";
-import { regionOrEverything, type Step, wholeLines } from "#grid/selection";
+import { regionOrEverything, type Step, type Whole, wholeLines } from "#grid/selection";
+import { TEXTS } from "#grid/texts";
 import type { Edit } from "#workbook/edit";
 import type { Color, Style } from "#workbook/types";
 import type { Workbook } from "#workbook/workbook";
@@ -9,6 +11,8 @@ import type { Workbook } from "#workbook/workbook";
 interface EditedCells {
   /** Such as `Data!B2:C3,E:E`. */
   readonly target: string;
+  /** The whole rows or columns of the same cells. */
+  linesOf(whole: Exclude<Whole, null>): string;
   /** How the active cell looks. */
   look(): PaintedStyle;
   readonly value: unknown;
@@ -23,7 +27,11 @@ export type Command = {
   readonly keys?: readonly string[];
 } & (
   | { readonly select: Step }
-  | { edits(cells: EditedCells): readonly Edit[] }
+  | {
+      edits(cells: EditedCells): readonly Edit[];
+      /** Asked when nobody gave a value and not only whole lines are selected. */
+      readonly question?: Question;
+    }
   | { run(workbook: Workbook): Promise<CommandResult> }
 );
 
@@ -37,6 +45,15 @@ const styling = (
   edits: (cells) => [{ action: "setCellStyle", target: cells.target, style: styleOf(cells) }],
 });
 
+/** Without a question, whole lines are selected, and they need no direction. */
+const insertOrDelete =
+  (action: "insertCells" | "deleteCells") =>
+  ({ target, linesOf, value }: EditedCells): readonly Edit[] => {
+    if (value === undefined) return [{ action, target }];
+    if (value === "rows" || value === "columns") return [{ action, target: linesOf(value) }];
+    return [{ action, target, shift: value } as Edit];
+  };
+
 /** Keys, menus, the ribbon and the app all read this list. */
 const COMMANDS: readonly Command[] = [
   { id: "undo", keys: ["Mod+z"], run: (workbook) => workbook.undo() },
@@ -48,6 +65,19 @@ const COMMANDS: readonly Command[] = [
     id: "clearContents",
     keys: ["Delete"],
     edits: ({ target }) => [{ action: "clearCells", target, parts: ["content"] }],
+  },
+  {
+    id: "insertCells",
+    // The plus stands on a key of its own or needs Shift, by the keyboard.
+    keys: ["Mod++", "Mod+Shift++", "Mod+Shift+="],
+    edits: insertOrDelete("insertCells"),
+    question: TEXTS.questions.insertCells,
+  },
+  {
+    id: "deleteCells",
+    keys: ["Mod+-"],
+    edits: insertOrDelete("deleteCells"),
+    question: TEXTS.questions.deleteCells,
   },
   styling("bold", ({ look }) => ({ font: { bold: !look().bold } }), ["Mod+b", "Mod+2"]),
   styling("italic", ({ look }) => ({ font: { italic: !look().italic } }), ["Mod+i", "Mod+3"]),
