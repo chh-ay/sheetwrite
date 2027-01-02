@@ -492,6 +492,7 @@ test("an open question goes away with its workbook, and nothing is deleted", asy
 test("a long open text goes on in the next line at the grid's right edge", async ({ page }) => {
   await openStory(page);
   await pressCell(page, "F3");
+  await nextFrame(page);
   const grid = (await page.locator(first).boundingBox())!;
   const field = page.locator(`${first} textarea`);
   const left = (await field.boundingBox())!.x;
