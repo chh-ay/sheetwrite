@@ -310,7 +310,7 @@ impl CellStore {
         {
             return false;
         }
-        self.write_block(handle, area, &snapshot.0);
+        self.write_block(handle, area, &snapshot.0, mode.revision());
         true
     }
 

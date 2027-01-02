@@ -97,9 +97,13 @@ fn sheet_xml(file: &[u8]) -> String {
     }
 }
 
+pub(crate) fn saved_sheet(store: &mut CellStore, sheet: u32) -> String {
+    sheet_xml(&export(store, sheet, SheetOptions::default(), 5).file)
+}
+
 /// The sheet as it is after saving and opening again in a workbook with the same `names`.
 fn saved_and_opened(store: &mut CellStore, sheet: u32, names: &str) -> (CellStore, u32) {
-    let xml = sheet_xml(&export(store, sheet, SheetOptions::default(), 5).file);
+    let xml = saved_sheet(store, sheet);
     let (_, from_rows) = xml.split_once("<sheetData>").unwrap();
     let (rows, _) = from_rows.split_once("</sheetData>").unwrap();
     let extras = Extras {

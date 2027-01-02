@@ -147,6 +147,8 @@ pub struct CellStore {
     _formula_templates: crate::calc::FormulaTemplatesHold,
     /// The defined names, by the id formulas hold, and the tables.
     pub(crate) bindings: names::Bindings,
+    /// Boxed: only a file that is being opened has some.
+    pub(crate) waiting_formulas: Option<Box<bulk_load::WaitingFormulas>>,
     pub(crate) time: SharedTime,
     pub(crate) random: RandomSource,
     pub(crate) limits: StorageLimits,
@@ -197,6 +199,7 @@ impl CellStore {
             unsaved_before: Vec::new(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
+            waiting_formulas: None,
             time: SharedTime::default(),
             random: RandomSource::from_state(seed),
             limits: StorageLimits::MAX,
@@ -1150,7 +1153,9 @@ impl CellStore {
 
         let cell = SourceCell::new(kind, payload, style);
         let written = match mode {
-            WriteMode::Load | WriteMode::PeerEdit => sheet_data.hydrate_cell(row, column, cell),
+            WriteMode::Load | WriteMode::PeerEdit | WriteMode::Arrived => {
+                sheet_data.hydrate_cell(row, column, cell)
+            }
             WriteMode::Edit { revision } => sheet_data.write_cell(row, column, cell, revision),
             WriteMode::RangeEdit { revision } => {
                 sheet_data.cells.write_cell(row, column, cell, revision)
@@ -1169,7 +1174,7 @@ impl CellStore {
             WriteMode::Load => sheet_data.formulas.mark_all_dirty(),
             WriteMode::PeerEdit => sheet_data.formulas.mark_peer_cells_dirty([key]),
             WriteMode::Edit { .. } => sheet_data.formulas.mark_cell_dirty(key),
-            WriteMode::RangeEdit { .. } => {}
+            WriteMode::RangeEdit { .. } | WriteMode::Arrived => {}
         }
         true
     }

@@ -250,21 +250,21 @@ function extract_parser_spellings(source: string): string[] {
 }
 
 /**
- * Canonical names of the functions that `calls_volatile` in the engine treats
- * as volatile. Reading the engine source keeps the published metadata in step
- * with what the engine recalculates, instead of a second hand-written list.
+ * Canonical names of the functions that `Func::changes_by_itself` in the engine
+ * treats as volatile. Reading the engine source keeps the published metadata in
+ * step with what the engine recalculates, instead of a second hand-written list.
  */
-export function extractVolatileFunctions(typesSource: string, calcSource: string): string[] {
-  const arm = typesSource.match(
-    /fn calls_volatile\(ast: &Ast\) -> bool \{\s*matches!\(\s*ast,\s*Ast::Func\(\s*([^)]*?),\s*\.\.,?\s*\)/,
+export function extractVolatileFunctions(calcSource: string): string[] {
+  const arm = calcSource.match(
+    /fn changes_by_itself\(self\) -> bool \{\s*matches!\(\s*self,\s*([^)]*?),?\s*\)/,
   );
-  const variants = arm?.[1]?.split("|").map((entry) => entry.trim().replace(/^Func::/, ""));
+  const variants = arm?.[1]?.split("|").map((entry) => entry.trim().replace(/^Self::/, ""));
   if (!variants || variants.some((variant) => !/^[A-Za-z][A-Za-z0-9_]*$/.test(variant))) {
-    throw new Error("volatile function list not found in calls_volatile");
+    throw new Error("volatile function list not found in Func::changes_by_itself");
   }
 
-  // `calls_volatile` also takes every function that `Func::draws_random`
-  // names; family functions are named there by their registry id constants.
+  // It also takes every function that `Func::draws_random` names; family
+  // functions are named there by their registry id constants.
   const family = calcSource.match(/fn draws_random\(self\) -> bool \{([\s\S]*?)\n {4}\}/);
   const family_names = [
     ...(family?.[1] ?? "").matchAll(/analysis::([A-Z][A-Z0-9_]*)_ID\b/g),

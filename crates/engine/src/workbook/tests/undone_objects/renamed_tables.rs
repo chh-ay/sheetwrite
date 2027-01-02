@@ -15,7 +15,10 @@ fn start() -> Workbook {
         r#"{"type":"table","sheetId":"s1","put":{"id":"t2","name":"Other","area":"A5:B7","columns":[{"id":"a","name":"Item"},{"id":"b","name":"Units"}]}}"#,
         r#"{"type":"name","put":{"id":"n1","name":"Total","target":{"formula":"=SUM(Sales[Units])"}}}"#,
     ] {
-        let answer = workbook.store.change_objects(&format!("[{object}]"));
+        let answer = workbook
+            .store
+            .bound()
+            .change_objects(&format!("[{object}]"));
         assert!(!answer.contains("\"code\""), "{answer}");
     }
 
@@ -141,7 +144,7 @@ fn an_undo_after_a_redo_has_the_names_of_now() {
 fn a_table_is_pasted_over_another_one_again() {
     let mut workbook = start();
     let gone = r#"[{"type":"name","put":{"id":"n2","name":"Gone","target":{"formula":"=SUM(Other[Units])"}}}]"#;
-    let answer = workbook.store.change_objects(gone);
+    let answer = workbook.store.bound().change_objects(gone);
     assert!(!answer.contains("\"code\""), "{answer}");
     write(&mut workbook, "Data!D4", r#"[[{"formula":"=Gone+1"}]]"#);
     let before = formulas(&workbook);
