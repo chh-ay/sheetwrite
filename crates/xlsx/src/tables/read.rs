@@ -212,7 +212,7 @@ impl Parsed {
             filter: filter.filter(|_| !self.hides_header),
             sort_keys: sort_keys.filter(|keys| !keys.as_slice().is_empty()),
         };
-        table.fits_its_area().then_some(FileTable {
+        table.fits_with_data().then_some(FileTable {
             sheet,
             table,
             formulas,

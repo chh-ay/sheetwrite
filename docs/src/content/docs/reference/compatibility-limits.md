@@ -86,7 +86,7 @@ The accessibility mirror uses the same virtual window and overscan as the canvas
 | `LET_BINDING_LIMIT` | 126 lexical bindings per `LET` | Resource defense: bound binding state and source expansion | Binding 127 resolves to `#VALUE!` | Not configurable |
 | `LET_EXPANDED_NODE_LIMIT` | 16,384 reachable expanded AST nodes | Resource defense: bound lazy substitution, including repeated bindings | The first node above the ceiling resolves to `#NUM!`; unused bindings do not consume expansion work | Not configurable |
 | `MAX_TEXT_OUTPUT_BYTES` | 16 MiB generated text | Resource defense: bound Unicode output and text substitution work | Excess work resolves to `#NUM!` | Not configurable |
-| Financial root solver | 14 bracket steps, 100 solve steps, fixed `1e-12` tolerances | Determinism and resource defense for `IRR`/`RATE` | Invalid domains or non-convergence resolve to `#NUM!` | Not configurable |
+| Financial root solver | `IRR`: 2 searches of 200 steps. `RATE`: 1 search of 200 steps. Both stop at a step and a value below `1e-7` | Excel's method, to find the same rate, and resource defense | Invalid domains or no rate found resolve to `#NUM!`, an overflow in `IRR` to `#DIV/0!` | Not configurable |
 
 See [formula functions, exact semantics, errors, and compatibility](/docs/features/formulas/authoring-and-references/) and the [inventory-generated function reference](/docs/reference/formula-functions/).
 

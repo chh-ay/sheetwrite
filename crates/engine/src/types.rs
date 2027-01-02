@@ -128,13 +128,18 @@ impl CellRange {
         row_end: u32,
         col_end: u32,
     ) -> Self {
-        Self {
+        let range = Self {
             sheet,
             row_start,
             col_start,
             row_end,
             col_end,
-        }
+        };
+        debug_assert!(
+            !range.is_row_of_emptied_table() || row_end == row_start,
+            "an area computed from an emptied table begins at its place, see `in_place`"
+        );
+        range
     }
 
     /// Whether some cell is in both.

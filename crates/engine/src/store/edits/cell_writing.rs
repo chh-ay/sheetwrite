@@ -11,10 +11,10 @@ use super::held_cells::{cells_of, Place};
 use super::made_changes::{place, styled_cells, CellWrite, WrittenCells};
 use crate::cells::{encode_num, encode_str_id, StyledCell, UnsavedCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::graph::DirtyRect;
+use crate::graph::{DirtyRect, MAX_DIRTY_RECTS};
 use crate::sheet_handle::SheetHandle;
 use crate::store::edit_state::WriteMode;
-use crate::store::{CellSourceWrite, CellStore, RangeWriteAt};
+use crate::store::{prepare_rect_write, CellSourceWrite, CellStore, RangeWriteAt};
 use crate::types::{
     cell_key, AbsCellKey, FormulaEntry, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
     KIND_NUMBER, KIND_STRING,
@@ -22,6 +22,30 @@ use crate::types::{
 
 #[cfg(test)]
 mod tests;
+
+/// Fewer cells are marked one by one. After one marked area, the sheet's other marks are areas
+/// too, and more than [`MAX_DIRTY_RECTS`] of them are joined over cells that haven't changed.
+const CELLS_IN_RUNS_MIN: usize = 1_000;
+
+/// Cells that lie one below the other, each run as one area. `None` for few cells or too many runs.
+fn runs_down(places: impl Iterator<Item = Place> + Clone) -> Option<Vec<DirtyRect>> {
+    places.clone().nth(CELLS_IN_RUNS_MIN - 1)?;
+
+    let mut runs: Vec<DirtyRect> = Vec::new();
+    for (row, column) in places {
+        let above = |run: &&mut DirtyRect| run.col_end == column && run.row_end + 1 == row;
+        if let Some(run) = runs.last_mut().filter(above) {
+            run.row_end = row;
+            continue;
+        }
+        if runs.len() == MAX_DIRTY_RECTS {
+            return None;
+        }
+        runs.push(DirtyRect::cell((row, column)));
+    }
+
+    Some(runs)
+}
 
 /// Whose cells are written. It decides which of them wait to be saved afterwards, and what happens
 /// to a cell that isn't loaded.
@@ -289,13 +313,32 @@ impl CellStore {
 
     fn clear_filled(&mut self, sheet: SheetHandle, filled: Vec<Place>, revision: Option<u64>) {
         self.note_results_at(sheet, filled.iter().copied());
+        let mode = self.mark_runs(sheet, runs_down(filled.iter().copied()), revision);
         for at in filled {
             let cell = StyledCell {
                 style: self.held_style(sheet, at),
                 ..StyledCell::EMPTY
             };
-            self.write_one(sheet, at, cell, None, WriteMode::Edit { revision });
+            self.write_one(sheet, at, cell, None, mode);
         }
+    }
+
+    /// Marks many cells as changed with a few areas, and says how they are then written.
+    /// Without runs, each cell is marked when it is written.
+    fn mark_runs(
+        &mut self,
+        sheet: SheetHandle,
+        runs: Option<Vec<DirtyRect>>,
+        revision: Option<u64>,
+    ) -> WriteMode {
+        let Some(found) = runs else {
+            return WriteMode::Edit { revision };
+        };
+
+        for run in found {
+            prepare_rect_write(&mut self.sheets[sheet], run);
+        }
+        WriteMode::RangeEdit { revision }
     }
 
     /// A write drops the result of a formula in its cells. Taking the edit back shows it again.
@@ -361,11 +404,20 @@ impl CellStore {
     fn write_each(
         &mut self,
         sheet: SheetHandle,
-        cells: impl Iterator<Item = (Place, CellOffset)>,
+        cells: impl Iterator<Item = (Place, CellOffset)> + Clone,
         block: &CellBlock,
         revision: Option<u64>,
         only_known: bool,
     ) {
+        let storage = &self.sheets[sheet].cells;
+        let stays = |at: Place| {
+            only_known && !storage.is_loaded(usize_from_u32(at.0), usize_from_u32(at.1))
+        };
+        let written = cells
+            .clone()
+            .filter(|&(at, offset)| !stays(at) && !is_not_loaded(block, offset));
+        let runs = runs_down(written.map(|(at, _)| at));
+        let mode = self.mark_runs(sheet, runs, revision);
         let mut not_loaded = Vec::new();
 
         for (at, offset) in cells {
@@ -379,7 +431,7 @@ impl CellStore {
             }
 
             let (cell, source) = self.stored_cell(sheet, at, block, offset);
-            self.write_one(sheet, at, cell, source, WriteMode::Edit { revision });
+            self.write_one(sheet, at, cell, source, mode);
         }
 
         self.unload(sheet, &not_loaded);
@@ -483,7 +535,7 @@ impl CellStore {
 }
 
 /// Column by column from the top down, as [`cells_of`] gives the cells.
-fn offsets_of(block: &CellBlock) -> impl Iterator<Item = CellOffset> + use<> {
+fn offsets_of(block: &CellBlock) -> impl Iterator<Item = CellOffset> + Clone + use<> {
     let BlockSize { rows, columns } = block.size();
     (0..columns.get())
         .flat_map(move |column| (0..rows.get()).map(move |row| CellOffset { row, column }))

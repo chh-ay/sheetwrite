@@ -1,7 +1,7 @@
 {
   "reasons": {
     "distribution": "Excel and Sheetwrite compute this distribution with different approximations and, for an inverse, different iterations, so the last digits differ; far in a tail, or with huge degrees of freedom or shape parameters, the gap grows.",
-    "gamma": "Sheetwrite approximates the gamma function differently from Excel, so the last digits differ; GAMMALN(1) is -8.9E-16 where Excel's is 0.",
+    "gamma": "Sheetwrite approximates the gamma function differently from Excel, so the last digits differ.",
     "regression": "Sheetwrite solves the least-squares fit with a different decomposition and summation order from Excel's, so the last digits of the coefficients and statistics differ; with values near 1E300 the intercept differs entirely.",
     "correlation": "Sheetwrite sums the deviations in a different order from Excel, so the last digit can differ.",
     "financial-iteration": "Excel stops its iteration at its own tolerance and Sheetwrite at the last digits, so the results differ in the last digits, or by more where Excel stops early (XIRR by up to 6E-8 of the rate); with several roots, or a root Excel does not reach, one of them can return another root or #NUM!.",
@@ -3120,12 +3120,7 @@
       "excel": {
         "type": "error",
         "error": "#NUM!"
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 1
-      },
-      "reason": "distribution"
+      }
     },
     {
       "subject": {
@@ -3350,12 +3345,151 @@
       "excel": {
         "type": "number",
         "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
       },
-      "sheetwrite": {
+      "formula": "=CONVERT(1,\"mmHg\",\"Pa\")",
+      "inputs": [],
+      "excel": {
         "type": "number",
-        "value": -8.881784197001252e-16
+        "value": 133.322
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
       },
-      "reason": "gamma"
+      "formula": "=CONVERT(1,\"eV\",\"J\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.602176487e-19
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
+      },
+      "formula": "=CONVERT(1,\"u\",\"g\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.660538782e-24
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
+      },
+      "formula": "=CONVERT(1,\"pc\",\"m\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 30856775812815532
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
+      },
+      "formula": "=CONVERT(1,\"kmph\",\"m/s\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 447.04
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
+      },
+      "formula": "=CONVERT(1,\"kuk_pt\",\"m3\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.56826125
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
+      },
+      "formula": "=CONVERT(0,\"Reau\",\"mK\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 273.15
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
+      },
+      "formula": "=CONVERT(5,\"kK\",\"Reau\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -214.51999999999998
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
+      },
+      "formula": "=CONVERT(5,\"mK\",\"Rank\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
+      },
+      "formula": "=CONVERT(0.001,\"Rank\",\"mK\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5555555555555556
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
+      },
+      "formula": "=CONVERT(0.001,\"K\",\"mK\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CONVERT"
+      },
+      "formula": "=CONVERT(0,\"F\",\"Rank\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 459.67
+      }
     },
     {
       "subject": {
@@ -4465,12 +4599,7 @@
       "excel": {
         "type": "number",
         "value": 0.1306623862918075
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.13066238629180743
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4482,12 +4611,7 @@
       "excel": {
         "type": "number",
         "value": 0.10000000000000009
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.1
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4502,7 +4626,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 0.10000000000004358
+        "value": 0.19999999999999907
       },
       "reason": "financial-iteration"
     },
@@ -4528,12 +4652,7 @@
       "excel": {
         "type": "error",
         "error": "#NUM!"
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": -0.98996633233786
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4548,7 +4667,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 0.0009955282949736784
+        "value": 0.0009955282939579924
       },
       "reason": "financial-iteration"
     },
@@ -4565,7 +4684,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 99999998.99999982
+        "value": 99999999
       },
       "reason": "financial-iteration"
     },
@@ -4579,12 +4698,7 @@
       "excel": {
         "type": "number",
         "value": -1.0000000005838672e-7
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": -1.0000000009564553e-7
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4599,7 +4713,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 0.08663094803653161
+        "value": 0.08663094803652771
       },
       "reason": "financial-iteration"
     },
@@ -4613,12 +4727,7 @@
       "excel": {
         "type": "number",
         "value": 0.1306623862918075
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.1306623862918076
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4642,12 +4751,7 @@
       "excel": {
         "type": "number",
         "value": 0.3182567385564061
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.3182567385564071
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -4751,12 +4855,7 @@
       "excel": {
         "type": "error",
         "error": "#NUM!"
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.10000000000000173
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -6777,12 +6876,7 @@
       "excel": {
         "type": "number",
         "value": 0.13066238629156035
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.1306623862918075
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -6794,12 +6888,7 @@
       "excel": {
         "type": "number",
         "value": 0.1306623862918075
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.13066238629180746
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -6811,12 +6900,7 @@
       "excel": {
         "type": "number",
         "value": 0.1306623862918075
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.13066238629180754
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -6828,12 +6912,7 @@
       "excel": {
         "type": "number",
         "value": 0.1306623862918075
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0.13066238629180743
-      },
-      "reason": "financial-iteration"
+      }
     },
     {
       "subject": {
@@ -6848,7 +6927,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 0.13066238629180746
+        "value": 0.1306623862918075
       },
       "reason": "financial-iteration"
     },

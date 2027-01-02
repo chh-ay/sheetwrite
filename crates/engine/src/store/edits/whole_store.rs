@@ -12,7 +12,7 @@ use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 
 /// One line for each thing, so that a failed comparison shows what differs.
-pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
+pub(crate) fn whole_store(store: &CellStore) -> Vec<String> {
     let CellStore {
         sheets,
         tabs,

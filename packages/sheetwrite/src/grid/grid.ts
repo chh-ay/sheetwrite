@@ -110,8 +110,7 @@ export class Grid implements FramePart {
     this.#shown.pointer.scrollAtEdge();
     const typing = typingIn(this.state);
     this.#reveal(typing);
-    this.#painter.read(this.#shown, this.state);
-    this.#shown.notePicture();
+    if (this.#painter.read(this.#shown, this.state)) this.#shown.notePicture();
     this.#lastSelection = typing.selection;
     this.#lastDraftId = typing.draft?.id ?? null;
   }

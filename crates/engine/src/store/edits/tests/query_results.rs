@@ -1,8 +1,9 @@
 //! A query's result in its table, as recorded in Excel 16.0 (build 20625).
 
+use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    apply_edits, check_edits, edits_from_json, EditOptions, EditStatus, NewIds, OnRefusedCell,
-    Opening, ProblemCode, Undo,
+    apply_edits, check_edits, edits_from_json, Change, EditOptions, EditStatus, MoveChange, NewIds,
+    OnRefusedCell, Opening, ProblemCode, SheetId, Undo,
 };
 
 use super::{apply, codes, open, paged_store, put, size, store, without_numbers, write};
@@ -219,6 +220,54 @@ fn a_result_in_another_order_fills_each_column_where_it_is() {
         assert_eq!(codes(&result), [], "{names:?}");
         assert_eq!(grid(&store)[..2], expected, "{names:?}");
         assert_eq!(shown(&store, 0, 7, 0), meal, "{names:?}");
+        check_way_back(
+            &mut store,
+            &before,
+            &made_edit.unwrap().changes.undo,
+            &edits,
+        );
+    }
+}
+
+/// Somebody else has deleted the last rows, and the next refresh fills the table as if they
+/// were still there.
+#[test]
+fn a_result_comes_back_into_a_table_that_has_lost_its_rows() {
+    for has_totals in [false, true] {
+        let with_rows = || {
+            let mut store = store_with_result();
+            if has_totals {
+                let totals = r#"[{"action":"setTableRows","name":"Signups","totals":true}]"#;
+                made(&mut store, totals);
+            }
+            made(&mut store, &write("Data!B8", r#"[["below"]]"#));
+            store
+        };
+        let delete_rows = Change::from(MoveChange::Shift {
+            sheet: SheetId::new("s1").unwrap(),
+            shift: Shift::Lines(LineShift::Remove(Lines::new(Axis::Row, 2, 2).unwrap())),
+        });
+
+        let mut store = with_rows();
+        store.make_confirmed(&[delete_rows]).unwrap();
+        let before = whole_store(&store);
+        let edits = refresh(&NAMES, FOUR_ROWS);
+        let (result, made_edit) = apply(&mut store, &edits);
+
+        let mut untouched = with_rows();
+        made(&mut untouched, &edits);
+        assert_eq!(codes(&result), [], "{has_totals}");
+        let rows_of_table = 5 + usize::from(has_totals);
+        assert_eq!(
+            grid(&store)[..rows_of_table],
+            grid(&untouched)[..rows_of_table]
+        );
+        assert_eq!(shown(&store, 0, 0, 0), "2", "{has_totals}");
+        let tables = [&store, &untouched].map(|own| own.sheet_objects(0, "table").unwrap());
+        assert_eq!(tables[0], tables[1], "{has_totals}");
+        // "below" stood in row 8, and is two rows further up after the delete.
+        assert_eq!(shown(&store, 0, 9, 1), "below", "{has_totals}");
+
         check_way_back(
             &mut store,
             &before,
