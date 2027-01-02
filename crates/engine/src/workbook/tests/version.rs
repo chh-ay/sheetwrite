@@ -51,6 +51,20 @@ fn late_rows_and_a_calculation_leave_the_version() {
 }
 
 #[test]
+fn the_text_of_a_late_row_is_not_taken_for_a_blank_one() {
+    let mut workbook = half_loaded();
+    let sheet_id = SheetId::new("s1").unwrap();
+    let texts = [0, 6].map(|row| {
+        let cell = sheetwrite_base::CellPos {
+            row: sheetwrite_base::Row::new(row).unwrap(),
+            col: sheetwrite_base::Col::new(0).unwrap(),
+        };
+        workbook.input_text(&sheet_id, cell).unwrap()
+    });
+    assert_eq!(texts, [Some("1".to_owned()), None]);
+}
+
+#[test]
 fn what_changes_nothing_leaves_the_version() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A1", "[[1]]");

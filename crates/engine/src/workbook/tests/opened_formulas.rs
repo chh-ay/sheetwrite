@@ -114,6 +114,17 @@ fn with_unreadable(readable: [(ViewedValue, &str); 4]) -> Vec<(ViewedValue, Stri
     all.map(|(value, text)| (value, text.to_owned())).collect()
 }
 
+/// Its saved result would replace the formula on Enter.
+#[test]
+fn an_editor_opens_with_the_formula_that_waits() {
+    let at = CellPos {
+        row: Row::new(0).unwrap(),
+        col: Col::new(1).unwrap(),
+    };
+    let text = opened().input_text(&SheetId::new("s1").unwrap(), at);
+    assert_eq!(text.unwrap().as_deref(), Some("=A1*2"));
+}
+
 #[test]
 fn showing_cells_reads_no_formula() {
     let workbook = opened();

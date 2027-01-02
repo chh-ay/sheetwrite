@@ -1,9 +1,10 @@
 //! The workbook as a whole: making it, saving its state, and the memory it uses.
 
 use js_sys::Uint8Array;
+use sheetwrite_base::{CellPos, Col, Row};
 use sheetwrite_document::{
     blocks_from_bytes, edits_with_blocks, options_from_json, Edit, EditOptions, EditResult,
-    Problems,
+    Problems, SheetId,
 };
 use sheetwrite_engine::Workbook;
 use wasm_bindgen::prelude::*;
@@ -67,6 +68,25 @@ impl CellStore {
         let workbook = self.0.for_change();
         let made_again = options_from_json(options).map(|chosen| workbook.redo(&chosen));
         answer(made_again, workbook, places.as_deref())
+    }
+
+    /// What somebody would type to get the cell again, which the cell editor and the formula
+    /// bar open with. `undefined` while the cell isn't loaded.
+    #[wasm_bindgen(js_name = inputText)]
+    pub fn input_text(
+        &mut self,
+        sheet_id: &str,
+        row: u32,
+        column: u32,
+    ) -> Result<Option<String>, JsError> {
+        let cell = Row::new(row)
+            .zip(Col::new(column))
+            .map(|(row, col)| CellPos { row, col });
+        let (sheet, at) = SheetId::new(sheet_id)
+            .zip(cell)
+            .ok_or_else(|| javascript_error("malformed cell of an input text"))?;
+        let text = self.0.for_change().input_text(&sheet, at);
+        text.map_err(|problem| javascript_error(problem.message))
     }
 
     /// Import into a fresh instance; failure never mutates the source store.
