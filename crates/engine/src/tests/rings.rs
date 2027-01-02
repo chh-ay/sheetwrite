@@ -239,8 +239,8 @@ fn a_list_of_references_fills_its_cells_before_they_are_read() {
         {
             let mut store = CellStore::new();
             let sheet = store.add_sheet(8, 10);
-            for row in 0..3 {
-                store.set_number(sheet, row, 0, row as f64 + 1.0, 0);
+            for (row, number) in [1.0, 2.0, 3.0].into_iter().enumerate() {
+                store.set_number(sheet, row, 0, number, 0);
             }
             for cells in typed.chunks(step) {
                 enter(&mut store, sheet, cells);
