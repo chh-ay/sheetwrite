@@ -62,6 +62,8 @@ export class Viewport {
   #sheet: Sheet = { id: "", name: "", rowCount: 0, columnCount: 0 };
 
   #size: Size;
+  /** Waits for the next frame. Until then, presses go by what one sees. */
+  #asked = { right: 0, down: 0 };
 
   constructor(
     size: Size,
@@ -97,6 +99,7 @@ export class Viewport {
     this.#sheet = sheet;
     this.scrollTop = 0;
     this.scrollLeft = 0;
+    this.#asked = { right: 0, down: 0 };
   }
 
   /** The shown sheet may have got more or fewer rows. One stays where one is. */
@@ -106,6 +109,20 @@ export class Viewport {
 
   withWholeLines(area: Area): Area {
     return withWholeLines(area, this.#sheet);
+  }
+
+  askToScroll(right: number, down: number): void {
+    this.#asked = { right: this.#asked.right + right, down: this.#asked.down + down };
+  }
+
+  /** The active cell goes as far, so it keeps its place on the screen, as in Excel (recorded). */
+  askForPages(count: number): void {
+    this.askToScroll(0, count * this.pageRows * ROW_HEIGHT);
+  }
+
+  scrollAsAsked(): void {
+    this.scrollBy(this.#asked.right, this.#asked.down);
+    this.#asked = { right: 0, down: 0 };
   }
 
   /**

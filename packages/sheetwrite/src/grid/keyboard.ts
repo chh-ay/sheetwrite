@@ -14,6 +14,7 @@ import {
   tab,
   type Target,
 } from "#grid/selection";
+import type { Viewport } from "#grid/viewport";
 
 /** Safari ends the word before it sends the Enter that took it, and only this number tells. */
 const KEY_OF_INPUT_METHOD = 229;
@@ -54,9 +55,12 @@ const TARGETS: Readonly<Record<string, Target>> = {
   PageUp: page(-1),
 };
 
+const PAGES: Readonly<Record<string, number>> = { PageDown: 1, PageUp: -1 };
+
 /** Gives keys to the editor or to the grid. What is only typed stays the browser's. */
 export class Keyboard {
   readonly #editor: Editor;
+  readonly #viewport: Viewport;
   readonly #run: (commandId: string) => void;
   readonly #endPress: () => void;
   /** An Escape that had nothing to end lets the next Tab leave the grid. */
@@ -64,8 +68,14 @@ export class Keyboard {
   /** End makes the next arrow go to the edge of the data. */
   #isAfterEnd = false;
 
-  constructor(editor: Editor, run: (commandId: string) => void, endPress: () => void) {
+  constructor(
+    editor: Editor,
+    viewport: Viewport,
+    run: (commandId: string) => void,
+    endPress: () => void,
+  ) {
     this.#editor = editor;
+    this.#viewport = viewport;
     this.#run = run;
     this.#endPress = endPress;
   }
@@ -94,6 +104,7 @@ export class Keyboard {
     const target = TARGETS[isAfterEnd ? `Mod+${farName}` : farName];
     if (target && !event.shiftKey && !editor.keepsArrows) {
       void editor.enter(goTo(target));
+      this.#viewport.askForPages(PAGES[farName] ?? 0);
       return true;
     }
     const move = MOVES[name] ?? (editor.keepsArrows ? undefined : ARROWS[name]);
@@ -124,8 +135,10 @@ export class Keyboard {
     }
     const extension = target ? extendToTarget(target) : EXTENSIONS[name];
     const command = commandOfKey(event);
-    if (extension) editor.extend(extension);
-    else if (command) this.#run(command);
+    if (extension) {
+      editor.extend(extension);
+      if (target) this.#viewport.askForPages(PAGES[farName] ?? 0);
+    } else if (command) this.#run(command);
     else if (name === "Backspace") editor.openEmpty();
     return extension !== undefined || command !== undefined || event.key === "Enter";
   }

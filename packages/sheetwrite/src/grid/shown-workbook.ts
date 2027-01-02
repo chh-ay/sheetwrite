@@ -79,6 +79,7 @@ export class ShownWorkbook {
     this.pointer = new Pointer(element, viewport, this.editor);
     const keyboard = new Keyboard(
       this.editor,
+      viewport,
       (commandId) => void this.run(commandId),
       () => this.pointer.release(),
     );

@@ -20,8 +20,6 @@ export class Grid implements FramePart {
   #newestCall = 0;
   #lastSelection: Selection | null = null;
   #lastDraftId: number | null = null;
-  /** What the wheel has asked for since the last frame. Until then, presses go by what one sees. */
-  #wheel = { right: 0, down: 0 };
   readonly #sizeObserver = new ResizeObserver(() => orderFrame(this));
   readonly #end = new AbortController();
 
@@ -122,8 +120,7 @@ export class Grid implements FramePart {
     const { pixelRatio } = this.#viewport;
     this.#viewport.resize(sizeOf(this.#parts.element));
     if (this.#viewport.pixelRatio !== pixelRatio) this.#watchScreen();
-    this.#viewport.scrollBy(this.#wheel.right, this.#wheel.down);
-    this.#wheel = { right: 0, down: 0 };
+    this.#viewport.scrollAsAsked();
     this.#shown.pointer.scrollAtEdge();
     const typing = typingIn(this.state);
     this.#reveal(typing);
@@ -152,7 +149,6 @@ export class Grid implements FramePart {
     });
     this.#lastSelection = null;
     this.#lastDraftId = null;
-    this.#wheel = { right: 0, down: 0 };
     orderFrame(this);
     return shown;
   }
@@ -171,8 +167,7 @@ export class Grid implements FramePart {
 
   #scroll(event: WheelEvent): void {
     event.preventDefault();
-    const { right, down } = this.#wheel;
-    this.#wheel = { right: right + event.deltaX, down: down + event.deltaY };
+    this.#viewport.askToScroll(event.deltaX, event.deltaY);
     orderFrame(this);
   }
 

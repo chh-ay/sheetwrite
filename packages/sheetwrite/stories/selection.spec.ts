@@ -314,6 +314,26 @@ test("a far key enters the typed text first, and Home stops at the frozen column
   expect(await selected(page)).toEqual(["B3", "B3"]);
 });
 
+test("Page Down moves the view with the active cell, which keeps its place", async ({ page }) => {
+  await openStory(page, "?frozen");
+  const field = page.locator(first).getByRole("textbox");
+  await pressCell(page, "D9");
+  await nextFrame(page);
+  const before = await field.boundingBox();
+  const rowAfter = async (key: string): Promise<number> => {
+    await page.keyboard.press(key);
+    await nextFrame(page);
+    return Number((await selected(page))[1].slice(1));
+  };
+  const rows = (await rowAfter("PageDown")) - 9;
+  expect(rows).toBeGreaterThan(5);
+  expect(await field.boundingBox()).toEqual(before);
+  expect(await rowAfter("PageDown")).toBe(9 + 2 * rows);
+  expect(await field.boundingBox()).toEqual(before);
+  expect(await rowAfter("PageUp")).toBe(9 + rows);
+  expect(await field.boundingBox()).toEqual(before);
+});
+
 test("the grid follows each change of the screen's pixels", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "only Chromium lets a test change the screen");
   await openStory(page);
