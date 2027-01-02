@@ -138,7 +138,8 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
         Function::GAMMA => gamma(input),
         Function::GAMMALN | Function::GAMMALN_PRECISE => {
             ensure(input > 0.0)?;
-            Ok(log_gamma(input))
+            // The approximation misses this 0 by a rounding, which a cell would show.
+            Ok(if input == 1.0 { 0.0 } else { log_gamma(input) })
         }
         Function::NORM_S_INV => normal_inverse(input),
         Function::NORM_DIST
@@ -268,6 +269,9 @@ fn gamma_family(function: Function, input: f64, values: &FuncAccumulator) -> For
         if bool_arg(values, 3, None)? {
             gamma_probability(shape, input / scale, false)
         } else {
+            // Excel refuses 0 with a shape of 1, where the density is 1/scale. CHISQ.DIST and
+            // EXPON.DIST give theirs.
+            ensure(input > 0.0 || shape > 1.0)?;
             gamma_density(input, shape, scale)
         }
     }
@@ -360,8 +364,8 @@ fn weibull(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     if bool_arg(values, 3, None)? {
         Ok(-(-power).exp_m1())
     } else if input == 0.0 {
-        ensure(shape >= 1.0)?;
-        Ok(if shape == 1.0 { 1.0 / scale } else { 0.0 })
+        // Excel gives 0 for every shape.
+        Ok(0.0)
     } else {
         Ok((shape.ln() - scale.ln() + (shape - 1.0) * (input / scale).ln() - power).exp())
     }
@@ -564,13 +568,14 @@ fn beta_probability_with_log(
 }
 
 fn beta_density(input: f64, alpha: f64, beta: f64) -> FormulaResult<f64> {
+    // Excel refuses an end where the density isn't 0.
     if input == 0.0 {
-        ensure(alpha >= 1.0)?;
-        return Ok(if alpha == 1.0 { beta } else { 0.0 });
+        ensure(alpha > 1.0)?;
+        return Ok(0.0);
     }
     if input == 1.0 {
-        ensure(beta >= 1.0)?;
-        return Ok(if beta == 1.0 { alpha } else { 0.0 });
+        ensure(beta > 1.0)?;
+        return Ok(0.0);
     }
     Ok(
         ((alpha - 1.0) * input.ln() + (beta - 1.0) * (-input).ln_1p() - log_beta(alpha, beta))
