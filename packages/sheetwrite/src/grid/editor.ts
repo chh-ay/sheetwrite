@@ -56,6 +56,8 @@ export class Editor {
   #later: (Entry | Request)[] = [];
   /** An input method has the field until its word is taken. */
   #word: PromiseWithResolvers<void> | null = null;
+  /** What the field began with. */
+  #filledWith = "";
   /** The reference that the pointer put into the field last; the next one takes its place. */
   #reference: { readonly start: number; readonly end: number } | null = null;
   #lastId = 0;
@@ -100,6 +102,11 @@ export class Editor {
 
   get hasReference(): boolean {
     return this.#reference !== null;
+  }
+
+  /** WebKit goes on with the last change in any other field of the page when this one has none. */
+  get canUndoTyping(): boolean {
+    return this.#field.value !== this.#filledWith;
   }
 
   /** What a screen reader says about the field. */
@@ -155,9 +162,19 @@ export class Editor {
   insertReference(name: string): void {
     const { selectionStart, selectionEnd } = this.#field;
     const { start, end } = this.#reference ?? { start: selectionStart, end: selectionEnd };
-    this.#field.setRangeText(name, start, end, "end");
-    this.takeTyped();
+    this.#field.setSelectionRange(start, end);
+    this.#type(name);
     this.#reference = { start, end: start + name.length };
+  }
+
+  insertLineBreak(): void {
+    this.#type("\n");
+  }
+
+  /** As if somebody typed it, so that the browser can undo it and tells `takeTyped`. */
+  #type(text: string): void {
+    this.#field.focus({ preventScroll: true });
+    document.execCommand("insertText", false, text);
   }
 
   cancel(): void {
@@ -286,6 +303,7 @@ export class Editor {
 
   #fill(text: string): void {
     this.#field.value = text;
+    this.#filledWith = text;
     this.#reference = null;
   }
 

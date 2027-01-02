@@ -88,6 +88,9 @@ export class ShownWorkbook {
       const message = reopened && messageOf(reopened);
       if (message) this.notices.add({ message, problems: [], isAboutStop: true });
     });
+    if (workbook.hasGivenUp) {
+      this.notices.add({ message: TEXTS.notices.cantReopen, problems: [], isAboutStop: true });
+    }
 
     const { signal } = this.#end;
     field.addEventListener("keydown", (event) => keyboard.press(event), { signal });

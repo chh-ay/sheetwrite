@@ -443,6 +443,20 @@ test("an engine that stops at every picture isn't opened for ever", async ({ pag
   expect(await engineCount(page)).toBe(count);
 });
 
+test("a grid says so when it's given a workbook that can't be opened again", async ({ page }) => {
+  await openStory(page);
+  await page.evaluate(async () => {
+    const { workbook, other, first } = firstLook!;
+    await first.show(other);
+    const stopAgain = workbook.subscribe(() => workbook.stopEngine());
+    workbook.stopEngine();
+    for (let turn = 0; turn < 20; turn += 1) await workbook.edit([]);
+    stopAgain();
+    await first.show(workbook);
+  });
+  await expect(notices(page)).toContainText("can't be opened again");
+});
+
 test("a workbook that is closed while its engine is opened again leaves none behind", async ({
   page,
 }) => {
