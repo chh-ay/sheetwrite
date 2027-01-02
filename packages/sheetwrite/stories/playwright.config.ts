@@ -15,6 +15,7 @@ export default defineConfig({
   webServer: {
     command: "bun serve.ts",
     url: `http://localhost:${PORT}/`,
-    reuseExistingServer: true,
+    // One that is there already may serve another checkout's code.
+    reuseExistingServer: false,
   },
 });
