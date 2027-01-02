@@ -69,14 +69,9 @@ fn a_typed_line_break_wraps_the_cell_in_the_same_step() {
     let off =
         r#"{"action":"setCellStyle","target":"Data!A1","style":{"alignment":{"wrapText":false}}}"#;
 
-    for before in [None, Some(off)] {
+    for before in ["[]", &format!("[{off}]")] {
         let mut workbook = empty();
-        for edit in before {
-            workbook.edit(
-                edits_from_json(&format!("[{edit}]")).unwrap(),
-                &EditOptions::default(),
-            );
-        }
+        workbook.edit(edits_from_json(before).unwrap(), &EditOptions::default());
         make(&mut workbook, &type_text(r"one\ntwo"));
         assert!(wraps(&workbook));
 
