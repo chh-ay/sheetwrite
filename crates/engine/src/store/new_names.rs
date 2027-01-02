@@ -11,6 +11,7 @@ use sheetwrite_document::{
 };
 
 use crate::calc::{NameAfter, WrittenTableRef};
+use crate::eval::custom::CustomFunctions;
 use crate::formula_rewrite::{rename_tables, tables_to_cells};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{marked, RenamedNames};
@@ -33,6 +34,7 @@ pub(super) fn write_new_names(
     undo: &mut DocumentChanges,
     made_by: MadeBy,
     tabs: &Tabs,
+    functions: Option<&CustomFunctions>,
 ) -> Result<(), DocumentRefusal> {
     let changed = tables_changed_since(document, &undo.objects_before(), made_by);
     let names = RenamedName::among(document.objects(), &undo.objects_before());
@@ -42,7 +44,8 @@ pub(super) fn write_new_names(
         return Ok(());
     }
 
-    let (renamed, marked) = (RenamedNames::new(&names, tabs), marked(&names));
+    let renamed = RenamedNames::new(&names, tabs, functions);
+    let marked = marked(&names);
     let patches = document.change_formulas_by_field(undo, &|scope, formula| {
         let sheet = match scope {
             ObjectScope::Sheet(sheet_id) => tabs.with_id(sheet_id),

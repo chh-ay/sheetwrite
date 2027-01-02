@@ -156,7 +156,7 @@ impl CellStore {
             table: names,
         };
 
-        let forms = RenamedNames::new(renamed, &self.tabs);
+        let forms = self.renamed_names(renamed);
         let sheets = SheetHandle::enumerate(self.sheets.iter());
         let live_sheets = sheets.filter(|(sheet, _)| self.is_live(*sheet));
         let users = live_sheets.flat_map(|(sheet, data)| {
@@ -176,6 +176,10 @@ impl CellStore {
         rewritten.collect()
     }
 
+    fn renamed_names<'a>(&'a self, renamed: &'a [RenamedName]) -> RenamedNames<'a> {
+        RenamedNames::new(renamed, &self.tabs, self.custom_functions.as_deref())
+    }
+
     /// The formula with the new names, and with what `follow_tables` makes of it.
     pub(in crate::store) fn with_renamed_names(
         &self,
@@ -185,7 +189,7 @@ impl CellStore {
         follow_tables: impl FnOnce(&str) -> String,
     ) -> String {
         let sheet = sheet_id.and_then(|own| self.tabs.with_id(own));
-        let forms = RenamedNames::new(renamed, &self.tabs);
+        let forms = self.renamed_names(renamed);
         forms.rewrite_around(formula, sheet, &marked(renamed), follow_tables)
     }
 

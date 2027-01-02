@@ -387,7 +387,8 @@ impl CellStore {
         without: WithoutTable,
     ) -> Result<(), DocumentRefusal> {
         let document = &mut self.objects.document;
-        write_new_names(document, undo, made_by, &self.tabs)?;
+        let functions = self.custom_functions.as_deref();
+        write_new_names(document, undo, made_by, &self.tabs, functions)?;
         match without {
             WithoutTable::ItsCells => {
                 write_cells_of_tables(document, undo, &self.bindings.tables, self.tabs.names())

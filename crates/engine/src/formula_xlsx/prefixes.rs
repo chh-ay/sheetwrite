@@ -2,7 +2,7 @@
 //! `_xlws.` before a future function, `_xlpm.` before a LET or LAMBDA name,
 //! and `_xleta.` before a function passed by its name.
 
-use crate::calc::{is_whole_argument, lookup_func, parse_a1, Spanned, OPTIONAL_PREFIX};
+use crate::calc::{lookup_func, parse_a1, Spanned, Tok, OPTIONAL_PREFIX};
 
 // MS-XLSX §2.2.3 and §2.2.2 extend ISO/IEC 29500-1 §18.17.2.4:
 // future functions use `_xlfn.`, worksheet-only functions also use `_xlws.`,
@@ -189,7 +189,18 @@ pub(super) fn strip_optional_prefix(name: &str) -> Option<&str> {
 /// or `MAP(A1:A3,ABS)`: a whole argument that names a function and is no
 /// cell reference (`LOG10` is a cell) and no logical value.
 pub(super) fn is_eta_lambda(tokens: &[Spanned<'_>], index: usize, bare: &str) -> bool {
-    is_whole_argument(tokens, index, index)
+    let opens = index.checked_sub(1).is_some_and(|previous| {
+        matches!(
+            tokens[previous].tok,
+            Ok(Tok::LParen | Tok::Comma | Tok::Semicolon)
+        )
+    });
+    let closes = matches!(
+        tokens.get(index + 1).map(|token| &token.tok),
+        Some(Ok(Tok::RParen | Tok::Comma | Tok::Semicolon))
+    );
+    opens
+        && closes
         && !bare.eq_ignore_ascii_case("TRUE")
         && !bare.eq_ignore_ascii_case("FALSE")
         && parse_a1(bare).is_none()

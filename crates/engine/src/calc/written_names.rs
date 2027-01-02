@@ -2,36 +2,20 @@
 
 use sheetwrite_base::same_local_name;
 
-use super::{
-    bindings, identifier, is_declared, is_whole_argument, lex_tolerant, lookup_func, parse, Ast,
-    Binding, Spanned, Tok,
-};
+use super::{bindings, identifier, is_declared, lex_tolerant, parse, Ast, Binding, Spanned, Tok};
 
 /// A use of a name that LET and LAMBDA don't declare.
 pub(crate) struct WrittenUse<'a> {
     pub(crate) name: &'a str,
     /// As in `Notes!Rate`, without its quotes.
     pub(crate) sheet: Option<&'a str>,
+    /// As in `Rate(3)`.
+    pub(crate) is_called: bool,
     declared: &'a [Binding<'a>],
     index: usize,
-    place: Place,
-}
-
-/// What can stand in the same place as a name.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Place {
-    /// As in `Rate(3)`.
-    Call,
-    /// As in `MAP(A1:A3,Rate)`, which can hand on a function too.
-    WholeArgument,
-    Other,
 }
 
 impl WrittenUse<'_> {
-    /// Whether `name` alone would be a variable or a function in this place.
-    pub(crate) fn is_taken(&self, name: &str) -> bool {
-        self.is_variable(name) || (self.place != Place::Other && lookup_func(name).is_some())
-    }
     /// Whether `name` alone would be a variable in this place.
     pub(crate) fn is_variable(&self, name: &str) -> bool {
         let mut covering = self.declared.iter().filter(|own| own.covers(self.index));
@@ -60,9 +44,9 @@ pub(crate) fn rewrite_names(
         let used = WrittenUse {
             name: place.name,
             sheet: place.sheet.as_deref(),
+            is_called: place.is_called,
             declared: &declared,
             index,
-            place: place.kind(&tokens, index),
         };
         if let Some(text) = new_form(&used) {
             rewritten.push_str(&source[copied..place.start]);
@@ -78,11 +62,12 @@ struct NamePlace<'a> {
     name: &'a str,
     sheet: Option<String>,
     start: usize,
-    first_token: usize,
+    is_called: bool,
 }
 
 impl<'a> NamePlace<'a> {
-    /// `None` unless the token at `index` is the last one of a name of this workbook.
+    /// `None` unless the token at `index` is the last one of a name of this workbook, or of a
+    /// function.
     fn at(source: &str, tokens: &'a [Spanned<'_>], index: usize) -> Option<Self> {
         let token = &tokens[index];
         let name = identifier(token)?;
@@ -91,20 +76,19 @@ impl<'a> NamePlace<'a> {
         if is_before(&Tok::Bang) || is_table {
             return None;
         }
+        let is_called = is_before(&Tok::LParen);
 
         let before = |distance: usize| index.checked_sub(distance).map(|at| &tokens[at]);
         if !matches!(before(1), Some(mark) if matches!(mark.tok, Ok(Tok::Bang))) {
-            let is_function = is_before(&Tok::LParen) && lookup_func(name).is_some();
-            return (!is_function).then_some(Self {
+            return Some(Self {
                 name,
                 sheet: None,
                 start: token.start,
-                first_token: index,
+                is_called,
             });
         }
 
-        let first_token = index.checked_sub(2)?;
-        let qualifier = &tokens[first_token];
+        let qualifier = before(2)?;
         // `[Budget.xlsx]Annual!Total` is a name of the other workbook.
         let is_of_other = matches!(before(3), Some(book)
             if book.end == qualifier.start && matches!(book.tok, Ok(Tok::Structured(_))));
@@ -116,17 +100,7 @@ impl<'a> NamePlace<'a> {
             name,
             sheet: Some(reference.sheet.name.clone()),
             start: qualifier.start,
-            first_token,
+            is_called,
         })
-    }
-
-    fn kind(&self, tokens: &[Spanned<'_>], index: usize) -> Place {
-        if matches!(tokens.get(index + 1), Some(next) if next.tok.as_ref() == Ok(&Tok::LParen)) {
-            Place::Call
-        } else if is_whole_argument(tokens, self.first_token, index) {
-            Place::WholeArgument
-        } else {
-            Place::Other
-        }
     }
 }

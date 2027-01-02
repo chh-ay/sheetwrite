@@ -1,13 +1,20 @@
 //! Formulas follow a defined name that gets another spelling. Each use goes on meaning the
 //! definition that it meant, also where the new spelling alone would mean something else: a sheet's
-//! own name comes before the workbook's, and a variable or a called function before both.
+//! own name comes before the workbook's, and a variable before both. A word that is called and is
+//! spelled like a function always counts as the function, so that an undo can tell them apart.
+//!
+//! A formula of the workbook, such as that of a name, is read on every sheet. A word in it can mean
+//! another name on each, and then no text keeps them all: it stays, and means the sheet's own name
+//! or else the workbook's, as before.
 
 use sheetwrite_base::same_name;
 use sheetwrite_document::{ObjectScope, RenamedName, Spelling};
 
 use crate::calc::{
-    rewrite_names, sheet_name_needs_quotes, write_sheet_name, WrittenUse, WORKBOOK_QUALIFIER,
+    lookup_func, rewrite_names, sheet_name_needs_quotes, write_sheet_name, WrittenUse,
+    WORKBOOK_QUALIFIER,
 };
+use crate::eval::custom::{is_custom_function, CustomFunctions};
 use crate::sheet_handle::SheetHandle;
 use crate::store::tabs::Tabs;
 
@@ -27,6 +34,8 @@ enum Form {
 pub(in crate::store) struct RenamedNames<'a> {
     names: &'a [RenamedName],
     tabs: &'a Tabs,
+    /// Those of the app.
+    functions: Option<&'a CustomFunctions>,
 }
 
 /// The same names, called by marks that nobody types. A table can take the old spelling of a name
@@ -54,8 +63,16 @@ pub(in crate::store) fn without_marks(
 }
 
 impl<'a> RenamedNames<'a> {
-    pub(in crate::store) const fn new(names: &'a [RenamedName], tabs: &'a Tabs) -> Self {
-        Self { names, tabs }
+    pub(in crate::store) const fn new(
+        names: &'a [RenamedName],
+        tabs: &'a Tabs,
+        functions: Option<&'a CustomFunctions>,
+    ) -> Self {
+        Self {
+            names,
+            tabs,
+            functions,
+        }
     }
 
     /// The formula with the new spellings; `None` when it uses none of these names. Without a
@@ -97,13 +114,19 @@ impl<'a> RenamedNames<'a> {
     ) -> String {
         let with_marks = self.with_marks(formula, sheet, marked);
         let followed = follow_tables(with_marks.as_deref().unwrap_or(formula));
-        let after = RenamedNames::new(marked, self.tabs).rewrite(&followed, sheet);
+        let marks = RenamedNames::new(marked, self.tabs, self.functions);
+        let after = marks.rewrite(&followed, sheet);
         after.unwrap_or(followed)
     }
 
     fn spelling(self, name: &str) -> Option<&'a Spelling> {
         let mut spellings = self.names.iter().flat_map(|own| [&own.old, &own.new]);
         spellings.find(|spelling| same_name(&spelling.name, name))
+    }
+
+    /// Whether `name` alone would be a function in the place of `used`.
+    fn is_function(self, used: &WrittenUse<'_>, name: &str) -> bool {
+        used.is_called && (lookup_func(name).is_some() || is_custom_function(self.functions, name))
     }
 
     /// The form of a use as it is written, and the definition that it meant before the change.
@@ -114,10 +137,15 @@ impl<'a> RenamedNames<'a> {
     ) -> Option<(Form, &'a ObjectScope)> {
         let defining = &self.spelling(used.name)?.before;
         let written = match used.sheet {
+            None if self.is_function(used, used.name) => return None,
             None => Form::Alone,
             Some(WORKBOOK_QUALIFIER) => Form::OfWorkbook,
             Some(name) => Form::OnSheet(self.tabs.called(name)?),
         };
+        let has_own = |scope: &ObjectScope| matches!(scope, ObjectScope::Sheet(_));
+        if on.is_none() && written == Form::Alone && defining.iter().any(has_own) {
+            return None;
+        }
         Some((written, self.meant(defining, written, on)?))
     }
 
@@ -129,11 +157,17 @@ impl<'a> RenamedNames<'a> {
         let mut names = self.names.iter();
         let renamed =
             names.find(|name| name.scope == *scope && same_name(&name.old.name, used.name));
+        // A sheet's own name comes or goes, and an undo does the opposite. Both have to leave the
+        // text, or the undo wouldn't bring it back.
+        if on.is_none() && renamed.is_none() && !matches!(written, Form::OnSheet(_)) {
+            return None;
+        }
         let new_name = renamed.map_or(used.name, |name| &name.new.name);
         let defining_then = &self.spelling(new_name)?.after;
 
         let form = |scopes: &[ObjectScope], spelling: &str| {
-            self.form_of(scope, scopes, used.is_taken(spelling), on)
+            let is_taken = used.is_variable(spelling) || self.is_function(used, spelling);
+            self.form_of(scope, scopes, is_taken, on)
         };
         // A sheet that somebody typed without need stays. One that was needed follows the need, so
         // that an undo brings the old text back.
