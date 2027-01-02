@@ -293,7 +293,8 @@ impl<W: Write> SheetWriter<W> {
                 let target = Target::Part(name.clone());
                 let id = self.part.relate(&relationship(TABLES.word), target)?;
                 listed.child("tablePart").attribute("r:id", id.as_str());
-                table_parts.push((name, table.xml(number)?));
+                let xml = table.xml(number, &mut self.workbook.formats)?;
+                table_parts.push((name, xml));
             }
         }
 

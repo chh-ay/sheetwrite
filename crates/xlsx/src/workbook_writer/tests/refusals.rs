@@ -180,38 +180,20 @@ fn tables_need_names_columns_and_cells_of_their_own() {
 }
 
 #[test]
-fn a_table_is_not_written_without_what_it_has() {
+fn a_table_whose_filter_was_not_read_whole_is_not_written_without_it() {
     let filtered = FileTable {
         is_filtered: true,
         ..table("T", "A1:B3")
     };
-    let with = |setting: &str| {
-        super::table(
-            &format!(r#""name":"T","area":"A1:B3",{setting}"#),
-            &["a", "b"],
-        )
-    };
+    let message = reason(NewWorkbook {
+        tables: vec![filtered],
+        ..one_sheet()
+    });
 
-    for (unwritten, what) in [
-        (filtered, "filter"),
-        (with(r#""filter":{"columns":[]}"#), "filter"),
-        (
-            with(r#""sortKeys":[{"columnId":"xlsx-table-1-column-1","by":{"value":{}}}]"#),
-            "sorting",
-        ),
-        (with(r#""style":{"name":"TableStyleMedium2"}"#), "style"),
-    ] {
-        let message = reason(NewWorkbook {
-            tables: vec![unwritten],
-            ..one_sheet()
-        });
-        assert_eq!(
-            message,
-            format!(
-                "A table has something that can't be written yet (the {what} of the table \"T\")."
-            )
-        );
-    }
+    assert_eq!(
+        message,
+        "A table has something that can't be written yet (the filter of the table \"T\")."
+    );
 }
 
 /// Formulas refer to a link by its place, so none can be left out.

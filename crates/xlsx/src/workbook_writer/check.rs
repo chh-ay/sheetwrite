@@ -110,13 +110,13 @@ fn check_tables(workbook: &NewWorkbook) -> Result<()> {
             return Err(refused(SheetFault::Table, subject));
         }
 
-        let unwritten = [
-            ("filter", table.is_filtered || own.filter.is_some()),
-            ("sorting", own.sort_keys.is_some()),
-            ("style", own.style.is_some()),
-        ];
-        if let Some((what, _)) = unwritten.iter().find(|(_, is_there)| *is_there) {
-            let subject = format!("the {what} of the table \"{}\"", own.name.as_str());
+        // Its rows are hidden by a condition that couldn't be read.
+        let mut conditions = own
+            .filter
+            .iter()
+            .flat_map(|filter| filter.columns.as_slice());
+        if table.is_filtered && conditions.all(|column| column.condition.is_none()) {
+            let subject = format!("the filter of the table \"{}\"", own.name.as_str());
             return Err(refused(SheetFault::UnwrittenTable, subject));
         }
     }
