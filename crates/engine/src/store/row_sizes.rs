@@ -5,7 +5,6 @@ use sheetwrite_base::{Axis, Lines};
 use sheetwrite_document::{RowHeight, SheetId};
 
 use super::CellStore;
-use crate::row_visibility::SkippedRows;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowSize {
@@ -40,10 +39,7 @@ impl CellStore {
         let settings = self.settings_of(sheet_id);
         let hides_rows = settings.is_some_and(|own| own.line_defaults.hides_rows);
         let visibility = &self.sheets[sheet].visibility;
-        let mut hidden = visibility
-            .hidden_rows(SkippedRows::Hidden)
-            .into_runs()
-            .peekable();
+        let mut hidden = visibility.all_hidden_rows().into_runs().peekable();
 
         let mut sized = SizedRows::default();
         for (lines, own) in settings.into_iter().flat_map(|all| all.rows.iter()) {
