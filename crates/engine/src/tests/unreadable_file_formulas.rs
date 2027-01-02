@@ -89,7 +89,7 @@ fn convert_every_way(source: &str) {
         convert_xlsx_formulas(source, &ends, exporting, legacy, &tables, "Sales", &mut [0])
             .unwrap();
     }
-    export_xlsx_formulas(source, &ends, &tables, "", &mut [0], &mut [0]).unwrap();
+    export_xlsx_formulas(source, &ends, &tables, "", &[], &mut [0], &mut [0]).unwrap();
     xlsx_array_formulas(source, &ends).unwrap();
     for table in ["", "Sales"] {
         formula_from_file(source, table);

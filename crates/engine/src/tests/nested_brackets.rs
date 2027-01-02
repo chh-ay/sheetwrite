@@ -79,7 +79,8 @@ fn files_keep_the_text_of_a_formula_with_too_many_brackets() {
 
             let mut dynamic = [1];
             let exported =
-                export_xlsx_formulas(&source, &ends, &tables, "", &mut [0], &mut dynamic).unwrap();
+                export_xlsx_formulas(&source, &ends, &tables, "", &[], &mut [0], &mut dynamic)
+                    .unwrap();
             assert_eq!(dynamic, [0], "{shown}");
             assert_eq!(
                 xlsx_array_formulas(&source, &ends),

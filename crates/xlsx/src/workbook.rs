@@ -3,7 +3,7 @@ mod changed;
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_document::{FileProblems, Problem, Style};
+use sheetwrite_document::{FileProblems, FilterColor, Problem, Style};
 
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
@@ -124,12 +124,12 @@ impl<F: Read + Seek> WorkbookReader<F> {
         let rich_errors = read_rich_errors(&mut package, &relationships)?;
         let mut problems = listed.problems;
         let taken_names = TakenNames::of(&listed.names);
-        let changes = styles.changes();
+        let filter_colors = styles.filter_colors();
         let tables = read_tables(
             &mut package,
             &listed.sheets,
             taken_names,
-            changes,
+            filter_colors,
             &mut problems,
         )?;
         let mut linked_workbooks = Vec::new();
@@ -387,7 +387,7 @@ fn read_tables<F: Read + Seek>(
     package: &mut PackageReader<F>,
     sheets: &[Sheet],
     mut taken_names: TakenNames,
-    changes: &[Style],
+    filter_colors: &[Option<FilterColor>],
     problems: &mut FileProblems,
 ) -> Result<Vec<FileTable>> {
     let mut tables = Vec::new();
@@ -409,7 +409,7 @@ fn read_tables<F: Read + Seek>(
             }
 
             let xml = package.xml(part)?;
-            let read = FileTable::read(xml, index, changes, &mut taken_numbers, problems)?;
+            let read = FileTable::read(xml, index, filter_colors, &mut taken_numbers, problems)?;
             let Some(table) = read else {
                 continue;
             };

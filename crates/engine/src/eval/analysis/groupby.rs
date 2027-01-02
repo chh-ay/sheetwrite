@@ -34,6 +34,22 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
+/// The index of the argument that takes a function, which is the last required one.
+const fn function_argument(function: Function) -> Option<usize> {
+    match function {
+        Function::GROUPBY => Some(2),
+        Function::PIVOTBY => Some(3),
+        Function::PERCENTOF => None,
+    }
+}
+
+/// Whether the argument at `index` of a call of `name` takes a function, such as `SUM`.
+pub(crate) fn takes_function(name: &str, index: usize) -> bool {
+    let mut functions = [Function::GROUPBY, Function::PIVOTBY].into_iter();
+    let called = functions.find(|function| function.name().eq_ignore_ascii_case(name));
+    called.and_then(function_argument) == Some(index)
+}
+
 const AGGREGATORS: &[&str] = &[
     "ARRAYTOTEXT",
     "AVERAGE",
@@ -693,7 +709,8 @@ pub(crate) fn evaluate_matrix(
 ) -> Result<EvalMatrix, FormulaError> {
     let EvalAt { sheet, depth } = at;
     let is_pivot = function == Function::PIVOTBY;
-    let required = if is_pivot { 4 } else { 3 };
+    let function_index = function_argument(function).ok_or(FormulaError::Value)?;
+    let required = function_index + 1;
     let maximum = if is_pivot { 11 } else { 8 };
     if arguments.len() < required || arguments.len() > maximum {
         return Err(FormulaError::Value);
@@ -721,7 +738,7 @@ pub(crate) fn evaluate_matrix(
         return Err(FormulaError::Value);
     }
     let aggregator = Aggregator::resolve(
-        &arguments[required - 1],
+        &arguments[function_index],
         context.store.name_scope(context.sheet),
     )?;
     let headers = context.option(arguments, required, -1)?;

@@ -1,9 +1,9 @@
 use sheetwrite_base::Col;
 use sheetwrite_document::{
     Comparison, ComparisonJoin, ComparisonOperator, Comparisons, CustomList, DatePeriod,
-    DatePeriods, Day, DynamicFilter, FileProblems, Fill, FilterColor, FilterCondition,
-    FiniteNumber, Hour, ListEntry, ListedValues, Month, Operand, OperandText, SecondComparison,
-    ShownText, ShownTexts, Sixtieth, SortBy, Style, TopCount, TopValues, ValueOrder, Year,
+    DatePeriods, Day, DynamicFilter, FileProblems, FilterColor, FilterCondition, FiniteNumber,
+    Hour, ListEntry, ListedValues, Month, Operand, OperandText, SecondComparison, ShownText,
+    ShownTexts, Sixtieth, SortBy, TopCount, TopValues, ValueOrder, Year,
 };
 
 use crate::address::parse_area;
@@ -20,8 +20,8 @@ use crate::xml::tag::StartTag;
 #[derive(Default)]
 pub(crate) struct FileFilter {
     pub(crate) columns: Vec<FilteredColumn>,
-    /// Whether it hides rows, also by a condition that can't be read here.
-    pub(crate) is_active: bool,
+    /// How many columns have a condition in the file, also one that can't be read here.
+    pub(crate) condition_count: usize,
     /// The sort that was made with the filter's buttons.
     pub(crate) sorted: Vec<SortedColumn>,
 }
@@ -40,10 +40,10 @@ pub(crate) struct SortedColumn {
 }
 
 /// Reads the open `<autoFilter>` up to its end tag. A condition that can't be read here is
-/// reported, and its column is without one. `changes` are the formats that hold the colors.
+/// reported, and its column is without one. `colors` are those of the file's list of changes.
 pub(crate) fn read_filter(
     xml: &mut XmlReader<impl Input>,
-    changes: &[Style],
+    colors: &[Option<FilterColor>],
     problems: &mut FileProblems,
 ) -> Result<FileFilter> {
     let mut filter = FileFilter::default();
@@ -54,8 +54,8 @@ pub(crate) fn read_filter(
                 let hides_button =
                     has_flag(tag, b"hiddenButton") || !flag_or(tag, b"showButton", true);
 
-                let found = read_condition(xml, changes)?;
-                filter.is_active |= found != Found::Nothing;
+                let found = read_condition(xml, colors)?;
+                filter.condition_count += usize::from(found != Found::Nothing);
                 let Some(place) = written_place.filter(|_| found != Found::Unreadable) else {
                     problems.report(FILTER_SETTING, None);
                     continue;
@@ -72,7 +72,7 @@ pub(crate) fn read_filter(
             }
             Token::Start(tag) if tag.local_name() == b"sortState" => {
                 let is_case_sensitive = has_flag(tag, b"caseSensitive");
-                filter.sorted = read_sort(xml, is_case_sensitive, changes, problems)?;
+                filter.sorted = read_sort(xml, is_case_sensitive, colors, problems)?;
             }
             Token::Start(_) => xml.skip_element()?,
             Token::End | Token::Finish => return Ok(filter),
@@ -86,14 +86,14 @@ pub(crate) fn read_filter(
 pub(crate) fn read_sort(
     xml: &mut XmlReader<impl Input>,
     is_case_sensitive: bool,
-    changes: &[Style],
+    colors: &[Option<FilterColor>],
     problems: &mut FileProblems,
 ) -> Result<Vec<SortedColumn>> {
     let mut keys = Some(Vec::new());
     loop {
         match xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"sortCondition" => {
-                let key = SortedColumn::parse(tag, is_case_sensitive, changes);
+                let key = SortedColumn::parse(tag, is_case_sensitive, colors);
                 push_or_forget(&mut keys, key);
                 xml.skip_element()?;
             }
@@ -110,7 +110,11 @@ pub(crate) fn read_sort(
 }
 
 impl SortedColumn {
-    fn parse(tag: StartTag<'_>, is_case_sensitive: bool, changes: &[Style]) -> Option<Self> {
+    fn parse(
+        tag: StartTag<'_>,
+        is_case_sensitive: bool,
+        colors: &[Option<FilterColor>],
+    ) -> Option<Self> {
         let area = parse_area(tag.attribute(b"ref")?.bytes())?;
         let by = match tag.attribute(b"sortBy").map(|word| word.bytes()) {
             None | Some(b"value") => SortBy::Value(ValueOrder {
@@ -120,8 +124,8 @@ impl SortedColumn {
                 },
                 is_case_sensitive,
             }),
-            Some(b"cellColor") => SortBy::FillColor(fill_color(tag, changes)?),
-            Some(b"fontColor") => SortBy::FontColor(font_color(tag, changes)?),
+            Some(b"cellColor") => SortBy::FillColor(wanted_color(tag, colors)?),
+            Some(b"fontColor") => SortBy::FontColor(wanted_color(tag, colors)?),
             Some(_) => return None,
         };
 
@@ -152,7 +156,10 @@ impl From<Option<FilterCondition>> for Found {
 }
 
 /// Reads the open `<filterColumn>` up to its end tag.
-fn read_condition(xml: &mut XmlReader<impl Input>, changes: &[Style]) -> Result<Found> {
+fn read_condition(
+    xml: &mut XmlReader<impl Input>,
+    colors: &[Option<FilterColor>],
+) -> Result<Found> {
     let mut found = Found::Nothing;
     loop {
         match xml.next_token()? {
@@ -165,7 +172,7 @@ fn read_condition(xml: &mut XmlReader<impl Input>, changes: &[Style]) -> Result<
                 found = read_comparisons(xml, needs_both)?.into();
             }
             Token::Start(tag) if tag.local_name() != b"extLst" => {
-                found = parse_condition(tag, changes).into();
+                found = parse_condition(tag, colors).into();
                 xml.skip_element()?;
             }
             Token::Start(_) => xml.skip_element()?,
@@ -176,7 +183,7 @@ fn read_condition(xml: &mut XmlReader<impl Input>, changes: &[Style]) -> Result<
 }
 
 /// The conditions that are one element.
-fn parse_condition(tag: StartTag<'_>, changes: &[Style]) -> Option<FilterCondition> {
+fn parse_condition(tag: StartTag<'_>, colors: &[Option<FilterColor>]) -> Option<FilterCondition> {
     Some(match tag.local_name() {
         b"top10" => FilterCondition::Top(TopValues {
             count: TopCount::new(small(tag, b"val")?)?,
@@ -187,9 +194,9 @@ fn parse_condition(tag: StartTag<'_>, changes: &[Style]) -> Option<FilterConditi
             FilterCondition::Dynamic(DynamicFilter::from_word(tag.attribute(b"type")?.bytes())?)
         }
         b"colorFilter" if flag_or(tag, b"cellColor", true) => {
-            FilterCondition::FillColor(fill_color(tag, changes)?)
+            FilterCondition::FillColor(wanted_color(tag, colors)?)
         }
-        b"colorFilter" => FilterCondition::FontColor(font_color(tag, changes)?),
+        b"colorFilter" => FilterCondition::FontColor(wanted_color(tag, colors)?),
         _ => return None,
     })
 }
@@ -320,25 +327,9 @@ fn operand(written: &str) -> Option<Operand> {
     OperandText::new(shown).map(Operand::Text)
 }
 
-/// A format without the property stands for the cells without a color of their own.
-fn fill_color(tag: StartTag<'_>, changes: &[Style]) -> Option<FilterColor> {
-    let color = match change_of(tag, changes)?.fill.as_ref() {
-        None | Some(Fill::None) => None,
-        Some(Fill::Solid(color)) => Some(*color),
-        Some(Fill::Pattern(_) | Fill::Gradient(_)) => return None,
-    };
-
-    Some(FilterColor { color })
-}
-
-fn font_color(tag: StartTag<'_>, changes: &[Style]) -> Option<FilterColor> {
-    Some(FilterColor {
-        color: change_of(tag, changes)?.font.color,
-    })
-}
-
-fn change_of<'s>(tag: StartTag<'_>, changes: &'s [Style]) -> Option<&'s Style> {
-    changes.get(usize::from(small::<u16>(tag, b"dxfId")?))
+fn wanted_color(tag: StartTag<'_>, colors: &[Option<FilterColor>]) -> Option<FilterColor> {
+    let place = usize::from(small::<u16>(tag, b"dxfId")?);
+    colors.get(place)?.clone()
 }
 
 fn small<N: TryFrom<u32>>(tag: StartTag<'_>, name: &[u8]) -> Option<N> {

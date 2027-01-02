@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_document::{
-    Alignment, Borders, BuiltInFormat, CellProtection, FileProblems, Fill, Font, FormatCode,
-    NumberFormat, Pattern, PatternFill, Problem, ProblemCode, Style,
+    Alignment, Borders, BuiltInFormat, CellProtection, Color, FileProblems, Fill, FilterColor,
+    Font, FormatCode, NumberFormat, Pattern, PatternFill, Problem, ProblemCode, Style,
 };
 
 use self::alignment::parse_alignment;
@@ -39,6 +39,8 @@ pub(crate) struct Styles {
     borders: Vec<Borders>,
     cell_formats: Vec<CellFormat>,
     changes: Vec<Style>,
+    /// What a filter or a sort means by each change.
+    filter_colors: Vec<Option<FilterColor>>,
     problems: FileProblems,
 }
 
@@ -76,7 +78,7 @@ impl Styles {
                     }
                     b"fill" => {
                         let fill = read_fill(&mut xml, Use::Cell, palette, &mut styles.problems)?;
-                        push(&mut styles.fills, fill, &xml)?;
+                        push(&mut styles.fills, fill.shown, &xml)?;
                     }
                     b"border" => {
                         let mut borders = Borders {
@@ -100,8 +102,9 @@ impl Styles {
                         push(&mut styles.cell_formats, format, &xml)?;
                     }
                     b"dxf" => {
-                        let change = styles.read_change(&mut xml, palette)?;
+                        let (change, wanted) = styles.read_change(&mut xml, palette)?;
                         push(&mut styles.changes, change, &xml)?;
+                        styles.filter_colors.push(wanted);
                     }
                     b"numFmts" | b"fonts" | b"fills" | b"borders" | b"cellXfs" | b"dxfs" => {}
                     _ => xml.skip_element()?,
@@ -173,6 +176,10 @@ impl Styles {
         &self.changes
     }
 
+    pub(crate) fn filter_colors(&self) -> &[Option<FilterColor>] {
+        &self.filter_colors
+    }
+
     fn add_number_format(&mut self, tag: StartTag<'_>) -> Result<(), SheetFault> {
         let id = tag
             .attribute(b"numFmtId")
@@ -206,8 +213,14 @@ impl Styles {
         is_complete.then_some(()).ok_or(SheetFault::Style)
     }
 
-    fn read_change(&mut self, xml: &mut XmlReader<impl Input>, palette: &Palette) -> Result<Style> {
+    /// With the color that a filter or a sort means by it.
+    fn read_change(
+        &mut self,
+        xml: &mut XmlReader<impl Input>,
+        palette: &Palette,
+    ) -> Result<(Style, Option<FilterColor>)> {
         let mut change = Style::default();
+        let mut fill = None;
 
         loop {
             match xml.next_token()? {
@@ -218,7 +231,7 @@ impl Styles {
                         xml.skip_element()?;
                     }
                     b"fill" => {
-                        change.fill = read_fill(xml, Use::Change, palette, &mut self.problems)?;
+                        fill = Some(read_fill(xml, Use::Change, palette, &mut self.problems)?);
                     }
                     b"alignment" => {
                         change.alignment = parse_alignment(tag, &mut self.problems);
@@ -240,10 +253,26 @@ impl Styles {
                     }
                     _ => xml.skip_element()?,
                 },
-                Token::End | Token::Finish => return Ok(change),
+                Token::End | Token::Finish => break,
                 Token::Text(_) => {}
             }
         }
+
+        // Only a sort by the color of letters has it in the font; a filter has that in the fill, too.
+        let mut wanted = match fill {
+            Some(read) => {
+                change.fill = read.shown;
+                read.wanted
+            }
+            None => Some(FilterColor {
+                color: change.font.color,
+            }),
+        };
+        // "Automatic" are the cells without a color of their own.
+        if let Some(FilterColor { color }) = &mut wanted {
+            color.take_if(|own| *own == Color::Automatic);
+        }
+        Ok((change, wanted))
     }
 }
 

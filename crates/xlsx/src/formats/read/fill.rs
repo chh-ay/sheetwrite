@@ -1,6 +1,6 @@
 use sheetwrite_document::{
-    Color, FileProblems, Fill, FiniteNumber, Fraction, Gradient, GradientShape, GradientStop,
-    GradientStops, InnerRectangle, Pattern, PatternFill,
+    Color, FileProblems, Fill, FilterColor, FiniteNumber, Fraction, Gradient, GradientShape,
+    GradientStop, GradientStops, InnerRectangle, Pattern, PatternFill,
 };
 
 use super::color::Palette;
@@ -24,13 +24,20 @@ enum PatternType {
     Lines(Pattern),
 }
 
+#[derive(Default)]
+pub(super) struct FileFill {
+    pub(super) shown: Option<Fill>,
+    /// What a filter or a sort means by it. `None` when that is no single color.
+    pub(super) wanted: Option<FilterColor>,
+}
+
 pub(super) fn read_fill(
     xml: &mut XmlReader<impl Input>,
     used_by: Use,
     palette: &Palette,
     problems: &mut FileProblems,
-) -> Result<Option<Fill>> {
-    let mut fill = None;
+) -> Result<FileFill> {
+    let mut fill = FileFill::default();
 
     loop {
         match xml.next_token()? {
@@ -39,13 +46,14 @@ pub(super) fn read_fill(
                     let written = tag.attribute(b"patternType");
                     let pattern = known(problems, parse_pattern(written.map(|word| word.bytes())));
                     let colors = PatternColors::read(xml, palette, problems)?;
-                    fill = pattern.and_then(|kind| colors.fill(kind, used_by));
+                    fill.wanted = pattern.and_then(|kind| colors.wanted(kind));
+                    fill.shown = pattern.and_then(|kind| colors.fill(kind, used_by));
                 }
                 b"gradientFill" => {
                     let shape = known(problems, parse_shape(tag));
                     let stops = read_stops(xml, palette, problems)?;
                     let gradient = shape.zip(known(problems, GradientStops::new(stops)));
-                    fill = gradient
+                    fill.shown = gradient
                         .map(|(shape, stops)| Fill::Gradient(Box::new(Gradient { shape, stops })));
                 }
                 _ => xml.skip_element()?,
@@ -84,6 +92,17 @@ impl PatternColors {
                 Token::Text(_) => {}
             }
         }
+    }
+
+    /// Excel writes the wanted color as the first one, and any color as the second. Other programs
+    /// write only the second.
+    fn wanted(&self, pattern: PatternType) -> Option<FilterColor> {
+        let color = match pattern {
+            PatternType::None => None,
+            PatternType::LeftOut | PatternType::Solid => self.foreground.or(self.background),
+            PatternType::Lines(_) => return None,
+        };
+        Some(FilterColor { color })
     }
 
     fn fill(self, pattern: PatternType, used_by: Use) -> Option<Fill> {
