@@ -109,6 +109,15 @@ export class Viewport {
     this.scrollBy(right, down);
   }
 
+  get firstScrolling(): Cell {
+    return { row: this.frozen.rows, column: this.frozen.columns };
+  }
+
+  /** As many rows as scroll in sight. */
+  get pageRows(): number {
+    return Math.max(Math.floor((this.height - this.#frozenEnd.y) / ROW_HEIGHT), 1);
+  }
+
   /** Where the cells begin that scroll. */
   get #frozenEnd(): Point {
     return {

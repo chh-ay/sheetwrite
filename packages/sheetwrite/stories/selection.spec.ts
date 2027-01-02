@@ -267,6 +267,52 @@ test("with merged cells, drags take them whole and Enter meets them once", async
   expect(seen.join()).toBe("B3,B4,B5,B6,C2,C3,C6,D2,D6,E2,E3,E4,E5,E6,B2,B3");
 });
 
+/** A1:T2000 is filled. Row 9 gets a gap in D9:F9, and B3 is locked. */
+const farKeys: readonly [string, readonly string[], readonly [string, string]][] = [
+  ["D5", ["Mod+ArrowDown"], ["D8", "D8"]],
+  ["D5", ["Mod+ArrowDown", "Mod+ArrowDown"], ["D10", "D10"]],
+  ["D5", ["Mod+ArrowRight", "Mod+ArrowRight"], ["CV5", "CV5"]],
+  ["D5", ["End", "ArrowDown", "ArrowDown"], ["D9", "D9"]],
+  ["D5", ["Mod+Shift+ArrowDown"], ["D5:D8", "D5"]],
+  ["D5", ["Mod+Shift+ArrowDown", "Mod+Shift+ArrowLeft"], ["A5:D8", "D5"]],
+  ["D5", ["Shift+ArrowDown", "Mod+Shift+ArrowUp"], ["D1:D5", "D5"]],
+  ["D5", ["Home"], ["A5", "A5"]],
+  ["D5", ["Shift+Home"], ["A5:D5", "D5"]],
+  ["D5", ["Mod+Home"], ["A1", "A1"]],
+  ["D5", ["Mod+Shift+Home"], ["A1:D5", "D5"]],
+  ["D5", ["PageDown", "PageUp"], ["D5", "D5"]],
+  ["D5", ["PageUp"], ["D1", "D1"]],
+];
+
+test("the far keys go where Excel's do, also with Shift", async ({ page }) => {
+  await openStory(page);
+  await page.evaluate(() =>
+    firstLook!.workbook.edit([{ action: "clearCells", target: "Data!D9:F9" }]),
+  );
+  for (const [from, keys, expected] of farKeys) {
+    await page.evaluate(() => firstLook!.first.run("selectAll"));
+    await page.keyboard.press("ControlOrMeta+Home");
+    await nextFrame(page);
+    await pressCell(page, from);
+    for (const key of keys) await page.keyboard.press(key.replace("Mod", "ControlOrMeta"));
+    expect([keys, await selected(page)]).toEqual([keys, expected]);
+  }
+});
+
+test("a far key enters the typed text first, and Home stops at the frozen columns", async ({
+  page,
+}) => {
+  await openStory(page, "?frozen");
+  await pressCell(page, "D5");
+  await page.keyboard.type("typed");
+  await page.keyboard.press("PageDown");
+  await expect.poll(() => cellText(page, "D5")).toBe("typed");
+  await page.keyboard.press("Home");
+  expect((await selected(page))[1]).toMatch(/^B\d+$/);
+  await page.keyboard.press("ControlOrMeta+Home");
+  expect(await selected(page)).toEqual(["B3", "B3"]);
+});
+
 test("Alt+Enter writes a new line, and the field grows over the next cells", async ({ page }) => {
   await openStory(page);
   await pressCell(page, "D5");

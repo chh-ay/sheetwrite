@@ -36,9 +36,8 @@ interface Request {
 }
 
 /** What one sees, and so what a press or a key chooses from. The workbook may be newer. */
-export interface Picture {
+export interface Picture extends Pick<SheetWithMerges, "merges" | "firstScrolling" | "pageRows"> {
   readonly moment: Moment;
-  readonly merges: readonly Area[];
 }
 
 /** One text field for the whole grid, which has the focus also while nobody types. */
@@ -319,9 +318,17 @@ export class Editor {
 
   get #sheet(): SheetWithMerges {
     const { sheetId } = this.#state.current;
+    const { merges, firstScrolling, pageRows } = this.#picture();
     return {
       ...this.#workbook.sheetWithId(sheetId),
-      merges: this.#picture().merges,
+      merges,
+      firstScrolling,
+      pageRows,
+      dataEdge: (cell, down, right) => {
+        const line = this.#workbook.dataEdge(sheetId, cell, { down, right });
+        if (line === null) return cell;
+        return down === 0 ? { ...cell, column: line } : { ...cell, row: line };
+      },
       currentRegion: ({ row, column }) => {
         const region = this.#workbook.currentRegion(sheetId, row, column);
         const [top = row, left = column, bottom = row, right = column] = Array.from(region);

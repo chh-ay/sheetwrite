@@ -8,7 +8,7 @@ import { Notices } from "#grid/notices";
 import { ShownCells } from "#grid/paint/shown-cells";
 import type { PaintedStyle } from "#grid/paint/theme";
 import { Pointer } from "#grid/pointer";
-import { oneCell, withoutOverlaps } from "#grid/selection";
+import { type Area, oneCell, withoutOverlaps } from "#grid/selection";
 import { type Cell, type GridState, typingIn, WatchedState } from "#grid/state";
 import { fillText, TEXTS } from "#grid/texts";
 import type { Viewport } from "#grid/viewport";
@@ -31,6 +31,7 @@ export class ShownWorkbook {
   readonly editor: Editor;
   readonly notices: Notices;
   readonly pointer: Pointer;
+  readonly #viewport: Viewport;
   #picture: Picture;
   readonly #edits: Edits;
   readonly #reader: WorkbookReader;
@@ -47,11 +48,9 @@ export class ShownWorkbook {
     if (!sheet) throw new Error("A workbook has at least one sheet.");
     // A closed workbook throws here, before anything of the grid has changed.
     this.#reader = workbook.openReader();
+    this.#viewport = viewport;
 
-    this.#picture = {
-      moment: workbook.moment,
-      merges: workbook.mergesOf(sheet.id).map(areaWithName),
-    };
+    this.#picture = this.#pictureWith(workbook.mergesOf(sheet.id).map(areaWithName));
     this.state = new WatchedState<GridState>({
       sheetId: sheet.id,
       selection: oneCell({ row: 0, column: 0 }, this.#picture.merges, this.#picture.moment),
@@ -110,8 +109,12 @@ export class ShownWorkbook {
 
   /** The workbook has been read for a new picture. What is pressed from now on is chosen in it. */
   notePicture(): void {
-    const { moment } = this.workbook;
-    this.#picture = { moment, merges: this.editor.mergesOf(this.state.current.sheetId) };
+    this.#picture = this.#pictureWith(this.editor.mergesOf(this.state.current.sheetId));
+  }
+
+  #pictureWith(merges: readonly Area[]): Picture {
+    const { firstScrolling, pageRows } = this.#viewport;
+    return { moment: this.workbook.moment, merges, firstScrolling, pageRows };
   }
 
   /** Keys, menus and the app all come through here. What is being typed is entered first. */

@@ -40,6 +40,12 @@ export interface SheetWithMerges extends Sheet {
   readonly merges: readonly Area[];
   /** The block of filled cells around a cell. An empty cell has none and is alone. */
   currentRegion(cell: Cell): Area;
+  /** The last filled cell before a gap in that direction, or the next filled one behind it. */
+  dataEdge(cell: Cell, down: number, right: number): Cell;
+  /** The first cell that isn't frozen. */
+  readonly firstScrolling: Cell;
+  /** As many rows as scroll in sight. */
+  readonly pageRows: number;
 }
 
 /** Every change of a selection. `shownAt` is the moment of the picture that one sees. */
@@ -151,6 +157,50 @@ function movedEdge(
 export function arrow(down: number, right: number): Step {
   return (selection, sheet, shownAt) =>
     oneCell(nearestOnSheet(beside(selection, down, right), sheet), sheet.merges, shownAt);
+}
+
+/** Where a key goes that goes far. */
+export type Target = (from: Cell, sheet: SheetWithMerges) => Cell;
+
+export const dataEdge =
+  (down: number, right: number): Target =>
+  (from, sheet) =>
+    sheet.dataEdge(from, down, right);
+
+export const rowStart: Target = ({ row }, { firstScrolling }) => ({
+  row,
+  column: firstScrolling.column,
+});
+
+export const sheetStart: Target = (_from, { firstScrolling }) => firstScrolling;
+
+export const page =
+  (direction: 1 | -1): Target =>
+  ({ row, column }, { pageRows }) => ({ row: row + direction * pageRows, column });
+
+export function goTo(target: Target): Step {
+  return (selection, sheet, shownAt) =>
+    oneCell(nearestOnSheet(target(selection.cameTo, sheet), sheet), sheet.merges, shownAt);
+}
+
+export function extendToTarget(target: Target): Step {
+  return (selection, sheet, shownAt) => {
+    const cell = nearestOnSheet(target(farCell(selection), sheet), sheet);
+    return extendTo(cell)(selection, sheet, shownAt);
+  };
+}
+
+/** The corner of the active area across from the active cell. */
+function farCell(selection: Selection): Cell {
+  const { first, last } = activeAreaOf(selection);
+  const { activeBlock: block } = selection;
+  return {
+    row: first.row < block.first.row && last.row === block.last.row ? first.row : last.row,
+    column:
+      first.column < block.first.column && last.column === block.last.column
+        ? first.column
+        : last.column,
+  };
 }
 
 /** A merged cell is one step, and then it goes on where one came in. */
