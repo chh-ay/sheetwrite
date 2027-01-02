@@ -7,12 +7,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_document::{
     Document, DocumentChanges, DocumentObject, DocumentRefusal, HeaderText, MadeBy, ObjectChanges,
-    ObjectPatch, ObjectType, Table,
+    ObjectPatch, ObjectScope, ObjectType, RenamedName, Table,
 };
 
 use crate::calc::{NameAfter, WrittenTableRef};
 use crate::formula_rewrite::{rename_tables, tables_to_cells};
 use crate::sheet_handle::SheetHandle;
+use crate::store::names::{marked, RenamedNames};
+use crate::store::tabs::Tabs;
 use crate::tables::TableSlots;
 use crate::types::AbsCellKey;
 
@@ -30,10 +32,27 @@ pub(super) fn write_new_names(
     document: &mut Document,
     undo: &mut DocumentChanges,
     made_by: MadeBy,
+    tabs: &Tabs,
 ) -> Result<(), DocumentRefusal> {
     let changed = tables_changed_since(document, &undo.objects_before(), made_by);
-    let patches = write_names_of(document, undo, &changed)?;
-    undo.add_later_patches(patches);
+    let names = RenamedName::among(document.objects(), &undo.objects_before());
+    if names.is_empty() {
+        let patches = write_names_of(document, undo, &changed)?;
+        undo.add_later_patches(patches);
+        return Ok(());
+    }
+
+    let (renamed, marked) = (RenamedNames::new(&names, tabs), marked(&names));
+    let patches = document.change_formulas_by_field(undo, &|scope, formula| {
+        let sheet = match scope {
+            ObjectScope::Sheet(sheet_id) => tabs.with_id(sheet_id),
+            ObjectScope::Workbook => None,
+        };
+        renamed.rewrite_around(formula, sheet, &marked, |text| {
+            with_names_of(text, &changed)
+        })
+    });
+    undo.add_later_patches(patches.map_err(DocumentRefusal::Object)?);
     Ok(())
 }
 
@@ -70,26 +89,33 @@ fn write_names_of(
         return Ok(Vec::new());
     }
 
-    let table_named = |name: &str| changed.iter().find(|table| same_name(&table.before, name));
-    let patches = document.change_formulas_by_field(undo, &|formula| {
-        rename_tables(
-            formula,
-            &|name| {
-                let table = table_named(name)?;
-                if table.is_gone {
-                    return Some(NameAfter::Gone);
-                }
-                table.after.as_deref().map(NameAfter::Called)
-            },
-            &|owner, column| {
-                let mut names = table_named(owner)?.columns.iter();
-                let (_, new) = names.find(|(old, _)| same_name(old.as_str(), column))?;
-                let called = new.as_ref().map(|name| NameAfter::Called(name.as_str()));
-                Some(called.unwrap_or(NameAfter::Gone))
-            },
-        )
-    });
+    let patches =
+        document.change_formulas_by_field(undo, &|_, formula| with_names_of(formula, changed));
     patches.map_err(DocumentRefusal::Object)
+}
+
+fn with_names_of(formula: &str, changed: &[ChangedTable]) -> String {
+    if changed.is_empty() {
+        return formula.to_owned();
+    }
+
+    let table_named = |name: &str| changed.iter().find(|table| same_name(&table.before, name));
+    rename_tables(
+        formula,
+        &|name| {
+            let table = table_named(name)?;
+            if table.is_gone {
+                return Some(NameAfter::Gone);
+            }
+            table.after.as_deref().map(NameAfter::Called)
+        },
+        &|owner, column| {
+            let mut names = table_named(owner)?.columns.iter();
+            let (_, new) = names.find(|(old, _)| same_name(old.as_str(), column))?;
+            let called = new.as_ref().map(|name| NameAfter::Called(name.as_str()));
+            Some(called.unwrap_or(NameAfter::Gone))
+        },
+    )
 }
 
 /// As [`write_new_names`]. `tables` still has those that were just removed.
@@ -118,7 +144,7 @@ pub(super) fn write_cells_of_tables(
     };
     let bind = |written: &WrittenTableRef<'_>| tables.bind(written, nowhere);
     let patches = document
-        .change_formulas_by_field(undo, &|formula| {
+        .change_formulas_by_field(undo, &|_, formula| {
             tables_to_cells(formula, &gone, &bind, sheet_names)
         })
         .map_err(DocumentRefusal::Object)?;

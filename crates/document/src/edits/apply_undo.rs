@@ -178,12 +178,9 @@ fn make_left_of(
         list.refuse(redo_is_outdated());
         return Err(NotMade::Closed(StepAfter::Dropped));
     }
-    let left_of_step = step.left(
-        &workbook.saved_tables(),
-        &|formula, cell, renamed| workbook.with_new_names(formula, cell, renamed),
-        &workbook.tabs(),
-        workbook.formula_sheet_names(),
-    );
+    let left_of_step = step.left(workbook.all_names(), &|formula, place, renamed| {
+        workbook.with_new_names(formula, place, renamed)
+    });
     let left = match left_of_step.map_err(ChangeRefusal::from)? {
         LeftOfStep::Parts(parts) => parts,
         LeftOfStep::Torn(cells) => {

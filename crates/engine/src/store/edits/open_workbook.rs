@@ -5,17 +5,17 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 use sheetwrite_document::{
-    cells_of_object, covered_cells, merges_beside, objects_that_hold, AllowedChange, AllowedUndo,
-    AlreadyClosed, AreaIndex, BlockError, BlockSize, BroughtStyles, CalculatedCells,
+    cells_of_object, covered_cells, merges_beside, objects_that_hold, AllNames, AllowedChange,
+    AllowedUndo, AlreadyClosed, AreaIndex, BlockError, BlockSize, BroughtStyles, CalculatedCells,
     CalculationSettings, CellBlock, ChangeRefusal, ColumnName, Compared, CopiedCells, CopiedStyles,
     DocumentObject, EditPart, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule,
-    FinishedEdit, Font, Formula, FormulaReference, FormulaReferences, FormulaSheetNames,
-    FrozenPanes, LockState, MadeBy, MoveChange, NewIds, NewNames, NoCells, NoOrder, NoTyping,
-    ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
-    ProtectedWorkbook, ReadTexts, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SavedTables,
-    SeriesCells, SettingsChange, SheetArea, SheetId, SheetName, SheetProtection, SortKeys, Style,
-    StyleRuns, Table, Tabs, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook,
-    UnreadTexts, Version, WhenMade,
+    FinishedEdit, Font, Formula, FormulaPlace, FormulaReference, FormulaReferences,
+    FormulaSheetNames, FrozenPanes, LockState, MadeBy, MoveChange, NewIds, NoCells, NoOrder,
+    NoTyping, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions,
+    ProtectedRange, ProtectedWorkbook, ReadTexts, RenamedSince, RowOrder, RowsToRemove, RuleAnswer,
+    RuleValue, SeriesCells, SettingsChange, SheetArea, SheetId, SheetName, SheetProtection,
+    SortKeys, Style, StyleRuns, Table, Tabs, TriedCell, TypedCells, UndoList, UndoPart,
+    UndoableWorkbook, UnreadTexts, Version, WhenMade,
 };
 
 use super::header_names::with_new_names;
@@ -675,21 +675,27 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
         self.read(|store| merges_beside(store.objects.document().objects(), moved))
     }
 
-    fn saved_tables(&self) -> SavedTables {
-        self.read(CellStore::saved_tables)
-    }
-
-    fn formula_sheet_names(&self) -> &dyn FormulaSheetNames {
-        self
+    fn all_names(&self) -> AllNames {
+        self.read(|store| store.document().all_names())
     }
 
     fn with_new_names(
         &self,
         formula: &str,
-        cell: Option<(&SheetId, CellPos)>,
-        renamed: &[NewNames],
+        place: FormulaPlace<'_>,
+        renamed: &RenamedSince,
     ) -> String {
-        with_new_names(formula, cell, renamed)
+        let follow_tables = |text: &str| {
+            if renamed.tables.is_empty() {
+                return text.to_owned();
+            }
+            let cell = place.sheet_id.zip(place.cell);
+            with_new_names(text, cell, &renamed.tables)
+        };
+        let on_sheets = renamed.sheets_in(formula, self);
+        self.read(|store| {
+            store.with_renamed_names(&on_sheets, place.sheet_id, &renamed.names, follow_tables)
+        })
     }
 
     fn make_undo(&mut self, compared: Compared<AllowedUndo>) -> Result<(), ChangeRefusal> {
@@ -721,10 +727,6 @@ const fn table(object: &DocumentObject) -> Option<&Table> {
 }
 
 impl CellStore {
-    pub(crate) fn saved_tables(&self) -> SavedTables {
-        SavedTables::of(self.objects.document().objects())
-    }
-
     fn edited_sheet(&self, handle: SheetHandle) -> Result<EditedSheet, NoCells> {
         let cells = &self.sheets[handle].cells;
         let is_fixed = cells.is_datasource_paged();

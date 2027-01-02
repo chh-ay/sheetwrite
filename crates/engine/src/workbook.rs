@@ -5,8 +5,8 @@ mod steps;
 use sheetwrite_document::{
     apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, steps_lost,
     AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions,
-    EditResult, EditStatus, NewIds, Opening, OthersChange, Permissions, Problem, SheetArea,
-    StepAfter, TablesAround, Undo, UndoList, UndoOptions, UndoStep, Version,
+    EditResult, EditStatus, NamesAround, NewIds, Opening, OthersChange, Permissions, Problem,
+    SheetArea, StepAfter, Undo, UndoList, UndoOptions, UndoStep, Version,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -85,7 +85,7 @@ impl Workbook {
             return EditResult::unchanged(self.version);
         }
         let completed = options.completes.map(|first| self.steps.place_of(first));
-        let tables_before = self.store.saved_tables();
+        let names_before = self.store.document().all_names();
 
         let (mut result, made) = self.open(
             |new_ids| WholeEdit::New(new_ids),
@@ -98,13 +98,10 @@ impl Workbook {
         }) = made
         {
             see(&changes.undo);
-            let tables = TablesAround {
-                before: tables_before,
-                after: self.store.saved_tables(),
-            };
-            let step = UndoStep::new(changes.undo, version)
-                .between(tables)
-                .on_tabs(self.store.document_tabs());
+            let step = UndoStep::new(changes.undo, version).between(NamesAround {
+                before: names_before,
+                after: self.store.document().all_names(),
+            });
             let finished = match (undo_list, completed) {
                 (UndoList::Added, None) => Finished::NewStep(step),
                 (UndoList::Added, Some(StepPlace::Newest)) => Finished::RestOfNewest(step),
@@ -166,7 +163,7 @@ impl Workbook {
         let Some(step) = self.steps.take(direction) else {
             return EditResult::unchanged(self.version);
         };
-        let tables_before = self.store.saved_tables();
+        let names_before = self.store.document().all_names();
         let version_before = self.version;
 
         let ((mut result, after), made) = self.open(
@@ -213,14 +210,11 @@ impl Workbook {
                 Direction::Undo => (Direction::Redo, step.redo(changes.undo)),
                 Direction::Redo => (Direction::Undo, UndoStep::new(changes.undo, step.version())),
             };
-            let tables = TablesAround {
-                before: tables_before,
-                after: self.store.saved_tables(),
+            let names = NamesAround {
+                before: names_before,
+                after: self.store.document().all_names(),
             };
-            let with_names = step_back
-                .between(tables)
-                .on_tabs(self.store.document_tabs());
-            self.steps.put(back, with_names);
+            self.steps.put(back, step_back.between(names));
         }
         let formulas = self.store.object_formulas();
         let lost = self.steps.go_past_rest(direction, stays, &formulas);

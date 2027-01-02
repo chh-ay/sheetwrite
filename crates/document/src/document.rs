@@ -1,3 +1,4 @@
+mod all_names;
 mod beside_others;
 mod changes_as_json;
 pub(crate) mod moved_formulas;
@@ -7,6 +8,8 @@ mod on_demand_move;
 mod patches;
 mod tables;
 pub(crate) mod without_cells;
+
+pub use self::all_names::AllNames;
 
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
@@ -46,8 +49,8 @@ use crate::{
     tabs::{SheetVisibility, Tab},
 };
 
-/// The new text of a formula.
-type FormulaRewrite<'c> = dyn Fn(&str) -> String + 'c;
+/// The new text of a formula, which an object of this scope has.
+type FormulaRewrite<'c> = dyn Fn(&ObjectScope, &str) -> String + 'c;
 
 /// What a workbook contains besides the content of its cells.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1033,7 +1036,7 @@ impl Document {
     ) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         for (scope, object) in self.objects.all() {
-            if object.with_formulas(None, &mut Formula::clone).is_none() {
+            if object.with_spellings(&mut Formula::clone).is_none() {
                 continue;
             }
 
@@ -1043,7 +1046,7 @@ impl Document {
                 Some(Some(was)) => Some(&**was),
                 None => None,
             };
-            let after = with_older_formulas_changed(object, was, change)
+            let after = with_older_formulas_changed(object, was, &|formula| change(scope, formula))
                 .ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
             if after != **object {
                 changes.push(key, Some(after.into()));

@@ -1,8 +1,7 @@
-//! As `table_names.rs` does for tables: formulas are saved as texts, and others can rename or
-//! remove a sheet while an undo waits. Then the formulas that it gives back need the names of
-//! now.
+//! What `saved_names.rs` needs to know about sheets, and a sheet that comes back under another
+//! name because somebody else has given its own to theirs.
 
-use super::table_names::once_undone;
+use super::saved_names::{once_undone, CalledNow, RenamedSince, WriteNewNames};
 use super::undo::UndoPart;
 use super::BesideOthers;
 use crate::cell_block::builder::BlockError;
@@ -13,19 +12,12 @@ use crate::sheet_name::SheetName;
 use crate::tabs::{Tab, TabChange, Tabs};
 
 /// What the sheets of a workbook are called at one moment.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(super) struct SheetNames(Vec<(SheetId, SheetName)>);
 
-/// The tabs on both sides of an edit. Only what is called differently than right after it
-/// was renamed by others.
-#[derive(Clone, Debug, Default)]
-pub(super) struct SheetNamesAround {
-    pub(super) before: Tabs,
-    pub(super) after: Tabs,
-}
-
 /// A name that formulas still have, with the one of now. `None` when the sheet is gone.
-struct NewSheetName {
+#[derive(Clone, Debug)]
+pub struct RenamedSheet {
     earlier: SheetName,
     now: Option<SheetName>,
 }
@@ -47,45 +39,33 @@ impl SheetNames {
             *own = name.clone();
         }
     }
-}
 
-impl SheetNamesAround {
-    /// Writes the formulas of an undo with the names of `now`.
-    pub(super) fn write_new_names(
-        &self,
-        parts: &mut [UndoPart],
-        now: &SheetNames,
-        formulas: &dyn FormulaSheetNames,
-    ) -> Result<(), BlockError> {
-        let renamed = self.new_names(now);
-        write_names(parts, &renamed, formulas)
-    }
-
-    fn new_names(&self, now: &SheetNames) -> Vec<NewSheetName> {
-        let sheets = self.before.as_slice().iter().filter_map(|tab| {
-            let own_now = now.name(&tab.sheet_id);
-            (name_in(&self.after, &tab.sheet_id) != own_now).then(|| NewSheetName {
+    /// The sheets that others have renamed since an edit with these tabs before and after it.
+    pub(super) fn renamed(&self, [before, after]: [&Tabs; 2]) -> Vec<RenamedSheet> {
+        let sheets = before.as_slice().iter().filter_map(|tab| {
+            let now = self.name(&tab.sheet_id);
+            (name_in(after, &tab.sheet_id) != now).then(|| RenamedSheet {
                 earlier: tab.name.clone(),
-                now: own_now.cloned(),
+                now: now.cloned(),
             })
         });
-        sheets.filter(NewSheetName::is_new).collect()
+        sheets.filter(RenamedSheet::is_new).collect()
     }
 
-    /// What is called how once the edit is undone, for the edit before it in the same step.
-    pub(super) fn names_once_undone(&self, now: &SheetNames) -> SheetNames {
-        let sheets_before = self.before.as_slice().iter().map(|tab| &tab.sheet_id);
-        let sheets_now = now.0.iter().map(|(sheet_id, _)| sheet_id);
-        let new_ones = sheets_now.filter(|own| self.before.tab(own).is_none());
+    /// What is called how once the edit is undone.
+    pub(super) fn once_undone(&self, [before, after]: [&Tabs; 2]) -> Self {
+        let sheets_before = before.as_slice().iter().map(|tab| &tab.sheet_id);
+        let sheets_now = self.0.iter().map(|(sheet_id, _)| sheet_id);
+        let new_ones = sheets_now.filter(|own| before.tab(own).is_none());
         let named = sheets_before.chain(new_ones).filter_map(|sheet_id| {
             let states = [
-                name_in(&self.before, sheet_id),
-                name_in(&self.after, sheet_id),
-                now.name(sheet_id),
+                name_in(before, sheet_id),
+                name_in(after, sheet_id),
+                self.name(sheet_id),
             ];
             Some((sheet_id.clone(), once_undone(states)?.clone()))
         });
-        SheetNames(named.collect())
+        Self(named.collect())
     }
 }
 
@@ -93,113 +73,96 @@ fn name_in<'t>(tabs: &'t Tabs, sheet_id: &SheetId) -> Option<&'t SheetName> {
     tabs.tab(sheet_id).map(|tab| &tab.name)
 }
 
-impl NewSheetName {
+impl RenamedSheet {
     fn is_new(&self) -> bool {
         self.now.as_ref() != Some(&self.earlier)
     }
-
-    fn named_sheet(&self) -> NamedSheet<'_> {
-        let earlier = &self.earlier;
-        self.now
-            .as_ref()
-            .map_or(NamedSheet::Removed { earlier }, |name| {
-                NamedSheet::Renamed { earlier, name }
-            })
-    }
 }
 
-/// A sheet that an undo brings back gets another name when somebody else has given its name
-/// to theirs: a formula can't tell two sheets with one name apart. `once_undone` has the names
-/// after the undo, and gets the new one.
-pub(super) fn give_up_taken_names(
-    parts: &mut [UndoPart],
-    tabs_now: &Tabs,
-    once_undone: &mut SheetNames,
-    formulas: &dyn FormulaSheetNames,
-) -> Result<Vec<BesideOthers>, BlockError> {
-    let returning: Vec<Tab> = tab_changes(parts)
-        .filter_map(|change| change.added_tab())
-        .cloned()
-        .collect();
-
-    let mut given_up = Vec::new();
-    for tab in &returning {
-        let is_other = |own: &&Tab| own.sheet_id != tab.sheet_id;
-        // One that this undo removes or renames first has the name no more.
-        let keeps_name = |own: &&Tab| {
-            let now = once_undone.name(&own.sheet_id);
-            now.is_some_and(|name| name.key() == own.name.key())
-        };
-        let mut others = tabs_now
-            .as_slice()
-            .iter()
-            .filter(is_other)
-            .filter(keeps_name);
-        if !others.any(|own| own.name.key() == tab.name.key()) {
-            continue;
-        }
-
-        let all = tabs_now
-            .as_slice()
-            .iter()
-            .chain(&returning)
-            .filter(is_other);
-        let name = Tabs::of_file(all.cloned()).free_name_like(&tab.name);
-        let renamed = NewSheetName {
-            earlier: tab.name.clone(),
-            now: Some(name.clone()),
-        };
-        write_names(parts, &[renamed], formulas)?;
-        let mut added = tab_changes_mut(parts).filter_map(TabChange::added_tab_mut);
-        if let Some(own) = added.find(|own| own.sheet_id == tab.sheet_id) {
-            own.name = name.clone();
-        }
-        once_undone.rename(&tab.sheet_id, &name);
-        given_up.push(BesideOthers::GivesUpName {
-            earlier: tab.name.clone(),
-            now: name,
-        });
-    }
-    Ok(given_up)
-}
-
-/// All at once: two sheets can have traded their names. Each goes through a name that no
-/// formula has.
-fn write_names(
-    parts: &mut [UndoPart],
-    renamed: &[NewSheetName],
-    formulas: &dyn FormulaSheetNames,
-) -> Result<(), BlockError> {
-    if renamed.is_empty() {
-        return Ok(());
-    }
-
-    let between = names_between(renamed);
-    let write = |formula: &str| {
-        let steps = renamed.iter().zip(&between);
+impl RenamedSince {
+    /// The formula with the new names of sheets. They come before all others, as a table or a
+    /// name can have a sheet in front. Two sheets can have traded their names, so each goes
+    /// through one that no formula has.
+    pub fn sheets_in(&self, formula: &str, formulas: &dyn FormulaSheetNames) -> String {
+        let between = names_between(&self.sheets);
+        let steps = self.sheets.iter().zip(&between);
         let on_the_way = steps.clone().fold(formula.to_owned(), |text, (own, name)| {
             let earlier = &own.earlier;
             NamedSheet::Renamed { earlier, name }.in_formula(&text, formulas)
         });
-        steps.fold(on_the_way, |text, (own, name)| {
-            let arrived = match own.named_sheet() {
-                NamedSheet::Renamed { name: now, .. } => NamedSheet::Renamed {
-                    earlier: name,
-                    name: now,
-                },
-                NamedSheet::Removed { .. } => NamedSheet::Removed { earlier: name },
-            };
+        steps.fold(on_the_way, |text, (own, earlier)| {
+            let arrived = own
+                .now
+                .as_ref()
+                .map_or(NamedSheet::Removed { earlier }, |name| {
+                    NamedSheet::Renamed { earlier, name }
+                });
             arrived.in_formula(&text, formulas)
         })
-    };
-    for own in parts {
-        own.part.respell_formulas(&|formula, _| write(formula))?;
     }
-    Ok(())
+}
+
+impl CalledNow {
+    /// A sheet that an undo brings back gets another name when somebody else has given its name
+    /// to theirs: a formula can't tell two sheets with one name apart. These are the names after
+    /// the undo, and they get the new one.
+    pub(super) fn give_up_taken_names(
+        &mut self,
+        parts: &mut [UndoPart],
+        tabs_now: &Tabs,
+        write: &WriteNewNames<'_>,
+    ) -> Result<Vec<BesideOthers>, BlockError> {
+        let Self::Listed { sheets, .. } = self else {
+            return Ok(Vec::new());
+        };
+        let returning: Vec<Tab> = tab_changes(parts)
+            .filter_map(|change| change.added_tab())
+            .cloned()
+            .collect();
+
+        let mut given_up = Vec::new();
+        for tab in &returning {
+            let is_other = |own: &&Tab| own.sheet_id != tab.sheet_id;
+            // One that this undo removes or renames first has the name no more.
+            let keeps_name = |own: &&Tab| {
+                let now = sheets.name(&own.sheet_id);
+                now.is_some_and(|name| name.key() == own.name.key())
+            };
+            let all_now = tabs_now.as_slice().iter();
+            let mut others = all_now.clone().filter(is_other).filter(keeps_name);
+            if !others.any(|own| own.name.key() == tab.name.key()) {
+                continue;
+            }
+
+            let all = all_now.chain(&returning).filter(is_other);
+            let name = Tabs::of_file(all.cloned()).free_name_like(&tab.name);
+            let renamed = RenamedSince {
+                sheets: vec![RenamedSheet {
+                    earlier: tab.name.clone(),
+                    now: Some(name.clone()),
+                }],
+                ..RenamedSince::default()
+            };
+            for own in &mut *parts {
+                own.part
+                    .respell_formulas(&|formula, place| write(formula, place, &renamed))?;
+            }
+            let mut added = tab_changes_mut(parts).filter_map(TabChange::added_tab_mut);
+            if let Some(own) = added.find(|own| own.sheet_id == tab.sheet_id) {
+                own.name = name.clone();
+            }
+            sheets.rename(&tab.sheet_id, &name);
+            given_up.push(BesideOthers::GivesUpName {
+                earlier: tab.name.clone(),
+                now: name,
+            });
+        }
+        Ok(given_up)
+    }
 }
 
 /// One for each sheet, free among all names that take part.
-fn names_between(renamed: &[NewSheetName]) -> Vec<SheetName> {
+fn names_between(renamed: &[RenamedSheet]) -> Vec<SheetName> {
     let mut taken: Vec<String> = renamed
         .iter()
         .flat_map(|own| [Some(&own.earlier), own.now.as_ref()])

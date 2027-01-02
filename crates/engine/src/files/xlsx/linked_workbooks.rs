@@ -74,9 +74,9 @@ impl LinkedWorkbooks {
         let mut has_unread_link = false;
         let changed = renamed_workbooks(formula, |written| {
             let number: usize = written.parse().ok()?;
-            let link = number
-                .checked_sub(1)
-                .and_then(|index| self.links.get(index));
+            // `[0]!Rate` is a name of this workbook.
+            let index = number.checked_sub(1)?;
+            let link = self.links.get(index);
             let name = link
                 .and_then(Option::as_ref)
                 .map(|linked| linked.name.clone());

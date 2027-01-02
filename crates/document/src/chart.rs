@@ -47,6 +47,7 @@ pub use series::ValueFieldPosition;
 pub use series::ValueFields;
 
 use crate::anchor::Anchor;
+use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::layer::Layer;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
@@ -146,7 +147,7 @@ impl FollowsCells for Chart {
             return WithoutMissingSheets::Same;
         };
 
-        let left = series.with_references(&|reference| reference.without_missing_sheets(tabs));
+        let left = series.with_references(&mut |reference| reference.without_missing_sheets(tabs));
         if left == *series {
             return WithoutMissingSheets::Same;
         }
@@ -157,11 +158,28 @@ impl FollowsCells for Chart {
         })
     }
 
+    fn with_names(&self, change: &mut FormulaChange<'_>) -> Option<Self> {
+        let ChartData::Series(series) = &self.data else {
+            return None;
+        };
+
+        let mut has_names = false;
+        let changed = series.with_references(&mut |reference| {
+            let after = reference.with_name(change);
+            has_names |= after.is_some();
+            after.unwrap_or_else(|| reference.clone())
+        });
+        has_names.then(|| Self {
+            data: ChartData::Series(changed),
+            ..self.clone()
+        })
+    }
+
     fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
         let followed = Self {
             data: match &self.data {
                 ChartData::Series(series) => ChartData::Series(
-                    series.with_references(&|reference| reference.after_move(moved)),
+                    series.with_references(&mut |reference| reference.after_move(moved)),
                 ),
                 ChartData::Pivot(_) => self.data.clone(),
             },

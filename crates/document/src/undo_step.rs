@@ -3,8 +3,8 @@
 pub(crate) mod already_closed;
 mod marks;
 mod others_change;
-mod sheet_names;
-pub(crate) mod table_names;
+pub(crate) mod saved_names;
+pub(crate) mod sheet_names;
 pub(crate) mod tabs;
 pub(crate) mod undo;
 pub(crate) mod when_made;
@@ -18,9 +18,7 @@ use std::rc::Rc;
 use sheetwrite_base::{Area, LineShift, Shift};
 
 use self::marks::{cells_after, each_cell_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
-use self::sheet_names::{give_up_taken_names, SheetNames, SheetNamesAround};
-use self::table_names::{SavedTables, TablesAround, WriteNewNames};
-use self::tabs::MadeTabChange;
+use self::saved_names::{CalledNow, NamesAround, WriteNewNames};
 use self::undo::{Undo, UndoPart};
 use crate::area_index::AreaIndex;
 use crate::block_area::cells_of_lines;
@@ -29,7 +27,8 @@ use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
 use crate::change::passed_edits::{lines_of, moves_cells_out_of_lines, Passing};
 use crate::change::{on_sheet, CellChange, Change, ChangeRefusal, MoveChange};
 use crate::document::moved_formulas::pieces_after_move;
-use crate::formula::{FormulaReferences, FormulaSheetNames};
+use crate::document::AllNames;
+use crate::formula::FormulaReferences;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
@@ -59,10 +58,8 @@ pub struct UndoStep {
 #[derive(Debug, Default)]
 struct UndoOfEdit {
     undo: Undo,
-    /// Its formulas have the names of the tables before the edit.
-    tables: TablesAround,
-    /// Its formulas have the names of the sheets before the edit, too.
-    sheet_names: SheetNamesAround,
+    /// Its formulas have the names from before the edit.
+    names: NamesAround,
     /// Those after the edit, with what others have changed since: the undo doesn't say what
     /// it replaces.
     tabs: Tabs,
@@ -188,24 +185,10 @@ impl UndoStep {
 
     /// For a step of one edit.
     #[must_use]
-    pub fn between(mut self, tables: TablesAround) -> Self {
+    pub fn between(mut self, names: NamesAround) -> Self {
         for edit in &mut self.edits {
-            edit.tables = tables.clone();
-        }
-        self
-    }
-
-    /// For a step of one edit, with the tabs after it.
-    #[must_use]
-    pub fn on_tabs(mut self, tabs: &Tabs) -> Self {
-        for edit in &mut self.edits {
-            let mut before = tabs.clone();
-            _ = MadeTabChange::all(&edit.tab_changes(), &mut before);
-            edit.sheet_names = SheetNamesAround {
-                before,
-                after: tabs.clone(),
-            };
-            edit.tabs = tabs.clone();
+            edit.tabs = names.after.tabs.clone();
+            edit.names = names.clone();
         }
         self
     }
@@ -276,16 +259,14 @@ impl UndoStep {
         OthersChange::cells(left_behind)
     }
 
-    /// Its formulas are written with the names that the tables and the sheets have now.
+    /// Its formulas are written with the names of now.
     pub(crate) fn left(
         &self,
-        tables_now: &SavedTables,
+        names_now: AllNames,
         write: &WriteNewNames<'_>,
-        tabs_now: &Tabs,
-        formulas: &dyn FormulaSheetNames,
     ) -> Result<LeftOfStep, BlockError> {
-        let mut names = tables_now.names();
-        let mut sheet_names = SheetNames::of(tabs_now);
+        let tabs_now = names_now.tabs.clone();
+        let mut now = CalledNow::Saved(names_now);
         let mut all = PartsLeft {
             has_met_others: self.has_met_others,
             ..PartsLeft::default()
@@ -293,17 +274,10 @@ impl UndoStep {
         for edit in &self.edits {
             match edit.left()? {
                 LeftOfStep::Parts(mut own) => {
-                    edit.tables.write_new_names(&mut own.parts, &names, write)?;
-                    names = edit.tables.names_once_undone(&names);
-
-                    let around = &edit.sheet_names;
-                    around.write_new_names(&mut own.parts, &sheet_names, formulas)?;
-                    sheet_names = around.names_once_undone(&sheet_names);
-                    let given_up =
-                        give_up_taken_names(&mut own.parts, tabs_now, &mut sheet_names, formulas)?;
+                    now = edit.names.write_new_names(&mut own.parts, now, write)?;
+                    let given_up = now.give_up_taken_names(&mut own.parts, &tabs_now, write)?;
                     all.beside_others.extend(own.beside_others);
                     all.beside_others.extend(given_up);
-
                     all.parts.extend(own.parts);
                     all.held_by.extend(own.held_by);
                     all.others_objects.extend(own.others_objects);

@@ -2,8 +2,7 @@
 //! `_xlws.` before a future function, `_xlpm.` before a LET or LAMBDA name,
 //! and `_xleta.` before a function passed by its name.
 
-use crate::calc::{lookup_func, parse_a1, Tok};
-use crate::formula_tokens::Spanned;
+use crate::calc::{lookup_func, parse_a1, Spanned, Tok, OPTIONAL_PREFIX};
 
 // MS-XLSX §2.2.3 and §2.2.2 extend ISO/IEC 29500-1 §18.17.2.4:
 // future functions use `_xlfn.`, worksheet-only functions also use `_xlws.`,
@@ -180,26 +179,9 @@ const FUTURE_FUNCTIONS: &[&str] = &[
     "Z.TEST",
 ];
 
-/// The prefix of a LAMBDA parameter that a call can leave out, where it is
-/// declared: Excel shows `_xlop.b` as `[b]`, and its uses are `_xlpm.b`.
-pub(super) const OPTIONAL_PREFIX: &str = "_xlop.";
-
 pub(super) fn strip_optional_prefix(name: &str) -> Option<&str> {
     let (head, bare) = name.split_at_checked(OPTIONAL_PREFIX.len())?;
     head.eq_ignore_ascii_case(OPTIONAL_PREFIX).then_some(bare)
-}
-
-pub(super) fn strip_prefix(name: &str) -> &str {
-    let mut bare = name;
-    for prefix in ["_xlfn.", "_xlws.", "_xlpm.", OPTIONAL_PREFIX, "_xleta."] {
-        if bare
-            .get(..prefix.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
-        {
-            bare = &bare[prefix.len()..];
-        }
-    }
-    bare
 }
 
 /// Whether the name at token `index`, `bare` without its prefixes, passes a

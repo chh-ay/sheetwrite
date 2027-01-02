@@ -1,6 +1,7 @@
 use super::{LeftOfStep, OthersChange, PassingChanges, UndoStep};
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::Change;
+use crate::document::AllNames;
 use crate::document::DocumentChanges;
 use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
@@ -9,7 +10,6 @@ use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::tabs::Tabs;
-use crate::undo_step::table_names::SavedTables;
 use crate::undo_step::undo::{Undo, UndoPart};
 use crate::version::{Opening, Version};
 
@@ -44,12 +44,7 @@ fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
         };
         assert_eq!(*passed_on, note(id));
 
-        let all = step.left(
-            &SavedTables::default(),
-            &|formula, _, _| formula.to_owned(),
-            &Tabs::default(),
-            &A1Text,
-        );
+        let all = step.left(AllNames::default(), &|formula, _, _| formula.to_owned());
         let LeftOfStep::Parts(left) = all.unwrap() else {
             panic!("nothing was moved")
         };

@@ -7,6 +7,7 @@ use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::{ChangeRefusal, MoveChange};
 use crate::column_id::ColumnName;
+use crate::document::AllNames;
 use crate::document::RowsToRemove;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::{CellInput, UnreadTexts};
@@ -14,7 +15,7 @@ use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::locks::opened_cells::Compared;
-use crate::formula::{Formula, FormulaReferences, FormulaSheetNames};
+use crate::formula::{Formula, FormulaPlace, FormulaReferences};
 use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
@@ -30,7 +31,7 @@ use crate::style::{Font, Style};
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::tabs::Tabs;
-use crate::undo_step::table_names::{NewNames, SavedTables};
+use crate::undo_step::saved_names::RenamedSince;
 use crate::version::Version;
 use crate::workbook_settings::CalculationSettings;
 
@@ -571,18 +572,14 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
     fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
 
-    fn saved_tables(&self) -> SavedTables;
+    fn all_names(&self) -> AllNames;
 
-    /// Writes other names of sheets into formulas.
-    fn formula_sheet_names(&self) -> &dyn FormulaSheetNames;
-
-    /// The formula with the new names, all at once. Without a cell, it's the formula of an
-    /// object.
+    /// The formula with the new names, all at once.
     fn with_new_names(
         &self,
         formula: &str,
-        cell: Option<(&SheetId, CellPos)>,
-        renamed: &[NewNames],
+        place: FormulaPlace<'_>,
+        renamed: &RenamedSince,
     ) -> String;
 
     /// As [`crate::undo_step::merges_beside`] says.
