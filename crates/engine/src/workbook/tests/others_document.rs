@@ -100,7 +100,7 @@ fn an_answer_names_the_sheets_whose_settings_changed_or_moved() {
         .changed_settings
         .is_empty());
 
-    let only_data = [data.clone()];
+    let only_data = [data];
     let height = r#"{"action":"setRowLayout","target":"Data!3:3","heightInPixels":40}"#;
     assert_eq!(make(&mut workbook, height).changed_settings, only_data);
     assert_eq!(make(&mut workbook, insert).changed_settings, only_data);
@@ -115,7 +115,8 @@ fn an_answer_names_the_sheets_whose_settings_changed_or_moved() {
 
     let freeze =
         r#"{"action":"updateSheetSettings","sheetName":"Plan","settings":{"frozenRowCount":1}}"#;
-    assert_eq!(make(&mut workbook, freeze).changed_settings, [plan.clone()]);
+    let frozen = make(&mut workbook, freeze).changed_settings;
+    assert_eq!(frozen, std::slice::from_ref(&plan));
     let remove = r#"{"action":"removeSheet","sheetName":"Plan"}"#;
     assert!(make(&mut workbook, remove).changed_settings.is_empty());
     let back = workbook.undo(&options);

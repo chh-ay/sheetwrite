@@ -109,8 +109,8 @@ fn overlapped(entries: &[Entry]) -> LineRuns<ColumnSettings> {
     let each = (0..).zip(settled).filter_map(|(column, (own, locked))| {
         let one = Lines::between(Axis::Column, column, column)?;
         let mut settings = own?.clone();
-        if let Some(locked) = locked {
-            settings.format.clone_from(&locked.format);
+        if let Some(its) = locked {
+            settings.format.clone_from(&its.format);
         }
         Some((one, settings))
     });

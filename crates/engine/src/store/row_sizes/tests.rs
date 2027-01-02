@@ -39,9 +39,8 @@ fn settings_json(index: usize, row: Row) -> String {
 }
 
 /// What one row shows, by the plain rule. `None` when it isn't in the list.
-fn expected(row: Row, is_filtered: bool, hides_rows: bool) -> Option<RowSize> {
-    let is_named = row.height.is_some() || row.is_hidden || row.has_format;
-    if row.is_hidden || is_filtered {
+fn expected(row: Row, hides_rows: bool) -> Option<RowSize> {
+    if row.is_hidden {
         return (!hides_rows).then_some(RowSize::Hidden);
     }
 
@@ -51,16 +50,18 @@ fn expected(row: Row, is_filtered: bool, hides_rows: bool) -> Option<RowSize> {
         } else {
             HeightSource::FitsText
         };
-        let points = HeightInPoints::new(f64::from(points)).unwrap();
-        RowSize::Own(RowHeight { points, source })
+        RowSize::Own(RowHeight {
+            points: HeightInPoints::new(f64::from(points)).unwrap(),
+            source,
+        })
     });
-    own.or_else(|| (hides_rows && is_named).then_some(RowSize::AsByDefault))
+    own.or_else(|| (hides_rows && row.has_format).then_some(RowSize::AsByDefault))
 }
 
 #[test]
 fn every_row_is_as_high_as_its_settings_and_the_filter_say() {
     let mut random = Random(11);
-    for turn in 0..400 {
+    for turn in 0..400_u32 {
         let mut rows = [Row::default(); ROW_COUNT as usize];
         for row in &mut rows {
             // 15 points is the usual height. A row that somebody has set to it is named, too.
@@ -105,9 +106,9 @@ fn every_row_is_as_high_as_its_settings_and_the_filter_say() {
                 assert!(place.replace(size.clone()).is_none(), "{sizes:?}");
             }
         }
-        for (index, row) in rows.into_iter().enumerate() {
-            let is_filtered = has_filter && !is_kept[index];
-            let own = expected(row, is_filtered, hides_rows);
+        for (index, mut row) in rows.into_iter().enumerate() {
+            row.is_hidden |= has_filter && !is_kept[index];
+            let own = expected(row, hides_rows);
             assert_eq!(shown[index], own, "turn {turn}, row {index}: {sizes:?}");
         }
         for pair in sizes.windows(2) {
