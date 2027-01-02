@@ -561,6 +561,7 @@ fn deleted_cells_come_back_whatever_somebody_did_across_the_gap() {
     const ROW_3: &str = r#"{"action":"deleteCells","target":"Data!3:3"}"#;
     const COLUMN_B: &str = r#"{"action":"deleteCells","target":"Data!B:B"}"#;
     const ROW_5: &str = r#"{"action":"deleteCells","target":"Data!5:5"}"#;
+    const SORT: &str = r#"{"action":"sortRows","target":"Data!A1:C5","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#;
     let in_row_3: fn(usize) -> bool = |place| place / 4 == 2;
     let in_column_b: fn(usize) -> bool = |place| place % 4 == 1;
 
@@ -568,7 +569,7 @@ fn deleted_cells_come_back_whatever_somebody_did_across_the_gap() {
         r#"{"action":"writeCells","target":"Data!A1:C5","values":900}"#,
         r#"{"action":"clearCells","target":"Data!A1:C5"}"#,
         r#"{"action":"setCellStyle","target":"Data!A1:C5","style":{"font":{"bold":true}}}"#,
-        r#"{"action":"sortRows","target":"Data!A1:C5","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#,
+        SORT,
     ] {
         for (mine, was_deleted) in [
             (&[ROW_3][..], in_row_3),
@@ -576,6 +577,10 @@ fn deleted_cells_come_back_whatever_somebody_did_across_the_gap() {
             (&[COLUMN_B], in_column_b),
             (&[COLUMN_B, ROW_5], in_column_b),
         ] {
+            // A column goes with the sorted rows: `sorted_rows.rs`.
+            if theirs == SORT && mine.contains(&COLUMN_B) {
+                continue;
+            }
             let [before, after] = after_my_undos(mine, theirs).map(|sheet| -> Vec<_> {
                 let deleted = (0..32).filter(|&place| was_deleted(place));
                 deleted.map(|place| sheet[place].to_bits()).collect()
