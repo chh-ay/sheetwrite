@@ -48,27 +48,18 @@ pub fn used_size(
     };
 
     let cells = &data.cells;
+    let chosen = columns.iter().map(|&column| usize_from_u32(column));
+    let Some(order) = rows else {
+        return cells.filled_size(chosen);
+    };
+
     let is_filled = |column: usize| {
         cells
             .filled_rows(column, 0..cells.row_count())
             .next()
             .is_some()
     };
-    let filled = columns
-        .iter()
-        .map(|&column| usize_from_u32(column))
-        .enumerate()
-        .filter(|&(_, column)| is_filled(column));
-
-    let Some(order) = rows else {
-        return filled.fold((0, 0), |(used_rows, _), (index, column)| {
-            let last_row = cells
-                .filled_rows(column, used_rows..cells.row_count())
-                .last();
-            (last_row.map_or(used_rows, |row| row + 1), index + 1)
-        });
-    };
-
+    let filled = chosen.enumerate().filter(|&(_, column)| is_filled(column));
     filled.fold((0, 0), |(used_rows, used_columns), (index, column)| {
         let has_value = |&row: &u32| cells.holds_value(usize_from_u32(row), column);
         let last_row = order[used_rows..].iter().rposition(has_value);

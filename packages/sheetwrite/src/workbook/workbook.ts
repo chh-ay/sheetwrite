@@ -238,9 +238,22 @@ export class Workbook {
     return areas;
   }
 
+  /**
+   * What the cell editor opens with, in its turn, so that every edit before it is in the text.
+   * `null` when there is no engine or the cell isn't loaded.
+   */
+  inputText(sheetId: string, cell: CellPlace): Promise<string | null> {
+    return this.#inTurn(() => this.#ask((engine) => engine.inputText(sheetId, cell)) ?? null);
+  }
+
   /** The edges of the filled block around a cell: first row and column, last row and column. */
   currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
     return this.#ask((engine) => engine.currentRegion(sheetId, row, column)) ?? [];
+  }
+
+  /** In the last filled row and the last filled column. `null` while the engine has stopped. */
+  lastFilledCell(sheetId: string): CellPlace | null {
+    return this.#ask((engine) => engine.lastFilledCell(sheetId));
   }
 
   /** The row, or the column, where the data ends or goes on. `null` while the engine has stopped. */

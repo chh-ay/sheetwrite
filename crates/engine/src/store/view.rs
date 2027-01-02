@@ -121,6 +121,19 @@ impl CellStore {
             .collect()
     }
 
+    /// For a question that names a sheet.
+    pub(in crate::store) fn sheet_with_id(
+        &self,
+        sheet_id: &SheetId,
+    ) -> Result<SheetHandle, Problem> {
+        self.tabs.with_id(sheet_id).ok_or_else(|| {
+            Problem::new(
+                ProblemCode::SheetNotFound,
+                format!("No sheet has the id \"{}\".", sheet_id.as_str()),
+            )
+        })
+    }
+
     fn column_beneath(&self, sheet_id: &SheetId, column: Col) -> ColumnBeneath<'_> {
         let settings = self.objects.document().settings(sheet_id);
         let own = settings.and_then(|sheet| sheet.columns.get(column.index()));
@@ -141,12 +154,7 @@ impl CellStore {
         locales: &NumberLocales,
         memory: &mut ViewMemory,
     ) -> Result<View<'_>, Problem> {
-        let sheet = self.tabs.with_id(&part.sheet_id).ok_or_else(|| {
-            Problem::new(
-                ProblemCode::SheetNotFound,
-                format!("No sheet has the id \"{}\".", part.sheet_id.as_str()),
-            )
-        })?;
+        let sheet = self.sheet_with_id(&part.sheet_id)?;
         let mut reader = Reader {
             store: self,
             sheet,

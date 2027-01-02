@@ -20,8 +20,10 @@ export interface Place {
 export interface Draft extends Place {
   readonly id: number;
   readonly text: string;
-  /** It was opened with its text, so that arrows move the caret and don't enter it. */
-  readonly isReopened?: boolean;
+  /** Arrows move the caret and don't enter the text. */
+  readonly keepsArrows?: boolean;
+  /** The cell's own text. Unchanged it isn't entered, because a number has more digits than that. */
+  readonly openedWith?: string;
 }
 
 export interface Notice {

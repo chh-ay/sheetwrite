@@ -53,6 +53,48 @@ pub(super) fn protect_sheet(workbook: &mut Workbook) {
         .unwrap();
 }
 
+/// Recorded in Excel with real keys.
+#[test]
+fn a_typed_line_break_wraps_the_cell_in_the_same_step() {
+    let type_text =
+        |text: &str| format!(r#"{{"action":"enterText","target":"Data!A1","text":"{text}"}}"#);
+    let wraps = |workbook: &Workbook| {
+        let store = workbook.store();
+        let style = store.get_cell(0, 0, 0).style();
+        store
+            .styles_as_json(&[style])
+            .contains(r#""wrapText":true"#)
+    };
+    let options = UndoOptions::default();
+    let off =
+        r#"{"action":"setCellStyle","target":"Data!A1","style":{"alignment":{"wrapText":false}}}"#;
+
+    for before in ["[]", &format!("[{off}]")] {
+        let mut workbook = empty();
+        workbook.edit(edits_from_json(before).unwrap(), &EditOptions::default());
+        make(&mut workbook, &type_text(r"one\ntwo"));
+        assert!(wraps(&workbook));
+
+        workbook.undo(&options);
+        assert_eq!(shown(&workbook)[0], "");
+        assert!(!wraps(&workbook));
+        workbook.redo(&options);
+        assert_eq!(shown(&workbook)[0], "one\ntwo");
+        assert!(wraps(&workbook));
+
+        let again = edits_from_json(&format!("[{}]", type_text(r"one\ntwo"))).unwrap();
+        let repeated = workbook.edit(again, &EditOptions::default());
+        assert_eq!(repeated.status, EditStatus::Unchanged);
+        make(&mut workbook, &type_text("onetwo"));
+        assert!(wraps(&workbook), "it stays when the break goes");
+    }
+
+    let mut workbook = empty();
+    make(&mut workbook, &type_text(r"-1\n-2\n-3"));
+    assert_eq!(formula_text(workbook.store(), 0, 0, 0), "=-1\n-2\n-3");
+    assert!(!wraps(&workbook));
+}
+
 #[test]
 fn a_cleared_formula_does_not_come_back_into_a_closed_cell() {
     let mut workbook = empty();

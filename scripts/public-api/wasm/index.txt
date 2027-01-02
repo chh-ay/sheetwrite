@@ -90,9 +90,11 @@ class CellStore
     getCell: (sheet: number, row: number, column: number) => CellOut;
     getWindow: (sheet: number, row_start: number, row_end: number, columns: Uint32Array | number[]) => WindowView;
     getWindowRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => WindowView;
+    inputText: (sheet_id: string, row: number, column: number) => string | undefined;
     insertCols: (sheet: number, at: number, count: number) => LostFormulas | undefined;
     isPaged: (sheet: number) => boolean;
     keepUnsavedCells: () => void;
+    lastFilledCell: (sheet_id: string) => Uint32Array;
     loadedSpans: (sheet: number, start_row: number, end_row: number, column: number) => Uint32Array;
     markRangeClean: (sheet: number, start_row: number, end_row: number, start_col: number, end_col: number) => void;
     moveCells: (sheet: number, row: number, column: number, rows: number, columns: number, to_sheet: number, to_row: number, to_col: number, shift: boolean) => number;
@@ -155,6 +157,7 @@ class CellStore
     setFrozenLines: (sheet: number, rows: number, columns: number) => void;
     setHostFunction: (name: string, callback: Function | null | undefined, volatile: boolean, recalculate: boolean) => boolean;
     setIterativeCalculation: (enabled: boolean, max_iterations: number, max_change: number) => boolean;
+    setLocales: (packed: string[]) => void;
     setNames: (strings: string[], numbers: Int32Array | number[]) => Uint32Array;
     setNumber: (sheet: number, row: number, column: number, value: number, style: number) => void;
     setPivots: (sheet: number, numbers: Float64Array | number[], strings: string[]) => boolean;
@@ -493,9 +496,17 @@ interface InitOutput
     readonly cellstore_importMemoryState: (a: any) => [number,
       number,
       number];
+    readonly cellstore_inputText: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number,
+      number,
+      number];
     readonly cellstore_insertCols: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_isPaged: (a: number, b: number) => number;
     readonly cellstore_keepUnsavedCells: (a: number) => void;
+    readonly cellstore_lastFilledCell: (a: number, b: number, c: number) => [number,
+      number,
+      number,
+      number];
     readonly cellstore_loadedSpans: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_markRangeClean: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -580,6 +591,8 @@ interface InitOutput
     readonly cellstore_setFrozenLines: (a: number, b: number, c: number, d: number) => void;
     readonly cellstore_setHostFunction: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setIterativeCalculation: (a: number, b: number, c: number, d: number) => number;
+    readonly cellstore_setLocales: (a: number, b: number, c: number) => [number,
+      number];
     readonly cellstore_setNames: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_setNumber: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

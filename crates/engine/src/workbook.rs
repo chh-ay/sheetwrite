@@ -3,11 +3,12 @@
 mod opened_store;
 mod steps;
 
+use sheetwrite_base::CellPos;
 use sheetwrite_document::{
     apply_edits, apply_undo, check_edits, later_redos_gone, nothing_left_to_undo, steps_lost,
     AllowedChange, CellBlock, Change, ChangeRefusal, ChangedCells, Direction, Edit, EditOptions,
     EditResult, EditStatus, NamesAround, NewIds, Opening, OthersChange, Permissions, Problem,
-    SheetArea, StepAfter, Undo, UndoList, UndoOptions, UndoStep, Version,
+    SheetArea, SheetId, StepAfter, Undo, UndoList, UndoOptions, UndoStep, Version,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -69,6 +70,33 @@ impl Workbook {
     /// When there is no such sheet, or no memory for so many cells at once.
     pub fn typed_content(&mut self, cells: &SheetArea) -> Result<CellBlock, ChangeRefusal> {
         self.store.bound().typed_content(cells)
+    }
+
+    /// What somebody would type to get the cell again, for its editor. `None` while the cell
+    /// isn't loaded. A cell that a formula elsewhere fills is blank.
+    ///
+    /// # Errors
+    ///
+    /// A sheet that doesn't exist.
+    pub fn input_text(
+        &mut self,
+        sheet_id: &SheetId,
+        cell: CellPos,
+    ) -> Result<Option<String>, Problem> {
+        let numbers = &self.numbers;
+        let read_typing = |locale: &str| numbers.text_reader(locale).boxed();
+        let store = self.store.bound();
+        store.input_text(sheet_id, cell, numbers.locales(), &read_typing)
+    }
+
+    /// Where the data of a sheet ends, for Ctrl+End: the last row and the last column with a
+    /// value, each for itself. A1 for a sheet without values.
+    ///
+    /// # Errors
+    ///
+    /// A sheet that doesn't exist.
+    pub fn last_filled_cell(&mut self, sheet_id: &SheetId) -> Result<CellPos, Problem> {
+        self.store.bound().last_filled_cell(sheet_id)
     }
 
     /// Ends the editing and keeps the calculated cells.
@@ -308,6 +336,14 @@ impl Workbook {
     ) -> Result<Vec<View<'_>>, Problem> {
         let locales = self.numbers.locales();
         self.store.shown().view(parts, locales, memory)
+    }
+
+    /// Replaces the number locales passed before with those of a packed table; false, keeping the
+    /// ones before, when the table is not whole. The cells stay as they are, and so does the
+    /// version, but [`Self::view`] can show other texts.
+    #[must_use]
+    pub fn set_locales(&mut self, packed: &[String]) -> bool {
+        self.numbers.set_locales(packed)
     }
 
     /// An edit can name the one it was planned for.

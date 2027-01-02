@@ -114,6 +114,30 @@ fn with_unreadable(readable: [(ViewedValue, &str); 4]) -> Vec<(ViewedValue, Stri
     all.map(|(value, text)| (value, text.to_owned())).collect()
 }
 
+/// B1 fills C1, too, and the file has no result for it.
+#[test]
+fn the_data_ends_behind_a_formula_that_waits() {
+    let fills_two = Some(("SEQUENCE(1,2)", Calculation::WholeRanges));
+    let mut workbook = super::workbook_of(store_with(&[
+        (Saved::Number(2.0), None),
+        (Saved::Nothing, fills_two),
+    ]));
+    let last = workbook.last_filled_cell(&SheetId::new("s1").unwrap());
+    let found = last.map(|cell| (cell.row.index(), cell.col.index()));
+    assert_eq!(found.unwrap(), (0, 2));
+}
+
+/// Its saved result would replace the formula on Enter.
+#[test]
+fn an_editor_opens_with_the_formula_that_waits() {
+    let at = CellPos {
+        row: Row::new(0).unwrap(),
+        col: Col::new(1).unwrap(),
+    };
+    let text = opened().input_text(&SheetId::new("s1").unwrap(), at);
+    assert_eq!(text.unwrap().as_deref(), Some("=A1*2"));
+}
+
 #[test]
 fn showing_cells_reads_no_formula() {
     let workbook = opened();

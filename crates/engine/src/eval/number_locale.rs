@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
 
-use super::number_format::{cell_number_text, general_in_places, significant};
+use super::number_format::{cell_number_text, coerced_text, general_in_places, significant};
 use super::text_entry::{Conventions, DateOrder};
 use sheetwrite_base::format_code::{brackets, NumberForm};
 
@@ -265,6 +265,11 @@ impl NumberLocale {
         };
 
         Some(self.cell_text(number, &shown_code)).filter(|text| text != "#")
+    }
+
+    /// A number without a format, such as `1,5` in de-DE.
+    pub(crate) fn stored_text(&self, number: f64) -> String {
+        localized(coerced_text(number), &self.decimal)
     }
 
     pub(crate) fn conventions(&self) -> Conventions {

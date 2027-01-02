@@ -5,11 +5,13 @@ use std::borrow::Cow;
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellPos, Col};
 use sheetwrite_document::{
-    BlockError, BlockParts, BroughtStyles, CellBlockBuilder, CellInput, CellOffset, ChangeRefusal,
-    EntryNote, FormatCode, NoTyping, NumberFormat, ReadTexts, SheetArea, SheetId, Style, StyleId,
-    StyleRuns, TypedCells, UnreadTexts,
+    change_problem, Alignment, BlockError, BlockParts, BroughtStyles, CellBlockBuilder, CellInput,
+    CellOffset, ChangeRefusal, EntryNote, FormatCode, NoTyping, NumberFormat, Problem, ReadTexts,
+    SheetArea, SheetId, Style, StyleId, StyleRuns, TypedCells, UnreadTexts,
 };
 
+use crate::eval::number_format::significant;
+use crate::eval::number_locale::{NumberLocale, NumberLocales};
 use crate::eval::text_entry::{takes_entry_format, ReadText, TextSource, TypedInput};
 use crate::store::cell_look::AlikeCells;
 use crate::store::CellStore;
@@ -75,6 +77,16 @@ fn read_header(text: &str, read: TypedInput) -> TypedInput {
     }
 }
 
+/// As far as a text can tell two numbers apart.
+fn is_same(read: &CellInput<'_>, held: &CellInput<'_>) -> bool {
+    match (read, held) {
+        (CellInput::Number(one), CellInput::Number(other)) => {
+            significant(*one) == significant(*other)
+        }
+        _ => read == held,
+    }
+}
+
 /// Gives the reader of texts in a number locale.
 pub(crate) type ReadTyping<'r> = dyn Fn(&str) -> Box<ReadText<'r>> + 'r;
 
@@ -107,6 +119,59 @@ impl CellStore {
         Ok(typed)
     }
 
+    /// The reverse of [`Self::typed_cells`]: what somebody types to get the cell again. A number
+    /// has the 15 digits that Excel shows and reads. `None` while the cell isn't loaded.
+    pub(crate) fn input_text(
+        &mut self,
+        sheet_id: &SheetId,
+        at: CellPos,
+        locales: &NumberLocales,
+        read_typing: &ReadTyping<'_>,
+    ) -> Result<Option<String>, Problem> {
+        self.sheet_with_id(sheet_id)?;
+        let cell = SheetArea {
+            sheet_id: sheet_id.clone(),
+            area: Area::new(at, at),
+        };
+        let block = self.typed_content(&cell).map_err(change_problem)?;
+        let first = CellOffset { row: 0, column: 0 };
+        let held = block.content().and_then(|own| own.cell(first));
+        let Some(content) = held.and_then(CellInput::from_block) else {
+            return Ok(None);
+        };
+
+        // As `view` shows it, in US English when nobody has passed the locale.
+        let own_locale = self.number_locale(&cell, at.col);
+        let known = locales.get(&own_locale);
+        let locale = known.unwrap_or_else(|| NumberLocale::us());
+        let reader = read_typing(if known.is_some() { &own_locale } else { "" });
+        let looks = self.looks(&cell, at.col);
+        let reads_back = |text: &str| {
+            let alike = looks.first();
+            let read = alike.and_then(|own| self.read_typed(sheet_id, own, text, &*reader));
+            read.is_some_and(|typed| is_same(&typed.input, &content))
+        };
+
+        Ok(Some(match &content {
+            CellInput::Blank => String::new(),
+            CellInput::Bool(true) => "TRUE".to_owned(),
+            CellInput::Bool(false) => "FALSE".to_owned(),
+            CellInput::Error(error) => error.shown_text().to_owned(),
+            CellInput::Formula(formula) => formula.to_string(),
+            CellInput::Text(text) if reads_back(text) => text.to_string(),
+            CellInput::Text(text) => format!("'{text}"),
+            CellInput::Number(number) => {
+                let code = looks
+                    .first()
+                    .and_then(|own| self.format_code(own.look.shown));
+                locale
+                    .formula_bar_text(*number, code.unwrap_or_default())
+                    .filter(|text| reads_back(text))
+                    .unwrap_or_else(|| locale.stored_text(*number))
+            }
+        }))
+    }
+
     /// A text that the number reader left as one can be a formula behind its sign, but not in the
     /// header of a table. The sign is asked for first, because nearly every text has none.
     fn take_sign(
@@ -127,13 +192,13 @@ impl CellStore {
         }
     }
 
-    fn typed_into(
-        &mut self,
+    fn read_typed(
+        &self,
         sheet_id: &SheetId,
         cells: &AlikeCells,
         text: &str,
         reader: &ReadText<'_>,
-    ) -> Option<TypedCells> {
+    ) -> Option<TypedInput> {
         let shown = cells.look.shown;
         let mut read = reader(text, self.format_code(shown), TextSource::Typed)?;
         if cells.look.is_header {
@@ -149,17 +214,52 @@ impl CellStore {
             };
             self.take_sign(&mut read, text, &cell, true);
         }
+        Some(read)
+    }
+
+    fn typed_into(
+        &mut self,
+        sheet_id: &SheetId,
+        cells: &AlikeCells,
+        text: &str,
+        reader: &ReadText<'_>,
+    ) -> Option<TypedCells> {
         let TypedInput {
             input,
             entry_code,
             note,
-        } = read;
+        } = self.read_typed(sheet_id, cells, text, reader)?;
+        let shown = cells.look.shown;
+        let has_lines = matches!(&input, CellInput::Text(lines) if lines.contains('\n'));
+        let style = if has_lines {
+            self.with_wrapped_text(shown)
+        } else {
+            self.with_entry_format(shown, &entry_code)
+        };
         Some(TypedCells {
             area: cells.area,
             input,
-            style: self.with_entry_format(shown, &entry_code),
+            style,
             note,
         })
+    }
+
+    /// `None` when the style wraps already. Recorded in Excel: a typed line break turns Wrap Text
+    /// on, also where somebody has turned it off before, and it stays when the break goes.
+    fn with_wrapped_text(&mut self, style: StyleId) -> Option<u32> {
+        let own = self.styles.get(style);
+        if own.is_some_and(|look| look.alignment.wrap_text == Some(true)) {
+            return None;
+        }
+
+        let change = Style {
+            alignment: Alignment {
+                wrap_text: Some(true),
+                ..Alignment::default()
+            },
+            ..Style::default()
+        };
+        Some(self.styles.changed(style, &change).number())
     }
 
     /// `None` for General.

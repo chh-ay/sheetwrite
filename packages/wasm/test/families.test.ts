@@ -55,6 +55,9 @@ it("edits, undoes and redoes without the code that loads later", async () => {
   expect(await run_lazily("./split-edits-probe.ts")).toEqual({
     paste: "changed",
     pasted: [1.5, "é", 1, null, 3, "b"],
+    editor_texts: ["1.5", "é", "TRUE", "", "=C1*2", "b", "12.5%", "'007"],
+    last_filled: [9, 3],
+    refused_table: "Error: malformed table of number locales",
     steps: [
       "changed",
       "changed A5 =SUM(A1:A3) 7",

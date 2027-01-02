@@ -7,6 +7,8 @@ import {
   cellArea,
   contains,
   enter,
+  extendToTarget,
+  page,
   type Selection,
   type SheetWithMerges,
   tab,
@@ -44,6 +46,7 @@ const sheetOf = (
   merges,
   currentRegion: cellArea,
   dataEdge: (cell) => cell,
+  lastFilledCell: () => null,
   firstScrolling: { row: 0, column: 0 },
   pageRows: 10,
 });
@@ -125,6 +128,23 @@ it("walks at once over millions of cells that an earlier area has had", () => {
   const selection = { ...selectionOf([columns(1, 16_383), columns(0, 16_383)]), activeArea: 0 };
   const start = { ...selection, activeCell: { row: 0, column: 1 } };
   expect(enter(-1)(start, sheet, START).activeCell).toEqual({ row: 1_048_575, column: 0 });
+});
+
+it("extends by a page beyond merged cells that are higher than one", () => {
+  const sheet = sheetOf(200, 9, [area(30, 0, 85, 0)]);
+  const active = { row: 50, column: 1 };
+  const selection = {
+    ...selectionOf([area(30, 0, 85, 1)]),
+    activeCell: active,
+    activeBlock: cellArea(active),
+    cameTo: active,
+  };
+  const rowsAfter = (direction: 1 | -1): readonly [number, number] => {
+    const { areas } = extendToTarget(page(direction))(selection, sheet, START);
+    return [areas[0]!.first.row, areas[0]!.last.row];
+  };
+  expect(rowsAfter(-1)).toEqual([20, 85]);
+  expect(rowsAfter(1)).toEqual([30, 95]);
 });
 
 it("names each selected cell once, and the active one first", () => {

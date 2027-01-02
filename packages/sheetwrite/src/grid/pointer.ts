@@ -62,6 +62,8 @@ export class Pointer {
   /** Along which a held pointer scrolls. */
   #whole: Whole = null;
   #last: Point = { x: 0, y: 0 };
+  /** A grid that gets smaller under a held pointer must not scroll by itself. */
+  #hasLeft = false;
 
   constructor(element: HTMLElement, viewport: Viewport, editor: Editor) {
     this.#element = element;
@@ -74,6 +76,7 @@ export class Pointer {
     const isRightClick = event.button !== 0 || (IS_MAC && event.ctrlKey);
     if (!(event.target instanceof HTMLCanvasElement) || isRightClick || this.#press) return;
     this.#last = this.#pointOf(event);
+    this.#hasLeft = false;
     const spot = this.#viewport.spotAt(this.#last);
     if (!spot) return;
 
@@ -95,6 +98,8 @@ export class Pointer {
   move(event: PointerEvent): void {
     if (!this.#press || event.pointerId !== this.#pointerId) return;
     this.#last = this.#pointOf(event);
+    const { x, y } = this.#viewport.beyondEdge(this.#last);
+    this.#hasLeft = x !== 0 || y !== 0;
     this.#press.move(this.#viewport.cellNear(this.#last));
   }
 
@@ -106,9 +111,15 @@ export class Pointer {
     this.#press = null;
   }
 
+  /** The first press has selected the cell and has entered what was open. */
+  pressTwice(event: MouseEvent): void {
+    const spot = this.#viewport.spotAt(this.#pointOf(event));
+    if (spot && !spot.whole && !this.#editor.openDraft) this.#editor.editCell();
+  }
+
   /** In each frame, as long as the pointer is held beyond the edge. */
   scrollAtEdge(): void {
-    if (!this.#press) return;
+    if (!this.#press || !this.#hasLeft) return;
     const { x, y } = this.#viewport.beyondEdge(this.#last);
     const right = this.#whole === "rows" ? 0 : x;
     const down = this.#whole === "columns" ? 0 : y;
@@ -117,7 +128,7 @@ export class Pointer {
     this.#press.move(this.#viewport.cellNear(this.#last));
   }
 
-  #pointOf({ clientX, clientY }: PointerEvent): Point {
+  #pointOf({ clientX, clientY }: MouseEvent): Point {
     const { left, top } = this.#element.getBoundingClientRect();
     return { x: clientX - left, y: clientY - top };
   }

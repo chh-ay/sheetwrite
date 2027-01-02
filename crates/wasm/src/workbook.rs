@@ -1,9 +1,10 @@
 //! The workbook as a whole: making it, saving its state, and the memory it uses.
 
 use js_sys::Uint8Array;
+use sheetwrite_base::{CellPos, Col, Row};
 use sheetwrite_document::{
     blocks_from_bytes, edits_with_blocks, options_from_json, Edit, EditOptions, EditResult,
-    Problems,
+    Problems, SheetId,
 };
 use sheetwrite_engine::Workbook;
 use wasm_bindgen::prelude::*;
@@ -67,6 +68,51 @@ impl CellStore {
         let workbook = self.0.for_change();
         let made_again = options_from_json(options).map(|chosen| workbook.redo(&chosen));
         answer(made_again, workbook, places.as_deref())
+    }
+
+    /// What somebody would type to get the cell again, which the cell editor and the formula
+    /// bar open with. `undefined` while the cell isn't loaded.
+    #[wasm_bindgen(js_name = inputText)]
+    pub fn input_text(
+        &mut self,
+        sheet_id: &str,
+        row: u32,
+        column: u32,
+    ) -> Result<Option<String>, JsError> {
+        let lines = Row::new(row).zip(Col::new(column));
+        let cell = lines.map(|(own_row, own_column)| CellPos {
+            row: own_row,
+            col: own_column,
+        });
+        let (sheet, at) = SheetId::new(sheet_id)
+            .zip(cell)
+            .ok_or_else(|| javascript_error("malformed cell of an input text"))?;
+        let text = self.0.for_change().input_text(&sheet, at);
+        text.map_err(|problem| javascript_error(problem.message))
+    }
+
+    /// Where the data of a sheet ends, for Ctrl+End: the last row and the last column with a
+    /// value, counted from 0. A format alone doesn't count, and a sheet without values gives
+    /// `[0, 0]`.
+    #[wasm_bindgen(js_name = lastFilledCell)]
+    pub fn last_filled_cell(&mut self, sheet_id: &str) -> Result<Vec<u32>, JsError> {
+        let sheet =
+            SheetId::new(sheet_id).ok_or_else(|| javascript_error("malformed id of a sheet"))?;
+        let found = self.0.for_change().last_filled_cell(&sheet);
+        let cell = found.map_err(|problem| javascript_error(problem.message))?;
+        Ok(vec![cell.row.index(), cell.col.index()])
+    }
+
+    /// The number locales of its columns, for showing and reading numbers. They replace those
+    /// passed before; `packed` is a table as `NumberFormatter.setLocales` takes it. Throws when
+    /// the table is not whole.
+    #[wasm_bindgen(js_name = setLocales)]
+    pub fn set_locales(&mut self, packed: Vec<String>) -> Result<(), JsError> {
+        self.0
+            .for_change()
+            .set_locales(&packed)
+            .then_some(())
+            .ok_or_else(|| javascript_error("malformed table of number locales"))
     }
 
     /// Import into a fresh instance; failure never mutates the source store.

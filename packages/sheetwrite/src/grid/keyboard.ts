@@ -7,6 +7,7 @@ import {
   extendBy,
   extendToTarget,
   goTo,
+  lastFilled,
   page,
   rowStart,
   sheetStart,
@@ -51,11 +52,32 @@ const TARGETS: Readonly<Record<string, Target>> = {
   "Mod+ArrowLeft": dataEdge(0, -1),
   Home: rowStart,
   "Mod+Home": sheetStart,
+  "Mod+End": lastFilled,
   PageDown: page(1),
   PageUp: page(-1),
 };
 
 const PAGES: Readonly<Record<string, number>> = { PageDown: 1, PageUp: -1 };
+
+/** What a key does after the End key. */
+const AFTER_END: Readonly<Record<string, string>> = {
+  ArrowDown: "Mod+ArrowDown",
+  ArrowUp: "Mod+ArrowUp",
+  ArrowRight: "Mod+ArrowRight",
+  ArrowLeft: "Mod+ArrowLeft",
+  Home: "Mod+End",
+};
+
+/** They leave on what the End key has begun, as Ctrl with an arrow does (recorded). */
+const KEEPS_END: Readonly<Record<string, true>> = {
+  Shift: true,
+  Control: true,
+  Meta: true,
+  Alt: true,
+  Escape: true,
+  PageDown: true,
+  PageUp: true,
+};
 
 /** Gives keys to the editor or to the grid. What is only typed stays the browser's. */
 export class Keyboard {
@@ -80,16 +102,21 @@ export class Keyboard {
     this.#endPress = endPress;
   }
 
+  /** A press on the cells ends what a key has begun. */
+  forgetEnd(): void {
+    this.#isAfterEnd = false;
+  }
+
   press(event: KeyboardEvent): void {
     // The input method has the key, such as the Enter that takes its suggestion.
     if (event.isComposing || event.keyCode === KEY_OF_INPUT_METHOD) return;
+    if (this.#editor.isOpening && event.key !== "Escape") return event.preventDefault();
 
     const mayLeave = this.#mayLeave;
     const isAfterEnd = this.#isAfterEnd;
-    if (event.key !== "Shift") {
-      this.#mayLeave = false;
-      this.#isAfterEnd = false;
-    }
+    if (event.key !== "Shift") this.#mayLeave = false;
+    const isFarArrow = event.key.startsWith("Arrow") && (event.ctrlKey || event.metaKey);
+    this.#isAfterEnd &&= isFarArrow || KEEPS_END[event.key] === true;
     if (event.key === "Tab" && mayLeave) return;
 
     if (this.#isTaken(event, isAfterEnd)) event.preventDefault();
@@ -101,7 +128,7 @@ export class Keyboard {
     const name = keyName(event);
 
     const farName = name.replace("Shift+", "");
-    const target = TARGETS[isAfterEnd ? `Mod+${farName}` : farName];
+    const target = TARGETS[isAfterEnd ? (AFTER_END[farName] ?? farName) : farName];
     if (target && !event.shiftKey && !editor.keepsArrows) {
       void editor.enter(goTo(target));
       this.#viewport.askForPages(PAGES[farName] ?? 0);
@@ -110,6 +137,10 @@ export class Keyboard {
     const move = MOVES[name] ?? (editor.keepsArrows ? undefined : ARROWS[name]);
     if (move) {
       void editor.enter(move);
+      return true;
+    }
+    if (name === "F2") {
+      editor.editCell();
       return true;
     }
     if (name === "Mod+Enter") {
@@ -130,7 +161,7 @@ export class Keyboard {
     }
 
     if (name === "End") {
-      this.#isAfterEnd = true;
+      this.#isAfterEnd = !isAfterEnd;
       return true;
     }
     const extension = target ? extendToTarget(target) : EXTENSIONS[name];

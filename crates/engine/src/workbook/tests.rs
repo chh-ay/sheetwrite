@@ -1,6 +1,8 @@
 mod beside_others;
 mod copies;
 mod emptied_tables;
+mod input_text;
+mod last_filled_cell;
 mod locked_by_status;
 mod moved_places;
 mod opened_formulas;

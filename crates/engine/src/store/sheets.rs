@@ -3,10 +3,11 @@
 
 use super::*;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
+use crate::cell_area::cell_at;
 use crate::cells::CellStorage;
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Axis, CellPos, Col, Row};
-use sheetwrite_document::SheetId;
+use sheetwrite_document::{Problem, SheetId};
 
 impl CellStore {
     /// Fails when the sheet is too large to hold.
@@ -301,6 +302,25 @@ impl CellStore {
             row: Row::new(last(self.row_count(sheet))?)?,
             col: Col::new(last(self.col_count(sheet))?)?,
         })
+    }
+
+    /// The last row and the last column with a value, each for itself, so the cell can be blank.
+    /// A format alone doesn't count. A1 for a sheet without values. Nobody knows what rows hold
+    /// that aren't loaded, so with some of them it is the sheet's last cell.
+    pub(crate) fn last_filled_cell(&self, sheet_id: &SheetId) -> Result<CellPos, Problem> {
+        let sheet = self.sheet_with_id(sheet_id)?;
+        let Some(end) = self.last_stored_cell(sheet.raw()) else {
+            return Ok(CellPos::A1);
+        };
+        let cells = &self.sheets[sheet].cells;
+        let (row_count, column_count) = (cells.row_count(), cells.n_cols());
+        if !cells.range_fully_loaded(0, 0, row_count - 1, column_count - 1) {
+            return Ok(end);
+        }
+
+        let (filled_rows, filled_columns) = cells.filled_size(0..column_count);
+        let last = |count: usize| u32_from_usize(count.saturating_sub(1));
+        Ok(cell_at(last(filled_rows), last(filled_columns)).unwrap_or(end))
     }
 
     /// 0 for a sheet that doesn't exist.
