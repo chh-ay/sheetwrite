@@ -1363,6 +1363,55 @@ test("a pointer held below the grid goes on selecting, and stops when it's let g
   expect(await selected(page)).toEqual([cells, "C4"]);
 });
 
+test("a grid that gets smaller under a held pointer doesn't go on selecting", async ({ page }) => {
+  await openStory(page);
+  await drag(page, placeOf("C3"), placeOf("F12"));
+  await page.mouse.down();
+  const box = (await page.locator(first).boundingBox())!;
+  const to = placeOf("F20");
+  await page.mouse.move(box.x + to.x, box.y + to.y);
+  const before = await selected(page);
+  await page.locator("#first").evaluate((host) => {
+    host.style.height = "200px";
+  });
+  for (let frame = 0; frame < 5; frame++) await nextFrame(page);
+  expect(await selected(page)).toEqual(before);
+  await page.mouse.up();
+});
+
+test("a far key with Shift goes past merged cells on both sides of the active one", async ({
+  page,
+}) => {
+  await openStory(page);
+  await page.evaluate(() =>
+    firstLook!.workbook.edit([{ action: "clearCells", target: "Data!D2:E12" }]),
+  );
+  await page.evaluate(() =>
+    firstLook!.workbook.edit(
+      ["E5", "E12"].map((cell) => ({
+        action: "enterText" as const,
+        target: `Data!${cell}`,
+        text: "1",
+      })),
+    ),
+  );
+  await mergeCells(page, "D3:D7");
+  await pressCell(page, "E4");
+  await page.keyboard.press("Shift+ArrowLeft");
+  expect(await selected(page)).toEqual(["D3:E7", "E4"]);
+  await page.keyboard.press("ControlOrMeta+Shift+ArrowUp");
+  expect(await selected(page)).toEqual(["D1:E7", "E4"]);
+});
+
+test("a press ends what the End key has begun", async ({ page }) => {
+  await openStory(page);
+  await pressCell(page, "D5");
+  await page.keyboard.press("End");
+  await pressCell(page, "B4");
+  await page.keyboard.press("ArrowDown");
+  expect(await selected(page)).toEqual(["B5", "B5"]);
+});
+
 test("a formula takes an area and whole columns that are pointed at", async ({ page }) => {
   await openStory(page);
   await pressCell(page, "D8");

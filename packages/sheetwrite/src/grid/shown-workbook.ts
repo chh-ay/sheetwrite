@@ -102,6 +102,7 @@ export class ShownWorkbook {
     field.addEventListener("paste", (event) => clipboard.paste(event), { signal });
     // Its button is gone after the press, and the keys have to go on in the cells.
     notices.addEventListener("click", () => field.focus({ preventScroll: true }), { signal });
+    element.addEventListener("pointerdown", () => keyboard.forgetEnd(), { signal });
     element.addEventListener("pointerdown", (event) => this.pointer.press(event), { signal });
     element.addEventListener("pointermove", (event) => this.pointer.move(event), { signal });
     // Comes after every end of a press, also when another element takes the pointer.

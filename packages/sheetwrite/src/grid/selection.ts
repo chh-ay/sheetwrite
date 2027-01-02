@@ -136,17 +136,21 @@ interface Span {
   readonly last: number;
 }
 
-/** The edge across from the active cell moves. Between the edges, the one in the arrow's way does. */
+/** The edge across from the active cell moves. Between the edges, the one in the key's way does. */
+function movesLast({ first, last }: Span, block: Span, by: number): boolean {
+  const isAtFirst = first === block.first;
+  const isAtLast = last === block.last;
+  return isAtFirst && isAtLast ? by > 0 : !isAtLast && (isAtFirst || by > 0);
+}
+
 function movedEdge(
-  { first, last }: Span,
+  span: Span,
   block: Span,
   by: number,
   count: number,
 ): Span & { readonly edge: number; readonly isAtBlock: boolean } {
-  const isAtFirst = first === block.first;
-  const isAtLast = last === block.last;
-  const movesLast = isAtFirst && isAtLast ? by > 0 : !isAtLast && (isAtFirst || by > 0);
-  if (movesLast) {
+  const { first, last } = span;
+  if (movesLast(span, block, by)) {
     const edge = Math.min(Math.max(last + by, block.last), count - 1);
     return { first, last: edge, edge, isAtBlock: edge === block.last };
   }
@@ -159,16 +163,19 @@ export function arrow(down: number, right: number): Step {
     oneCell(nearestOnSheet(beside(selection, down, right), sheet), sheet.merges, shownAt);
 }
 
-/** Where a key goes that goes far. An area is extended from its far corner. */
-export type Target = (from: Cell, sheet: SheetWithMerges, activeCell: Cell) => Cell;
+/** Where a key goes that goes far. An area that gets extended goes from its far corner. */
+export type Target = (from: Cell, sheet: SheetWithMerges, extended?: Selection) => Cell;
 
 /** The data of the active cell's column or row counts, also for a wider area (recorded). */
 export const dataEdge =
   (down: number, right: number): Target =>
-  ({ row, column }, sheet, activeCell) =>
-    down === 0
+  (from, sheet, extended) => {
+    const { row, column } = extended ? farCell(extended, down, right) : from;
+    const activeCell = extended?.activeCell ?? from;
+    return down === 0
       ? { row, column: sheet.dataEdge({ row: activeCell.row, column }, down, right).column }
       : { row: sheet.dataEdge({ row, column: activeCell.column }, down, right).row, column };
+  };
 
 export const rowStart: Target = ({ row }, { firstScrolling }) => ({
   row,
@@ -183,28 +190,26 @@ export const page =
 
 export function goTo(target: Target): Step {
   return ({ cameTo }, sheet, shownAt) =>
-    oneCell(nearestOnSheet(target(cameTo, sheet, cameTo), sheet), sheet.merges, shownAt);
+    oneCell(nearestOnSheet(target(cameTo, sheet), sheet), sheet.merges, shownAt);
 }
 
 export function extendToTarget(target: Target): Step {
   return (selection, sheet, shownAt) => {
-    const far = target(farCell(selection), sheet, selection.activeCell);
-    const cell = nearestOnSheet(far, sheet);
+    const cell = nearestOnSheet(target(farCell(selection), sheet, selection), sheet);
     return extendTo(cell)(selection, sheet, shownAt);
   };
 }
 
-/** The corner of the active area across from the active cell. */
-function farCell(selection: Selection): Cell {
+/** The corner of the active area that moves with a key. */
+function farCell(selection: Selection, down = 0, right = 0): Cell {
   const { first, last } = activeAreaOf(selection);
   const { activeBlock: block } = selection;
-  return {
-    row: first.row < block.first.row && last.row === block.last.row ? first.row : last.row,
-    column:
-      first.column < block.first.column && last.column === block.last.column
-        ? first.column
-        : last.column,
+  const edge = (line: "row" | "column", by: number): number => {
+    const span = { first: first[line], last: last[line] };
+    const blockSpan = { first: block.first[line], last: block.last[line] };
+    return movesLast(span, blockSpan, by || 1) ? span.last : span.first;
   };
+  return { row: edge("row", down), column: edge("column", right) };
 }
 
 /** A merged cell is one step, and then it goes on where one came in. */

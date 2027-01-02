@@ -80,6 +80,11 @@ export class Keyboard {
     this.#endPress = endPress;
   }
 
+  /** A press on the cells ends what a key has begun. */
+  forgetEnd(): void {
+    this.#isAfterEnd = false;
+  }
+
   press(event: KeyboardEvent): void {
     // The input method has the key, such as the Enter that takes its suggestion.
     if (event.isComposing || event.keyCode === KEY_OF_INPUT_METHOD) return;
@@ -101,6 +106,8 @@ export class Keyboard {
     const name = keyName(event);
 
     const farName = name.replace("Shift+", "");
+    // Excel goes to the last used cell, which the engine doesn't name yet.
+    if (isAfterEnd && farName === "Home" && !isTyping) return true;
     const target = TARGETS[isAfterEnd ? `Mod+${farName}` : farName];
     if (target && !event.shiftKey && !editor.keepsArrows) {
       void editor.enter(goTo(target));
