@@ -329,7 +329,14 @@ export class Workbook {
 
   #notMade(status: "refused" | "unchanged", problems: readonly Problem[] = []): EditResult {
     const { version } = this.#moment;
-    return { status, version, writtenCells: [], movedCells: [], problems };
+    return {
+      status,
+      version,
+      writtenCells: [],
+      movedCells: [],
+      changedSettings: [],
+      problems,
+    };
   }
 
   /** Any other error is a wrong call, and goes on to its caller. */
