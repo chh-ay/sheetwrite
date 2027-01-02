@@ -270,22 +270,33 @@ fn a_name_beside_a_variable_in_a_file_is_the_one_of_its_sheet() {
     assert!(tables.contains("=LET(rate,3,rate+Sheet1!Rate)"), "{tables}");
 }
 
-/// As Excel writes them (build 20625). With the mark of a function, it shows `#VALUE!`.
+/// As Excel writes them (build 20625), which shows `#VALUE!` for a name with the mark of a
+/// function. `PIVOTBY` and the name of the other sheet aren't recorded.
 #[test]
 fn a_name_that_is_spelled_like_a_function_gets_no_mark() {
     let names = "<definedName name=\"Rate\">100</definedName>\
-                 <definedName name=\"Year\" localSheetId=\"0\">7</definedName>";
+                 <definedName name=\"Sum\">_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)</definedName>\
+                 <definedName name=\"Year\" localSheetId=\"0\">7</definedName>\
+                 <definedName name=\"Abs\" localSheetId=\"1\">5</definedName>";
     for (text, in_file) in [
         ("=MAX(Rate,1)", "<f>MAX(Rate,1)</f>"),
         ("=MAX(1,year)", "<f>MAX(1,year)</f>"),
         ("=SUM(MAP(A1,ABS))", "_xlfn.MAP(A1,_xleta.ABS))</f>"),
+        (
+            "=MAX(GROUPBY(MAX(A1,1),A1,SUM,0,0))",
+            "_xlfn.GROUPBY(MAX(A1,1),A1,_xleta.SUM,0,0))</f>",
+        ),
+        (
+            "=MAX(PIVOTBY(A1,A1,A1,SUM,0,0))",
+            "_xlfn.PIVOTBY(A1,A1,A1,_xleta.SUM,0,0))</f>",
+        ),
     ] {
         let extras = Extras {
             names,
             ..Extras::default()
         };
         let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>2</v></c></row>";
-        let (mut store, attached) = load(write_workbook_with(&[rows], &extras));
+        let (mut store, attached) = load(write_workbook_with(&[rows, rows], &extras));
         let sheet = attached.sheets[0];
         store.set_formula(sheet, 0, 1, text, 0);
         store.recompute(sheet);

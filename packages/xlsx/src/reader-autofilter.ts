@@ -9,6 +9,7 @@ import type {
   SheetId,
   SheetSnapshot,
   SnapshotCell,
+  WorkbookTableXmlElement,
 } from "@sheetwrite/core";
 import { formatNumber, isDynamicDateFilter, shownNumberFormat } from "@sheetwrite/core/codec";
 
@@ -34,6 +35,8 @@ export type ParsedFilterColumn =
 export interface ParsedAutoFilter {
   readonly range: CellRect;
   readonly columns: readonly ParsedFilterColumn[];
+  /** The `sortState` inside it, kept unapplied for export. */
+  readonly sortState?: WorkbookTableXmlElement;
 }
 
 const OPERATORS: Readonly<Record<string, FilterCondition["op"]>> = {
@@ -301,6 +304,10 @@ export function snapshotAutoFilter(
     start: { row: parsed.range.r0, col: parsed.range.c0 },
     end: { row: r1, col: c1 },
   };
+  const auto_filter = {
+    range,
+    ...(parsed.sortState ? { sortState: structuredClone(parsed.sortState) } : {}),
+  };
   const saved = meta?.autoFilter?.range;
   const saved_columns = new Set(meta?.filters?.map(([col]) => col) ?? []);
   if (
@@ -313,7 +320,7 @@ export function snapshotAutoFilter(
     parsed.columns.every((column) => saved_columns.has(column.col))
   ) {
     return {
-      autoFilter: { range },
+      autoFilter: auto_filter,
       ...(meta?.filters ? { filters: structuredClone(meta.filters) } : {}),
     };
   }
@@ -325,5 +332,5 @@ export function snapshotAutoFilter(
     columns,
     context,
   );
-  return { autoFilter: { range }, ...(filters.length > 0 ? { filters } : {}) };
+  return { autoFilter: auto_filter, ...(filters.length > 0 ? { filters } : {}) };
 }

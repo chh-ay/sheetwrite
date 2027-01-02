@@ -20,7 +20,9 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
 use name_uses::{NameUses, OtherNames};
 use old_style_reading::LegacyReading;
-use prefixes::{future_prefix, is_eta_lambda, name_like_a_function, strip_optional_prefix};
+use prefixes::{
+    future_prefix, is_eta_lambda, is_function_argument, name_like_a_function, strip_optional_prefix,
+};
 use table_references::{
     bare_table_at, row_of_column, table_ref_from_xlsx, table_ref_to_xlsx, FormulaTables,
 };
@@ -722,7 +724,9 @@ fn changed_names_in(
             "_xlpm."
         } else if calls {
             future_prefix(bare)
-        } else if is_eta_lambda(tokens, index, bare) && !cell.defines(bare) {
+        } else if is_eta_lambda(tokens, index, bare)
+            && (!cell.defines(bare) || is_function_argument(tokens, index))
+        {
             "_xleta."
         } else {
             ""

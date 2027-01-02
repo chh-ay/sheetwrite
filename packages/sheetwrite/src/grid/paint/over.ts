@@ -21,12 +21,17 @@ export interface WaitingText {
 export class OverPainter {
   readonly #pen: Pen;
   readonly #viewport: Viewport;
-  readonly #looks: Looks;
+  #looks: Looks;
 
   constructor(pen: Pen, viewport: Viewport, looks: Looks) {
     this.#pen = pen;
     this.#viewport = viewport;
     this.#looks = looks;
+  }
+
+  resize(looks: Looks): void {
+    this.#looks = looks;
+    this.#pen.resize();
   }
 
   draw(state: GridState, waiting: readonly WaitingText[]): void {

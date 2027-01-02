@@ -3,10 +3,10 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use super::spill_holders::HeldBefore;
-use super::spill_order::{cells_in, PassSpills};
+use super::spill_order::PassSpills;
 use super::waits::Waits;
 use crate::eval::random::RandomSource;
 use crate::eval::rectangles::GrowingRectangles;
@@ -16,7 +16,7 @@ use crate::eval::reference::{
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaMap};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::VacatedSpill;
-use crate::types::{AbsCellKey, CellRange, FormulaEntry};
+use crate::types::{CellRange, FormulaEntry};
 
 /// A formula with the key of its cell; the first cell is the greatest.
 pub(super) type ByCell = Reverse<(u128, FormulaId)>;
@@ -35,9 +35,9 @@ pub(crate) struct SpillPass {
 
     /// The formulas that had a result in this pass.
     pub(super) ran: FormulaBits,
-    /// What the running spill changed: cells, each with the formula that it
+    /// What the running spill changed: areas, each with the formula that it
     /// belongs to, and spills whose room it took or left, each with the spill that did.
-    pub(super) changed: Vec<(AbsCellKey, FormulaId)>,
+    pub(super) changed: Vec<(CellRange, FormulaId)>,
     pub(super) again: Vec<(FormulaId, FormulaId)>,
     /// The areas that spills wrote or emptied since [`KeptRanges::of`] last asked.
     pub(in crate::eval) written: Vec<CellRange>,
@@ -58,10 +58,7 @@ pub(crate) struct SpillPass {
 struct Choosers {
     /// Formulas whose ranges changed since someone last asked.
     newer: Vec<FormulaId>,
-    /// Those led to a single cell.
-    of_cells: FxHashMap<AbsCellKey, Vec<FormulaId>>,
-    /// Those led to larger ranges.
-    of_ranges: GrowingRectangles<FormulaId>,
+    known: GrowingRectangles<FormulaId>,
 }
 
 /// A run being recorded, with what it interrupted.
@@ -93,53 +90,24 @@ impl SpillPass {
         self.ran.contains(id)
     }
 
-    /// [`Self::choosers_of`] for the cells of `area`. Lists them only if a formula of the
-    /// pass chose what it reads.
-    pub(super) fn choosers_of_area(&mut self, area: Option<CellRange>) -> Vec<FormulaId> {
-        if self.chosen.iter().next().is_none() {
-            return Vec::new();
-        }
-        self.choosers_of(&cells_in(area.as_slice()))
-    }
-
-    /// The formulas that OFFSET or INDIRECT led into `area`, which may be a whole column.
-    pub(super) fn choosers_into(&self, area: CellRange) -> impl Iterator<Item = FormulaId> + '_ {
-        let chosen = self.chosen.iter();
-        chosen
-            .filter(move |(_, reads)| reads.ranges.iter().any(|range| range.meets(area)))
-            .map(|&(id, _)| id)
-    }
-
-    /// The formulas that OFFSET or INDIRECT led to one of `cells`.
-    pub(super) fn choosers_of(&mut self, cells: &[AbsCellKey]) -> Vec<FormulaId> {
+    /// The formulas that OFFSET or INDIRECT led to a cell of one of `areas`.
+    pub(super) fn choosers_of(&mut self, areas: &[CellRange]) -> Vec<FormulaId> {
         let mut found = Vec::new();
         if self.chosen.iter().next().is_none() {
             return found;
         }
-        let known = &mut self.choosers;
-        let newer = std::mem::take(&mut known.newer);
-        let led_to = newer
-            .iter()
-            .filter_map(|&id| Some((id, &self.chosen.get(id)?.ranges)));
-        for (range, id) in led_to.flat_map(|(id, ranges)| ranges.iter().map(move |&at| (at, id))) {
-            let first = AbsCellKey::from_local(range.sheet, (range.row_start, range.col_start));
-            if range == CellRange::of_cell(first) {
-                known.of_cells.entry(first).or_default().push(id);
-            } else {
-                known.of_ranges.push(range, id);
-            }
+        let Choosers { newer, known } = &mut self.choosers;
+        for id in newer.drain(..) {
+            let ranges = self.chosen.get(id).into_iter().flat_map(|led| &led.ranges);
+            ranges.for_each(|&range| known.push(range, id));
         }
 
-        let reads = |id: FormulaId, cell: AbsCellKey| {
-            let chosen = self.chosen.get(id);
-            chosen.is_some_and(|reads| reads.ranges.iter().any(|range| range.contains(cell)))
-        };
-        let known = &mut self.choosers;
-        for &cell in cells {
-            let led_here = known.of_cells.get(&cell).into_iter().flatten().copied();
-            found.extend(led_here.filter(|&id| reads(id, cell)));
-            let meeting = known.of_ranges.all_meeting(CellRange::of_cell(cell));
-            found.extend(meeting.filter(|&id| reads(id, cell)));
+        for &area in areas {
+            let meeting = known.all_meeting(area);
+            found.extend(meeting.filter(|&id| {
+                let chosen = self.chosen.get(id);
+                chosen.is_some_and(|led| led.ranges.iter().any(|range| range.meets(area)))
+            }));
         }
         found
     }
