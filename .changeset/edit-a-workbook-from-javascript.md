@@ -8,7 +8,7 @@
 - **`check`** gives the same answer and changes nothing.
 - **`undo` and `redo`** take back the last edit and make it again.
 
-Each answer has a `version`, a text that is different after every change and each time the workbook is opened. Give it back as `expectedVersion`, and a call is refused if the workbook has changed since. Rows that arrive late and a new calculation don't count as a change.
+Each answer has a `version`, a text that is different after every change and each time the workbook is opened. Give it back as `expectedVersion`, and a call that would change something is refused if the workbook has changed since. Rows that arrive late and a new calculation don't count as a change.
 
 A `CellStore` now needs `crypto.getRandomValues`, which every browser and Node.js have; without it, `new CellStore()` throws.
 

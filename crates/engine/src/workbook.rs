@@ -173,6 +173,7 @@ impl Workbook {
             return EditResult::unchanged(self.version);
         };
         let tables_before = self.store.bound().saved_tables();
+        let version_before = self.version;
 
         let ((mut result, after), made) = self.open(
             |_| WholeEdit::MadeBefore,
@@ -202,6 +203,10 @@ impl Workbook {
             result.status != EditStatus::Unchanged
                 && !(step.has_met_others() && self.store.bound().is_already(&own.changes.undo))
         });
+        if changed.is_none() {
+            self.version = version_before;
+            result.version = version_before;
+        }
         if changed.is_none() && result.status == EditStatus::Changed {
             result.status = EditStatus::Unchanged;
             result.written_cells.clear();
