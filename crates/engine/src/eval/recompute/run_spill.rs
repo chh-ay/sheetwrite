@@ -403,9 +403,11 @@ impl CellStore {
             return refused(FormulaError::Num);
         };
 
-        // As in Excel, a spill over cells it reads is a circular reference, unless
-        // something other than a spill keeps it out of them. If OFFSET or INDIRECT
-        // chose those cells, it is only listed: it runs without its own, and fills them.
+        // A spill over cells it reads is a circular reference, unless something other
+        // than a spill keeps it out of them. A written reference has it show 0, as Excel
+        // does for `=SEQUENCE(SUM(A1:E1))` in A1. If OFFSET or INDIRECT chose the cells,
+        // it runs without its own and fills them, and is only listed. Excel does that
+        // for a written range too if the formula's own cell isn't in it, `=F6:F8` in F4.
         let data = &self.sheets[key.sheet];
         let others = SpillState::collision(range, &data.cells, &data.formulas);
         let wanted = spill_cells(key.sheet, range);

@@ -323,6 +323,30 @@ fn xlookup_returns_the_whole_row_or_column() {
     );
 }
 
+/// Recorded in Excel 16.0.20625. Several keys ask for one value each.
+#[test]
+fn xlookup_gives_no_area_or_lambda_where_one_value_is_asked_for() {
+    const CELLS: Cells<'_> = &[
+        ("A1", "4"),
+        ("B1", "7"),
+        ("A2", "6"),
+        ("B2", "9"),
+        ("A9", "10"),
+        ("B9", "20"),
+        ("C9", "30"),
+    ];
+    let several = "=XLOOKUP({6;99},A1:A6,B1:C6,A9:C9)";
+    assert_spills_with(CELLS, &[], &[(several, 2, &["9", "", "#VALUE!", ""])]);
+    assert_results_with(
+        CELLS,
+        &[],
+        &[
+            ("=XLOOKUP(4,A1:A6,LAMBDA(x,x))", "#VALUE!"),
+            ("=XLOOKUP(4,A1:A6,LAMBDA(x,x),\"none\",0,1)", "#VALUE!"),
+        ],
+    );
+}
+
 /// Recorded in Excel 16.0.20625.
 #[test]
 fn table_lookups_read_several_columns_after_one_search() {
