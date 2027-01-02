@@ -1432,7 +1432,21 @@ function validate_auto_filter_shape(
   errors: DocumentValidationError[],
 ): void {
   const auto_filter = recordAt(value, path, errors);
-  if (auto_filter) validate_range_shape(ownValue(auto_filter, "range"), `${path}.range`, errors);
+  if (!auto_filter) return;
+
+  validate_range_shape(ownValue(auto_filter, "range"), `${path}.range`, errors);
+  validate_sort_state_shape(auto_filter, path, errors);
+}
+
+function validate_sort_state_shape(
+  owner: Record<string, unknown>,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  const sort_state = ownValue(owner, "sortState");
+  if (sort_state !== undefined && !validWorkbookTableXmlElement(sort_state, "sortState")) {
+    invalid(errors, `${path}.sortState`, "Sort state must be a valid sortState element");
+  }
 }
 
 const TABLE_UNSUPPORTED_FEATURES = [
@@ -1777,10 +1791,7 @@ function validate_sheet_shape(
   checkEntries(sheet, "spillHolders", path, errors, validate_spill_holder_shape);
   checkEntries(sheet, "notes", path, errors, validate_note_shape);
   checkEntries(sheet, "sortKeys", path, errors, validate_sort_key);
-  const sort_state = ownValue(sheet, "sortState");
-  if (sort_state !== undefined && !validWorkbookTableXmlElement(sort_state, "sortState")) {
-    invalid(errors, `${path}.sortState`, "Sort state must be a valid sortState element");
-  }
+  validate_sort_state_shape(sheet, path, errors);
 
   checkEntries(sheet, "filters", path, errors, validate_filter_tuple);
   const auto_filter = ownValue(sheet, "autoFilter");

@@ -138,15 +138,19 @@ export function filterColumnXml(
   return `<filterColumn colId="${col - area.start.col}"${attributes}>${xml}</filterColumn>`;
 }
 
-/** The sheet's `<autoFilter>`, with a `filterColumn` for each filter inside its range. */
-export function autoFilterXml(sheet: SheetSnapshot, autoFilter: AutoFilter): string {
+/**
+ * The sheet's `<autoFilter>`, with a `filterColumn` for each filter inside its
+ * range, and then `sort`, the XML of its `sortState`.
+ */
+export function autoFilterXml(sheet: SheetSnapshot, autoFilter: AutoFilter, sort: string): string {
   const { start, end } = autoFilter.range;
   const columns = (sheet.filters ?? [])
     .filter(([col]) => col >= start.col && col <= end.col)
     .sort(([left], [right]) => left - right)
     .map(([col, filter]) => filterColumnXml(sheet, col, filter, autoFilter.range));
   const ref = `${cellA1(start.row, start.col)}:${cellA1(end.row, end.col)}`;
-  return columns.length > 0
-    ? `<autoFilter ref="${ref}">${columns.join("")}</autoFilter>`
+  const content = columns.join("") + sort;
+  return content
+    ? `<autoFilter ref="${ref}">${content}</autoFilter>`
     : `<autoFilter ref="${ref}"/>`;
 }
