@@ -1,6 +1,7 @@
 //! Somebody sorts rows while a column of them is deleted.
 
 use super::*;
+use crate::workbook::tests::undo::put_on_sheet;
 
 /// In each of rows 2 to 4, A and D hold the row's letter, C its number, and B a formula that
 /// reads C and that no other row has.
@@ -56,4 +57,29 @@ fn a_column_comes_back_between_sorted_ones_beside_its_own_rows() {
     workbook.redo(&UndoOptions::default());
     workbook.undo(&UndoOptions::default());
     assert_eq!(records(&workbook), before);
+}
+
+/// The note comes back where it was, and its record is in another row now.
+#[test]
+fn a_note_that_comes_back_beside_another_row_is_named() {
+    for (cell, is_sorted) in [("B2", true), ("B7", false)] {
+        let mut workbook = with_records();
+        put_on_sheet(
+            &mut workbook,
+            "s1",
+            "note",
+            &format!(r#"{{"id":"n1","cell":"{cell}","text":"mine"}}"#),
+        );
+        let delete = r#"{"action":"deleteCells","target":"Data!B:B"}"#;
+        make(&mut workbook, delete);
+        turn_rows_as_other(&mut workbook, 2);
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+        let notes = workbook.store().sheet_objects(0, "note").unwrap();
+        assert!(notes.contains(cell), "{notes}");
+        let named = codes(&undone).contains(&ProblemCode::ChangedByOther);
+        assert_eq!(named, is_sorted, "{cell}: {undone:?}");
+    }
 }

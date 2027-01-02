@@ -10,7 +10,7 @@ use std::borrow::{Borrow, Cow};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use sheetwrite_base::{Area, LineShift, Shift};
+use sheetwrite_base::{Area, Axis, LineShift, Shift};
 
 use self::marks::{cells_after, each_cell_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
 use self::saved_names::{CalledNow, NamesAround, WriteNewNames};
@@ -22,6 +22,7 @@ use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
 use crate::change::passed_edits::{
     brought_back_after, lines_of, moves_cells_out_of_lines, Passing,
 };
+use crate::change::row_sort::RowSort;
 use crate::change::{on_sheet, CellChange, Change, ChangeRefusal, MoveChange};
 use crate::document::moved_formulas::pieces_after_move;
 use crate::document::DocumentChanges;
@@ -1291,6 +1292,7 @@ fn part_after(
         return Ok(parts);
     }
 
+    *has_gone |= has_objects_beside_other_rows(moving, &passing.earlier);
     let behind = behind_sorts(&moving.after, &passing.earlier, formulas)?;
     let after = in_place_after(&behind, passing, has_gone, formulas)?;
     if let Some(EditPart::Move(first)) = parts.first_mut().map(|own| &mut own.part) {
@@ -1300,6 +1302,41 @@ fn part_after(
         last.after = after;
     }
     Ok(parts)
+}
+
+/// Whether a note or a rule comes back with a column into rows that others have sorted. Only
+/// cells go to their own rows, so it can be beside another one.
+fn has_objects_beside_other_rows(moving: &MovePart, earlier: &[Change]) -> bool {
+    let MoveChange::Shift {
+        sheet,
+        shift: Shift::Lines(LineShift::Insert(inserted)),
+    } = &moving.moved
+    else {
+        return false;
+    };
+    let sorts = earlier.iter().filter_map(|change| match change {
+        Change::Move(MoveChange::Permute(sort)) if sort.sheet_id() == sheet => Some(sort),
+        Change::Move(_) | Change::Cells(_) | Change::Document(_) => None,
+    });
+    let sorted: Vec<Area> = sorts.flat_map(RowSort::areas).collect();
+    if sorted.is_empty() {
+        return false;
+    }
+
+    let mut is_beside = false;
+    let brought_back = moving.after.iter().filter_map(InPlaceChange::as_objects);
+    for (_, object) in brought_back.flat_map(|changes| changes.objects.iter()) {
+        let Some(own) = object else {
+            continue;
+        };
+        for_each_area(own, &mut |area| {
+            let comes_back = inserted.covers(area.lines(inserted.axis()));
+            let holds_all = |rows: &Area| area.lines(Axis::Row).covers(rows.lines(Axis::Row));
+            let mut met = sorted.iter().filter(|rows| rows.intersects(area));
+            is_beside |= comes_back && met.any(|rows| !holds_all(rows));
+        });
+    }
+    is_beside
 }
 
 /// What a move brings back, once others have sorted rows that it comes back into: each cell is

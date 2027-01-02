@@ -414,7 +414,7 @@ impl CellStore {
             let names = NameScope::new(&self.bindings, formula_sheet);
             sheet.formulas.rewrite_entries(
                 &mut self.formula_slots,
-                |entry| entry.is_moved_by(formula_sheet, [edit, &back]),
+                |entry| entry.is_moved_by(formula_sheet, edit, &back),
                 |_, entry| {
                     entry.move_cells(names, edit);
                 },

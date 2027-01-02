@@ -1014,7 +1014,12 @@ impl FormulaEntry {
     }
 
     /// Whether the formula on `sheet` changes when the block moves there, or back.
-    pub(crate) fn is_moved_by(&self, sheet: SheetHandle, [there, back]: [&CellMove; 2]) -> bool {
+    pub(crate) fn is_moved_by(
+        &self,
+        sheet: SheetHandle,
+        there: &CellMove,
+        back: &CellMove,
+    ) -> bool {
         let is_moved = |reference: &mut Ast| {
             move_cell_refs(reference, sheet, there) || move_cell_refs(reference, sheet, back)
         };
