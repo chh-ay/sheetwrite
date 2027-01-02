@@ -552,7 +552,7 @@ impl CellStore {
         if self.circular.keeps_values() && self.circular.formulas().contains(id) {
             pass.results.unfinished.met_loop = true;
         }
-        if self.circular.is_iterating()
+        if self.is_sweeping(pass.results)
             && pass.results.unfinished.is_run_complete()
             && !pass.results.unfinished.join_sweep_of(id)
         {
@@ -649,11 +649,18 @@ impl CellStore {
         !results.unfinished.is_run_complete()
     }
 
+    /// Whether loops are swept: all with iteration, and else a ring through sizes while it
+    /// is tried whether it comes to rest.
+    fn is_sweeping(&self, results: &FormulaResults) -> bool {
+        let spill_pass = results.spill_pass.as_deref();
+        self.circular.is_iterating() || spill_pass.is_some_and(|known| known.waits.swept.is_some())
+    }
+
     /// Whether the running formula `id` is a member of a loop that is being swept.
     /// Its readers get the value of its last sweep. Taken for a new loop, it would
     /// start the sweeps again within each one.
     fn is_swept(&self, id: FormulaId, results: &FormulaResults) -> bool {
-        self.circular.is_iterating()
+        self.is_sweeping(results)
             && results.visiting.contains(id)
             && results
                 .spill_pass
@@ -784,8 +791,8 @@ impl CellStore {
         let pulled_count = results.pulled_count();
         let waiting = results.unfinished.stack.last();
         let is_sweep = waiting.is_some_and(|top| top.sweep.is_some());
-        if let Some(limits) = self.circular.limits().filter(|_| is_sweep) {
-            self.advance_sweep(limits, affected, results);
+        if is_sweep {
+            self.advance_sweep(affected, results);
             return;
         }
         if waiting.is_some_and(|top| top.is_started && results.is_settled(top.id)) {

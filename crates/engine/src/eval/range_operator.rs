@@ -68,32 +68,38 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Argument {
-        let found = match self.xlookup_position(arguments, at, pass) {
-            Ok(found) => found,
-            Err(error) => return Argument::error(error),
-        };
+        match self.xlookup_cells(arguments, returned, at, pass) {
+            Ok(Some(range)) => Argument::Reference(Reference::Range(range)),
+            Ok(None) => match optional_ast(arguments, 3) {
+                Some(fallback) => self.eval_argument(fallback, at.deeper(), pass),
+                None => Argument::error(FormulaError::Na),
+            },
+            Err(error) => Argument::error(error),
+        }
+    }
+
+    /// The cells of `returned` that XLOOKUP gives, none for a missing key. Reads none of
+    /// them.
+    pub(super) fn xlookup_cells(
+        &self,
+        arguments: &[Ast],
+        returned: CellRange,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Option<CellRange>, FormulaError> {
+        let found = self.xlookup_position(arguments, at, pass)?;
         let rows = (returned.row_end - returned.row_start) as usize + 1;
         let columns = (returned.col_end - returned.col_start) as usize + 1;
-        let block = match found.block(rows, columns) {
-            Ok(Some(block)) => block,
-            Ok(None) => {
-                return match optional_ast(arguments, 3) {
-                    Some(fallback) => self.eval_argument(fallback, at.deeper(), pass),
-                    None => Argument::error(FormulaError::Na),
-                };
-            }
-            Err(error) => return Argument::error(error),
-        };
-
-        let range = CellRange::new(
-            returned.sheet,
-            returned.row_start + u32_from_usize(block.rows.start),
-            returned.col_start + u32_from_usize(block.columns.start),
-            returned.row_start + u32_from_usize(block.rows.end - 1),
-            returned.col_start + u32_from_usize(block.columns.end - 1),
-        );
-
-        Argument::Reference(Reference::Range(range))
+        let found_block = found.block(rows, columns)?;
+        Ok(found_block.map(|block| {
+            CellRange::new(
+                returned.sheet,
+                returned.row_start + u32_from_usize(block.rows.start),
+                returned.col_start + u32_from_usize(block.columns.start),
+                returned.row_start + u32_from_usize(block.rows.end - 1),
+                returned.col_start + u32_from_usize(block.columns.end - 1),
+            )
+        }))
     }
 
     /// Only an empty cell is blank; a formula is not, even one that returns "" (verified in Excel

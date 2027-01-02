@@ -10,6 +10,7 @@ use crate::eval::matrix::{SPILL_MAX_CELLS, SPILL_MAX_COLS};
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::*;
 use crate::spill::SpillState;
+use crate::store::circular::SpillLoop;
 use crate::types::CellKey;
 
 pub(in crate::eval) type SpillResult = Result<EvalMatrix, FormulaError>;
@@ -79,6 +80,7 @@ impl CellStore {
             can_be_one_value,
         } = anchor;
         let local = key.local();
+        self.circular.forget_loop_of(id);
         let spill_pass = results.spill_pass();
         let data = &mut self.sheets[key.sheet];
         data.spill
@@ -401,9 +403,11 @@ impl CellStore {
             return refused(FormulaError::Num);
         };
 
-        // As in Excel, a spill over cells it reads is a circular reference, unless
-        // something other than a spill keeps it out of them. Cells that OFFSET or
-        // INDIRECT chose are none: it runs without its own.
+        // A spill over cells it reads is a circular reference, unless something other
+        // than a spill keeps it out of them. A written reference has it show 0, as Excel
+        // does for `=SEQUENCE(SUM(A1:E1))` in A1. If OFFSET or INDIRECT chose the cells,
+        // it runs without its own and fills them, and is only listed. Excel does that
+        // for a written range too if the formula's own cell isn't in it, `=F6:F8` in F4.
         let data = &self.sheets[key.sheet];
         let others = SpillState::collision(range, &data.cells, &data.formulas);
         let wanted = spill_cells(key.sheet, range);
@@ -425,6 +429,9 @@ impl CellStore {
             data.spill.refuse(range, &mut data.cells);
             return refused(error);
         }
+
+        let reads_itself =
+            others.is_ok() && self.chose_own_cells(anchor.id, wanted, affected, results);
 
         // It removes only other spills, so `others` still holds.
         let spill_pass = results.spill_pass();
@@ -466,6 +473,12 @@ impl CellStore {
             data.spill
                 .reinstall(range, &mut data.cells, vacated, value_at)
         };
+        if reads_itself {
+            self.circular.add_spill_loop(SpillLoop {
+                formulas: vec![anchor.id],
+                wanted: Some(vec![wanted]),
+            });
+        }
         (cell_value(matrix.into_first()), changed)
     }
 }

@@ -102,6 +102,14 @@ impl SpillPass {
         self.choosers_of(&cells_in(area.as_slice()))
     }
 
+    /// The formulas that OFFSET or INDIRECT led into `area`, which may be a whole column.
+    pub(super) fn choosers_into(&self, area: CellRange) -> impl Iterator<Item = FormulaId> + '_ {
+        let chosen = self.chosen.iter();
+        chosen
+            .filter(move |(_, reads)| reads.ranges.iter().any(|range| range.meets(area)))
+            .map(|&(id, _)| id)
+    }
+
     /// The formulas that OFFSET or INDIRECT led to one of `cells`.
     pub(super) fn choosers_of(&mut self, cells: &[AbsCellKey]) -> Vec<FormulaId> {
         let mut found = Vec::new();

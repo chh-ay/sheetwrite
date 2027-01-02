@@ -115,9 +115,31 @@ impl CellStore {
         affected: &FormulaWork,
         results: &mut FormulaResults,
     ) -> bool {
-        if !self.reads_written(id, own) {
-            return false;
-        }
+        self.reads_written(id, own) && self.run_reads(id, own, affected, results)
+    }
+
+    /// Whether the spill `id`, which has just run, read one of the cells `own` that it
+    /// fills, because OFFSET or INDIRECT chose it.
+    pub(super) fn chose_own_cells(
+        &mut self,
+        id: FormulaId,
+        own: CellRange,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) -> bool {
+        let chosen = results.spill_pass().chosen.get(id);
+        chosen.is_some_and(|reads| reads.ranges.iter().any(|range| range.meets(own)))
+            && self.run_reads(id, own, affected, results)
+    }
+
+    /// Whether a run of the spill `id`, which has given up its cells, reads one of `own`.
+    fn run_reads(
+        &mut self,
+        id: FormulaId,
+        own: CellRange,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) -> bool {
         let watched = vec![(own, id)];
         let covered = self.cover(id, &watched);
         let mut pass = EvalPass { affected, results };
