@@ -25,6 +25,8 @@ pub(super) struct SavedFormulas {
     /// The formulas that are saved, and those that the step made.
     known: FormulaBits,
     formulas: Vec<SavedFormula>,
+    /// The cell of each formula before the step moved cells, by its id.
+    places_before_move: Vec<AbsCellKey>,
 }
 
 impl FormulaStore {
@@ -41,8 +43,18 @@ impl FormulaStore {
         self.saved = Some(Box::new(saved));
     }
 
+    /// The step moves cells now. What it writes behind the move can change a formula that
+    /// has only moved, and that one has to go back to where it was.
+    pub(crate) fn note_places_before_move(&mut self) {
+        if let Some(saved) = self.saved.as_deref_mut() {
+            saved.places_before_move.clone_from(&self.locations);
+        }
+    }
+
     pub(crate) fn end_saving(&mut self) -> ChangedFormulas {
-        let SavedFormulas { known, formulas } = self
+        let SavedFormulas {
+            known, formulas, ..
+        } = self
             .saved
             .take()
             .map_or_else(Default::default, |saved| *saved);
@@ -68,7 +80,11 @@ impl FormulaStore {
             return;
         }
 
-        let before = self.location(id).zip(self.get(id).cloned());
+        let noted = self.saved.as_deref().map(|saved| &saved.places_before_move);
+        let place = noted
+            .and_then(|places| places.get(id.index()).copied())
+            .or_else(|| self.location(id));
+        let before = place.zip(self.get(id).cloned());
         if let (Some(formula), Some(saved)) = (before, self.saved.as_deref_mut()) {
             saved.known.insert(id);
             saved.formulas.push(formula);

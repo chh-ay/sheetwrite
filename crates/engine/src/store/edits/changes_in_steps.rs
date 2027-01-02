@@ -275,6 +275,7 @@ impl ChangesInSteps<'_> {
                     &mut back.before,
                 )?;
                 self.store.note_results_before_move(&own.moved);
+                self.store.formula_slots.note_places_before_move();
                 let saved = if made_by == MadeBy::Peer {
                     self.store.saved_sheets_of(&own.moved)
                 } else {

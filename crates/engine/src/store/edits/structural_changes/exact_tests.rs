@@ -1,5 +1,5 @@
-use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
-use sheetwrite_document::{BlockCells, CellChange, Change, SheetId};
+use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
+use sheetwrite_document::{BlockCells, CellChange, Change, MadeBy, MoveChange, SheetId};
 
 use super::tests::{shift_on, with_a_pivot};
 use crate::store::edits::changes_in_steps::WholeEdit;
@@ -62,6 +62,97 @@ fn on_rest(row: usize, column: usize, content: Content) -> Change {
         cells: BlockCells::at(at(row, column), one).unwrap(),
     };
     write.into()
+}
+
+/// Numbers in A1:A14 of the third sheet, and formulas that read them.
+fn with_readers() -> CellStore {
+    let mut store = CellStore::new();
+    for (id, name) in [("s1", "Data"), ("s2", "Other"), ("s3", "Rest")] {
+        let sheet = store.add_sheet(8, 20);
+        store.set_sheet_name(sheet, id, name);
+    }
+
+    store.begin_mutation();
+    for row in 0..14_u32 {
+        store.set_number(2, row as usize, 0, f64::from(row) + 1.0, 0);
+    }
+    for (sheet, row, column, formula) in [
+        (2, 8, 5, "=A3+1"),
+        (2, 9, 5, "=A5*10"),
+        (2, 10, 5, "=SUM(A3:A4)"),
+        (2, 11, 5, "=1+1"),
+        (2, 12, 5, "=F12+A3"),
+        (2, 13, 5, "=COUNT(A:A)"),
+        (2, 14, 5, "=SUM(3:3)"),
+        (2, 15, 5, "=SUM(F17#)"),
+        (2, 16, 5, "=SEQUENCE(1,2)"),
+        (2, 17, 5, "=IFERROR(A3,LET(q,A4,q))"),
+        (2, 2, 3, "=A3"),
+        (0, 4, 1, "=Rest!A3"),
+        (0, 5, 1, "=7+0"),
+    ] {
+        store.set_formula(sheet, row, column, formula, 0);
+    }
+    store.commit_sources();
+    store
+}
+
+/// What an undo writes behind its move changes formulas that have only moved until then.
+#[test]
+fn an_undo_or_a_redo_that_is_taken_back_leaves_the_whole_workbook_as_it_was() {
+    let lines = |axis, first, count| Lines::new(axis, first, count).unwrap();
+    let cut = |from: [usize; 4], to: (usize, usize)| {
+        let source = Area::new(at(from[0], from[1]), at(from[2], from[3]));
+        Change::Move(MoveChange::Shift {
+            sheet: SheetId::new("s3").unwrap(),
+            shift: Shift::Cut(Cut::new(source, at(to.0, to.1)).unwrap()),
+        })
+    };
+    let moved = |from, count, to| {
+        let all = lines(Axis::Row, from, count);
+        shift_on("s3", LineShift::Move(LineMove::new(all, to).unwrap()))
+    };
+    let shift = |own| shift_on("s3", own);
+    let edits = [
+        (
+            "row 3 goes",
+            shift(LineShift::Remove(lines(Axis::Row, 2, 1))),
+        ),
+        (
+            "rows 2 to 4 go",
+            shift(LineShift::Remove(lines(Axis::Row, 1, 3))),
+        ),
+        (
+            "column A goes",
+            shift(LineShift::Remove(lines(Axis::Column, 0, 1))),
+        ),
+        (
+            "two rows come",
+            shift(LineShift::Insert(lines(Axis::Row, 2, 2))),
+        ),
+        ("rows move", moved(2, 2, 9)),
+        ("the last row moves up", moved(3, 1, 1)),
+        ("a cell onto A3", cut([0, 0, 0, 0], (2, 0))),
+        ("cells with formulas", cut([8, 5, 10, 5], (4, 6))),
+        ("A3 goes away", cut([2, 0, 2, 0], (12, 7))),
+    ];
+
+    for (name, edit) in edits {
+        let mut store = with_readers();
+        let mut steps = store.make_own(&[edit]).unwrap().undo;
+        for direction in ["undo", "redo", "second undo"] {
+            let whole = whole_store(&store);
+            let parts = steps.parts().iter().map(|own| own.part.clone());
+            let mut tried = store.changes_in_steps(WholeEdit::MadeBefore);
+            tried
+                .make_all(parts.map(|part| (part, MadeBy::Undo)).collect())
+                .unwrap();
+            tried.take_back();
+            assert!(whole_store(&store) == whole, "{name}, {direction}");
+
+            steps = store.make_undo(&steps).unwrap().undo;
+        }
+    }
 }
 
 #[test]
