@@ -315,7 +315,9 @@ pub fn nothing_left_to_undo() -> Problem {
 pub(super) fn partly_gone() -> Problem {
     Problem::new(
         ProblemCode::ChangedByOther,
-        "A part of this edit doesn't come back: somebody else has deleted it since.".to_owned(),
+        "A part of this edit doesn't come back as it was: somebody else has deleted or sorted it \
+         since."
+            .to_owned(),
     )
 }
 

@@ -155,7 +155,7 @@ impl MarkedCells {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct MarkedAreas(Vec<(SheetId, AreaIndex)>);
 
 impl MarkedAreas {

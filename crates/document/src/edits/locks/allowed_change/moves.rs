@@ -149,7 +149,7 @@ fn none_or(refused: Vec<RefusedCells>) -> Judged<()> {
 }
 
 /// The last lines of `cells` that an insert pushes past Excel's last line.
-fn lines_past_the_end(cells: Area, shift: LineShift) -> Option<Lines> {
+pub(super) fn lines_past_the_end(cells: Area, shift: LineShift) -> Option<Lines> {
     let LineShift::Insert(inserted) = shift else {
         return None;
     };

@@ -147,12 +147,7 @@ impl EarlierLines<'_> {
         }
 
         match shift {
-            LineShift::Insert(lines) => {
-                let place = self.start_after(lines.first());
-                let inserted =
-                    place.and_then(|first| Lines::new(lines.axis(), first, lines.count()));
-                AfterEarlier::whole(inserted.map(|left| on_sheet(LineShift::Insert(left))))
-            }
+            LineShift::Insert(lines) => self.insert_at(lines, self.start_after(lines.first())),
             LineShift::Remove(lines) => {
                 let left = joined(self.runs(lines));
                 let count: u32 = left.iter().map(|part| part.count()).sum();
@@ -182,6 +177,13 @@ impl EarlierLines<'_> {
                 )
             }
         }
+    }
+
+    /// Inserts `lines` of the same sheet at `place`, if there is one.
+    pub(super) fn insert_at(&self, lines: Lines, place: Option<u32>) -> AfterEarlier {
+        let inserted = place.and_then(|first| Lines::new(lines.axis(), first, lines.count()));
+        let shift = inserted.map(|left| Shift::Lines(LineShift::Insert(left)));
+        AfterEarlier::whole(shift.map(|own| on_sheet(self.sheet_id, own)))
     }
 
     /// Lines that come or go among the pushed cells would tear them from the cells beside
@@ -229,7 +231,7 @@ impl EarlierLines<'_> {
 
     /// Where new lines go that were put before `line`. The next line that is left takes
     /// the place of a removed one.
-    const fn start_after(&self, line: u32) -> Option<u32> {
+    pub(super) const fn start_after(&self, line: u32) -> Option<u32> {
         match self.edit {
             LineShift::Remove(removed) if removed.contains(line) => Some(removed.first()),
             LineShift::Insert(_) | LineShift::Remove(_) | LineShift::Move(_) => {

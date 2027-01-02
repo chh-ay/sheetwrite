@@ -111,6 +111,35 @@ fn a_cleared_formula_does_not_come_back_into_a_closed_cell() {
     assert_eq!(shown(&workbook), ["", "", "", ""]);
 }
 
+/// My edit had closed both rows itself. Row 2 is closed by somebody else's value now.
+#[test]
+fn a_cell_that_somebody_elses_value_closes_stays_as_it_is() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A2:C3", "[[1,2,0],[3,4,0]]");
+    protect(
+        &mut workbook,
+        r#"{"id":"r1","areas":["A2:C3"],"lockedWhen":"=$C2>5"}"#,
+    );
+    write(&mut workbook, "Data!A2:C3", "[[5,6,7],[5,6,7]]");
+    write_as_other(&mut workbook, (1, 2), Content::Number(9.0));
+
+    let refused = workbook.undo(&UndoOptions::default());
+    assert_eq!(refused.status, EditStatus::Refused, "{refused:?}");
+
+    let undone = workbook.undo(&UndoOptions {
+        on_refused_cell: OnRefusedCell::Skip,
+        ..UndoOptions::default()
+    });
+    assert!(codes(&undone).contains(&ProblemCode::Locked), "{undone:?}");
+    let rows = [1, 2].map(|row| {
+        [0, 1, 2].map(|column| workbook.store().get_cell(0, row, column).num().to_bits())
+    });
+    assert_eq!(
+        rows,
+        [[5.0, 6.0, 9.0], [3.0, 4.0, 0.0]].map(|row| row.map(f64::to_bits))
+    );
+}
+
 #[test]
 fn a_joined_edit_leaves_somebody_elses_value() {
     let mut workbook = empty();
@@ -541,6 +570,32 @@ fn after_my_undos(mine: &[&str], theirs: &str) -> [Vec<f64>; 2] {
     [before, numbers(&workbook)]
 }
 
+#[test]
+fn a_deleted_line_comes_back_after_typing_into_the_last_cell() {
+    for (line, (row, column), last) in [
+        ("C:C", (0, 2), "Data!XFD1"),
+        ("3:3", (2, 0), "Data!A1048576"),
+    ] {
+        let mut workbook = empty();
+        write(&mut workbook, "Data!A1:C3", "[[1,2,7],[4,5,6],[7,8,9]]");
+        let delete = format!(r#"{{"action":"deleteCells","target":"Data!{line}"}}"#);
+        make(&mut workbook, &delete);
+        write(&mut workbook, last, "[[5]]");
+
+        for _ in 0..2 {
+            workbook.undo(&UndoOptions::default());
+            let undone = workbook.undo(&UndoOptions::default());
+            assert_eq!(undone.status, EditStatus::Changed, "{line} {undone:?}");
+            let back = workbook.store().get_cell(0, row, column).num();
+            assert_eq!(back.to_bits(), 7_f64.to_bits(), "{line}");
+
+            workbook.redo(&UndoOptions::default());
+            let redone = workbook.redo(&UndoOptions::default());
+            assert_eq!(redone.status, EditStatus::Changed, "{line} {redone:?}");
+        }
+    }
+}
+
 /// What somebody did across the gap that my deletion left can't be about cells that weren't
 /// there.
 #[test]
@@ -548,6 +603,7 @@ fn deleted_cells_come_back_whatever_somebody_did_across_the_gap() {
     const ROW_3: &str = r#"{"action":"deleteCells","target":"Data!3:3"}"#;
     const COLUMN_B: &str = r#"{"action":"deleteCells","target":"Data!B:B"}"#;
     const ROW_5: &str = r#"{"action":"deleteCells","target":"Data!5:5"}"#;
+    const SORT: &str = r#"{"action":"sortRows","target":"Data!A1:C5","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#;
     let in_row_3: fn(usize) -> bool = |place| place / 4 == 2;
     let in_column_b: fn(usize) -> bool = |place| place % 4 == 1;
 
@@ -555,7 +611,7 @@ fn deleted_cells_come_back_whatever_somebody_did_across_the_gap() {
         r#"{"action":"writeCells","target":"Data!A1:C5","values":900}"#,
         r#"{"action":"clearCells","target":"Data!A1:C5"}"#,
         r#"{"action":"setCellStyle","target":"Data!A1:C5","style":{"font":{"bold":true}}}"#,
-        r#"{"action":"sortRows","target":"Data!A1:C5","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#,
+        SORT,
     ] {
         for (mine, was_deleted) in [
             (&[ROW_3][..], in_row_3),
@@ -563,6 +619,10 @@ fn deleted_cells_come_back_whatever_somebody_did_across_the_gap() {
             (&[COLUMN_B], in_column_b),
             (&[COLUMN_B, ROW_5], in_column_b),
         ] {
+            // A column goes with the sorted rows: `sorted_rows.rs`.
+            if theirs == SORT && mine.contains(&COLUMN_B) {
+                continue;
+            }
             let [before, after] = after_my_undos(mine, theirs).map(|sheet| -> Vec<_> {
                 let deleted = (0..32).filter(|&place| was_deleted(place));
                 deleted.map(|place| sheet[place].to_bits()).collect()

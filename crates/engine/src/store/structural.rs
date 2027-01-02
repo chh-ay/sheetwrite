@@ -1,7 +1,7 @@
 //! Row and column inserts, removals and moves, and the reference rewrites
 //! they cause in formulas, defined names and tables.
 
-use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
+use super::lost_formulas::{CellBefore, KeptCells, LostFormulas, LostSources};
 use super::objects::{NotMoved, ObjectMove};
 use super::*;
 use crate::calc::{inserted_or_removed, is_external_sheet, AxisEdit};
@@ -78,8 +78,14 @@ impl CellStore {
         let first = u32::try_from(at.min(length)).ok()?;
         let lines = Lines::new(axis, first, u32::try_from(count).ok()?)?;
 
-        self.shift_lines(sheet, lines, true, MadeBy::ThisPerson)
-            .ok()
+        self.shift_lines(
+            sheet,
+            lines,
+            true,
+            MadeBy::ThisPerson,
+            &KeptCells::default(),
+        )
+        .ok()
     }
 
     /// Removes `count` rows or columns from `at`, as many as the sheet has.
@@ -111,7 +117,8 @@ impl CellStore {
         let first = u32::try_from(at).ok()?;
         let lines = Lines::new(axis, first, u32::try_from(removed).ok()?)?;
 
-        self.shift_lines(sheet, lines, false, made_by).ok()
+        self.shift_lines(sheet, lines, false, made_by, &KeptCells::default())
+            .ok()
     }
 
     fn sheet_length(&self, sheet: SheetHandle, axis: Axis) -> Option<usize> {
@@ -124,13 +131,15 @@ impl CellStore {
     }
 
     /// Runs an insert or removal of lines that the sheet has or that begin right behind
-    /// its last one. Returns what [`Self::insert_lines`] and [`Self::remove_lines`] do.
+    /// its last one. Returns what [`Self::insert_lines`] and [`Self::remove_lines`] do,
+    /// without the cells of `kept`.
     pub(crate) fn shift_lines(
         &mut self,
         sheet: SheetHandle,
         lines: Lines,
         inserted: bool,
         made_by: MadeBy,
+        kept: &KeptCells,
     ) -> Result<Vec<CellBefore>, NotMoved> {
         let count = usize_from_u32(lines.count());
         let length = self
@@ -151,13 +160,13 @@ impl CellStore {
         let (sheets, moved_cells) = ([sheet; 2], ObjectMove::Shift(Shift::Lines(shift)));
         let lost_cells =
             self.move_with_objects(sheets, moved_cells, made_by, |store, moved_tables| {
-                store
-                    .begin_structural_edit(sheet, rows, columns)
-                    .then(|| store.shift_cells_and_formulas(sheet, lines, inserted, moved_tables))?
+                let shifts = store.begin_structural_edit(sheet, rows, columns);
+                shifts.then(|| store.shift_cells_and_formulas(sheet, shift, moved_tables, kept))?
             })?;
         self.shift_pivots(sheet, shift);
 
-        Ok(lost_cells)
+        let is_new = |cell: &CellBefore| !kept.contains(&cell.at);
+        Ok(lost_cells.into_iter().filter(is_new).collect())
     }
 
     /// `None` when memory ran out: the cells and formulas stay where they were, but
@@ -165,11 +174,13 @@ impl CellStore {
     fn shift_cells_and_formulas(
         &mut self,
         sheet: SheetHandle,
-        lines: Lines,
-        inserted: bool,
+        shift: LineShift,
         moved_tables: &mut Vec<TableEdit>,
+        kept: &KeptCells,
     ) -> Option<Vec<CellBefore>> {
-        let shift = inserted_or_removed(lines, inserted);
+        let (LineShift::Insert(lines) | LineShift::Remove(lines)) = shift else {
+            return None;
+        };
         let edit = AxisEdit {
             shift,
             formula_sheet: sheet,
@@ -177,23 +188,28 @@ impl CellStore {
         };
         let mut lost_cells = Vec::new();
         let names = NameScope::new(&self.bindings, sheet);
-        let mut lost = LostSources::new(&mut lost_cells, names.written(self.tabs.names()));
+        let mut lost = LostSources::new(&mut lost_cells, names.written(self.tabs.names()), kept);
         let data = &mut self.sheets[sheet];
-        let shifted = data.shift_lines(lines, inserted, &mut self.formula_slots, |cell, entry| {
-            let moved = edit.moved_cell(cell)?;
-
-            // A name relative to its cell is placed from where the formula is now.
-            let _origin = entry.uses_names().then(|| FormulaOriginGuard::push(moved));
-            lost.follow(entry, &edit, names, cell);
-
-            Some(moved)
-        });
+        let shifted = data.shift_lines(
+            lines,
+            matches!(shift, LineShift::Insert(_)),
+            &mut self.formula_slots,
+            |cell| edit.moved_cell(cell),
+            // A table or a name can change its formulas later, when they have moved already.
+            |entry| entry.uses_tables() || entry.uses_names() || entry.is_touched_by(&edit),
+            |cell, entry| {
+                // A name relative to its cell is placed from where the formula is now.
+                let moved = edit.moved_cell(cell).filter(|_| entry.uses_names());
+                let _origin = moved.map(FormulaOriginGuard::push);
+                lost.follow(entry, &edit, names, cell);
+            },
+        );
         if shifted.is_err() {
             data.formulas.mark_all_dirty();
             return None;
         }
 
-        moved_tables.extend(self.follow_lines(sheet, shift, &mut lost_cells));
+        moved_tables.extend(self.follow_lines(sheet, shift, &mut lost_cells, kept));
 
         Some(lost_cells)
     }
@@ -208,7 +224,8 @@ impl CellStore {
     ) -> Vec<TableEdit> {
         // Undo of a move asks for its losses before the move.
         let mut lost_cells = Vec::new();
-        let moved_tables = self.follow_lines(sheet, LineShift::Move(moved), &mut lost_cells);
+        let kept = KeptCells::default();
+        let moved_tables = self.follow_lines(sheet, LineShift::Move(moved), &mut lost_cells, &kept);
 
         // Saved pivot output and pivot sources move as a delete where the
         // block was and an insert where it lands; core sends the moved
@@ -366,6 +383,7 @@ impl CellStore {
         edited_sheet: SheetHandle,
         shift: LineShift,
         lost_cells: &mut Vec<CellBefore>,
+        kept: &KeptCells,
     ) -> Vec<TableEdit> {
         let cells_moved = !matches!(shift, LineShift::Move(_));
         let bindings = &self.bindings;
@@ -378,16 +396,18 @@ impl CellStore {
             }
 
             let names = NameScope::new(bindings, formula_sheet);
-            let mut lost = LostSources::new(lost_cells, names.written(sheet_names));
+            let mut lost = LostSources::new(lost_cells, names.written(sheet_names), kept);
             let edit = AxisEdit {
                 shift,
                 formula_sheet,
                 edited_sheet,
             };
             let slots = &mut self.formula_slots;
-            sheet
-                .formulas
-                .rewrite_entries(slots, |cell, entry| lost.follow(entry, &edit, names, cell));
+            sheet.formulas.rewrite_entries(
+                slots,
+                |entry| entry.is_touched_by(&edit),
+                |cell, entry| lost.follow(entry, &edit, names, cell),
+            );
         }
 
         // After the formula trees, which name the columns of the tables as they were.
@@ -402,13 +422,16 @@ impl CellStore {
     /// Follow a block of cells that moves, in every formula and defined
     /// name of the workbook. The cells themselves move afterwards.
     pub(crate) fn move_cell_references(&mut self, edit: &CellMove) {
+        let back = edit.reversed();
         for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             let names = NameScope::new(&self.bindings, formula_sheet);
-            sheet
-                .formulas
-                .rewrite_entries(&mut self.formula_slots, |_, entry| {
+            sheet.formulas.rewrite_entries(
+                &mut self.formula_slots,
+                |entry| entry.is_moved_by(formula_sheet, edit, &back),
+                |_, entry| {
                     entry.move_cells(names, edit);
-                });
+                },
+            );
             sheet.formulas.mark_all_dirty();
         }
 

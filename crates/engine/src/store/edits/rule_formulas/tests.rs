@@ -116,7 +116,7 @@ fn only_a_formula_that_names_all_it_reads_may_lock_single_rows() {
         "=$H2<TODAY()",
         "=-$H2%+1-2+3",
     ] {
-        assert!(store.names_all_it_reads(&formula(text)), "{text}");
+        assert!(store.lock_reads(&formula(text)).names_all, "{text}");
     }
     for text in [
         "=[@Status]=\"Done\"",
@@ -141,7 +141,7 @@ fn only_a_formula_that_names_all_it_reads_may_lock_single_rows() {
         "=MYFUNCTION($H2)",
         "=$H2=(",
     ] {
-        assert!(!store.names_all_it_reads(&formula(text)), "{text}");
+        assert!(!store.lock_reads(&formula(text)).names_all, "{text}");
     }
 }
 

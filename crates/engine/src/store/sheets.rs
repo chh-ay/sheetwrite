@@ -133,10 +133,13 @@ impl CellStore {
 
             let mut changed = false;
             let names = NameScope::new(&self.bindings, formula_sheet);
-            data.formulas
-                .rewrite_entries(&mut self.formula_slots, |_, entry| {
+            data.formulas.rewrite_entries(
+                &mut self.formula_slots,
+                |_| true,
+                |_, entry| {
                     changed |= entry.rename_sheet(handle, name, names);
-                });
+                },
+            );
 
             if changed {
                 data.formulas.mark_all_dirty();
@@ -183,10 +186,13 @@ impl CellStore {
 
             let mut changed = false;
             let names = NameScope::new(&self.bindings, formula_sheet);
-            data.formulas
-                .rewrite_entries(&mut self.formula_slots, |_, entry| {
+            data.formulas.rewrite_entries(
+                &mut self.formula_slots,
+                |_| true,
+                |_, entry| {
                     changed |= entry.invalidate_sheet(handle, names);
-                });
+                },
+            );
 
             if changed {
                 data.formulas.mark_all_dirty();
@@ -434,9 +440,11 @@ impl CellStore {
     fn respell_changed_formulas(&mut self, sheets: &[SheetHandle]) {
         for &sheet in sheets {
             let names = NameScope::new(&self.bindings, sheet).written(self.tabs.names());
-            self.sheets[sheet]
-                .formulas
-                .rewrite_entries(&mut self.formula_slots, |_, entry| entry.respell(&names));
+            self.sheets[sheet].formulas.rewrite_entries(
+                &mut self.formula_slots,
+                |_| true,
+                |_, entry| entry.respell(&names),
+            );
         }
     }
 

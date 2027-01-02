@@ -178,17 +178,20 @@ impl SheetData {
     }
 
     /// Inserts blank `lines`, or removes them. The formulas move only after the
-    /// cells did, each to the cell that `relocate` gives; on error nothing
+    /// cells did, by [`SheetFormulas::move_entries`]; on error nothing
     /// changes. The caller keeps the change inside the sheet.
     pub(crate) fn shift_lines(
         &mut self,
         lines: Lines,
         inserted: bool,
         slots: &mut FormulaStore,
-        relocate: impl FnMut(CellKey, &mut FormulaEntry) -> Option<CellKey>,
+        relocate: impl Fn(CellKey) -> Option<CellKey>,
+        can_change: impl Fn(&FormulaEntry) -> bool,
+        follow: impl FnMut(CellKey, &mut FormulaEntry),
     ) -> Result<(), String> {
         self.shift_cells(lines, inserted)?;
-        self.formulas.move_entries(slots, relocate);
+        self.formulas
+            .move_entries(slots, relocate, can_change, follow);
 
         Ok(())
     }

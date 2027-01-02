@@ -3,6 +3,7 @@
 pub(crate) mod already_closed;
 mod marks;
 pub(crate) mod saved_names;
+mod sorted_since;
 pub(crate) mod undo;
 pub(crate) mod when_made;
 
@@ -14,6 +15,7 @@ use sheetwrite_base::{Area, LineShift, Shift};
 
 use self::marks::{cells_after, each_cell_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
 use self::saved_names::{CalledNow, NamesAround, WriteNewNames};
+use self::sorted_since::{behind_sorts, comes_back_beside_other_rows};
 use self::undo::{Undo, UndoPart};
 use crate::area_index::AreaIndex;
 use crate::block_area::cells_of_lines;
@@ -748,6 +750,7 @@ impl UndoOfEdit {
             };
             let mut when_made = own.when_made.clone();
             when_made.forget_own_move(by_others);
+            when_made.note_written_since(&theirs.content);
             let part = left_of(&own.part, &mut theirs, &mut left.cells)?;
             let hidden = hidden_by_merges(after, &theirs);
             left.held_by.extend(places_before(&moves, hidden));
@@ -1251,7 +1254,9 @@ fn part_after(
 
     let before = in_place_after(&moving.before, passing, has_gone, formulas)?;
     let was_shortened = std::mem::take(&mut passing.is_shortened);
+    passing.gap = std::mem::take(&mut when_made.gap);
     let moves = passing.pass(Change::Move(moving.moved.clone()), formulas)?;
+    when_made.gap = std::mem::take(&mut passing.gap);
     *has_gone |= passing.is_shortened && moved_lines(&moving.moved).is_some();
     passing.is_shortened |= was_shortened;
     for (sheet, edit) in passing.earlier.iter().filter_map(lines_of) {
@@ -1286,7 +1291,9 @@ fn part_after(
         return Ok(parts);
     }
 
-    let after = in_place_after(&moving.after, passing, has_gone, formulas)?;
+    *has_gone |= comes_back_beside_other_rows(moving, &passing.earlier);
+    let behind = behind_sorts(&moving.after, &passing.earlier, formulas)?;
+    let after = in_place_after(&behind, passing, has_gone, formulas)?;
     if let Some(EditPart::Move(first)) = parts.first_mut().map(|own| &mut own.part) {
         first.before = before;
     }

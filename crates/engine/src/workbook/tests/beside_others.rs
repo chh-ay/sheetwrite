@@ -9,8 +9,10 @@ use super::*;
 mod each_change;
 mod moved_rows;
 mod older_merges;
+mod one_gap;
 mod redo;
 mod repaired_formulas;
+mod sorted_rows;
 mod theirs_first;
 
 const BOLD: &str = r#"{"font":{"bold":true}}"#;

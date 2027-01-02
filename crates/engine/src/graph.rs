@@ -634,30 +634,33 @@ impl SheetFormulas {
         slots.retire(id)
     }
 
-    /// Applies `rewrite` to every entry and its cell in place, keeping each id, and
-    /// recounts the volatile and SUBTOTAL formulas. Each entry that uses a
+    /// Applies `rewrite` in place to every entry that it can change, and its cell, keeping
+    /// each id, and recounts the volatile and SUBTOTAL formulas. Each entry that uses a
     /// defined name is rewritten as the formula at its cell, so a name placed
     /// by the cell that reads it is read there.
     pub(crate) fn rewrite_entries(
         &mut self,
         slots: &mut FormulaStore,
+        can_change: impl Fn(&FormulaEntry) -> bool,
         mut rewrite: impl FnMut(CellKey, &mut FormulaEntry),
     ) {
         let mut volatile_count = 0;
         let mut subtotal_count = 0;
         for id in self.ids() {
-            let cell = slots
-                .location(id)
-                .expect("a formula has a location as long as it is in the index")
-                .local();
-            let entry = slots
-                .get_mut(id)
-                .expect("a formula leaves the index together with its entry");
-            {
-                let _origin = entry.uses_names().then(|| FormulaOriginGuard::push(cell));
+            // Before an edit that may be taken back, `get_mut` copies the whole entry.
+            if slots.get(id).is_some_and(&can_change) {
+                let cell = slots
+                    .location(id)
+                    .expect("a formula has a location as long as it is in the index")
+                    .local();
+                let entry = slots
+                    .get_mut(id)
+                    .expect("a formula leaves the index together with its entry");
+                let origin = entry.uses_names().then(|| FormulaOriginGuard::push(cell));
                 rewrite(cell, entry);
+                drop(origin);
+                slots.track(id);
             }
-            slots.track(id);
             volatile_count += usize::from(slots.is_volatile(id));
             subtotal_count += usize::from(slots.is_subtotal(id));
         }
@@ -666,12 +669,14 @@ impl SheetFormulas {
     }
 
     /// Moves every entry to the cell that `relocate` gives for its own, drops the
-    /// ones it gives none for, and dirties the whole sheet. `relocate` can change
-    /// the entry.
+    /// ones it gives none for, and dirties the whole sheet. `follow` gets the cell before
+    /// the move and each entry that it can change.
     pub(crate) fn move_entries(
         &mut self,
         slots: &mut FormulaStore,
-        mut relocate: impl FnMut(CellKey, &mut FormulaEntry) -> Option<CellKey>,
+        relocate: impl Fn(CellKey) -> Option<CellKey>,
+        can_change: impl Fn(&FormulaEntry) -> bool,
+        mut follow: impl FnMut(CellKey, &mut FormulaEntry),
     ) {
         let columns = std::mem::take(&mut self.columns);
         self.count = 0;
@@ -689,16 +694,19 @@ impl SheetFormulas {
             let previous = slots
                 .location(id)
                 .expect("a formula has a location as long as it is in the index");
-            let entry = slots
-                .get_mut(id)
-                .expect("only this loop retires the ids taken from the index");
+            let moved = relocate(key);
+            if moved.is_some() && slots.get(id).is_some_and(&can_change) {
+                let entry = slots
+                    .get_mut(id)
+                    .expect("only this loop retires the ids taken from the index");
+                follow(key, entry);
+                slots.track(id);
+            }
             // Two formulas meet at one address only when a shift saturates at
             // the last row or column; the later one is retired with the
             // moved-out ones.
-            let moved = relocate(key, entry);
             if let Some(key) = moved.filter(|&key| self.index_id(key, id)) {
                 slots.relocate(id, AbsCellKey::from_local(previous.sheet, key));
-                slots.track(id);
                 self.volatile_count += usize::from(slots.is_volatile(id));
                 self.subtotal_count += usize::from(slots.is_subtotal(id));
             } else {

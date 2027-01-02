@@ -544,6 +544,10 @@ impl StepBeingMade {
         if has_met_others {
             add_merges(&mut merges.coming_back, allowed.part(), moves_before);
         }
+        if let Some(fallen_off) = allowed.room_at_the_end(workbook)? {
+            self.locks
+                .make(fallen_off, workbook, &options.permissions)?;
+        }
         match self.locks.make(allowed, workbook, &options.permissions) {
             Ok(None) => {
                 all.has_made_any = true;

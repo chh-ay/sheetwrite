@@ -17,8 +17,8 @@ use crate::edits::locks::allowed_change::AllowedChange;
 use crate::edits::locks::opened_cells::Compared;
 use crate::edits::workbook::{
     BroughtStyles, CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook,
-    FinishedEdit, LockState, NoCells, NoOrder, NoTyping, ProtectedWorkbook, ReadTexts, RuleAnswer,
-    RuleValue, SeriesCells, TriedCell, TypedCells, UndoList,
+    FinishedEdit, LockReads, LockState, NoCells, NoOrder, NoTyping, ProtectedWorkbook, ReadTexts,
+    RuleAnswer, RuleValue, SeriesCells, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
@@ -73,12 +73,8 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
         self.model.formula_references()
     }
 
-    fn names_all_it_reads(&self, formula: &Formula) -> bool {
-        self.model.names_all_it_reads(formula)
-    }
-
-    fn is_same_across_row(&self, formula: &Formula) -> bool {
-        self.model.is_same_across_row(formula)
+    fn lock_reads(&self, lock: &Formula) -> LockReads {
+        self.model.lock_reads(lock)
     }
 
     fn first_blank_line(&self, axis: Axis) -> u32 {

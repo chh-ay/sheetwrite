@@ -193,6 +193,25 @@ impl ReferenceFromCell {
             columns: ReferenceLines::new(self.columns, cell.col.index(), Axis::Column),
         }
     }
+
+    /// Everything that the formula reads here in one of these cells.
+    pub(crate) fn read_from(&self, cells: Area) -> Option<Area> {
+        let [first, last] = [cells.first(), cells.last()].map(|cell| self.seen_from(cell).area());
+        Some(first?.around(last?))
+    }
+
+    /// Those of the cells that read some of `read` here, when each end is in the cell's own line
+    /// or the same for all cells. Where the two ends differ in that, it can be too many.
+    pub(crate) fn readers_of(&self, read: Area, cells: Area) -> Option<Area> {
+        let is_own_line = |ends: [EndFromCell; 2]| ends.iter().all(|end| end.distance() == Some(0));
+        let mut lines = read;
+        for (axis, ends) in [(Axis::Row, self.rows), (Axis::Column, self.columns)] {
+            if !is_own_line(ends) {
+                lines = lines.with_lines(cells.lines(axis));
+            }
+        }
+        cells.intersection(lines)
+    }
 }
 
 impl dyn FormulaReferences + '_ {

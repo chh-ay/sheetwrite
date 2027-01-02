@@ -9,12 +9,12 @@ use sheetwrite_document::{
     AlreadyClosed, AreaIndex, BlockError, BlockSize, BroughtStyles, CalculatedCells, CellBlock,
     ChangeRefusal, Compared, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
     EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaPlace, FormulaReference,
-    FormulaReferences, LockState, MadeBy, MoveChange, NewIds, NoCells, NoOrder, NoTyping,
-    ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
-    ProtectedWorkbook, ReadTexts, RenamedSince, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
-    SavedNames, SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns,
-    Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook, UnreadTexts, Version,
-    WhenMade,
+    FormulaReferences, LockReads, LockState, MadeBy, MoveChange, NewIds, NoCells, NoOrder,
+    NoTyping, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions,
+    ProtectedRange, ProtectedWorkbook, ReadTexts, RenamedSince, RowOrder, RowsToRemove, RuleAnswer,
+    RuleValue, SavedNames, SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style,
+    StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook, UnreadTexts,
+    Version, WhenMade,
 };
 
 use super::header_names::with_new_names;
@@ -204,12 +204,8 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         self
     }
 
-    fn names_all_it_reads(&self, formula: &Formula) -> bool {
-        self.read(|store| store.names_all_it_reads(formula))
-    }
-
-    fn is_same_across_row(&self, formula: &Formula) -> bool {
-        self.read(|store| store.is_same_across_row(formula))
+    fn lock_reads(&self, lock: &Formula) -> LockReads {
+        self.read(|store| store.lock_reads(lock))
     }
 
     fn first_blank_line(&self, axis: Axis) -> u32 {
