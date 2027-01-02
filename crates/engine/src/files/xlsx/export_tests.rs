@@ -296,6 +296,52 @@ fn a_name_that_is_spelled_like_a_function_gets_no_mark() {
     }
 }
 
+/// As Excel writes it (build 20625) after the name of a `LAMBDA` became `Sum`.
+#[test]
+fn a_call_of_a_name_that_is_spelled_like_a_function_calls_the_name() {
+    let twice = "_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)";
+    let of_workbook = format!("<definedName name=\"Sum\">{twice}</definedName>");
+    let of_sheet = format!("<definedName name=\"Sum\" localSheetId=\"0\">{twice}</definedName>");
+    for (names, in_file, text, value) in [
+        (&of_workbook, "1+_xludf.Sum(3)", "=1+[0]!Sum(3)", "7"),
+        (
+            &of_workbook,
+            "SUM(_xludf.Sum(A2),1)",
+            "=SUM([0]!Sum(A2),1)",
+            "9",
+        ),
+        (&of_sheet, "1+_xludf.Sum(3)", "=1+Sheet1!Sum(3)", "7"),
+        // A function of the user's own keeps its text.
+        (
+            &of_workbook,
+            "SUM(_xludf.Mine(3))",
+            "=SUM(_xludf.Mine(3))",
+            "#NAME?",
+        ),
+        (&of_workbook, "1+SUM(3)", "=1+SUM(3)", "4"),
+    ] {
+        let extras = Extras {
+            names,
+            ..Extras::default()
+        };
+        let rows = format!(
+            "<row r=\"1\"><c r=\"A1\"><f>{in_file}</f></c></row>\
+             <row r=\"2\"><c r=\"A2\"><v>4</v></c></row>"
+        );
+        let (mut store, attached) = load(write_workbook_with(&[&rows], &extras));
+        let sheet = attached.sheets[0];
+        store.recompute_all_sheets();
+
+        assert_eq!(formula(&store, sheet, 0, 0).as_deref(), Some(text));
+        assert_eq!(shown(&store, sheet, 0, 0), value, "{text}");
+        let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+        assert!(
+            xml.contains(&format!("{}</f>", &text[1..])),
+            "{text} in {xml}"
+        );
+    }
+}
+
 /// Every cell's formula and shown value, row by row.
 fn content(store: &CellStore, sheet: u32) -> Vec<String> {
     let columns = store.sheets[SheetHandle::from_raw(sheet)].cells.n_cols();

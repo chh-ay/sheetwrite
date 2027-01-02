@@ -184,6 +184,16 @@ pub(super) fn strip_optional_prefix(name: &str) -> Option<&str> {
     head.eq_ignore_ascii_case(OPTIONAL_PREFIX).then_some(bare)
 }
 
+/// `Sum` in `_xludf.Sum`, as Excel writes the call of a defined name that is spelled like a
+/// function. `None` for a function of the user's own.
+pub(super) fn name_like_a_function(name: &str) -> Option<&str> {
+    const PREFIX: &str = "_xludf.";
+
+    let (head, called) = name.split_at_checked(PREFIX.len())?;
+    let is_one = head.eq_ignore_ascii_case(PREFIX) && lookup_func(called).is_some();
+    is_one.then_some(called)
+}
+
 /// Whether the name at token `index`, `bare` without its prefixes, passes a
 /// built-in function as an argument, as `SUM` in `GROUPBY(A1:A9,B1:B9,SUM)`
 /// or `MAP(A1:A3,ABS)`: a whole argument that names a function and is no

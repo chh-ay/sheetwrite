@@ -1,5 +1,5 @@
 use super::*;
-use crate::calc::{rewrite_names, DetachedRef};
+use crate::calc::{lookup_func, rewrite_names, DetachedRef};
 use sheetwrite_document::{RenamedName, SheetId};
 
 impl CellStore {
@@ -194,7 +194,8 @@ impl CellStore {
     }
 
     /// A file's `_xlpm.rate+Rate` reads as `rate+[0]!Rate`. On a sheet with a `Rate` of its own,
-    /// that one was meant. `None` when nothing changes.
+    /// that one was meant. Its `_xludf.Sum(3)` reads as `[0]!Sum(3)`, and means the sheet's own
+    /// `Sum` if the workbook has none. `None` when nothing changes.
     pub(crate) fn with_own_names_beside_variables(
         &self,
         formula: &str,
@@ -205,11 +206,16 @@ impl CellStore {
         }
 
         rewrite_names(formula, &|used| {
-            if used.sheet != Some(WORKBOOK_QUALIFIER) || !used.is_variable(used.name) {
+            if used.sheet != Some(WORKBOOK_QUALIFIER) {
                 return None;
             }
 
             let id = self.bindings.names.id(&workbook_name_key(used.name))?;
+            let of_workbook = self.bindings.names.defined_at(None, id);
+            let is_called = of_workbook.is_none() && lookup_func(used.name).is_some();
+            if !used.is_variable(used.name) && !is_called {
+                return None;
+            }
             self.bindings.names.defined_at(Some(sheet), id)?;
             let sheet_name = self.tabs.names().get(sheet.index())?;
             let mut text = String::new();

@@ -20,7 +20,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
 use name_uses::{NameUses, OtherNames};
 use old_style_reading::LegacyReading;
-use prefixes::{future_prefix, is_eta_lambda, strip_optional_prefix};
+use prefixes::{future_prefix, is_eta_lambda, name_like_a_function, strip_optional_prefix};
 use table_references::{
     bare_table_at, row_of_column, table_ref_from_xlsx, table_ref_to_xlsx, FormulaTables,
 };
@@ -578,6 +578,14 @@ fn changed_names_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<S
             output.push('[');
             output.push_str(optional);
             output.push(']');
+            previous = token.end;
+            continue;
+        }
+        if let Some(called) = name_like_a_function(name) {
+            let output = changed_output(&mut result, source, previous, token.start);
+            output.push_str(WORKBOOK_QUALIFIER);
+            output.push('!');
+            output.push_str(called);
             previous = token.end;
             continue;
         }
