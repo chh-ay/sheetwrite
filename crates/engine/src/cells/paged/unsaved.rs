@@ -74,7 +74,7 @@ impl PagedStorage {
         let held = self.read(row, column);
         let source = SourceCell::new(held.kind, held.payload, held.style);
         let is_unsaved = self.write_dirty(row, column, source, waits_for);
-        debug_assert!(is_unsaved, "the cell was unsaved before the edit");
+        assert!(is_unsaved, "the cell was unsaved before the edit");
     }
 
     /// Makes `before` the unsaved cells. The cells hold what they held then.

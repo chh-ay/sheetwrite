@@ -16,7 +16,8 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::edit_state::WriteMode;
 use crate::store::{CellSourceWrite, CellStore, RangeWriteAt};
 use crate::types::{
-    FormulaEntry, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+    cell_key, AbsCellKey, FormulaEntry, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
+    KIND_NUMBER, KIND_STRING,
 };
 
 #[cfg(test)]
@@ -457,14 +458,27 @@ impl CellStore {
         (cell, source)
     }
 
-    /// These cells weren't known before the change that is taken back.
+    /// These cells weren't known before the change that is taken back. Nothing of it stays: no
+    /// formula in the cell, and no result of it in the formulas that read the cell.
     fn unload(&mut self, sheet: SheetHandle, places: &[Place]) {
-        if let Some(data) = self.sheets.get_mut(sheet.index()) {
-            for &(row, column) in places {
-                data.cells
-                    .unload_cell(usize_from_u32(row), usize_from_u32(column));
+        if places.is_empty() {
+            return;
+        }
+
+        let data = &mut self.sheets[sheet];
+        for &at in places {
+            let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
+            data.cells.unload_cell(row, column);
+            if let Some(key) = cell_key(row, column) {
+                self.graph.replace_entry(
+                    &mut data.formulas,
+                    &mut self.formula_slots,
+                    AbsCellKey::from_local(sheet, key),
+                    None,
+                );
             }
         }
+        data.formulas.mark_cells_dirty(places.iter().copied());
     }
 }
 

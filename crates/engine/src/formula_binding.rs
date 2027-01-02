@@ -180,7 +180,7 @@ impl WaitingSheet {
         }
     }
 
-    /// Only needed where a file has the first cell of a group after another one.
+    /// The first cell of a group is read before the others, unless it was taken out.
     fn read_first_of(&mut self, group: u32, store: &CellStore, names: &NamesByValues) {
         if self.groups.contains_key(&group) {
             return;

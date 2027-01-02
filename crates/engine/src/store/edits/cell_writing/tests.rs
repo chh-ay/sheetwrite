@@ -264,6 +264,61 @@ fn a_whole_cell_from_somebody_else_is_known_until_it_is_taken_back() {
     assert!(!is_loaded(&store, (1, 1)));
 }
 
+/// The same cell, written as a block and named in a list.
+fn in_both_forms(place: (usize, usize), content: Content) -> [(&'static str, Change); 2] {
+    let one = block(1, 1, &[content], Some(0));
+    let listed = CellChange::ScatteredCells {
+        sheet: SheetId::new("s1").unwrap(),
+        cells: ScatteredCells::new(vec![at(place.0, place.1)], one.clone()).unwrap(),
+    };
+    [
+        ("block", cells(place, one)),
+        ("list", Change::Cells(listed)),
+    ]
+}
+
+/// The formula would show up in the cell that stands there after the next move.
+#[test]
+fn a_cell_that_is_not_loaded_again_keeps_no_formula() {
+    for (form, edit) in in_both_forms((3, 2), Content::Formula("=A1+1")) {
+        let mut store = store(Some(100));
+        let undo = store.make_own(&[edit]).unwrap().undo;
+        assert!(store.formula_source(0, 3, 2).is_some(), "{form}");
+
+        store.make_undo(&undo).unwrap();
+        assert!(!is_loaded(&store, (3, 2)), "{form}");
+        assert_eq!(store.formula_source(0, 3, 2), None, "{form}");
+    }
+}
+
+#[test]
+fn a_total_waits_again_when_its_last_cell_is_not_loaded_again() {
+    for (form, edit) in in_both_forms((3, 2), Content::Number(5.0)) {
+        let mut store = store(Some(100));
+        add_total(&mut store);
+        let waiting = total(&store);
+        let first = at(3, 2);
+        let others: Vec<_> = places_to_come(&store)
+            .into_iter()
+            .filter(|&place| place != first)
+            .collect();
+        let blanks = block(
+            others.len(),
+            1,
+            &vec![Content::Blank; others.len()],
+            Some(0),
+        );
+        let rest = ScatteredCells::new(others, blanks).unwrap();
+        arrive(&mut store, WrittenCells::Scattered(&rest));
+        assert_eq!(total(&store), waiting, "{form}");
+
+        let undo = store.make_own(&[edit]).unwrap().undo;
+        assert_eq!(total(&store).1, 5.0, "{form}");
+        store.make_undo(&undo).unwrap();
+        assert_eq!(total(&store), waiting, "{form}");
+    }
+}
+
 /// Somebody colours a column of which I have loaded one cell.
 #[test]
 fn a_format_over_loaded_and_unloaded_cells_reaches_only_the_loaded_ones() {
@@ -534,6 +589,31 @@ fn a_part_that_is_taken_back_leaves_the_marks_as_they_were() {
         assert_eq!(unsaved(&store), [(0, 0)].into(), "{name}");
         store.acknowledge_revision(mine.revision);
         assert_eq!(unsaved(&store), [].into(), "{name}");
+    }
+}
+
+/// Nothing waits any more when the second write comes, but it did before the edit.
+#[test]
+fn my_only_waiting_cell_waits_again_when_the_edit_that_saved_it_is_taken_back() {
+    let theirs = cells((0, 0), number(2.0, Some(7)));
+    let next = cells((1, 1), number(3.0, Some(7)));
+    let in_one_step = vec![vec![theirs.clone(), next.clone()]];
+    for edits in [in_one_step, vec![vec![theirs], vec![next]]] {
+        let mut store = loaded();
+        let mine = store.make_own(&[cells((0, 0), number(1.0, None))]).unwrap();
+        let before = seen(&store);
+
+        let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
+        for edit in &edits {
+            steps.make_confirmed(edit).unwrap();
+        }
+        steps.take_back_to(0);
+        steps.finish().unwrap();
+
+        assert_eq!(seen(&store), before);
+        assert_eq!(unsaved(&store), [(0, 0)].into());
+        store.acknowledge_revision(mine.revision);
+        assert_eq!(unsaved(&store), [].into());
     }
 }
 

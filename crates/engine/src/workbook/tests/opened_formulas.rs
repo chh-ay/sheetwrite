@@ -216,6 +216,15 @@ fn formulas_that_cannot_be_read_are_named_however_often_somebody_asks() {
 
 /// Two cells in a row: a formula with its saved result, and another cell.
 fn block(formula: &str, saved: f64, beside: f64) -> CellBlock {
+    block_filling(None, formula, saved, beside)
+}
+
+fn block_filling(
+    held_spill: Option<BlockSize>,
+    formula: &str,
+    saved: f64,
+    beside: f64,
+) -> CellBlock {
     let size = BlockSize {
         rows: std::num::NonZeroU32::MIN,
         columns: std::num::NonZeroU32::new(2).unwrap(),
@@ -224,7 +233,7 @@ fn block(formula: &str, saved: f64, beside: f64) -> CellBlock {
     let text = block.add_text(formula).unwrap();
     let new = NewFormula {
         text,
-        held_spill: None,
+        held_spill,
         saved: Some(CellSource::Number(saved)),
     };
     let own = block.add_formula(new).unwrap();
@@ -321,4 +330,23 @@ fn saved_results_hold_only_when_each_is_there_and_none_changes_by_itself() {
     }
     // Not a call.
     assert!(holds(Saved::Text("TODAY()"), "\"TODAY()\""));
+}
+
+/// Its own cell has a saved result, and nobody saved what the cell below shows.
+#[test]
+fn a_formula_that_fills_more_cells_has_to_be_calculated() {
+    for (rows, holds) in [(1, true), (2, false)] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(8, 4);
+        store.set_sheet_name(sheet, "s1", "Data");
+        let mut load = SheetLoad::new(1_000);
+        let mut formulas = UnreadFormulas::default();
+        let spill = block_filling(BlockSize::new(rows, 1), "=SEQUENCE(2)", 1.0, 5.0);
+        load.place_block((0, 0), &spill, &mut formulas).unwrap();
+        store
+            .store_sheet(SheetHandle::from_raw(sheet), load, formulas, &[0, 3])
+            .unwrap();
+
+        assert_eq!(store.saved_results_hold(), holds, "{rows}");
+    }
 }
