@@ -401,7 +401,7 @@ impl WorkbookFile {
     /// Takes over the cells of these areas from the edited workbook.
     pub(crate) fn take_over(
         &mut self,
-        edited: &Workbook,
+        edited: &mut Workbook,
         areas: &[SheetArea],
     ) -> Result<(), ChangeRefusal> {
         for (index, sheet) in self.sheets.iter_mut().enumerate() {

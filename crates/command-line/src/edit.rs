@@ -89,7 +89,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         return Err(refused(misread));
     }
     workbook
-        .take_over(&cells, &changed.areas)
+        .take_over(&mut cells, &changed.areas)
         .map_err(|refusal| refused(vec![change_problem(refusal)]))?;
 
     let headers = changed_headers(&workbook);

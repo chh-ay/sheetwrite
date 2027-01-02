@@ -239,7 +239,7 @@ impl CellStore {
 
 impl CellStore {
     /// Everything the store holds, for [`Self::read_memory_state`]. Fails while a
-    /// page is loading or a change is being applied.
+    /// page is loading, a change is being applied or formulas of a file wait.
     pub fn memory_state(&self) -> Result<Vec<u8>, &'static str> {
         self.is_ready_to_copy()?;
 
@@ -264,12 +264,17 @@ impl CellStore {
         }))
     }
 
-    const fn is_ready_to_copy(&self) -> Result<(), &'static str> {
-        if self.edit.is_idle() {
-            Ok(())
-        } else {
-            Err("the engine's memory can't be copied during an edit")
+    fn is_ready_to_copy(&self) -> Result<(), &'static str> {
+        if !self.edit.is_idle() {
+            return Err("the engine's memory can't be copied during an edit");
         }
+
+        // The copy would have only their saved results, without the formulas.
+        if self.has_unread_formulas() {
+            return Err("the engine's memory can't be copied before the file's formulas are read");
+        }
+
+        Ok(())
     }
 
     fn state_pieces(&self) -> impl Iterator<Item = StatePiece> + '_ {
@@ -327,6 +332,7 @@ impl CellStore {
             keeps_spill_holders: _,
             spill_holder_changes: _,
             bindings: _, // `write_linked_names` below; the rest is among the objects
+            waiting_formulas: _, // none, see `is_ready_to_copy`
             unsaved_before: _, // only open inside an edit
             // Rebuilt when needed.
             formula_results: _,

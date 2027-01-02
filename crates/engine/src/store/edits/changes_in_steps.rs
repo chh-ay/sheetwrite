@@ -11,6 +11,7 @@ use sheetwrite_document::{
 };
 
 use super::carried_along::CarriedAlong;
+use super::cell_writing::{MarksBefore, Origin};
 use super::header_names::{NamedHeaders, NamedLater};
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
@@ -43,6 +44,8 @@ pub(crate) struct ChangesInSteps<'s> {
     revision: u64,
     /// The first part first.
     made: Vec<MadePart>,
+    /// Of the part that is being made.
+    marks: MarksBefore,
     /// `None` once the edit is finished.
     before: Option<BeforeSteps>,
 }
@@ -56,6 +59,7 @@ struct MadePart {
     formulas: ChangedFormulas,
     /// For a part that moved cells, or took a sheet out with its names.
     carried: Option<CarriedAlong>,
+    marks: MarksBefore,
 }
 
 /// The cells of a loop, and the areas that its spills want.
@@ -139,6 +143,7 @@ impl CellStore {
             whole,
             revision,
             made: Vec::new(),
+            marks: MarksBefore::default(),
             before: Some(before),
         }
     }
@@ -204,6 +209,9 @@ impl ChangesInSteps<'_> {
     ) -> Result<(), ChangeRefusal> {
         let carried =
             (part.moves_cells() || part.changes_tabs()).then(|| CarriedAlong::of(self.store));
+        if part.moves_cells() {
+            self.store.note_all_marks(&mut self.marks);
+        }
         self.make_noted(carried, |steps, back| steps.write_part(part, made_by, back))
     }
 
@@ -240,6 +248,7 @@ impl ChangesInSteps<'_> {
             with_names,
             formulas,
             carried,
+            marks: std::mem::take(&mut self.marks),
         });
         if made.is_err() {
             self.take_back_to(self.made.len() - 1);
@@ -372,15 +381,17 @@ impl ChangesInSteps<'_> {
         back: &mut Vec<BackStep>,
     ) -> Result<(), ChangeRefusal> {
         let all: Vec<_> = changes.iter().copied().chain(&cells).collect();
-        let checked = self.store.checked(&all, UnsavedLimit::OfWholeEdit)?;
+        let origin = match made_by {
+            MadeBy::ThisPerson | MadeBy::Undo => Origin::Own,
+            MadeBy::TakingBack => Origin::Back,
+            MadeBy::Peer => Origin::Others,
+        };
+        let checked = self
+            .store
+            .checked(&all, UnsavedLimit::OfWholeEdit, origin)?;
         self.store.grow_for(&checked)?;
         let before = self.store.changes_back(&checked)?;
-        let saved = if made_by == MadeBy::Peer {
-            self.store.cells_saved_by(&checked)
-        } else {
-            Vec::new()
-        };
-        self.store.note_results_of(&checked);
+        self.store.note_marks(&checked, &mut self.marks);
 
         // Before the cells: a formula beside a new header means the new name.
         if let Some(renamed) = ObjectChanges::new(tables).filter(|list| !list.is_empty()) {
@@ -391,10 +402,7 @@ impl ChangesInSteps<'_> {
             let names = undo.map_err(ChangeRefusal::Document)?.changes;
             back.push(BackStep::Names(names.into()));
         }
-        self.store.write_checked(&checked, self.revision)?;
-        for (sheet, places) in saved {
-            self.store.sheets[sheet].cells.mark_saved(places);
-        }
+        self.store.write_checked(checked, origin, self.revision)?;
         let of_cells = before.into_iter().map(InPlaceChange::from);
         back.extend(of_cells.map(BackStep::OfUndo));
         Ok(())
@@ -436,6 +444,7 @@ impl ChangesInSteps<'_> {
             self.store.restore_formulas(changed_on_the_way);
             self.store.restore_formulas(before);
             self.store.restore_kept_sheets();
+            self.store.restore_marks(made.marks);
         }
     }
 

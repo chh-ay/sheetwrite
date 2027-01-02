@@ -11,9 +11,10 @@ use crate::workbook::Workbook;
 /// "Data" and "Plan", which has a 7 in its first cell.
 fn with_plan() -> Workbook {
     let mut workbook = empty();
-    let plan = workbook.store.add_sheet(4, 8);
-    workbook.store.set_sheet_name(plan, "s2", "Plan");
-    workbook.store.set_number(plan, 0, 0, 7.0, 0);
+    let store = workbook.store_for_old_calls();
+    let plan = store.add_sheet(4, 8);
+    store.set_sheet_name(plan, "s2", "Plan");
+    store.set_number(plan, 0, 0, 7.0, 0);
     workbook
 }
 

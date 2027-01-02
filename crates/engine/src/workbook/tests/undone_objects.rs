@@ -23,13 +23,17 @@ const RULE: &str =
 fn with(object_type: &str, object: &str) -> Workbook {
     let mut workbook = empty();
     let put = format!(r#"[{{"type":"{object_type}","sheetId":"s1","put":{object}}}]"#);
-    let answer = workbook.store.change_objects(&put);
+    let answer = workbook.store.bound().change_objects(&put);
     assert!(!answer.contains("\"code\""), "{answer}");
     workbook
 }
 
 fn objects(workbook: &Workbook, object_type: &str) -> String {
-    workbook.store.sheet_objects(0, object_type).unwrap()
+    workbook
+        .store
+        .shown()
+        .sheet_objects(0, object_type)
+        .unwrap()
 }
 
 fn edit_of(action: &str, object_type: &str, rest: &str) -> String {
@@ -522,6 +526,7 @@ fn pull(cells: &str, shift: &str) -> String {
 fn add_objects(workbook: &mut Workbook, objects: &[&str]) {
     let answer = workbook
         .store
+        .bound()
         .change_objects(&format!("[{}]", objects.join(",")));
     assert!(!answer.contains("\"code\""), "{answer}");
 }

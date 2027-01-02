@@ -3,6 +3,7 @@ mod copies;
 mod emptied_tables;
 mod locked_by_status;
 mod moved_places;
+mod opened_formulas;
 mod opened_locks;
 mod others_document;
 mod undo;
@@ -70,7 +71,7 @@ fn write_as_other(workbook: &mut Workbook, place: (usize, usize), content: Conte
 
 fn protect(workbook: &mut Workbook, range: &str) {
     let change = format!(r#"[{{"type":"protectedRange","sheetId":"s1","put":{range}}}]"#);
-    let answer = workbook.store.change_objects(&change);
+    let answer = workbook.store_for_old_calls().change_objects(&change);
     assert!(!answer.contains("\"code\""), "{answer}");
 }
 
@@ -79,7 +80,7 @@ fn with_table() -> Workbook {
     let mut workbook = empty();
     let table = r#"[{"type":"table","sheetId":"s1","put":{"id":"t1","name":"Sales","area":"A1:B3",
         "columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Count"}]}}]"#;
-    let answer = workbook.store.change_objects(table);
+    let answer = workbook.store_for_old_calls().change_objects(table);
     assert!(!answer.contains("\"code\""), "{answer}");
     workbook
 }
@@ -886,7 +887,7 @@ fn a_redo_does_not_write_into_a_pivot_that_somebody_made_since() {
     write(&mut workbook, "Report!B2", "[[1]]");
     workbook.undo(&UndoOptions::default());
 
-    make_fixture_pivot(&mut workbook.store, source, output);
+    make_fixture_pivot(workbook.store_for_old_calls(), source, output);
 
     let refused = workbook.redo(&UndoOptions::default());
 
