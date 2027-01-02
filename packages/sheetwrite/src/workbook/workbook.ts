@@ -247,9 +247,12 @@ export class Workbook {
     return this.#inTurn(() => this.#ask((engine) => engine.inputText(sheetId, cell)) ?? null);
   }
 
-  /** The edges of the filled block around a cell: first row and column, last row and column. */
-  currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> {
-    return this.#ask((engine) => engine.currentRegion(sheetId, row, column)) ?? [];
+  /**
+   * The edges of the filled block around a cell: first row and column, last row and column. Empty
+   * for an empty cell, and `null` while the engine has stopped.
+   */
+  currentRegion(sheetId: string, row: number, column: number): ArrayLike<number> | null {
+    return this.#ask((engine) => engine.currentRegion(sheetId, row, column));
   }
 
   /** In the last filled row and the last filled column. `null` while the engine has stopped. */

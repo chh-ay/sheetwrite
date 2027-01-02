@@ -212,7 +212,7 @@ test("an undo that needs a part of the engine which isn't loaded is a stop, and 
   expect(await engineCount(page)).toBe(2);
 });
 
-test("Ctrl+A and Ctrl+Space select without an engine, and Delete then changes nothing", async ({
+test("without an engine, Ctrl+A keeps the selection, and Delete then changes nothing", async ({
   page,
 }) => {
   await openStory(page);
@@ -236,7 +236,7 @@ test("Ctrl+A and Ctrl+Space select without an engine, and Delete then changes no
 
   expect([column, all]).toEqual([
     ["D:D", "D5"],
-    ["1:2000", "D5"],
+    ["D5", "D5"],
   ]);
   expect(await cellText(page, "D5")).toBe("503");
   await expect(notices(page)).not.toBeEmpty();

@@ -39,7 +39,7 @@ export interface Selection {
 export interface SheetWithMerges extends Sheet {
   readonly merges: readonly Area[];
   /** The block of filled cells around a cell. An empty cell has none and is alone. */
-  currentRegion(cell: Cell): Area;
+  currentRegion(cell: Cell): Area | null;
   /** The last filled cell before a gap in that direction, or the next filled one behind it. */
   dataEdge(cell: Cell, down: number, right: number): Cell;
   /** `null` while there is no engine to name it. */
@@ -269,7 +269,10 @@ export function wholeLines(whole: "rows" | "columns"): Step {
  */
 export const regionOrEverything: Step = (selection, sheet, chosenAt) => {
   if (selection.areas.length > 1) return withActiveArea(selection, wholeSheet(sheet));
-  const region = withWholeMerges(sheet.currentRegion(selection.activeCell), sheet.merges);
+  const known = sheet.currentRegion(selection.activeCell);
+  // The whole sheet in its place would be too much for a Delete that comes next.
+  if (!known) return selection;
+  const region = withWholeMerges(known, sheet.merges);
   const isAlone = isSameArea(region, selection.activeBlock);
   const area = activeAreaOf(selection);
   if (isAlone || area.whole || isSameArea(region, area)) {
