@@ -6,6 +6,7 @@ use super::CellStore;
 use crate::calc::{any_reference, Ast, LostReferences, StructuralEdit, WrittenNames};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
+use rustc_hash::FxHashSet;
 
 pub(crate) type CellFilter<'a> = dyn Fn(SheetHandle, u32, u32) -> bool + 'a;
 
@@ -48,14 +49,27 @@ impl LostFormulas {
     }
 }
 
+/// Cells whose formula somebody has kept before the edit. Writing its text again would cost
+/// more than the rest of the edit.
+pub(crate) type KeptCells = FxHashSet<AbsCellKey>;
+
 pub(crate) struct LostSources<'a> {
     cells: &'a mut Vec<CellBefore>,
     written: WrittenNames<'a>,
+    kept: &'a KeptCells,
 }
 
 impl<'a> LostSources<'a> {
-    pub(crate) const fn new(cells: &'a mut Vec<CellBefore>, written: WrittenNames<'a>) -> Self {
-        Self { cells, written }
+    pub(crate) const fn new(
+        cells: &'a mut Vec<CellBefore>,
+        written: WrittenNames<'a>,
+        kept: &'a KeptCells,
+    ) -> Self {
+        Self {
+            cells,
+            written,
+            kept,
+        }
     }
 
     /// `cell` is its place before the edit.
@@ -68,13 +82,9 @@ impl<'a> LostSources<'a> {
     ) {
         let mut lost = LostReferences::default();
         entry.follow_edit(edit, names, &mut lost);
-        if !lost.is_empty() {
-            self.keep(
-                entry,
-                edit,
-                &lost,
-                AbsCellKey::from_local(names.sheet, cell),
-            );
+        let at = AbsCellKey::from_local(names.sheet, cell);
+        if !lost.is_empty() && !self.kept.contains(&at) {
+            self.keep(entry, edit, &lost, at);
         }
     }
 

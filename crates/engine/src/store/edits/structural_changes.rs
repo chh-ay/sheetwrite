@@ -10,7 +10,6 @@ mod sorts_and_cuts;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use rustc_hash::FxHashSet;
 use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
     BlockError, BlockParts, BlockSize, CellBlockBuilder, CellChange, CellOffset, CellSource,
@@ -25,6 +24,7 @@ use crate::store::lost_formulas::{CellBefore, MoveLosses};
 use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::tables::WithoutTable;
 use crate::store::{CellStore, BLOCK_RESOURCE_LIMIT};
+use crate::types::AbsCellKey;
 
 const fn is_cut(moved: &MoveChange) -> bool {
     matches!(
@@ -297,14 +297,11 @@ impl CellStore {
                 return self.finish_move(status, back);
             }
         };
-        let kept: FxHashSet<[u32; 3]> = losses.cells().as_chunks().0.iter().copied().collect();
-        let is_new = |cell: &CellBefore| {
-            let (row, column) = cell.at.local();
-            !kept.contains(&[cell.at.sheet.raw(), row, column])
-        };
-        let moved = self
-            .shift_lines(sheet, lines, is_insert, made_by)
-            .map(|lost| lost.into_iter().filter(is_new).collect());
+        let cells = losses.cells();
+        let kept = cells.as_chunks().0.iter().map(|&[on, row, column]| {
+            AbsCellKey::from_local(SheetHandle::from_raw(on), (row, column))
+        });
+        let moved = self.shift_lines(sheet, lines, is_insert, made_by, &kept.collect());
         self.finish_with_lost(moved, back)
     }
 
