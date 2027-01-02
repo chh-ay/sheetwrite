@@ -5,9 +5,9 @@ use std::borrow::Cow;
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellPos, Col};
 use sheetwrite_document::{
-    change_problem, BlockError, BlockParts, BroughtStyles, CellBlockBuilder, CellInput, CellOffset,
-    ChangeRefusal, EntryNote, FormatCode, NoTyping, NumberFormat, Problem, ReadTexts, SheetArea,
-    SheetId, Style, StyleId, StyleRuns, TypedCells, UnreadTexts,
+    change_problem, Alignment, BlockError, BlockParts, BroughtStyles, CellBlockBuilder, CellInput,
+    CellOffset, ChangeRefusal, EntryNote, FormatCode, NoTyping, NumberFormat, Problem, ReadTexts,
+    SheetArea, SheetId, Style, StyleId, StyleRuns, TypedCells, UnreadTexts,
 };
 
 use crate::eval::number_format::significant;
@@ -229,12 +229,37 @@ impl CellStore {
             entry_code,
             note,
         } = self.read_typed(sheet_id, cells, text, reader)?;
+        let shown = cells.look.shown;
+        let has_lines = matches!(&input, CellInput::Text(lines) if lines.contains('\n'));
+        let style = if has_lines {
+            self.with_wrapped_text(shown)
+        } else {
+            self.with_entry_format(shown, &entry_code)
+        };
         Some(TypedCells {
             area: cells.area,
             input,
-            style: self.with_entry_format(cells.look.shown, &entry_code),
+            style,
             note,
         })
+    }
+
+    /// `None` when the style wraps already. Recorded in Excel: a typed line break turns Wrap Text
+    /// on, also where somebody has turned it off before, and it stays when the break goes.
+    fn with_wrapped_text(&mut self, style: StyleId) -> Option<u32> {
+        let own = self.styles.get(style);
+        if own.is_some_and(|look| look.alignment.wrap_text == Some(true)) {
+            return None;
+        }
+
+        let change = Style {
+            alignment: Alignment {
+                wrap_text: Some(true),
+                ..Alignment::default()
+            },
+            ..Style::default()
+        };
+        Some(self.styles.changed(style, &change).number())
     }
 
     /// `None` for General.

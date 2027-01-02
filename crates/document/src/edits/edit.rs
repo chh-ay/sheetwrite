@@ -150,7 +150,7 @@ pub enum Edit {
         styles: Option<Box<CellStyles>>,
     },
     /// Reads the text as if someone typed it in each of the cells. A formula is
-    /// written for the first one.
+    /// written for the first one. Another text with a line break turns on Wrap Text.
     EnterText {
         target: A1Reference,
         text: String,

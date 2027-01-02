@@ -10,6 +10,13 @@
 
 Each answer has a `version`, a text that is different after every change and each time the workbook is opened. Give it back as `expectedVersion`, and a call that would change something is refused if the workbook has changed since. Rows that arrive late and a new calculation don't count as a change.
 
+Two more calls are for a cell editor and a formula bar:
+
+- **`inputText`** gives the text that somebody would type to get a cell again, such as `1/15/2026`, `12%` or `'007`. It is `undefined` while the cell isn't loaded.
+- **`setLocales`** passes the number locales of the columns, so that numbers can be typed and shown in other languages than English, German and French.
+
+An entered text with a line break turns on Wrap Text for its cell, as in Excel.
+
 A `CellStore` now needs `crypto.getRandomValues`, which every browser and Node.js have; without it, `new CellStore()` throws.
 
 `packCellBlock` packs many cells for `edit` and `check`, so that a large paste needs no JSON for its cells. A block holds values and formulas, no formats yet.

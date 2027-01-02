@@ -79,9 +79,11 @@ impl CellStore {
         row: u32,
         column: u32,
     ) -> Result<Option<String>, JsError> {
-        let cell = Row::new(row)
-            .zip(Col::new(column))
-            .map(|(row, col)| CellPos { row, col });
+        let lines = Row::new(row).zip(Col::new(column));
+        let cell = lines.map(|(own_row, own_column)| CellPos {
+            row: own_row,
+            col: own_column,
+        });
         let (sheet, at) = SheetId::new(sheet_id)
             .zip(cell)
             .ok_or_else(|| javascript_error("malformed cell of an input text"))?;
