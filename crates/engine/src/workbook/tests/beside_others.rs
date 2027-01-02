@@ -257,7 +257,7 @@ fn with_999_waiting(theirs: impl Fn(&Workbook) -> Change) -> Workbook {
     let accepted = theirs(&workbook);
 
     let waiting = {
-        let formulas = workbook.store.object_formulas();
+        let formulas = workbook.store().object_formulas();
         PassedEdit::new(&[mine], vec![accepted.clone()], &formulas).unwrap()
     };
 
@@ -328,7 +328,7 @@ fn two_values_that_i_typed_both_stay_beside_somebody_elses_cut() {
 
     for (column, typed) in [(0, 1.0), (1, 2.0)] {
         let mine = cells((0, column), block(1, 1, &[Content::Number(typed)], None));
-        let formulas = workbook.store.object_formulas();
+        let formulas = workbook.store().object_formulas();
         let waiting = PassedEdit::new(&[mine], earlier, &formulas).unwrap();
         workbook.make_confirmed(waiting.left).unwrap();
         earlier = waiting.earlier;

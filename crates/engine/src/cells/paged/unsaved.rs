@@ -55,6 +55,28 @@ impl PagedStorage {
             .collect()
     }
 
+    pub(in crate::cells) fn waits_for_save(&self, row: usize, column: usize) -> Option<u64> {
+        let slot = self.dirty_slot(row, column)?;
+        Some(self.slots[slot].revision)
+    }
+
+    pub(in crate::cells) fn restore_mark(
+        &mut self,
+        row: usize,
+        column: usize,
+        revision: Option<u64>,
+    ) {
+        let Some(waits_for) = revision else {
+            self.mark_clean(row, column);
+            return;
+        };
+
+        let held = self.read(row, column);
+        let source = SourceCell::new(held.kind, held.payload, held.style);
+        let is_unsaved = self.write_dirty(row, column, source, waits_for);
+        assert!(is_unsaved, "the cell was unsaved before the edit");
+    }
+
     /// Makes `before` the unsaved cells. The cells hold what they held then.
     pub(in crate::cells) fn restore_unsaved(&mut self, before: &[UnsavedCell]) {
         let kept: FxHashSet<(u32, u32)> =
@@ -69,10 +91,7 @@ impl PagedStorage {
 
         for cell in before {
             let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
-            let held = self.read(row, column);
-            let source = SourceCell::new(held.kind, held.payload, held.style);
-            let is_unsaved = self.write_dirty(row, column, source, cell.revision);
-            debug_assert!(is_unsaved, "there was room for the cell before the edit");
+            self.restore_mark(row, column, Some(cell.revision));
         }
     }
 }

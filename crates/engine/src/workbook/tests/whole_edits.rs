@@ -20,12 +20,16 @@ fn refresh(names: &str, rows: &str) -> String {
 
 fn put(workbook: &mut Workbook, object_type: &str, json: &str) {
     let change = format!(r#"[{{"type":"{object_type}","sheetId":"s1","put":{json}}}]"#);
-    let answer = workbook.store.change_objects(&change);
+    let answer = workbook.store.bound().change_objects(&change);
     assert!(!answer.contains("\"code\""), "{answer}");
 }
 
 fn objects(workbook: &Workbook, object_type: &str) -> String {
-    workbook.store.sheet_objects(0, object_type).unwrap()
+    workbook
+        .store
+        .shown()
+        .sheet_objects(0, object_type)
+        .unwrap()
 }
 
 /// Everything that one of these edits can change.
@@ -55,7 +59,7 @@ fn try_with_closed(
     if has_table {
         put(&mut workbook, "table", TABLE);
         write(&mut workbook, "Data!A1:B1", r#"[["Item","Count"]]"#);
-        let answer = workbook.store.change_objects(QUERY);
+        let answer = workbook.store.bound().change_objects(QUERY);
         assert!(!answer.contains("\"code\""), "{answer}");
     }
     make(&mut workbook, OPEN_CELLS);

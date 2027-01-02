@@ -129,7 +129,7 @@ fn what_others_changed_in_my_new_object_is_never_lost() {
 
         let undone = [0, 1].map(|_| workbook.undo(&UndoOptions::default()));
 
-        let object = workbook.store.document().objects().object(&key);
+        let object = workbook.store.shown().document().objects().object(&key);
         let left = format!("{object:?}");
         assert!(left.contains(theirs), "{object_type}: {left}\n{undone:?}");
         let told: Vec<_> = undone.iter().flat_map(codes).collect();
@@ -310,7 +310,7 @@ fn a_refresh_writes_only_what_it_changes() {
         let mut workbook = empty();
         let output = r#""output":{"tableId":"t1","tableName":"Signups","startCell":{"sheetId":"s1","cell":"B2"}}"#;
         let put = format!(r#"[{{"type":"savedQuery","put":{{"id":"q1",{definition},{output}}}}}]"#);
-        let answer = workbook.store.change_objects(&put);
+        let answer = workbook.store.bound().change_objects(&put);
         assert!(!answer.contains("\"code\""), "{answer}");
         make(&mut workbook, &refresh(r#"[["Ana","Soup"]]"#));
         workbook
@@ -324,7 +324,7 @@ fn a_refresh_writes_only_what_it_changes() {
         id: ObjectId::new("q1").unwrap(),
     };
     let check = |workbook: &Workbook, area: &str, when: &str| {
-        let query = workbook.store.document().objects().object(&key);
+        let query = workbook.store.shown().document().objects().object(&key);
         assert!(format!("{query:?}").contains("Theirs"), "{when}: {query:?}");
         let table = objects(workbook, "table");
         assert!(table.contains(r#""name":"Orders""#), "{when}: {table}");
@@ -420,7 +420,7 @@ fn every_cell_has_its_one_rule_after_an_undo_beside_others() {
         let mut workbook = with("validationRule", &rule(r#""id":"o","#, own));
         let old = rule(r#""id":"old","#, other);
         let put = format!(r#"[{{"type":"validationRule","sheetId":"s1","put":{old}}}]"#);
-        let answer = workbook.store.change_objects(&put);
+        let answer = workbook.store.bound().change_objects(&put);
         assert!(!answer.contains("\"code\""), "{answer}");
         workbook
     };

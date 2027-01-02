@@ -1,5 +1,6 @@
 //! A workbook as everything outside the engine sees it.
 
+mod opened_store;
 mod steps;
 
 use sheetwrite_document::{
@@ -14,13 +15,14 @@ use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::store::view::{View, ViewMemory, ViewedPart};
 use crate::store::CellStore;
+use opened_store::OpenedStore;
 use steps::{Finished, StepPlace, Steps};
 
 /// Whoever wants to change it says what they want, never which cells to write: locks,
 /// validation rules and spills then hold for every edit.
 #[derive(Debug)]
 pub struct Workbook {
-    store: CellStore,
+    store: OpenedStore,
     /// Those of the person or the program that uses it.
     permissions: Permissions,
     numbers: NumberFormatter,
@@ -34,7 +36,7 @@ impl Workbook {
     #[must_use]
     pub fn new(store: CellStore, opening: Opening) -> Self {
         Self {
-            store,
+            store: OpenedStore::new(store),
             permissions: Permissions::default(),
             numbers: NumberFormatter::default(),
             version: Version::first(opening),
@@ -65,14 +67,20 @@ impl Workbook {
     /// # Errors
     ///
     /// When there is no such sheet, or no memory for so many cells at once.
-    pub fn typed_content(&self, cells: &SheetArea) -> Result<CellBlock, ChangeRefusal> {
-        self.store.typed_content(cells)
+    pub fn typed_content(&mut self, cells: &SheetArea) -> Result<CellBlock, ChangeRefusal> {
+        self.store.bound().typed_content(cells)
     }
 
     /// Ends the editing and keeps the calculated cells.
     #[must_use]
     pub fn into_store(self) -> CellStore {
-        self.store
+        self.store.into_bound()
+    }
+
+    /// The formulas of its file that can't be read here. It reads those that wait, and gives the
+    /// same answer however often somebody asks.
+    pub fn formula_problems(&mut self) -> Vec<Problem> {
+        self.store.bound().formula_problems()
     }
 
     fn edit_and_see(
@@ -85,7 +93,7 @@ impl Workbook {
             return EditResult::unchanged(self.version);
         }
         let completed = options.completes.map(|first| self.steps.place_of(first));
-        let names_before = self.store.document().objects().saved_names();
+        let names_before = self.store.bound().document().objects().saved_names();
 
         let (mut result, made) = self.open(
             |new_ids| WholeEdit::New(new_ids),
@@ -101,7 +109,7 @@ impl Workbook {
             result.moves = changes.undo.moves_made();
             let step = UndoStep::new(changes.undo, version).between(NamesAround {
                 before: names_before,
-                after: self.store.document().objects().saved_names(),
+                after: self.store.bound().document().objects().saved_names(),
             });
             let finished = match (undo_list, completed) {
                 (UndoList::Added, None) => Finished::NewStep(step),
@@ -109,7 +117,8 @@ impl Workbook {
                 (UndoList::Added, Some(StepPlace::Undone | StepPlace::Elsewhere))
                 | (UndoList::LeftOut, _) => Finished::WithoutStep(step.what_stays()),
             };
-            let lost = self.steps.take_in(finished, &self.store.object_formulas());
+            let formulas = self.store.bound().object_formulas();
+            let lost = self.steps.take_in(finished, &formulas);
             result.problems.extend(lost.map(steps_lost));
         }
 
@@ -164,7 +173,7 @@ impl Workbook {
         let Some(step) = self.steps.take(direction) else {
             return EditResult::unchanged(self.version);
         };
-        let names_before = self.store.document().objects().saved_names();
+        let names_before = self.store.bound().document().objects().saved_names();
         let version_before = self.version;
 
         let ((mut result, after), made) = self.open(
@@ -193,7 +202,7 @@ impl Workbook {
         // What wrote only what was there already is nothing to do again.
         let changed = made.filter(|own| {
             result.status != EditStatus::Unchanged
-                && !(step.has_met_others() && self.store.is_already(&own.changes.undo))
+                && !(step.has_met_others() && self.store.bound().is_already(&own.changes.undo))
         });
         if changed.is_none() {
             self.version = version_before;
@@ -214,11 +223,11 @@ impl Workbook {
             };
             let names = NamesAround {
                 before: names_before,
-                after: self.store.document().objects().saved_names(),
+                after: self.store.bound().document().objects().saved_names(),
             };
             self.steps.put(back, step_back.between(names));
         }
-        let formulas = self.store.object_formulas();
+        let formulas = self.store.bound().object_formulas();
         let lost = self.steps.go_past_rest(direction, stays, &formulas);
         result.problems.extend(lost.map(steps_lost));
 
@@ -230,7 +239,7 @@ impl Workbook {
     /// they can't be read, it has a `placesError` in their place. Ask before the next edit.
     #[must_use]
     pub fn result_to_json(&self, result: &EditResult, places: Option<&str>) -> String {
-        let now = places.and_then(|own| self.store.places_after(own, &result.moves));
+        let now = places.and_then(|own| self.store.shown().places_after(own, &result.moves));
         result.to_json(now.as_ref())
     }
 
@@ -251,13 +260,14 @@ impl Workbook {
     ) -> Result<Option<Problem>, ChangeRefusal> {
         let theirs: Vec<_> = changes.iter().flat_map(OthersChange::of).collect();
 
-        let mut steps = self.store.changes_in_steps(WholeEdit::MadeBefore);
+        let mut steps = self.store.bound().changes_in_steps(WholeEdit::MadeBefore);
         steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;
         steps.finish()?;
         self.version = self.version.next();
 
         let finished = Finished::WithoutStep(theirs);
-        let lost = self.steps.take_in(finished, &self.store.object_formulas());
+        let formulas = self.store.bound().object_formulas();
+        let lost = self.steps.take_in(finished, &formulas);
         Ok(lost.map(steps_lost))
     }
 
@@ -271,7 +281,7 @@ impl Workbook {
 
         let mut made = None;
         let answer = then(OpenWorkbook::new(
-            self.store.changes_in_steps(whole(&self.new_ids)),
+            self.store.bound().changes_in_steps(whole(&self.new_ids)),
             self.version,
             &self.permissions,
             &self.new_ids,
@@ -296,7 +306,8 @@ impl Workbook {
         parts: &[ViewedPart],
         memory: &mut ViewMemory,
     ) -> Result<Vec<View<'_>>, Problem> {
-        self.store.view(parts, self.numbers.locales(), memory)
+        let locales = self.numbers.locales();
+        self.store.shown().view(parts, locales, memory)
     }
 
     /// An edit can name the one it was planned for.
@@ -305,16 +316,26 @@ impl Workbook {
         self.version
     }
 
+    /// For questions of today's calls. [`Self::view`] shows cells before that.
+    ///
+    /// # Panics
+    ///
+    /// While formulas of a file wait: their cells would look like plain values.
     #[must_use]
-    pub const fn store(&self) -> &CellStore {
-        &self.store
+    pub fn store(&self) -> &CellStore {
+        let store = self.store.shown();
+        assert!(
+            !store.has_unread_formulas(),
+            "an old call can't tell a formula that waits from a plain value, so read them first"
+        );
+        store
     }
 
     /// For the calls that change cells past [`Self::edit`]. Each of them goes when an
     /// edit replaces it, and this function with the last one. They don't give the workbook
     /// another version, so nobody may mix them with edits.
-    pub const fn store_for_old_calls(&mut self) -> &mut CellStore {
-        &mut self.store
+    pub fn store_for_old_calls(&mut self) -> &mut CellStore {
+        self.store.bound()
     }
 
     /// Frees it here, so that no other crate compiles the code for that again.
