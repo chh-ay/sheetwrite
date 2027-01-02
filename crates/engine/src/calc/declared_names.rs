@@ -3,7 +3,7 @@
 
 use sheetwrite_base::{is_in_name, same_local_name};
 
-use super::{identifier, Spanned, Tok, TokenSpan};
+use super::{identifier, is_qualified, Spanned, Tok, TokenSpan};
 
 /// The prefix of a LAMBDA parameter that a call can leave out, where it is
 /// declared: Excel shows `_xlop.b` as `[b]`, and its uses are `_xlpm.b`.
@@ -128,9 +128,10 @@ pub(crate) fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
                     continue;
                 };
                 frame.arguments.push((frame.argument_start, index));
-                let Some(name) = frame
-                    .start
-                    .checked_sub(1)
+                // `[0]!Let(x,1)` calls a defined name.
+                let called = frame.start.checked_sub(1);
+                let Some(name) = called
+                    .filter(|&index| !is_qualified(tokens, index))
                     .and_then(|index| identifier(&tokens[index]))
                 else {
                     continue;

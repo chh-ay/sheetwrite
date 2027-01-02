@@ -202,6 +202,12 @@ fn a_name_of_the_workbook_reads_the_same_from_the_file() {
             "(_xlpm.other,3,_xlpm.other+[0]!Rate)</f>",
             "103",
         ),
+        (
+            "<definedName name=\"Ifs\">_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)</definedName>",
+            "=[0]!Ifs(3)+1",
+            "[0]!Ifs(3)+1</f>",
+            "7",
+        ),
     ] {
         let extras = Extras {
             names,

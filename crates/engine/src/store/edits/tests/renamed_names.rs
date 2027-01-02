@@ -187,6 +187,65 @@ fn a_call_goes_on_running_the_function_of_the_workbook() {
     assert_eq!(first_cell(&store, 0), shown("=Double(3)+1", 7.0));
 }
 
+/// A word before a bracket means the function, whatever names there are.
+#[test]
+fn a_called_name_can_get_the_name_of_a_function() {
+    let of_data = r#""sheetId":"s1","#;
+    for (of_sheet, typed, new_name, expected, value) in [
+        ("", "=Twice(3)+1", "Sum", "=[0]!Sum(3)+1", 7.0),
+        ("", "=Twice(3)+1", "TextJoin", "=[0]!TextJoin(3)+1", 7.0),
+        (
+            "",
+            "=Twice(Total)+Total",
+            "Let",
+            "=[0]!Let(Total)+Total",
+            300.0,
+        ),
+        (
+            "",
+            "=SUM(MAP(D1:D2,Twice))",
+            "Abs",
+            "=SUM(MAP(D1:D2,[0]!Abs))",
+            6.0,
+        ),
+        (of_data, "=Twice(3)+1", "Sum", "=Data!Sum(3)+1", 7.0),
+    ] {
+        let mut store = workbook();
+        define(&mut store, of_sheet, "f", "Twice", "=LAMBDA(x,x*2)");
+        make(&mut store, &write("Data!D1:D2", "[[1],[2]]"));
+        type_formula(&mut store, "Data!A1", typed);
+        let before = first_cell(&store, 0);
+        let edit = if of_sheet.is_empty() {
+            rename(&[("f", new_name)])
+        } else {
+            format!(
+                r#"[{{"action":"setObject","sheetName":"Data","type":"name","id":"f","object":{{"name":"{new_name}"}}}}]"#
+            )
+        };
+
+        let undo = make(&mut store, &edit);
+
+        assert_eq!(first_cell(&store, 0), shown(expected, value), "{typed}");
+        let redo = store.make_undo(&undo).unwrap().undo;
+        assert_eq!(first_cell(&store, 0), before, "undo of {new_name}");
+        store.make_undo(&redo).unwrap();
+        assert_eq!(first_cell(&store, 0), shown(expected, value), "redo");
+    }
+}
+
+/// `[0]!Let(Total,3)` is a call of the name, so it declares no variable `Total`.
+#[test]
+fn a_name_called_let_declares_no_variables() {
+    let mut store = workbook();
+    define(&mut store, "", "f", "Let", "=LAMBDA(x,y,z,x+y+z)");
+    type_formula(&mut store, "Data!A1", "=[0]!Let(Total,1,Total)");
+
+    make(&mut store, &rename(&[("n1", "Orders")]));
+
+    let expected = shown("=[0]!Let(Orders,1,Orders)", 201.0);
+    assert_eq!(first_cell(&store, 0), expected);
+}
+
 /// A formula of the workbook is read on every sheet, also on the one with a `Rate` of its own.
 #[test]
 fn formulas_of_names_and_rules_follow_too() {

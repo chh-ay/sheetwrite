@@ -1,6 +1,6 @@
 //! Formulas follow a defined name that gets another spelling. Each use goes on meaning the
-//! definition that it meant, also where the new spelling alone would mean another one: a sheet's
-//! own name comes before the workbook's, and a variable of LET or LAMBDA before both.
+//! definition that it meant, also where the new spelling alone would mean something else: a sheet's
+//! own name comes before the workbook's, and a variable or a called function before both.
 
 use sheetwrite_base::same_name;
 use sheetwrite_document::{ObjectScope, RenamedName, Spelling};
@@ -133,7 +133,7 @@ impl<'a> RenamedNames<'a> {
         let defining_then = &self.spelling(new_name)?.after;
 
         let form = |scopes: &[ObjectScope], spelling: &str| {
-            self.form_of(scope, scopes, used.is_variable(spelling), on)
+            self.form_of(scope, scopes, used.is_taken(spelling), on)
         };
         // A sheet that somebody typed without need stays. One that was needed follows the need, so
         // that an undo brings the old text back.
@@ -177,13 +177,13 @@ impl<'a> RenamedNames<'a> {
         self,
         scope: &ObjectScope,
         defining: &[ObjectScope],
-        is_variable: bool,
+        is_taken: bool,
         on: Option<SheetHandle>,
     ) -> Option<Form> {
         let means = |form: Form| self.meant(defining, form, on) == Some(scope);
         // Each sheet reads a formula of the workbook as its own.
         let means_it_everywhere = on.is_some() || defining.iter().all(|other| other == scope);
-        if !is_variable && means_it_everywhere && means(Form::Alone) {
+        if !is_taken && means_it_everywhere && means(Form::Alone) {
             return Some(Form::Alone);
         }
 

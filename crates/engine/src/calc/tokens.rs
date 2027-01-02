@@ -71,6 +71,21 @@ pub(crate) fn identifier<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
     }
 }
 
+/// Whether the tokens from `first` to `last` are all of an argument.
+pub(crate) fn is_whole_argument(tokens: &[Spanned<'_>], first: usize, last: usize) -> bool {
+    let opens = first.checked_sub(1).is_some_and(|previous| {
+        matches!(
+            tokens[previous].tok,
+            Ok(Tok::LParen | Tok::Comma | Tok::Semicolon)
+        )
+    });
+    let closes = matches!(
+        tokens.get(last + 1).map(|token| &token.tok),
+        Some(Ok(Tok::RParen | Tok::Comma | Tok::Semicolon))
+    );
+    opens && closes
+}
+
 pub(crate) fn is_qualified(tokens: &[Spanned<'_>], index: usize) -> bool {
     matches!(
         tokens.get(index + 1).map(|token| &token.tok),
